@@ -107,7 +107,7 @@ for (const docPath of docs) {
 const cases = validateReaderCases();
 checked += cases.checked;
 failures += cases.failures;
-// The WebSocket hold contract: frame schemas, fixtures A-E, rejected frames, and the README's references.
+// The WebSocket hold contract: frame schemas, fixtures A-F, rejected frames, and the README's references.
 const hold = validateHold();
 checked += hold.checked;
 failures += hold.failures;

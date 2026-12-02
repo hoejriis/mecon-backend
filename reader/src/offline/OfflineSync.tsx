@@ -57,6 +57,10 @@ export function OfflineSync() {
     .join('|');
   // The draft id last written per target, so a consumed or replaced draft's record is removed.
   const savedDraftIds = useRef(new Map<string, string>());
+  // Write-through runs are serialised: a run starts only after the previous one has finished, so a
+  // write still in flight from an older state can never land after a newer run's delete of the
+  // same draft and re-create a consumed draft's record.
+  const syncChain = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (!cache) {
@@ -66,7 +70,9 @@ export function OfflineSync() {
     }
     if (!m.messaging) return; // nothing to restore into yet; retried when messaging is available
     let stale = false;
-    void (async () => {
+    const prior = syncChain.current;
+    const run = (async () => {
+      await prior;
       if (restored.current !== cache.userId) {
         restored.current = cache.userId;
         // Newest draft per target wins; it keeps its original draft id.
@@ -96,6 +102,7 @@ export function OfflineSync() {
         for (const a of m.attemptsFor(t)) await cache.saveAttempt(a);
       }
     })().catch(() => undefined);
+    syncChain.current = run;
     return () => {
       stale = true;
     };

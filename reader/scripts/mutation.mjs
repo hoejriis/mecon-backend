@@ -87,6 +87,8 @@ const MUTANTS = [
     edits: [["if (auth.op !== (kind === 'direct' ? 'send.direct' : 'send.channel')) throw", "if (false as boolean) throw"]] },
 
   // Offline lease gate
+  { id: 'sync1', description: 'draft write-through runs are not serialised: a run does not wait for the previous one', file: 'src/offline/OfflineSync.tsx', tests: T.gate,
+    edits: [["      await prior;\n", ""]] },
   { id: 'gate1', description: 'DeviceSession.authorize ignores the offline guard decision', file: 'src/device/session.ts', tests: T.gate,
     edits: [["if (!decision.allowed) throw new OfflineSendBlocked(decision);", "void decision;"]] },
   { id: 'gate2', description: 'offlineSendGuard allows every send', file: 'src/offline/gate.ts', tests: T.gate,

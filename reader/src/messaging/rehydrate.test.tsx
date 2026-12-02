@@ -212,6 +212,37 @@ describe('drafts keep their id through a reload', { timeout: 20_000 }, () => {
     await waitFor(async () => expect((await cache.listDrafts()).filter((x) => x.draftId === 'draft-real-1')).toHaveLength(0), CACHE_WAIT);
   });
 
+  it('a write-through still in flight when the draft is consumed does not re-create its record', async () => {
+    const s = await seeded();
+    await s.cache.saveDraft({ draftId: 'draft-race-1', target: TARGET, identityId: null, text: 'about to be sent', updatedAt: 5 });
+    const cache = await reload(s.store, s.keys);
+    await waitFor(() => expect(live.draftText(TARGET)).toBe('about to be sent'));
+    // Hold the first write-through of the draft open, so it lands only after the send has consumed the draft.
+    const realSave = cache.saveDraft.bind(cache);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let entered = false;
+    cache.saveDraft = async (d: DraftRecord) => {
+      if (!entered && d.draftId === 'draft-race-1') {
+        entered = true;
+        await gate;
+      }
+      return realSave(d);
+    };
+    act(() => live.loadConversations());
+    await waitFor(() => expect(entered).toBe(true), CACHE_WAIT);
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attempt('queued', { client_attempt_id: 'x' })), { status: 201 }));
+    act(() => live.send(TARGET, 'ident_demo_0001', { path: 'backend' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(live.draftIdFor(TARGET)).toBeNull();
+    release();
+    // Give any later write-through time to run, then check the consumed draft stays gone.
+    await new Promise((r) => setTimeout(r, 400));
+    await waitFor(async () => expect((await cache.listDrafts()).filter((x) => x.draftId === 'draft-race-1')).toHaveLength(0), CACHE_WAIT);
+    await new Promise((r) => setTimeout(r, 400));
+    expect((await cache.listDrafts()).filter((x) => x.draftId === 'draft-race-1')).toHaveLength(0);
+  });
+
   it('a draft typed before a reload is written under its own id and comes back with that id', async () => {
     const s = await seeded();
     const cache = await reload(s.store, s.keys);

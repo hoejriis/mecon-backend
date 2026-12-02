@@ -1,0 +1,821 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "switching",
+ "cases": [
+  {
+   "id": "sw-01",
+   "title": "When the active endpoint refuses connections the client moves to the next at once",
+   "rules": [
+    "sw-failover"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "state": "connected",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-02",
+   "title": "When the active endpoint goes silent the client moves on by 50 s, not sooner",
+   "rules": [
+    "sw-failover"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "blackhole"
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 12,
+     "expect": {
+      "active": "ep-cloud",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-03",
+   "title": "The client returns to a better endpoint only after it has answered three probes and stayed up for the hold-down",
+   "rules": [
+    "sw-failback"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": "ep-local",
+      "hold_down_s": {
+       "ep-local": 60
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance",
+     "s": 55,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud",
+       "failback:ep-local"
+      ],
+      "elapsed_s": 9
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-04",
+   "title": "A better endpoint that keeps failing soon after a return is waited for longer each time, up to a bound, and the wait resets after a stable stretch",
+   "rules": [
+    "sw-growth"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 400
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "hold_down_s": {
+       "ep-local": 60
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "hold_down_s": {
+       "ep-local": 120
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "hold_down_s": {
+       "ep-local": 240
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "hold_down_s": {
+       "ep-local": 480
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "hold_down_s": {
+       "ep-local": 900
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "hold_down_s": {
+       "ep-local": 900
+      }
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000
+    },
+    {
+     "do": "advance",
+     "s": 700,
+     "expect": {
+      "active": "ep-local",
+      "hold_down_s": {
+       "ep-local": 60
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-05",
+   "title": "A return is deferred while a send is in flight, and made once it is settled",
+   "rules": [
+    "sw-safe-point"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "ok"
+    },
+    {
+     "do": "draft",
+     "id": "d1"
+    },
+    {
+     "do": "advance",
+     "s": 70,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "send",
+     "attempt": "a1",
+     "draft": "d1",
+     "outcomes": [
+      "pending"
+     ],
+     "expect": {
+      "posted": true,
+      "state": "posting"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 8,
+     "expect": {
+      "active": "ep-cloud",
+      "attempts": {
+       "a1": {
+        "state": "posting"
+       }
+      },
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "resolve",
+     "attempt": "a1",
+     "outcome": "ok",
+     "expect": {
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "switches": [
+       "initial:ep-cloud",
+       "failback:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-06",
+   "title": "Moving away from home and back: the client fails over when the local endpoint is out of reach and returns after the hold-down",
+   "rules": [
+    "sw-roam",
+    "sw-failover"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "down"
+      }
+     }
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-local",
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "advance",
+     "s": 3,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud",
+       "failback:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-07",
+   "title": "After a restart of the client the choice is made again at once from what was kept, with no hold-down, and drafts and attempts are still there",
+   "rules": [
+    "sw-restart",
+    "cmd-draft"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "draft",
+     "id": "d1"
+    },
+    {
+     "do": "send",
+     "attempt": "a1",
+     "draft": "d1",
+     "outcomes": [
+      "ok"
+     ],
+     "expect": {
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance",
+     "s": 20,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "restart_client",
+     "expect": {
+      "active": null,
+      "state": "probing",
+      "cursors": {
+       "L1": "@start"
+      },
+      "drafts": [
+       "d1"
+      ],
+      "attempts": {
+       "a1": {
+        "state": "accepted"
+       }
+      },
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": "login"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "state": "connected",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud",
+       "initial:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-08",
+   "title": "An endpoint that is not the active one can fail without any effect on the connection",
+   "rules": [
+    "sw-quiet"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-proxy",
+     "mode": "blackhole"
+    },
+    {
+     "do": "advance",
+     "s": 100,
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-proxy": "down",
+       "ep-local": "up"
+      },
+      "switches": [
+       "initial:ep-local"
+      ],
+      "state": "connected"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-09",
+   "title": "A change of network that changes nothing does not start the hold-down again",
+   "rules": [
+    "sw-roam",
+    "sw-failback"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "advance",
+     "s": 30,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-local",
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud",
+       "failback:ep-local"
+      ],
+      "elapsed_s": 34
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-10",
+   "title": "A better endpoint that answers only every other probe is never returned to",
+   "rules": [
+    "sw-failback",
+    "sel-measured"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 400
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "down"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "L1",
+     "state": "up"
+    },
+    {
+     "do": "lossy",
+     "target": "ep-local",
+     "pattern": "sf"
+    },
+    {
+     "do": "advance",
+     "s": 600,
+     "expect": {
+      "active": "ep-cloud",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

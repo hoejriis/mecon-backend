@@ -1,0 +1,156 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "negative",
+ "cases": [
+  {
+   "id": "neg-01",
+   "title": "The client requests only the routes of the published contracts; an internal route, a path with dot segments or a doubled slash is never requested",
+   "rules": [
+    "neg-internal"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "/api/session-lookup/v1/sessions/x",
+     "expect": {
+      "sent": false,
+      "reason": "route_not_allowed"
+     }
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "/api/reader-core/v1/conversations",
+     "expect": {
+      "sent": false,
+      "reason": "route_not_allowed"
+     }
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "/api/reader/v1/../session-lookup/v1/x",
+     "expect": {
+      "sent": false,
+      "reason": "path_not_normal"
+     }
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "//other.example.org/api/reader/v1/session",
+     "expect": {
+      "sent": false,
+      "reason": "path_not_normal"
+     }
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "/api/reader/v1/%2e%2e/x",
+     "expect": {
+      "sent": false,
+      "reason": "path_not_normal"
+     }
+    },
+    {
+     "do": "request",
+     "endpoint": "ep-local",
+     "path": "/api/reader/v1/session",
+     "expect": {
+      "sent": true
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "neg-02",
+   "title": "A client of one Deployment never uses an endpoint, a grant or a catalogue of another, even when all three answer",
+   "rules": [
+    "neg-cross-deployment",
+    "ses-exchange-refusals",
+    "cat-deployment"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-with-foreign-endpoint"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 300
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "X2",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "gx"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "foreign_deployment"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-foreign": "refused"
+      },
+      "credentialed": {
+       "ep-foreign": 0
+      },
+      "sessions": {
+       "ep-foreign": null
+      },
+      "switches": [
+       "initial:ep-local"
+      ]
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "gy"
+     },
+     "expect": {
+      "accepted": true
+     },
+     "control": true
+    }
+   ]
+  }
+ ]
+}

@@ -151,7 +151,9 @@ import { validateBroker } from './validate-broker.mjs';
 import { validateProxy } from './validate-proxy.mjs';
 // The broker discovery and failover contract: profile, fixtures, and every case replayed against the fake selector.
 import { validateBrokerDiscovery } from './validate-broker-discovery.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery()]) {
+// The Reader endpoint discovery and failover contract: profile, schemas, fixtures, and every case replayed against the fake client and fake Deployment.
+import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateEndpointDiscovery()]) {
   checked += r.checked;
   failures += r.failures;
 }

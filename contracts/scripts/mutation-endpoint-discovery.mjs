@@ -1,0 +1,377 @@
+#!/usr/bin/env node
+/**
+ * Mutation check for the endpoint discovery and failover contract checks: the fake client and fake Deployment
+ * (endpoint-discovery-reference.mjs) and the validator (validate-endpoint-discovery.mjs). A fake that no case catches
+ * when broken proves nothing, so each rule of the fake and each check of the validator is broken once.
+ * Run from contracts/:   node scripts/mutation-endpoint-discovery.mjs
+ *
+ * It runs the unmutated tests first as a control and aborts if they fail. Each mutant then breaks one rule in the
+ * source (the pattern must occur exactly once), in a private copy of this directory, and runs `node --test endpoint-discovery-check.test.mjs`. A mutant counts
+ * as killed only when the run names at least one failing test; a crash, a syntax error or a timeout is
+ * "inconclusive", never a kill. Several copies run at once (MUTATION_WORKERS, default 4). Any survivor,
+ * inconclusive mutant or failing control makes the exit code non-zero.
+ */
+import { spawn } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const R = 'endpoint-discovery-reference.mjs';
+const V = 'validate-endpoint-discovery.mjs';
+
+/** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>}>} */
+const MUTANTS = [
+  // the catalogue check
+  { id: "ca1", description: "a catalogue of an enrolling client is accepted with any signature", file: R, edits: [["    if (!verifySig(doc.root_key_id, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };\n  } else {", "  } else {"]] },
+  { id: "ca1b", description: "a catalogue of an enrolled client is accepted with any signature", file: R, edits: [["    if (!verifySig(doc.root_key_id, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };\n    if (doc.version < pinned.version)", "    if (doc.version < pinned.version)"]] },
+  { id: "ca2", description: "an enrolling client accepts a catalogue of another Deployment than the invitation", file: R, edits: [["    if (doc.deployment_id !== invitation.deployment_id) return { ok: false, reason: 'deployment_mismatch' };\n", ""]] },
+  { id: "ca3", description: "an enrolled client accepts a catalogue of another Deployment", file: R, edits: [["    if (doc.deployment_id !== pinned.deployment_id) return { ok: false, reason: 'deployment_mismatch' };\n", ""]] },
+  { id: "ca4", description: "the Deployment id need not be the hash of the genesis key", file: R, edits: [["    if (deploymentIdOf(doc.genesis_key_id) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };\n", ""]] },
+  { id: "ca4b", description: "the Deployment id is the hash of the root key, not the genesis key", file: R, edits: [["deploymentIdOf(doc.genesis_key_id) !== doc.deployment_id", "deploymentIdOf(doc.root_key_id) !== doc.deployment_id"]] },
+  { id: "ca5", description: "a link of the chain at enrolment need not verify", file: R, edits: [["for (const l of doc.root_chain ?? []) {\n      if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return", "for (const l of doc.root_chain ?? []) {\n      if (false) return"]] },
+  { id: "ca5b", description: "a link at enrolment need not start where the last ended", file: R, edits: [["for (const l of doc.root_chain ?? []) {\n      if (l.from !== at || !verifySig(", "for (const l of doc.root_chain ?? []) {\n      if (!verifySig("]] },
+  { id: "ca6", description: "a chain at enrolment need not end at the signing key", file: R, edits: [["\n    if (at !== doc.root_key_id) return { ok: false, reason: 'bad_chain' };\n    if (!verifySig", "\n    if (!verifySig"]] },
+  { id: "ca7", description: "a root with no chain from the held root is accepted", file: R, edits: [["      if (from < 0) return { ok: false, reason: 'unknown_root' };\n      let at = pinned.root_key_id;", "      let at = pinned.root_key_id;\n      if (from < 0) { at = doc.root_key_id; }"]] },
+  { id: "ca8", description: "a link of the chain of an enrolled client need not verify", file: R, edits: [["for (const l of links.slice(from)) {\n        if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return", "for (const l of links.slice(from)) {\n        if (false) return"]] },
+  { id: "ca8b", description: "a link of the chain of an enrolled client need not start where the last ended", file: R, edits: [["for (const l of links.slice(from)) {\n        if (l.from !== at || !verifySig(", "for (const l of links.slice(from)) {\n        if (!verifySig("]] },
+  { id: "ca9", description: "a chain of an enrolled client need not end at the signing key", file: R, edits: [["      if (at !== doc.root_key_id) return { ok: false, reason: 'bad_chain' };\n    }", "    }"]] },
+  { id: "ca10", description: "a rollback is accepted", file: R, edits: [["    if (doc.version < pinned.version) return { ok: false, reason: 'rollback' };\n", ""]] },
+  { id: "ca10b", description: "the same version is refused as a rollback", file: R, edits: [["doc.version < pinned.version", "doc.version <= pinned.version"]] },
+  { id: "ca11", description: "an expired catalogue is accepted", file: R, edits: [["  if (now >= doc.expires_at) return { ok: false, reason: 'expired' };\n", ""]] },
+  { id: "ca11b", description: "a catalogue is valid up to and including its expiry second", file: R, edits: [["now >= doc.expires_at) return", "now > doc.expires_at) return"]] },
+  { id: "ca12", description: "an origin need not be https", file: R, edits: [["if (!/^https:\\/\\/[A-Za-z0-9.-]+(:\\d{1,5})?$/.test(e.origin ?? '')) return", "if (false) return"]] },
+  { id: "ca12b", description: "an origin may carry a path", file: R, edits: [["[A-Za-z0-9.-]+(:\\d{1,5})?$/.test(e.origin ?? '')", "[A-Za-z0-9./-]+(:\\d{1,5})?$/.test(e.origin ?? '')"]] },
+  { id: "ca12c", description: "an origin with a path is called insecure", file: R, edits: [["/^https:\\/\\//.test(e.origin ?? '') ? 'origin_has_path' : 'insecure_origin'", "/^https:\\/\\//.test(e.origin ?? '') ? 'insecure_origin' : 'origin_has_path'"]] },
+  { id: "ca13", description: "an endpoint id may repeat", file: R, edits: [["    if (ids.has(e.id)) return { ok: false, reason: 'duplicate_endpoint' };\n", ""]] },
+  { id: "ca14", description: "an unknown kind is accepted", file: R, edits: [["    if (!(e.kind in KIND_RANK)) return { ok: false, reason: 'unknown_kind' };\n", ""]] },
+  { id: "ca15", description: "any number of endpoints is accepted", file: R, edits: [["  if (doc.endpoints.length > p.max_endpoints) return { ok: false, reason: 'too_many_endpoints' };\n", ""]] },
+  { id: "ca15b", description: "eight endpoints are too many", file: R, edits: [["doc.endpoints.length > p.max_endpoints", "doc.endpoints.length >= p.max_endpoints"]] },
+  { id: "ca16", description: "any validity is accepted", file: R, edits: [["  if (doc.expires_at - doc.issued_at > p.catalogue_max_validity_s) return { ok: false, reason: 'validity_too_long' };\n", ""]] },
+  { id: "ca16b", description: "thirty days exactly is too long", file: R, edits: [["doc.expires_at - doc.issued_at > p.catalogue_max_validity_s", "doc.expires_at - doc.issued_at >= p.catalogue_max_validity_s"]] },
+  { id: "ca17", description: "a catalogue of another shape is accepted", file: R, edits: [["if (!doc || typeof doc !== 'object' || !Array.isArray(doc.endpoints)) return { ok: false, reason: 'malformed' };", ""]] },
+  // the route check
+  { id: "rt1", description: "an internal route is requested", file: R, edits: [["  return ROUTES.some((r) => path.startsWith(r)) ? { ok: true } : { ok: false, reason: 'route_not_allowed' };", "  return { ok: true };"]] },
+  { id: "rt2", description: "a doubled slash is requested", file: R, edits: [[" || path.startsWith('//')) return", " ) return"]] },
+  { id: "rt3", description: "a dot segment is requested", file: R, edits: [["(^|\\/)\\.\\.?(\\/|$)|", ""]] },
+  { id: "rt4", description: "an encoded dot is requested", file: R, edits: [["|%2e|%2f|%5c|", "|%2f|%5c|"]] },
+  { id: "rt4b", description: "an encoded slash is requested", file: R, edits: [["|%2e|%2f|%5c|", "|%2e|%5c|"]] },
+  { id: "rt4c", description: "an encoded backslash is requested", file: R, edits: [["|%2e|%2f|%5c|", "|%2e|%2f|"]] },
+  { id: "rt5", description: "a backslash is requested", file: R, edits: [["%5c|\\\\/i.test(path)", "%5c/i.test(path)"]] },
+  { id: "rt6", description: "a path that is not a path is requested", file: R, edits: [["typeof path !== 'string' || !path.startsWith('/') ||", ""]] },
+  { id: "rt7", description: "a prefix is matched without its closing slash", file: R, edits: [["export const ROUTES = ['/api/reader/v1/',", "export const ROUTES = ['/api/reader/v1',"]] },
+  { id: "rt8", description: "a case-sensitive encoded dot is requested", file: R, edits: [["%5c|\\\\/i.test(path)", "%5c|\\\\/.test(path)"]] },
+  // the identity proof
+  { id: "id1", description: "an answer for another Deployment is accepted", file: R, edits: [["    if (b.deployment_id !== this.persist.pinned.deployment_id) return { ok: false, reason: 'deployment_mismatch' };\n", ""]] },
+  { id: "id2", description: "an answer for another instance is accepted", file: R, edits: [["    if (b.instance_id !== e.instance) return { ok: false, reason: 'instance_mismatch' };\n", ""]] },
+  { id: "id3", description: "an answer for another host is accepted", file: R, edits: [["    if (b.host !== hostOf(e.origin)) return { ok: false, reason: 'host_mismatch' };\n", ""]] },
+  { id: "id4", description: "an answer to another challenge is accepted", file: R, edits: [["    if (b.nonce !== nonce) return { ok: false, reason: 'nonce_mismatch' };\n", ""]] },
+  { id: "id5", description: "an answer with any signature is accepted", file: R, edits: [["    if (!verifySig(e.instance_key, strip(b), b.signature)) return { ok: false, reason: 'bad_signature' };\n", ""]] },
+  { id: "id6", description: "the identity is not proven at all", file: R, edits: [["    if (!v.ok) return this.refuse(e, v.reason);\n", ""]] },
+  { id: "id7", description: "a refusal is not recorded", file: R, edits: [["    this.refused[e.id] = reason;\n", ""]] },
+  { id: "id8", description: "a refusal is never cleared", file: R, edits: [["    delete this.refused[e.id];\n", ""]] },
+  { id: "id9", description: "a refused endpoint stays a candidate", file: R, edits: [["    e.status = 'refused'; e.fails = 0; e.oks = 0; e.upSince = null;", "    e.fails = 0; e.oks = 0; e.upSince = null;"]] },
+  { id: "id10", description: "a pinned endpoint is accepted for any key", file: R, edits: [["e.tls?.mode === 'pinned_spki' && !e.tls.pins.includes(w.presentedPin(e.id))) return this.refuse(e, 'pin_mismatch');", "e.tls?.mode === 'pinned_spki' && false) return this.refuse(e, 'pin_mismatch');"]] },
+  { id: "id11", description: "a web client uses a pinned endpoint", file: R, edits: [["if (this.kind === 'web' && e.tls?.mode === 'pinned_spki') { e.status = 'unsupported'; return; }", ""]] },
+  { id: "id12", description: "a blocked endpoint is probed", file: R, edits: [["    if (this.kind === 'web' && this.blocked.has(e.id)) { e.status = 'blocked'; return; }\n", ""]] },
+  { id: "id14", description: "the challenge is the same every time", file: R, edits: [["const nonce = `n${w.now}-${e.id}`;", "const nonce = `n-${e.id}`;"]] },
+  // sessions and the exchange
+  { id: "ex1", description: "a grant of an unknown issuer is accepted", file: R, edits: [["    if (!issuer) return { status: 403, code: 'unknown_issuer' };\n", "    if (!issuer) {};\n"]] },
+  { id: "ex2", description: "a grant of another Deployment is accepted", file: R, edits: [["    if (issuer.deployment !== inst.deployment || g.deployment_id !== this.deploymentIdOf(inst.deployment)) return { status: 403, code: 'foreign_deployment' };\n", ""]] },
+  { id: "ex2b", description: "a grant naming another Deployment is accepted", file: R, edits: [[" || g.deployment_id !== this.deploymentIdOf(inst.deployment)) return {", " ) return {"]] },
+  { id: "ex3", description: "a grant with any signature is accepted", file: R, edits: [["    if (!verifySig(issuer.key, strip(g), g.signature)) return { status: 403, code: 'bad_signature' };\n", ""]] },
+  { id: "ex4", description: "a grant for another audience is accepted", file: R, edits: [["    if (g.aud !== inst.name) return { status: 403, code: 'wrong_audience' };\n", ""]] },
+  { id: "ex5", description: "an expired grant is accepted", file: R, edits: [["    if (this.now >= g.exp) return { status: 403, code: 'grant_expired' };\n", ""]] },
+  { id: "ex5b", description: "a grant is valid up to and including its expiry second", file: R, edits: [["this.now >= g.exp) return", "this.now > g.exp) return"]] },
+  { id: "ex6", description: "a grant is accepted more than once", file: R, edits: [["    if (inst.jtis.has(g.jti)) return { status: 403, code: 'grant_replayed' };\n", ""]] },
+  { id: "ex6b", description: "a grant is not remembered", file: R, edits: [["    inst.jtis.add(g.jti);\n", ""]] },
+  { id: "ex7", description: "a stale instance accepts a grant", file: R, edits: [["    if (this.authzAge(inst) > this.stale_limit) return { status: 403, code: 'authorization_stale' };\n    if (inst.disabled.has(g.user))", "    if (inst.disabled.has(g.user))"]] },
+  { id: "ex8", description: "a grant for a user the audience disabled is accepted", file: R, edits: [["    if (inst.disabled.has(g.user)) return { status: 403, code: 'user_not_authorized' };\n", ""]] },
+  { id: "ex9", description: "an exchanged session outlives its source", file: R, edits: [["const expires = Math.min(g.session_exp, this.now + PARAMS.exchanged_session_max_s);", "const expires = this.now + PARAMS.exchanged_session_max_s;"]] },
+  { id: "ex10", description: "an exchanged session has no limit of its own", file: R, edits: [["const expires = Math.min(g.session_exp, this.now + PARAMS.exchanged_session_max_s);", "const expires = g.session_exp;"]] },
+  { id: "ex11", description: "a stale instance issues a grant", file: R, edits: [["      if (this.authzAge(inst) > this.stale_limit) return { status: 403, code: 'authorization_stale' };\n      const body", "      const body"]] },
+  { id: "ex12", description: "a stale instance accepts a send on an exchanged session", file: R, edits: [["      if (s.via === 'exchange' && this.authzAge(inst) > this.stale_limit) return { status: 403, code: 'authorization_stale' };\n", ""]] },
+  { id: "ex12b", description: "a stale instance refuses a send on its own session", file: R, edits: [["if (s.via === 'exchange' && this.authzAge(inst) > this.stale_limit)", "if (this.authzAge(inst) > this.stale_limit)"]] },
+  { id: "ex13", description: "an instance with no peers can be stale", file: R, edits: [["authzAge(i) { return this.peersOf(i) && this.partitioned ? this.now - i.lastConverge : 0; }", "authzAge(i) { return this.partitioned ? this.now - i.lastConverge : 0; }"]] },
+  { id: "ex14", description: "the staleness limit is 3601 seconds", file: R, edits: [["stale_authz_s: 3600,", "stale_authz_s: 3601,"]] },
+  { id: "ex15", description: "the grant lives 61 seconds", file: R, edits: [["  exchange_ttl_s: 60,", "  exchange_ttl_s: 61,"]] },
+  { id: "ex16", description: "a disabled user keeps a session", file: R, edits: [[" || inst.disabled.has(s.user)) return { status: 401, code: 'unauthenticated' };", ") return { status: 401, code: 'unauthenticated' };"]] },
+  { id: "ex17", description: "an expired session is accepted", file: R, edits: [["if (!s || s.expires <= this.now ||", "if (!s ||"]] },
+  { id: "ex18", description: "a disabled user signs in", file: R, edits: [["    if (inst.disabled.has(user)) return { status: 403, code: 'user_not_authorized' };\n    const sid", "    const sid"]] },
+  { id: "ex19", description: "a disabled user spreads only to its own instance", file: R, edits: [["for (const a of all) for (const b of all) if (a.deployment === b.deployment) for (const u of a.disabled) b.disabled.add(u);", ""]] },
+  { id: "ex20", description: "a convergence does not reset the authorization age", file: R, edits: [["    for (const i of all) i.lastConverge = this.now;\n", ""]] },
+  { id: "ex21", description: "the exchanged session lasts 13 hours", file: R, edits: [["  exchanged_session_max_s: 43200,", "  exchanged_session_max_s: 46800,"]] },
+  { id: "ex22", description: "a client does not exchange for the other endpoints", file: R, edits: [["    this.standingSet();\n", ""]] },
+  { id: "ex23", description: "a web client exchanges silently", file: R, edits: [["    if (this.kind !== 'native' || !this.active || this.state !== 'connected') return;", "    if (!this.active || this.state !== 'connected') return;"]] },
+  { id: "ex25", description: "the client does not exchange again once a session ends", file: R, edits: [["      if (s && s.expires - this.now > this.p.session_refresh_before_s) continue;", "      if (s) continue;"]] },
+  { id: "ex26", description: "a failed exchange is retried every second", file: R, edits: [["    if (!ok) e.exchangeNext = this.now + this.p.exchange_retry_s;\n", ""]] },
+  { id: "ex27", description: "a session found rejected is kept", file: R, edits: [["    if (r.status === 401) delete this.persist.sessions[e.id];\n  }\n\n  verifyIdentity", "  }\n\n  verifyIdentity"]] },
+  { id: "ex28", description: "a session of a non-active endpoint is not checked at a probe", file: R, edits: [["    if (e.id !== this.active && this.hasSession(e)) this.validateSession(e);\n", ""]] },
+  { id: "ex29", description: "a session id is sent to every endpoint", file: R, edits: [["let r = this.world.serve(e.id, this.reach, { op: 'stream', sid: s.sid, cursor });", "let r = this.world.serve(e.id, this.reach, { op: 'stream', sid: Object.values(this.persist.sessions)[0].sid, cursor });"]] },
+  { id: "ex30", description: "a client signs out of the active endpoint only", file: R, edits: [["    for (const [epId, s] of Object.entries(this.persist.sessions)) {\n      const r", "    for (const [epId, s] of Object.entries(this.persist.sessions).slice(0, 1)) {\n      const r"]] },
+  { id: "ex31", description: "an unreachable endpoint is not queued for revocation", file: R, edits: [["else this.persist.pendingRevoke.push(epId);", "else void 0;"]] },
+  { id: "ex32", description: "a queued revocation is never retried", file: R, edits: [["    this.retryRevokes();\n", ""]] },
+  { id: "ex33", description: "a queued revocation is retried but kept", file: R, edits: [["if (r.status === 204 || r.status === 401) this.persist.pendingRevoke", "if (false) this.persist.pendingRevoke"]] },
+  { id: "ex34", description: "a sign-out leaves the sessions", file: R, edits: [["    this.persist.sessions = {};\n    this.state = 'needs_signin';", "    this.state = 'needs_signin';"]] },
+  { id: "ex35", description: "the server keeps a session after sign-out", file: R, edits: [["if (req.op === 'logout') { inst.sessions.delete(req.sid); return { status: 204 }; }", "if (req.op === 'logout') { return { status: 204 }; }"]] },
+  { id: "ex36", description: "a catalogue-dropped endpoint keeps its session", file: R, edits: [["        delete this.persist.sessions[id];\n        if (this.active === id)", "        if (this.active === id)"]] },
+  { id: "ex37", description: "a catalogue-dropped active endpoint stays active", file: R, edits: [["        if (this.active === id) { this.active = null; this.state = 'probing'; }\n", ""]] },
+  { id: "ex38", description: "a revoked instance is adopted", file: R, edits: [["      if (revoked.has(e.instance_id)) continue;\n", ""]] },
+  { id: "ex39", description: "a rejected session is kept when a send is refused as 401", file: R, edits: [["if (r.status === 401) { at.state = 'ambiguous'; delete this.persist.sessions[e.id]; return", "if (r.status === 401) { at.state = 'ambiguous'; return"]] },
+  { id: "ex40", description: "a 401 on the stream is ignored", file: R, edits: [["    if (r.status === 401) { delete this.persist.sessions[e.id]; this.state = 'needs_signin'; return; }\n", ""]] },
+  // the choice
+  { id: "sl1", description: "the cloud comes before the local endpoint", file: R, edits: [["const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };", "const KIND_RANK = { local: 1, cloud: 0, proxy: 2 };"]] },
+  { id: "sl1b", description: "the Proxy comes before the cloud", file: R, edits: [["const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };", "const KIND_RANK = { local: 0, cloud: 2, proxy: 1 };"]] },
+  { id: "sl2", description: "a degraded endpoint keeps its rank", file: R, edits: [["(this.degraded(a) - this.degraded(b)) || ", ""]] },
+  { id: "sl2b", description: "a healthy endpoint is demoted", file: R, edits: [["(this.degraded(a) - this.degraded(b))", "(this.degraded(b) - this.degraded(a))"]] },
+  { id: "sl3", description: "sessions do not limit the candidates", file: R, edits: [["    const pool = sessioned.length ? sessioned : es;", "    const pool = es;"]] },
+  { id: "sl4", description: "the lower round trip does not matter", file: R, edits: [["(a.rtt - b.rtt) || ", ""]] },
+  { id: "sl4b", description: "the higher round trip is preferred", file: R, edits: [["(a.rtt - b.rtt)", "(b.rtt - a.rtt)"]] },
+  { id: "sl5", description: "the client does not stay among equals", file: R, edits: [["(a.id === this.active ? -1 : b.id === this.active ? 1 : 0) || ", ""]] },
+  { id: "sl6", description: "a down endpoint is a candidate", file: R, edits: [["filter((e) => e.status === 'up')", "filter((e) => e.status !== 'refused')"]] },
+  { id: "sl7", description: "the degraded limit is 70 percent", file: R, edits: [["  degraded_below: 0.8,", "  degraded_below: 0.7,"]] },
+  { id: "sl7b", description: "the degraded limit is 90 percent", file: R, edits: [["  degraded_below: 0.8,", "  degraded_below: 0.9,"]] },
+  { id: "sl8", description: "availability counts from the first probe", file: R, edits: [["e.window.length < this.p.window_min ? 1 :", "false ? 1 :"]] },
+  { id: "sl9", description: "the window is 10 probes", file: R, edits: [["  window: 20,", "  window: 10,"]] },
+  { id: "sl10", description: "a probe answer is not recorded in the window", file: R, edits: [["    e.window.push(1); if (e.window.length > this.p.window) e.window.shift();\n", ""]] },
+  { id: "sl10b", description: "a failed probe is not recorded in the window", file: R, edits: [["    e.window.push(0); if (e.window.length > this.p.window) e.window.shift();\n", ""]] },
+  { id: "sl11", description: "a down endpoint with no endpoint left stays active", file: R, edits: [["    if (!el.length) { if (!this.active) {", "    if (!el.length) { if (this.active === 'never') {"]] },
+  { id: "sl12", description: "probing is as often when none is up", file: R, edits: [["this.p.probe_interval_s * 2 ** (this.allDownRounds ?? 0))", "this.p.probe_interval_s)"]] },
+  { id: "sl12b", description: "probing slows without a bound", file: R, edits: [["Math.min(this.p.probe_backoff_max_s, this.p.probe_interval_s * 2 ** (this.allDownRounds ?? 0))", "this.p.probe_interval_s * 2 ** (this.allDownRounds ?? 0)"]] },
+  { id: "sl12c", description: "probing never speeds up again", file: R, edits: [["some((e) => e.status === 'up') ? 0 : (this.allDownRounds ?? 0) + 1;", "some((e) => e.status === 'up') ? (this.allDownRounds ?? 0) : (this.allDownRounds ?? 0) + 1;"]] },
+  { id: "sl13", description: "a network change does not probe at once", file: R, edits: [["  roam(reach) {\n    this.reach = [...reach];\n    for (const e of Object.values(this.eps)) e.next = this.now;\n  }", "  roam(reach) {\n    this.reach = [...reach];\n  }"]] },
+  { id: "sl14", description: "a network change resets the hold-down", file: R, edits: [["    this.reach = [...reach];\n    for (const e of Object.values(this.eps)) e.next = this.now;", "    this.reach = [...reach];\n    for (const e of Object.values(this.eps)) { e.next = this.now; e.upSince = null; }"]] },
+  { id: "sl15", description: "a return to none-reachable is not a recovery", file: R, edits: [["const kind = !this.picked ? 'initial' : this.hadNone ? 'recover' : 'failover';", "const kind = !this.picked ? 'initial' : 'failover';"]] },
+  { id: "sl16", description: "the first choice of a restarted client is a failover", file: R, edits: [["    this.picked = false;\n    this.hadNone = false;", "    this.hadNone = false;"]] },
+  { id: "sl17", description: "the client does not say no endpoint", file: R, edits: [["this.state = this.state === 'not_enrolled' ? this.state : 'no_endpoint';", "this.state = 'probing';"]] },
+  // switching
+  { id: "sw1", description: "a refused connection is not noticed", file: R, edits: [["    if (this.world.path(e.id, this.reach).err === 'refused') this.failHard(e);\n", ""]] },
+  { id: "sw3", description: "an endpoint is down after one failed probe", file: R, edits: [["  down_after: 3,", "  down_after: 1,"]] },
+  { id: "sw3b", description: "an endpoint is down after four failed probes", file: R, edits: [["  down_after: 3,", "  down_after: 4,"]] },
+  { id: "sw3c", description: "a failed probe does not count", file: R, edits: [["    e.fails += 1; e.oks = 0;", "    e.oks = 0;"]] },
+  { id: "sw3d", description: "a failed probe of the active endpoint does not fail over", file: R, edits: [["if (this.active === e.id) this.lose(e); }\n    if (e.status === 'unknown'", "}\n    if (e.status === 'unknown'"]] },
+  { id: "sw3e", description: "a refused endpoint becomes down at a failed probe", file: R, edits: [["    if (e.status === 'refused') return;\n", ""]] },
+  { id: "sw4", description: "a return needs no hold-down on the endpoint left", file: R, edits: [["      if (this.now - this.activeSince < this.holdFor(t)) continue;\n", ""]] },
+  { id: "sw4b", description: "a return needs no hold-down on the better endpoint", file: R, edits: [["t.upSince === null || this.now - t.upSince < this.holdFor(t) || t.oks < this.p.up_after", "t.upSince === null || t.oks < this.p.up_after"]] },
+  { id: "sw4c", description: "a return needs no run of answers", file: R, edits: [[" || t.oks < this.p.up_after) continue;", ") continue;"]] },
+  { id: "sw4d", description: "a return needs two answers", file: R, edits: [["  up_after: 3,", "  up_after: 2,"]] },
+  { id: "sw4e", description: "the hold-down is 59 seconds", file: R, edits: [["  hold_down_s: 60,", "  hold_down_s: 59,"]] },
+  { id: "sw4f", description: "the hold-down is 61 seconds", file: R, edits: [["  hold_down_s: 60,", "  hold_down_s: 61,"]] },
+  { id: "sw4g", description: "the hold-down is one second short", file: R, edits: [["this.now - t.upSince < this.holdFor(t)", "this.now - t.upSince < this.holdFor(t) - 1"]] },
+  { id: "sw5", description: "the hold-down does not grow", file: R, edits: [["this.p.hold_down_s * 2 ** (this.unstable[e.id] ?? 0)", "this.p.hold_down_s"]] },
+  { id: "sw5b", description: "the hold-down grows without a bound", file: R, edits: [["Math.min(this.p.hold_down_max_s, this.p.hold_down_s * 2 ** (this.unstable[e.id] ?? 0))", "this.p.hold_down_s * 2 ** (this.unstable[e.id] ?? 0)"]] },
+  { id: "sw5c", description: "the hold-down bound is 1000", file: R, edits: [["  hold_down_max_s: 900,", "  hold_down_max_s: 1000,"]] },
+  { id: "sw5d", description: "a loss is never counted", file: R, edits: [["    if (this.now - this.activeSince < this.p.early_failure_s) this.unstable[e.id] = (this.unstable[e.id] ?? 0) + 1;\n", ""]] },
+  { id: "sw5e", description: "a loss after a long stay is counted", file: R, edits: [["if (this.now - this.activeSince < this.p.early_failure_s) this.unstable", "if (true) this.unstable"]] },
+  { id: "sw5f", description: "a stay of 299 seconds is not an early failure", file: R, edits: [["this.now - this.activeSince < this.p.early_failure_s", "this.now - this.activeSince < this.p.early_failure_s - 1"]] },
+  { id: "sw6", description: "the growth never resets", file: R, edits: [["    if (this.active && this.now - this.activeSince >= this.p.stable_reset_s) this.unstable[this.active] = 0;\n", ""]] },
+  { id: "sw6b", description: "the growth resets after 599 seconds", file: R, edits: [["  stable_reset_s: 600,", "  stable_reset_s: 599,"]] },
+  { id: "sw6c", description: "the growth resets after 601 seconds", file: R, edits: [["  stable_reset_s: 600,", "  stable_reset_s: 601,"]] },
+  { id: "sw7", description: "a return happens with a send in flight", file: R, edits: [["      if (this.attemptsPosting()) continue;\n", ""]] },
+  { id: "sw8", description: "a failover waits for a send in flight", file: R, edits: [["    if (here < 0) { this.lose(cur); this.switchTo(ranked[0], 'failover'); return; }", "    if (here < 0) { if (this.attemptsPosting()) return; this.lose(cur); this.switchTo(ranked[0], 'failover'); return; }"]] },
+  { id: "sw9", description: "a lost connection leaves a send in flight", file: R, edits: [["    for (const at of Object.values(this.persist.attempts)) if (at.state === 'posting') at.state = 'ambiguous';\n    this.active = null;", "    this.active = null;"]] },
+  { id: "sw11", description: "a better endpoint is returned to only once", file: R, edits: [["    for (const t of ranked.slice(0, here)) {", "    for (const t of ranked.slice(0, Math.min(here, 0))) {"]] },
+  { id: "sw12", description: "a failing non-active endpoint disturbs the connection", file: R, edits: [["    if (this.active) this.watchActive();", "    if (this.active) this.watchActive();\n    if (Object.values(this.eps).some((e) => e.status === 'down' && e.id !== this.active)) this.active = null;"]] },
+  { id: "sw13", description: "a restarted client forgets its drafts", file: R, edits: [["  restart() { this.boot(); }", "  restart() { this.persist.drafts = {}; this.boot(); }"]] },
+  { id: "sw13b", description: "a restarted client forgets its attempts", file: R, edits: [["  restart() { this.boot(); }", "  restart() { this.persist.attempts = {}; this.boot(); }"]] },
+  { id: "sw13c", description: "a restarted client forgets its sessions", file: R, edits: [["  restart() { this.boot(); }", "  restart() { this.persist.sessions = {}; this.boot(); }"]] },
+  { id: "sw13d", description: "a restarted client forgets its cursors", file: R, edits: [["  restart() { this.boot(); }", "  restart() { this.persist.cursors = {}; this.boot(); }"]] },
+  { id: "sw15", description: "the probe interval is 16 seconds", file: R, edits: [["  probe_interval_s: 15,", "  probe_interval_s: 16,"]] },
+  { id: "sw16", description: "a catalogue dead for good is still used", file: R, edits: [["    if (!this.cat || this.catalogueState() === 'dead') return;\n", ""]] },
+  { id: "sw17", description: "a stale catalogue is not used", file: R, edits: [["    if (this.now < this.cat.expires_at) return 'valid';\n    return this.now < this.cat.expires_at + this.p.catalogue_grace_s ? 'stale' : 'dead';", "    if (this.now < this.cat.expires_at) return 'valid';\n    return 'dead';"]] },
+  { id: "sw17b", description: "the grace is 89 days", file: R, edits: [["  catalogue_grace_s: 7776000,", "  catalogue_grace_s: 7689600,"]] },
+  { id: "sw18", description: "the catalogue is never refreshed", file: R, edits: [["    if (this.now >= this.nextCatalogueAt) this.refreshCatalogue();\n", ""]] },
+  { id: "sw19", description: "a refused refresh is adopted", file: R, edits: [["    if (!c.ok) { this.errors.catalogue = c.reason; return; }\n", ""]] },
+  { id: "sw19b", description: "a refused refresh is not reported", file: R, edits: [["    if (!c.ok) { this.errors.catalogue = c.reason; return; }", "    if (!c.ok) { return; }"]] },
+  { id: "sw19c", description: "a good refresh keeps the old error", file: R, edits: [["    delete this.errors.catalogue;\n", ""]] },
+  { id: "sw19d", description: "a refresh is taken from an endpoint that is not up", file: R, edits: [["const src = Object.values(this.eps).find((e) => e.status === 'up');", "const src = Object.values(this.eps)[0];"]] },
+  { id: "sw20", description: "a rotated root is not remembered", file: R, edits: [["    pin.root_key_id = r.doc.root_key_id;\n", ""]] },
+  { id: "sw21", description: "an accepted version is not remembered", file: R, edits: [["    pin.version = r.doc.version;\n", ""]] },
+  { id: "sw22", description: "the first choice is not a switch", file: R, edits: [["    this.log.push(`${kind}:${e.id}`);\n", ""]] },
+  // events
+  { id: "ev1", description: "a cursor is sent to another instance", file: R, edits: [["const cursor = this.persist.cursors[e.instance] ?? null;", "const cursor = Object.values(this.persist.cursors)[0] ?? null;"]] },
+  { id: "ev1b", description: "a cursor is not kept per instance", file: R, edits: [["    if (r.status === 200 && r.snapshot) this.persist.cursors[e.instance] = r.latest ?? '@start';", "    if (r.status === 200 && r.snapshot) this.persist.cursors['shared'] = r.latest ?? '@start';"]] },
+  { id: "ev2", description: "an expired cursor is not resynchronised", file: R, edits: [["    if (r.status === 410) { this.stream.resync = true; r = this.world.serve(e.id, this.reach, { op: 'stream', sid: s.sid, cursor: null }); }\n", ""]] },
+  { id: "ev3", description: "the server accepts any cursor", file: R, edits: [["      if (!valid) return { status: 410, code: 'cursor_expired' };\n", ""]] },
+  { id: "ev4", description: "the server keeps ten events", file: R, edits: [["  event_retain: 5,", "  event_retain: 50,"]] },
+  { id: "ev5", description: "a stream opens without a snapshot", file: R, edits: [["      if (req.cursor === null || req.cursor === undefined) { inst.snapshots += 1; return", "      if (req.cursor === null || req.cursor === undefined) { return"]] },
+  { id: "ev6", description: "a snapshot is taken on every poll", file: R, edits: [["    const cur = this.persist.cursors[e.instance];\n    if (cur === undefined) return;", "    const cur = undefined;"]] },
+  { id: "ev7", description: "a new instance is merged by id whatever its scope", file: R, edits: [["e.id_scope === 'deployment' ? 'merge_by_id' : 'unproven'", "'merge_by_id'"]] },
+  { id: "ev7b", description: "a new instance is never merged by id", file: R, edits: [["e.id_scope === 'deployment' ? 'merge_by_id' : 'unproven'", "'unproven'"]] },
+  { id: "ev8", description: "the cache is carried to the next origin of the same instance as foreign", file: R, edits: [["if (this.cacheInstance && this.cacheInstance !== e.instance) this.cache", "if (this.cacheInstance) this.cache"]] },
+  { id: "ev9", description: "events of the stream are not followed", file: R, edits: [["    if (r.status === 200) for (const ev of r.events) this.persist.cursors[e.instance] = ev;\n  }\n\n  // ---- ticks", "  }\n\n  // ---- ticks"]] },
+  { id: "ev10", description: "the id scope is not read from the answer", file: R, edits: [["e.authz_age_s = r.body.authz_age_s; e.id_scope = r.body.id_scope;", "e.authz_age_s = r.body.authz_age_s; e.id_scope = 'deployment';"]] },
+  // commands
+  { id: "cm1", description: "a send is made with no draft", file: R, edits: [["    if (!this.persist.drafts[draftId]) return { posted: false, reason: 'no_draft' };\n", ""]] },
+  { id: "cm3", description: "a send is made while a sign-in is needed", file: R, edits: [["    if (this.state !== 'connected') return { posted: false, reason: this.state };\n", ""]] },
+  { id: "cm4", description: "an attempt is not bound to its instance", file: R, edits: [["const at = { draft: draftId, state: 'posting', instance: e.instance,", "const at = { draft: draftId, state: 'posting', instance: 'any',"]] },
+  { id: "cm5", description: "an ambiguous attempt is posted again to the next instance", file: R, edits: [["if (e && e.instance === at.instance && this.state === 'connected') { at.endpoint = e.id; this.post(id); }", "if (e && this.state === 'connected') { at.endpoint = e.id; this.post(id); }"]] },
+  { id: "cm6", description: "an ambiguous attempt is posted again without bound", file: R, edits: [["    const outcome = at.outcomes.shift() ?? 'lost_request';\n    const r", "    at.reposts = [2, 4, 8, 16, 32];\n    const outcome = at.outcomes.shift() ?? 'lost_request';\n    const r"]] },
+  { id: "cm7", description: "an ambiguous attempt is never posted again", file: R, edits: [["at.state = 'ambiguous'; at.nextRepost = at.reposts.length ? this.now + at.reposts.shift() : null;\n    return { posted: true, state: 'ambiguous' };", "at.state = 'ambiguous'; at.nextRepost = null;\n    return { posted: true, state: 'ambiguous' };"]] },
+  { id: "cm7b", description: "a repost is made at once", file: R, edits: [["  repost_delays_s: [2, 4],", "  repost_delays_s: [0, 4],"]] },
+  { id: "cm7c", description: "the repost delays are 3 and 5 seconds", file: R, edits: [["  repost_delays_s: [2, 4],", "  repost_delays_s: [3, 5],"]] },
+  { id: "cm8", description: "a refusal is taken for an ambiguity", file: R, edits: [["    if (r.status >= 400) { at.state = 'rejected'; at.code = r.code; return", "    if (r.status >= 400) { at.state = 'ambiguous'; at.code = r.code; return"]] },
+  { id: "cm9", description: "an answer is lost and the attempt is taken for accepted", file: R, edits: [["    at.state = 'ambiguous'; at.nextRepost = at.reposts.length ? this.now + at.reposts.shift() : null;\n    return { posted: true, state: 'ambiguous' };", "    at.state = 'accepted';\n    return { posted: true, state: 'accepted' };"]] },
+  { id: "cm10", description: "a send in flight never times out", file: R, edits: [["if (at.state === 'posting' && at.deadline && this.now >= at.deadline) {", "if (false) {"]] },
+  { id: "cm10b", description: "a send times out at once", file: R, edits: [["at.deadline = this.now + this.p.send_timeout_s;", "at.deadline = this.now;"]] },
+  { id: "cm11", description: "a check posts to any endpoint", file: R, edits: [["const e = Object.values(this.eps).find((x) => x.instance === at.instance && x.status === 'up' && this.hasSession(x));", "const e = Object.values(this.eps).find((x) => x.status === 'up' && this.hasSession(x));"]] },
+  { id: "cm12", description: "a check posts with no session", file: R, edits: [[" && x.status === 'up' && this.hasSession(x));\n    if (!e) return { rechecked: false, reason: 'instance_unreachable' };", " && x.status === 'up');\n    if (!e) return { rechecked: false, reason: 'instance_unreachable' };"]] },
+  { id: "cm13", description: "a check of an attempt that is not ambiguous is made", file: R, edits: [["    if (!at || at.state !== 'ambiguous') return { rechecked: false, reason: 'not_ambiguous' };\n", ""]] },
+  { id: "cm14", description: "a new attempt is made without the old one", file: R, edits: [["    const old = this.persist.attempts[replaces];\n    if (!old) return { posted: false, reason: 'no_such_attempt' };\n", ""]] },
+  { id: "cm15", description: "a new attempt does not name the old one", file: R, edits: [["    if (r.posted) this.persist.attempts[id].replaces = replaces;\n", ""]] },
+  { id: "cm16", description: "the instance executes a repost again", file: R, edits: [["      if (o !== 'reject_403') inst.executions[req.attempt] = 1;", "      if (o !== 'reject_403') inst.executions[req.attempt] = (inst.executions[req.attempt] ?? 0) + 1;"]] },
+  { id: "cm17", description: "the instance counts a request that did not arrive", file: R, edits: [["      if (o !== 'lost_request') inst.posts[req.attempt] = (inst.posts[req.attempt] ?? 0) + 1;", "      inst.posts[req.attempt] = (inst.posts[req.attempt] ?? 0) + 1;"]] },
+  { id: "cm18", description: "a draft is dropped at a switch", file: R, edits: [["    const prev = this.lastActive;", "    const prev = this.lastActive;\n    this.persist.drafts = {};"]] },
+  { id: "cm19", description: "a send goes to two endpoints", file: R, edits: [["    const r = this.world.serve(e.id, this.reach, { op: 'send', sid: this.persist.sessions[e.id]?.sid, attempt: id, outcome });", "    for (const o of Object.values(this.eps)) if (o.id !== e.id && this.hasSession(o)) this.world.serve(o.id, this.reach, { op: 'send', sid: this.persist.sessions[o.id].sid, attempt: id, outcome });\n    const r = this.world.serve(e.id, this.reach, { op: 'send', sid: this.persist.sessions[e.id]?.sid, attempt: id, outcome });"]] },
+  { id: "cm20", description: "a posting attempt is posted by the next origin", file: R, edits: [["      this.handoff = { from: prev, to: e.id, drafts: Object.keys(this.persist.drafts), attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance }])) };", "      this.handoff = { from: prev, to: e.id, drafts: Object.keys(this.persist.drafts), attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state === 'ambiguous' ? 'accepted' : a.state, instance: a.instance }])) };"]] },
+  { id: "cm21", description: "a handoff loses the drafts", file: R, edits: [["this.handoff = { from: prev, to: e.id, drafts: Object.keys(this.persist.drafts),", "this.handoff = { from: prev, to: e.id, drafts: [],"]] },
+  { id: "cm22", description: "a web client does not navigate", file: R, edits: [["      this.navigations.push(`${prev}>${e.id}`);\n", ""]] },
+  { id: "cm23", description: "a native client navigates", file: R, edits: [["if (this.kind === 'web' && prev && prev !== e.id) {", "if (prev && prev !== e.id) {"]] },
+  // the world
+  { id: "wd1", description: "a relayed identity answer carries the relaying host", file: R, edits: [["source = { instance: oi, host: hostOf(o.origin), key: oi.key, deployment: oi.deployment }; }", "source = { instance: oi, host: hostOf(ep.origin), key: oi.key, deployment: oi.deployment }; }"]] },
+  { id: "wd2", description: "a path in the blackhole mode answers", file: R, edits: [["    if (ep.mode === 'blackhole') return { err: 'timeout' };\n", ""]] },
+  { id: "wd3", description: "a refused endpoint answers", file: R, edits: [["    if (ep.mode === 'refused') return { err: 'refused' };\n", ""]] },
+  { id: "wd4", description: "an instance that is down answers", file: R, edits: [["    if (!inst.up) return { err: 'refused' };\n", ""]] },
+  { id: "wd5", description: "an unreachable endpoint answers", file: R, edits: [["    if (!from.includes(epId)) return { err: 'timeout' };\n", ""]] },
+  { id: "wd6", description: "a lossy path loses every probe", file: R, edits: [["if (c === 'f') return { err: 'timeout' }; }", "return { err: 'timeout' }; }"]] },
+  { id: "wd7", description: "a replayed answer is fresh", file: R, edits: [["    if (ep.identity?.replay) return { body: this.lastIdentity[epId] ?? ep.identity.replay };\n", ""]] },
+  { id: "wd8", description: "a probe sends credentials", file: R, edits: [["    if (req.sid || req.grant) ep.credentialed += 1;", "    ep.credentialed += 1;"]] },
+  { id: "wd9", description: "a session id is not recorded", file: R, edits: [["    if (req.sid) ep.sidsSeen.push(req.sid);\n", ""]] },
+  { id: "wd10", description: "a jump does not converge peers that are not partitioned", file: R, edits: [["    for (const i of Object.values(this.world.instances)) if (!this.world.partitioned) i.lastConverge = this.world.now;\n", ""]] },
+  { id: "wd11", description: "a partition converges at once", file: R, edits: [["    this.now += 1;\n    if (!this.partitioned) for", "    this.now += 1;\n    for"]] },
+  // the validator
+  { id: "vd1", description: "a step that asserts nothing is accepted", file: V, edits: [["if (!ACTION_ONLY.has(st.do)) errors.push(`${at(i, st)}: a step that asserts nothing`);", ""]] },
+  { id: "vd2", description: "a case that ends on no assertion is accepted", file: V, edits: [["if (!c.steps[c.steps.length - 1].expect) errors.push(", "if (false) errors.push("]] },
+  { id: "vd3", description: "an uncited rule is accepted", file: V, edits: [["for (const r of ruleIds) if (!cited.has(r) && !unverified.has(r)) fail(", "for (const r of ruleIds) if (false) fail("]] },
+  { id: "vd4", description: "a case citing a rule that does not exist is accepted", file: V, edits: [["if (!ruleIds.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd5", description: "a case citing a rule marked to verify is accepted", file: V, edits: [["if (unverified.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd6", description: "an unasserted catalogue refusal is accepted", file: V, edits: [["if (!asserted.catalogue.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd7", description: "an unasserted identity refusal is accepted", file: V, edits: [["if (!asserted.identity.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd8", description: "an unasserted grant refusal is accepted", file: V, edits: [["if (!asserted.grant.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd9", description: "an unasserted route refusal is accepted", file: V, edits: [["if (!asserted.route.has(r)) fail(", "if (false) fail("]] },
+  { id: "vd10", description: "an unasserted switch kind is accepted", file: V, edits: [["if (!asserted.kinds.has(k)) fail(", "if (false) fail("]] },
+  { id: "vd11", description: "an unasserted client state is accepted", file: V, edits: [["if (!asserted.states.has(k)) fail(`no case asserts the client state", "if (false) fail(`no case asserts the client state"]] },
+  { id: "vd12", description: "an unasserted attempt state is accepted", file: V, edits: [["if (!asserted.attempts.has(k)) fail(", "if (false) fail("]] },
+  { id: "vd13", description: "an unasserted catalogue state is accepted", file: V, edits: [["if (s !== 'none' && !asserted.states.has(s)) fail(", "if (false) fail("]] },
+  { id: "vd14", description: "a refusal with no control is accepted", file: V, edits: [["if (c.steps.some(isRefusal) && !c.steps.some((s) => s.control) && !c.control_exempt) fail(", "if (false) fail("]] },
+  { id: "vd14b", description: "an exemption is not needed", file: V, edits: [["!c.steps.some((s) => s.control) && !c.control_exempt) fail(", "!c.steps.some((s) => s.control) && false) fail("]] },
+  { id: "vd15", description: "a control that asserts no acceptance is accepted", file: V, edits: [["if (s.control && !/", "if (false && !/"]] },
+  { id: "vd16", description: "a refusal that does not assert no credential left is accepted", file: V, edits: [["&& !('credentialed' in s.expect) &&", "&& false &&"]] },
+  { id: "vd17", description: "parameters that differ from the reference are accepted", file: V, edits: [["if (JSON.stringify(profile.parameters) !== JSON.stringify(PARAMS)) fail(", "if (false) fail("]] },
+  { id: "vd18", description: "client routes that differ from the reference are accepted", file: V, edits: [["if (JSON.stringify(profile.client_routes) !== JSON.stringify(ROUTES)) fail(", "if (false) fail("]] },
+  { id: "vd19", description: "a preference that differs from the reference is accepted", file: V, edits: [["if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail(", "if (false) fail("]] },
+  { id: "vd20", description: "a route outside the client routes is accepted", file: V, edits: [["if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(", "if (false) fail("]] },
+  { id: "vd21", description: "a version the contract does not build on is accepted", file: V, edits: [["if (!text.includes(ver) || !name.startsWith('mecon-')) fail(", "if (false) fail("]] },
+  { id: "vd22", description: "a profile version that is not the reference is accepted", file: V, edits: [["if (profile.version !== CONTRACT_VERSION) fail(", "if (false) fail("]] },
+  { id: "vd23", description: "an invalid example that passes its schema is accepted", file: V, edits: [["if (v[k](doc) !== want) fail(", "if (false) fail("]] },
+  { id: "vd24", description: "a golden catalogue that is not the reference signature is accepted", file: V, edits: [["if (JSON.stringify(golden) !== JSON.stringify(examples.catalogue)) fail(", "if (false) fail("]] },
+  { id: "vd25", description: "a deployment id that is not the genesis key hash is accepted", file: V, edits: [["if (name !== 'cat-forged-id') fail(", "if (false) fail("]] },
+  { id: "vd26", description: "a catalogue endpoint the world lacks is accepted", file: V, edits: [["if (e.origin.startsWith('https://') && !world.endpoints[e.id] && !/^ep-x\\d$/.test(e.id)) fail(", "if (false) fail("]] },
+  { id: "vd27", description: "an endpoint on an unknown instance is accepted", file: V, edits: [["if (!world.instances[e.instance]) fail(", "if (false) fail("]] },
+  { id: "vd28", description: "a world not marked synthetic is accepted", file: V, edits: [["if (world.contract !== `mecon-endpoint-discovery/${profile.version}` || world.synthetic !== true) fail(", "if (false) fail("]] },
+  { id: "vd29", description: "a README that omits a file is accepted", file: V, edits: [["if (!readme.includes(f)) fail(`README.md does not reference ${f}`);", ""]] },
+  { id: "vd30", description: "a README that omits the version is accepted", file: V, edits: [["if (!readme.includes(`Version \\`${profile.version}\\``)) fail(", "if (false) fail("]] },
+  { id: "vd31", description: "a README that omits an open choice is accepted", file: V, edits: [["if (!readme.includes(c.question)) fail(", "if (false) fail("]] },
+  { id: "vd32", description: "a README that omits a browser constraint is accepted", file: V, edits: [["if (!readme.includes(b.id)) fail(", "if (false) fail("]] },
+  { id: "vd33", description: "a host name that is not reserved is accepted", file: V, edits: [["&& !HOST_OK.test(h)) fail(", "&& false) fail("]] },
+  { id: "vd34", description: "an address that is not reserved is accepted", file: V, edits: [["if (!doc && !priv) fail(", "if (false) fail("]] },
+  { id: "vd35", description: "an issue number is accepted", file: V, edits: [["if (/#\\d+/.test(text)) fail(", "if (false) fail("]] },
+  { id: "vd36", description: "a literal token is accepted", file: V, edits: [["if (/Bearer (?!<token>)[A-Za-z0-9._~-]{8,}/.test(text)) fail(", "if (false) fail("]] },
+  { id: "vd37", description: "a repeated case id is accepted", file: V, edits: [["if (seenIds.has(c.id)) fail(", "if (false) fail("]] },
+  { id: "vd38", description: "a repeated rule id is accepted", file: V, edits: [["if (ruleIds.size !== profile.rules.length) fail(", "if (false) fail("]] },
+  { id: "vd39", description: "a case of another version is accepted", file: V, edits: [["if (doc.contract !== `mecon-endpoint-discovery/${profile.version}`) fail(", "if (false) fail("]] },
+  { id: "vd40", description: "a case file that does not match its schema is accepted", file: V, edits: [["if (!caseSchema(doc)) { fail(", "if (false) { fail("]] },
+  { id: "vd41", description: "an unknown step is accepted", file: V, edits: [["default: errors.push(`${at(i, st)}: unknown step`); return;", "default: return;"]] },
+  { id: "vd42", description: "a crashing replay is accepted", file: V, edits: [["catch (err) { replayed = [`${c.id}: the replay crashed: ${err.message}`]; }", "catch (err) { replayed = []; }"]] },
+  { id: "vd43", description: "a mismatch is accepted", file: V, edits: [["if (!subset(st.expect, r)) errors.push(", "if (false) errors.push("]] },
+  { id: "vd44", description: "a profile that does not match its schema is accepted", file: V, edits: [["{ fail('profile.json does not match profile.schema.json'); return { checked, failures, cases: 0 }; }", "{ }"]] },
+  { id: "vd45", description: "a README with an address in the private range outside 172.16 to 172.31 is accepted", file: V, edits: [["(a === 172 && b >= 16 && b <= 31)", "(a === 172 && b >= 16)"]] },
+  { id: "vd46", description: "the 192.168 range is any 192.x", file: V, edits: [["(a === 192 && b === 168);", "(a === 192);"]] },
+  { id: "vd47", description: "a document address range is wider", file: V, edits: [["(a === 198 && b === 51 && c === 100)", "(a === 198 && b === 51)"]] },
+  { id: "vd48", description: "the control step is not matched to an acceptance of an enrolment", file: V, edits: [["/\"accepted\":true|\"up\"|\"error\":null|\"rechecked\":true|\"sent\":true/", "/.*/"]] },
+  { id: "vd49", description: "a step with a refusal in an expectation is not counted", file: V, edits: [["typeof e.error === 'string' ||", "false ||"]] },
+  { id: "vd50", description: "a refused grant is not a refusal", file: V, edits: [["return e.accepted === false ||", "return false ||"]] },
+];
+
+const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
+
+/** Runs the test file in a directory; returns the names of the tests that failed. */
+const runTests = (cwd) => new Promise((done) => {
+  const child = spawn('node', ['--test', '--test-reporter=spec', 'endpoint-discovery-check.test.mjs'], { cwd });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
+  child.on('close', (status, signal) => {
+    clearTimeout(timer);
+    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
+    done({ status, signal, named, out });
+  });
+});
+
+// Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
+const copies = Array.from({ length: WORKERS }, (_, k) => {
+  const dir = mkdtempSync(join(tmpdir(), `mut-ed-${k}-`));
+  cpSync(ROOT, dir, { recursive: true, filter: (s) => !s.includes('node_modules') });
+  symlinkSync(join(ROOT, 'node_modules'), join(dir, 'node_modules'));
+  return dir;
+});
+
+// Every pattern must occur exactly once, checked before anything runs.
+const bad = [];
+for (const m of MUTANTS) {
+  let text = readFileSync(join(ROOT, m.file), 'utf8');
+  for (const [from, to] of m.edits) {
+    const n = text.split(from).length - 1;
+    if (n !== 1) bad.push(`${m.id}: pattern occurs ${n} times, not once: ${from.slice(0, 70)}`);
+    else text = text.replace(from, () => to);
+  }
+}
+if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
+if (process.env.MUTATION_CHECK_ONLY) { console.log(`${MUTANTS.length} mutants, every pattern occurs once`); process.exit(0); }
+
+console.log('control: unmutated tests');
+const control = await runTests(ROOT);
+if (control.status !== 0 || control.named.length) {
+  console.error('control failed; aborting\n', control.out.slice(-2000));
+  process.exit(2);
+}
+console.log('control passed');
+
+let killed = 0;
+const survivors = [];
+const inconclusive = [];
+const lines = new Array(MUTANTS.length);
+const queue = MUTANTS.map((m, k) => [m, k]);
+const worker = async (dir) => {
+  while (queue.length) {
+    const [m, k] = queue.shift();
+    const path = join(dir, m.file);
+    const backup = readFileSync(join(ROOT, m.file), 'utf8');
+    let text = backup;
+    for (const [from, to] of m.edits) {
+      const n = text.split(from).length - 1;
+      if (n !== 1) throw new Error(`${m.id}: pattern occurs ${n} times, not once: ${from.slice(0, 60)}`);
+      text = text.replace(from, () => to);
+    }
+    if (text === backup) throw new Error(`${m.id}: mutation changed nothing`);
+    writeFileSync(path, text);
+    const r = await runTests(dir);
+    writeFileSync(path, backup);
+    let line = `${m.id}: ${m.description}\n`;
+    if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }
+    else if (r.status === 0) { survivors.push(m.id); line += '  SURVIVED'; }
+    else { inconclusive.push(m.id); line += `  inconclusive (exit ${r.status} ${r.signal ?? ''}, no named failing test)`; }
+    lines[k] = line;
+  }
+};
+try {
+  await Promise.all(copies.map(worker));
+} finally {
+  for (const d of copies) rmSync(d, { recursive: true, force: true });
+}
+console.log(lines.join('\n'));
+const after = await runTests(ROOT);
+console.log(`${killed} of ${MUTANTS.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+process.exit(killed === MUTANTS.length && after.status === 0 ? 0 : 1);

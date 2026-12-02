@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:handoff",
+  "title": "Handoff of a web Reader moving to another endpoint origin",
+  "description": "What the shell of the origin being left hands to the shell of the origin being entered. It carries identities and states, never a credential; the draft text and message content travel in the sealed payload in the Reader's own cache format.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "from", "to", "drafts", "attempts"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{16}$"},
+    "from": {"type": "string", "description": "Endpoint id left. The receiver accepts it only if the catalogue it holds lists it."},
+    "to": {"type": "string", "description": "Endpoint id entered; must be the receiver's own."},
+    "drafts": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Draft ids."},
+    "attempts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "required": ["state", "instance"], "additionalProperties": false,
+        "properties": {"state": {"enum": ["posting", "ambiguous", "accepted", "rejected"]}, "instance": {"type": "string"}}
+      },
+      "description": "Attempt id to its state and the instance it is bound to. A posting attempt arrives as ambiguous; none is posted by the receiver."
+    },
+    "payload": {"type": "string", "description": "Opaque, sealed by the Reader's own cache format. Never read by this contract."}
+  }
+}

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-proxy/1.0.0-draft.1",
+ "contract": "mecon-proxy/1.0.0-draft.2",
  "synthetic": true,
  "group": "routing",
  "cases": [
@@ -501,7 +501,7 @@
      "expect": {
       "status": 200,
       "forwarded_to": "A/a-one",
-      "route_id": "coverage.upload",
+      "route_id": "coverage-ingestion.uploadObservations",
       "answered_by": "upstream"
      }
     }
@@ -1042,6 +1042,18 @@
      "method": "POST",
      "target": "/api/reader/v1/reader/health",
      "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/coverage/v1/federation/events",
      "expect": {
       "status": 404,
       "code": "not_found",

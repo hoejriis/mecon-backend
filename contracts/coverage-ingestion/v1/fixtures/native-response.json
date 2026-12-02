@@ -1,0 +1,29 @@
+{
+  "durable": true,
+  "accepted": 4,
+  "duplicate": 0,
+  "rejected": 0,
+  "ignored": 0,
+  "results": [
+    {
+      "index": 0,
+      "observation_id": "n_00000000000000000000000000000001",
+      "status": "accepted"
+    },
+    {
+      "index": 1,
+      "observation_id": "n_00000000000000000000000000000002",
+      "status": "accepted"
+    },
+    {
+      "index": 2,
+      "observation_id": "n_00000000000000000000000000000003",
+      "status": "accepted"
+    },
+    {
+      "index": 3,
+      "observation_id": "n_00000000000000000000000000000004",
+      "status": "accepted"
+    }
+  ]
+}

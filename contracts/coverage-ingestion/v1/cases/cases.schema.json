@@ -1,0 +1,275 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:mecon:coverage-ingestion:v1:cases",
+ "title": "Coverage ingestion conformance cases (synthetic)",
+ "type": "object",
+ "required": [
+  "contract",
+  "synthetic",
+  "group",
+  "cases"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "contract": {
+   "type": "string",
+   "pattern": "^mecon-coverage-ingestion/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"
+  },
+  "synthetic": {
+   "const": true
+  },
+  "group": {
+   "type": "string",
+   "pattern": "^[a-z][a-z-]*$"
+  },
+  "cases": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/case"
+   }
+  }
+ },
+ "$defs": {
+  "case": {
+   "type": "object",
+   "required": [
+    "id",
+    "title",
+    "rules",
+    "steps"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[a-z]+-[0-9]{2}$"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "rules": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "steps": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/step"
+     }
+    }
+   }
+  },
+  "step": {
+   "type": "object",
+   "required": [
+    "do"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "do": {
+     "enum": [
+      "native_upload",
+      "adapter_upload",
+      "catch_up",
+      "sync",
+      "revoke",
+      "consent",
+      "storage",
+      "overload",
+      "advance",
+      "compact",
+      "delete_record",
+      "delete_source",
+      "retire_on_peer",
+      "assert_records",
+      "assert_converged",
+      "contact",
+      "mint",
+      "read"
+     ]
+    },
+    "peer": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    },
+    "from": {
+     "type": "string"
+    },
+    "credential": {
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "deployment": {
+     "type": "string"
+    },
+    "body": {},
+    "from_fixture": {
+     "type": "string"
+    },
+    "generate": {
+     "type": "object"
+    },
+    "bytes": {
+     "type": "integer"
+    },
+    "schema_invalid": {
+     "type": "boolean"
+    },
+    "after": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "max_pages": {
+     "type": "integer"
+    },
+    "state": {
+     "enum": [
+      "granted",
+      "withdrawn",
+      "none"
+     ]
+    },
+    "up": {
+     "type": "boolean"
+    },
+    "on": {
+     "type": "boolean"
+    },
+    "seconds": {
+     "type": "integer"
+    },
+    "observation_id": {
+     "type": "string"
+    },
+    "count": {
+     "type": "integer"
+    },
+    "count_all": {
+     "type": "integer"
+    },
+    "include": {
+     "type": "array"
+    },
+    "exclude": {
+     "type": "array"
+    },
+    "absent_keys": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "sources": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "peers": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "same": {
+     "type": "boolean"
+    },
+    "expect": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "status": {
+       "type": "integer"
+      },
+      "code": {
+       "type": "string"
+      },
+      "retryable": {
+       "type": "boolean"
+      },
+      "retry_after_s": {
+       "type": "integer"
+      },
+      "durable": {
+       "type": "boolean"
+      },
+      "counts": {
+       "type": "object"
+      },
+      "results": {
+       "type": "array"
+      },
+      "body_fixture": {
+       "type": "string"
+      },
+      "event_types": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "event_count": {
+       "type": "integer"
+      },
+      "has_more": {
+       "type": "boolean"
+      },
+      "pages": {
+       "type": "integer"
+      },
+      "done": {
+       "type": "boolean"
+      }
+     }
+    },
+    "granted_by": {
+     "type": "string"
+    },
+    "notice_version": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "object"
+    },
+    "reader": {
+     "type": "object"
+    },
+    "tombstones": {
+     "type": "integer"
+    },
+    "retired": {
+     "type": "integer"
+    },
+    "allowed": {
+     "type": "boolean"
+    },
+    "precision_m": {
+     "type": "integer"
+    },
+    "order": {
+     "type": "array"
+    }
+   }
+  }
+ }
+}

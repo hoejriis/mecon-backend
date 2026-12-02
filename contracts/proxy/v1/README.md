@@ -1,6 +1,6 @@
 # Proxy contract v1 (draft)
 
-The versioned interface of the stateless web Proxy: how a Local Backend registers with it over an outbound tunnel, how a public request is routed and forwarded, what it must refuse, and what it must never keep. Version `1.0.0-draft.1`.
+The versioned interface of the stateless web Proxy: how a Local Backend registers with it over an outbound tunnel, how a public request is routed and forwarded, what it must refuse, and what it must never keep. Version `1.0.0-draft.2`.
 
 **Draft, interface only.** No Proxy implementation exists in this repository, and the tunnel's wire protocol is deliberately not chosen: this contract says what a registration, a forwarded request, a stream and a refusal must be, not how they are framed. The cases are synthetic and run against a fake Proxy and a fake Backend tunnel, never a real one. Hosting feasibility is not measured (see below).
 
@@ -53,7 +53,7 @@ A tunnel is closed when its credential expires or is revoked, and when it is sil
 
 A request is routed by the public name it asks for, to a live tunnel of the Deployment that bound that name, and to exactly one of them. Nothing in a request (a header, path, query or cookie) selects a Deployment or an instance. The Proxy never retries a request and never queues one: with no live tunnel the answer is `503 upstream_unavailable` at once, and a tunnel lost after a request was sent gives `502 outcome_unknown`.
 
-Before the allowlist is consulted, a target is refused with `400 bad_path` if it has a dot segment, an empty segment, a backslash, a control character, a fragment, or a percent-encoded slash, backslash, dot or NUL in any letter case; an absolute-form target is `400 bad_request`; a server name that differs from the Host name is `421 misdirected`. The Proxy removes `Forwarded`, `X-Forwarded-*`, `X-Original-URL`, `X-Rewrite-URL`, `X-Mecon-*` and hop-by-hop headers from a client request and sets `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` itself. Cookie, authorization, origin, CSRF, cursor and idempotency headers pass unchanged, and a `Set-Cookie` comes back unchanged: authentication, CSRF and Origin checks stay at the Backend.
+Before the allowlist is consulted, a target is refused with `400 bad_path` if it has a dot segment, an empty segment, a backslash, a control character, a fragment, or a percent-encoded slash, backslash, dot or NUL in any letter case; an absolute-form target is `400 bad_request`; a server name that differs from the Host name is `421 misdirected`. The Proxy removes `Forwarded`, `X-Forwarded-*`, `X-Original-URL`, `X-Rewrite-URL`, `X-Mecon-*` and hop-by-hop headers from a client request and sets `X-Forwarded-Proto`, `X-Forwarded-For` and `X-Forwarded-Host` itself. Cookie, authorization, x-api-key, origin, CSRF, cursor and idempotency headers pass unchanged, and a `Set-Cookie` comes back unchanged: authentication, CSRF and Origin checks stay at the Backend.
 
 ## Public route allowlist
 
@@ -84,9 +84,10 @@ By public path and method, never by excluding a prefix. Each entry below is chec
 | `GET /api/observations/v1/authorized/events` | observations/v1 | sse |
 | `GET /api/public/v1/nodes` | public-map/v1 | rest |
 | `GET /api/public/v1/events` | public-map/v1 | rest |
-| `POST /api/coverage/v1/observations` | coverage (not yet published) | upload |
+| `POST /api/coverage/v1/observations` | coverage-ingestion/v1 | upload |
+| `POST /api/coverage/v1/forward/meshmapper` | coverage-ingestion/v1 | upload |
 
-The coverage upload entry is **provisional**: the coverage contract has not published its route, so the path is a placeholder that keeps the allowlist testable, and it is replaced by the published route set before a Proxy is built.
+The two coverage routes are the upload routes of [`coverage-ingestion/v1`](../../coverage-ingestion/v1/README.md). The compatibility route is called by an unmodified third-party app that can send only an `X-API-Key` header, so that header passes unchanged like `Authorization`, and it is never logged. The same contract's federation catch-up route is internal to a Deployment's peers and is **never** forwarded.
 
 **Never forwarded:** the session lookup and reader-core routes (internal calls on a deployment's private network, gated by a service token), and every internal management route. They are refused with `404 not_found` like any path outside the allowlist. `routes.json` lists the internal operations only so the validator can prove the allowlist never matches one and the cases refuse each; the Proxy cannot rely on that list, because the deployer chooses the internal base path.
 
@@ -141,7 +142,6 @@ Left for a decision, listed in `contract.json`:
 - The numeric limits and timeouts beyond the synthetic values in the cases.
 - The takeover policy when a Backend re-registers an instance whose old tunnel is not yet detected as dead: this draft refuses until the old one ends.
 - How a request is spread over several live instances of one Deployment.
-- The coverage upload route, provisional until the coverage contract publishes it.
 - What a plaintext or old-TLS client sees (a failed handshake, or a redirect on a separate plain port): no application-layer status is asserted by this draft.
 - How a scoped pairing credential is issued and delivered.
 - Whether an end-to-end opaque alternative to HTTPS termination is offered.

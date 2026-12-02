@@ -1,0 +1,74 @@
+{
+  "observations": [
+    {
+      "observation_id": "n_00000000000000000000000000000001",
+      "kind": "tx",
+      "captured_at": 1768762843,
+      "position": {
+        "lat": 10.3,
+        "lon": 20.3
+      },
+      "radio": {
+        "frequency_mhz": 910.525,
+        "bandwidth_khz": 62.5,
+        "spreading_factor": 7,
+        "coding_rate": 5
+      },
+      "external_antenna": false,
+      "noise_floor_dbm": -103,
+      "tx_power_w": 0.3,
+      "altitude": {
+        "meters": 84,
+        "reference": "msl",
+        "accuracy_m": 6
+      },
+      "heard": [
+        {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 12.25
+        },
+        {
+          "repeater_id": "77",
+          "id_bytes": 1
+        }
+      ]
+    },
+    {
+      "observation_id": "n_00000000000000000000000000000002",
+      "kind": "rx",
+      "captured_at": 1768762900,
+      "position": {
+        "lat": 10.3001,
+        "lon": 20.3001
+      },
+      "heard": [
+        {
+          "repeater_id": "4E2F",
+          "id_bytes": 2,
+          "snr_db": -3.5
+        }
+      ]
+    },
+    {
+      "observation_id": "n_00000000000000000000000000000003",
+      "kind": "defer",
+      "captured_at": 1768763020,
+      "position": {
+        "lat": 10.3002,
+        "lon": 20.3002
+      },
+      "held": "tx"
+    },
+    {
+      "observation_id": "n_00000000000000000000000000000004",
+      "kind": "disc",
+      "captured_at": 1768762980,
+      "position": {
+        "lat": 10.3003,
+        "lon": 20.3003
+      },
+      "none_heard": true
+    }
+  ]
+}

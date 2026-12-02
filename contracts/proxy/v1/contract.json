@@ -1,6 +1,6 @@
 {
  "contract": "mecon-proxy",
- "version": "1.0.0-draft.1",
+ "version": "1.0.0-draft.2",
  "status": "draft",
  "status_note": "Interface only. No Proxy implementation exists in this repository, and the tunnel wire protocol is not chosen: this contract says what a registration, a forwarded request and a refusal must be, not how they are framed. Fixtures and cases are synthetic. Hosting feasibility is not yet measured (see the README).",
  "trust_boundaries": {
@@ -147,6 +147,7 @@
   "passed_unchanged": [
    "cookie",
    "authorization",
+   "x-api-key",
    "origin",
    "x-csrf-token",
    "content-type",
@@ -159,7 +160,7 @@
   "answers": "A 2xx answer is always the Backend's. The Proxy never makes one up."
  },
  "upload": {
-  "route": "the coverage upload entry of routes.json",
+  "route": "the coverage upload entries of routes.json: the native route and the compatibility route",
   "acknowledgement": "The Proxy answers success only by passing on the Backend's own success, which the Backend gives only after durable acceptance. The Proxy keeps nothing to retry later.",
   "uncertain": "A loss or timeout after the body was sent is 502 outcome_unknown or 504 upstream_timeout. The uploader retries with the same observation identifiers, which the Backend de-duplicates; the Proxy does not retry."
  },
@@ -207,7 +208,7 @@
    "duration_ms",
    "reason"
   ],
-  "never_logged": "a path or query, a header, a cookie, a credential, a request or response body, a client address",
+  "never_logged": "a path or query, a header (the x-api-key header of the coverage compatibility route included), a cookie, a credential, a request or response body, a client address",
   "counters": "counts by route_id and status are allowed"
  },
  "rules": [
@@ -289,7 +290,7 @@
   },
   {
    "id": "forward-headers",
-   "text": "Cookie, authorization, origin, CSRF and cursor headers pass unchanged; hop-by-hop headers do not; set-cookie returns unchanged."
+   "text": "Cookie, authorization, x-api-key, origin, CSRF and cursor headers pass unchanged; hop-by-hop headers do not; set-cookie returns unchanged."
   },
   {
    "id": "body-limit",
@@ -341,7 +342,7 @@
   },
   {
    "id": "log-closed",
-   "text": "Log lines carry only the listed fields and never a path, query, header, cookie, credential or body."
+   "text": "Log lines carry only the listed fields and never a path, query, header (the x-api-key header included), cookie, credential or body."
   },
   {
    "id": "tls-public",
@@ -354,6 +355,10 @@
   {
    "id": "crash-window",
    "text": "After a crash or release swap the replacement is refused, and requests get 502 once and then 503, until the old tunnel is seen dead."
+  },
+  {
+   "id": "forward-api-key",
+   "text": "The coverage compatibility route is forwarded, and its x-api-key header reaches the Backend unchanged and is never logged."
   }
  ],
  "open_items": [
@@ -361,7 +366,6 @@
   "The numeric limits and timeouts, beyond the synthetic values the cases use.",
   "The takeover policy when a Backend re-registers an instance whose old tunnel has not yet been detected as dead (this draft refuses until the old one ends).",
   "How a request is spread over several live instances of one Deployment.",
-  "The coverage upload route: provisional until the coverage contract publishes it.",
   "How a scoped pairing credential is issued and delivered (deploy template and pairing flow).",
   "Whether an end-to-end opaque alternative to HTTPS termination is offered.",
   "Provider feasibility: not yet measured (README).",

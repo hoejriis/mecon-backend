@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info:
+  title: MECON Coverage Ingestion and Federation Catch-up
+  version: 1.0.0-draft.1
+  summary: Native durable upload, a compatibility route for an unmodified MeshMapper app, and the same-Deployment catch-up between full peers.
+  description: |
+    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
+    today: no implementation exists in this repository, only a fake in `contracts/` that replays the conformance cases.
+
+    Three operations, three trust boundaries:
+
+    - `uploadObservations`: the native route. Credential `kind` `native`, `Authorization: Bearer`. A client keeps its own
+      outbox and retries durably; the answer is a per-item result and `durable: true` means every `accepted` and
+      `duplicate` item is committed.
+    - `forwardMeshMapperBatch`: the compatibility route. Credential `kind` `adapter`, `X-API-Key`. The body is exactly what an
+      unmodified MeshMapper app forwards: `{"data": [...]}`. The app sends each batch once and does not retry, so delivery
+      is best effort and depends on that app; this route never makes it more than that.
+    - `catchUpCoverageEvents`: the same-Deployment federation read between full peers. Credential `kind` `peer`. Never
+      reachable through the Proxy and never between Deployments.
+
+    **No message content.** No operation takes or returns a message, a packet, its bytes, its route or a hop. A field
+    that looks like content is rejected on the native route and ignored, never stored, on the compatibility route.
+
+    **What a 2xx means.** The answer is given only after the accepted items are durably stored by the Backend. The Proxy
+    passes the Backend's answer on and keeps nothing to retry.
+
+    Errors use the Reader API's body: `{code, message, request_id, retryable}`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/coverage/v1
+    description: Same origin as the Backend, or its Proxy for the two upload routes
+tags:
+  - name: native
+    description: Native MECON client upload.
+  - name: adapter
+    description: Unmodified MeshMapper app custom HTTP forwarding.
+  - name: federation
+    description: Same-Deployment catch-up between full peers.
+
+paths:
+  /observations:
+    post:
+      tags: [native]
+      operationId: uploadObservations
+      summary: Upload a bounded batch of coverage observations
+      description: |
+        At most 200 observations and 262144 bytes. Every item is judged alone (partial acceptance): a rejected item does
+        not stop the others. Items already stored are answered `duplicate` and count as delivered. A request the Backend
+        could not commit is 503 and nothing in it is stored, so the client sends the whole batch again.
+      security:
+        - ingestionBearer: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NativeUploadRequest' }
+            examples:
+              mixed: { externalValue: fixtures/native-request.json }
+      responses:
+        '200':
+          description: Judged item by item; `durable` is true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadResult' }
+              examples:
+                allAccepted: { externalValue: fixtures/native-response.json }
+                partial: { externalValue: fixtures/native-response-partial.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '502': { $ref: '#/components/responses/Unavailable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '504': { $ref: '#/components/responses/Unavailable' }
+
+  /forward/meshmapper:
+    post:
+      tags: [adapter]
+      operationId: forwardMeshMapperBatch
+      summary: Receive a batch forwarded by an unmodified MeshMapper app
+      description: |
+        The request is the third-party app's custom API request, unchanged: `POST` JSON `{"data": [...]}`, one to 50
+        items, `X-API-Key`. The app ignores the response body and shows a 4xx or 5xx to its user as an error, so this
+        route answers 4xx only for what is wrong with the whole request (credential, consent, shape, size) and answers
+        200 with per-item results for everything else, an unsupported item type included.
+
+        The app forwards a batch once, after its own upload succeeded, and never retries: a 5xx, a timeout or a lost
+        request is data this route will not receive. Nothing here can change that.
+      security:
+        - adapterApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MeshMapperRequest' }
+            examples:
+              mixed: { externalValue: fixtures/adapter-request-mixed.json }
+              edge: { externalValue: fixtures/adapter-request-edge.json }
+      responses:
+        '200':
+          description: Judged item by item; `durable` is true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadResult' }
+              examples:
+                mixed: { externalValue: fixtures/adapter-response-mixed.json }
+                edge: { externalValue: fixtures/adapter-response-edge.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '502': { $ref: '#/components/responses/Unavailable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+        '504': { $ref: '#/components/responses/Unavailable' }
+
+  /federation/events:
+    get:
+      tags: [federation]
+      operationId: catchUpCoverageEvents
+      summary: Read the coverage events a full peer holds, after a cursor
+      description: |
+        A same-Deployment full peer reads another's events in log order, in bounded pages, and applies them. Events are
+        versioned records, tombstones and source retirements, never database pages. An event for a record that is no
+        longer eligible (deleted, retired, expired) is not sent; its tombstone is. Applying an event twice, or in another
+        order, gives the same state.
+      security:
+        - peerBearer: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page; absent for the first page.
+          schema: { type: string, maxLength: 64 }
+        - name: limit
+          in: query
+          required: false
+          description: Events per page, 1 to 500; 100 when absent.
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        '200':
+          description: A page. `has_more` is true until the reader has seen the whole log.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatchUpPage' }
+              examples:
+                page: { externalValue: fixtures/federation-page.json }
+                last: { externalValue: fixtures/federation-page-last.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '410': { $ref: '#/components/responses/CursorExpired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    ingestionBearer:
+      type: http
+      scheme: bearer
+      description: A scoped ingestion credential of kind `native`. Bound to one source and one Deployment; revocable at once.
+    adapterApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: A scoped ingestion credential of kind `adapter`. It is the value the user puts in the third-party app's custom endpoint settings. Bound to one source and one Deployment; accepted on the compatibility route only.
+    peerBearer:
+      type: http
+      scheme: bearer
+      description: A same-Deployment peer credential of kind `peer` (mutually authenticated instance keys). The wire proof is the federation contract's, not defined here.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Names the batch for logs. Duplicates are decided by `observation_id`, never by this header.
+      schema: { type: string, maxLength: 64 }
+
+  headers:
+    RetryAfter:
+      description: Seconds to wait before the next attempt.
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    BadRequest:
+      description: The request is not well formed, is empty, or the cursor is not a cursor (`bad_request`, `empty_batch`, `bad_cursor`). Not retryable unchanged.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthenticated:
+      description: No valid credential (`unauthenticated`), or it was revoked (`credential_revoked`). A revoked credential is never retried.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-401.json } } } }
+    Forbidden:
+      description: A valid credential that may not do this (`wrong_credential_kind`, `consent_required`, `consent_withdrawn`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-403.json } } } }
+    TooLarge:
+      description: More items than the bound (`batch_too_large`) or more bytes (`payload_too_large`). Nothing was stored.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-413.json } } } }
+    CursorExpired:
+      description: The cursor belongs to a log that no longer exists (`cursor_expired`). Start again without a cursor; records already applied are not applied twice.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-410-cursor-expired.json } } } }
+    Throttled:
+      description: Rate limited (`rate_limited`). Nothing was stored. Wait `Retry-After` seconds, then send the same batch.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-429.json } } } }
+    Unavailable:
+      description: Storage or upstream unavailable (`storage_unavailable`), or a Proxy that lost the request (`outcome_unknown`, `upstream_timeout`). Nothing is known to be stored; send the same batch again with the same observation identifiers.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+            - bad_request
+            - empty_batch
+            - bad_cursor
+            - unauthenticated
+            - credential_revoked
+            - wrong_credential_kind
+            - consent_required
+            - consent_withdrawn
+            - batch_too_large
+            - payload_too_large
+            - rate_limited
+            - cursor_expired
+            - storage_unavailable
+            - outcome_unknown
+            - upstream_timeout
+        message: { type: string }
+        request_id: { type: string }
+        retryable: { type: boolean }
+
+    ConsentRecord:
+      description: |
+        What a Deployment holds for a source before it accepts the source's first record. Not an API operation: how a
+        holder gives consent is the Reader's concern; this is the record the ingestion routes check. Consent covers
+        storage in this Deployment only; it says nothing about sharing with another Deployment or publication.
+      type: object
+      required: [source_id, granted_by, granted_at, notice_version, scope]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/SourceId' }
+        granted_by: { type: string, minLength: 1, maxLength: 64, description: 'The account of the person who holds the source and gave the consent.' }
+        granted_at: { type: integer, minimum: 1577836800, description: 'Unix seconds when the consent was recorded.' }
+        notice_version: { type: string, minLength: 1, maxLength: 64, description: 'The identifier of the notice the holder saw, so what was agreed to can be shown later.' }
+        scope: { const: deployment_storage }
+        withdrawn_at: { type: integer, minimum: 1577836800, description: 'Present once consent was withdrawn; the source is refused from then on.' }
+        withdrawn_with_deletion: { type: boolean, description: 'True when the withdrawal also retired the source and deleted its records.' }
+
+    ObservationId:
+      description: |
+        Stable for the life of the observation. Native: `n_` and 32 lower-case hex digits, a random 128-bit value the
+        client makes when it records the observation and keeps in its outbox, so a retry, a replay after an offline
+        period and a send to another endpoint carry the same one. Compatibility route: `a_` and 32 hex digits, derived by
+        the Backend from the source, the item's type, time, position, radio preset and the item's own identifying
+        field (README section 5.2). An identifier reveals no order and no count.
+      type: string
+      pattern: '^(n|a)_[0-9a-f]{32}$'
+
+    SourceId:
+      description: Names a source across credential rotation. Set by the Backend from the credential, never by a client.
+      type: string
+      pattern: '^src_[0-9a-f]{16}$'
+
+    Position:
+      type: object
+      required: [lat, lon]
+      additionalProperties: false
+      description: Where the observer was, WGS84 decimal degrees. Never a transmitter's position. Exactly 0,0 is refused.
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+
+    Altitude:
+      type: object
+      required: [meters, reference]
+      additionalProperties: false
+      description: Stored only with the vertical reference it is measured from. An altitude without one is not stored, and never guessed.
+      properties:
+        meters: { type: integer, minimum: -1000, maximum: 20000 }
+        reference: { type: string, enum: [msl, ellipsoid] }
+        accuracy_m: { type: integer, minimum: 0 }
+
+    Radio:
+      type: object
+      required: [frequency_mhz, bandwidth_khz, spreading_factor, coding_rate]
+      additionalProperties: false
+      description: The radio preset the observation was made under.
+      properties:
+        frequency_mhz: { type: number, minimum: 100, maximum: 2500 }
+        bandwidth_khz: { type: number, exclusiveMinimum: 0 }
+        spreading_factor: { type: integer, minimum: 5, maximum: 12 }
+        coding_rate: { type: integer, minimum: 5, maximum: 8 }
+
+    Heard:
+      type: object
+      required: [repeater_id, id_bytes]
+      additionalProperties: false
+      description: |
+        A repeater heard, by the short identifier the radio reports. It is a prefix of a key of 1 to 4 bytes, never an
+        identity: two repeaters can share it, and nothing here resolves it. `snr_db` is absent when the echo came
+        through the observer's own repeater or the reading is unknown.
+      properties:
+        repeater_id: { type: string, pattern: '^([0-9A-F]{2}){1,4}$' }
+        id_bytes: { type: integer, minimum: 1, maximum: 4 }
+        snr_db: { type: number, minimum: -60, maximum: 60 }
+
+    Node:
+      type: object
+      required: [repeater_id, id_bytes]
+      additionalProperties: false
+      description: A node a discovery or a trace reached. `public_key` is present on a discovery only, 64 upper-case hex digits whose first characters are `repeater_id`.
+      properties:
+        repeater_id: { type: string, pattern: '^([0-9A-F]{2}){1,4}$' }
+        id_bytes: { type: integer, minimum: 1, maximum: 4 }
+        node_type: { type: string, enum: [REPEATER, ROOM] }
+        public_key: { type: string, pattern: '^[0-9A-F]{64}$' }
+        local_snr_db: { type: number, minimum: -60, maximum: 60 }
+        local_rssi_dbm: { type: integer, minimum: -200, maximum: 0 }
+        remote_snr_db: { type: number, minimum: -60, maximum: 60 }
+
+    ScopesReport:
+      type: object
+      required: [public_key, names]
+      additionalProperties: false
+      description: A repeater's answer to a scope question, exactly as sent. Unverified.
+      properties:
+        public_key: { type: string, pattern: '^[0-9A-F]{64}$' }
+        names:
+          type: array
+          maxItems: 33
+          items: { type: string, minLength: 1, maxLength: 30, description: 'An asterisk, or a name of 1 to 30 bytes that does not start with a hash sign.' }
+
+    ObservationFields:
+      description: |
+        The fields of one observation, shared by what a client sends and what a Backend stores. `defer` and `scopes`
+        carry no antenna, noise floor, power or altitude.
+      type: object
+      required: [observation_id, kind, captured_at, position]
+      properties:
+        observation_id: { $ref: '#/components/schemas/ObservationId' }
+        kind: { type: string, enum: [tx, rx, disc, trace, defer, scopes] }
+        captured_at: { type: integer, minimum: 1577836800, description: 'Unix seconds when the observation was made on the device; not more than 300 s in the future.' }
+        position: { $ref: '#/components/schemas/Position' }
+        altitude: { $ref: '#/components/schemas/Altitude' }
+        radio: { $ref: '#/components/schemas/Radio' }
+        external_antenna: { type: boolean }
+        noise_floor_dbm: { type: integer, minimum: -200, maximum: 0 }
+        tx_power_w: { type: number, minimum: 0, maximum: 1000 }
+        contact_prefix: { type: string, pattern: '^[0-9A-F]{8}$' }
+        zone_code: { type: string, pattern: '^[A-Z0-9]{2,8}$' }
+        heard: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/Heard' } }
+        node: { $ref: '#/components/schemas/Node' }
+        none_heard: { const: true }
+        held: { type: string, enum: [tx, disc] }
+        scopes: { $ref: '#/components/schemas/ScopesReport' }
+      allOf:
+        - if: { properties: { kind: { const: tx } } }
+          then: { required: [heard] }
+        - if: { properties: { kind: { const: rx } } }
+          then: { required: [heard], properties: { heard: { minItems: 1, maxItems: 1 } } }
+        - if: { properties: { kind: { const: disc } } }
+          then: { oneOf: [{ required: [node] }, { required: [none_heard] }] }
+        - if: { properties: { kind: { const: trace } } }
+          then: { required: [node] }
+        - if: { properties: { kind: { const: defer } } }
+          then:
+            required: [held]
+            not: { anyOf: [{ required: [altitude] }, { required: [external_antenna] }, { required: [noise_floor_dbm] }, { required: [tx_power_w] }] }
+        - if: { properties: { kind: { const: scopes } } }
+          then:
+            required: [scopes]
+            not: { anyOf: [{ required: [altitude] }, { required: [external_antenna] }, { required: [noise_floor_dbm] }, { required: [tx_power_w] }] }
+
+    NativeObservation:
+      description: |
+        What a native client sends: one observation, with no source, origin or evidence class (the Backend sets those
+        from the credential and the kind). Unknown fields are rejected, so a version never silently drops a field.
+        `defer` and `scopes` carry no antenna, noise floor, power or altitude.
+      allOf:
+        - $ref: '#/components/schemas/ObservationFields'
+      unevaluatedProperties: false
+
+    Observation:
+      description: |
+        The stored and federated record: a native observation plus what the Backend decided. Identical on every peer of
+        a Deployment for one `observation_id`. `evidence` says what the record may be used for: `coverage` (a
+        transmitted or heard signal, counts as coverage), `deferred` (the app held a ping because it believed the square
+        covered; never counts as coverage) and `repeater_report` (a repeater's own answer; a fact about the repeater,
+        never coverage).
+      allOf:
+        - $ref: '#/components/schemas/ObservationFields'
+      required: [source_id, origin, evidence]
+      properties:
+        source_id: { $ref: '#/components/schemas/SourceId' }
+        origin: { type: string, enum: [native, meshmapper_forward] }
+        evidence: { type: string, enum: [coverage, deferred, repeater_report] }
+      unevaluatedProperties: false
+
+    NativeUploadRequest:
+      type: object
+      required: [observations]
+      additionalProperties: false
+      properties:
+        observations:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/NativeObservation' }
+
+    MeshMapperItem:
+      description: |
+        One item of the third-party app's forwarded `data` array, as pinned in README section 5.1. Fields are as the
+        app sends them: `lat`/`lon`/`timestamp` always; `heard_repeats` as `id(snr),id(snr)` or `None`; `power` as `X.Xw`.
+        Fields not named here are tolerated and ignored. A `type` this version does not handle is answered `ignored`.
+      type: object
+      required: [type]
+      additionalProperties: true
+      properties:
+        type: { type: string, examples: [TX, RX, DISC, TRACE, DEFER, SCOPES] }
+        lat: { type: number }
+        lon: { type: number }
+        timestamp: { type: integer }
+        external_antenna: { type: boolean }
+        noisefloor: { type: [integer, 'null'] }
+        power: { type: [string, 'null'] }
+        altitude: { type: integer }
+        altitude_ref: { type: string }
+        altitude_acc: { type: integer }
+        radio_freq: { type: string }
+        contact: { type: string }
+        iata: { type: string }
+        heard_repeats: { type: string }
+        wire_tag: { type: string }
+        ping_counter: { type: integer }
+        repeater_id: { type: string }
+        node_type: { type: string }
+        local_snr: { type: [number, 'null'] }
+        local_rssi: { type: [integer, 'null'] }
+        remote_snr: { type: [number, 'null'] }
+        public_key: { type: string }
+        held: { type: string }
+        scopes: { type: array, items: { type: string } }
+      allOf:
+        - if: { properties: { type: { enum: [TX, RX, DISC, TRACE, DEFER, SCOPES] } } }
+          then: { required: [lat, lon, timestamp] }
+        - if: { properties: { type: { enum: [TX, RX] } } }
+          then: { required: [heard_repeats] }
+        - if: { properties: { type: { const: DISC } } }
+          then: { required: [repeater_id] }
+        - if: { properties: { type: { const: TRACE } } }
+          then: { required: [repeater_id] }
+        - if: { properties: { type: { const: DEFER } } }
+          then: { required: [held] }
+        - if: { properties: { type: { const: SCOPES } } }
+          then: { required: [public_key, scopes] }
+
+    MeshMapperRequest:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/MeshMapperItem' }
+
+    ItemResult:
+      type: object
+      required: [index, status]
+      additionalProperties: false
+      properties:
+        index: { type: integer, minimum: 0 }
+        status: { type: string, enum: [accepted, duplicate, rejected, ignored] }
+        observation_id: { $ref: '#/components/schemas/ObservationId' }
+        reason:
+          type: string
+          description: Why an item was `rejected` (never retried) or `ignored` (`unsupported_type`).
+          enum:
+            - not_an_object
+            - bad_kind
+            - unknown_field
+            - content_not_accepted
+            - bad_observation_id
+            - bad_position
+            - bad_time
+            - time_in_future
+            - bad_radio_preset
+            - bad_external_antenna
+            - bad_noise_floor
+            - bad_power
+            - bad_altitude
+            - altitude_without_reference
+            - bad_heard_repeats
+            - bad_snr
+            - bad_repeater_id
+            - bad_node
+            - bad_node_type
+            - bad_public_key
+            - repeater_id_key_mismatch
+            - bad_measurement
+            - bad_held
+            - bad_scopes
+            - unsupported_type
+            - source_retired
+            - tombstoned
+            - expired
+        retryable: { const: false }
+        ignored_fields: { type: array, items: { type: string }, description: 'Compatibility route: fields the app sent that are not read, so never stored.' }
+        dropped_fields: { type: array, items: { type: string }, description: 'Fields that are read and deliberately not stored: the encrypted tag, ping counter and mode stamp, an altitude with no reference, and the contact key of a source that has not opted in.' }
+
+    UploadResult:
+      type: object
+      required: [durable, accepted, duplicate, rejected, ignored, results]
+      additionalProperties: false
+      properties:
+        durable: { const: true, description: 'Every accepted and duplicate item is committed; the client may drop exactly those from its outbox.' }
+        accepted: { type: integer, minimum: 0 }
+        duplicate: { type: integer, minimum: 0 }
+        rejected: { type: integer, minimum: 0 }
+        ignored: { type: integer, minimum: 0 }
+        results: { type: array, items: { $ref: '#/components/schemas/ItemResult' } }
+
+    FederationEvent:
+      oneOf:
+        - type: object
+          required: [log_seq, type, record]
+          additionalProperties: false
+          properties:
+            log_seq: { type: integer, minimum: 1 }
+            type: { const: observation }
+            record: { $ref: '#/components/schemas/Observation' }
+        - type: object
+          required: [log_seq, type, observation_id]
+          additionalProperties: false
+          properties:
+            log_seq: { type: integer, minimum: 1 }
+            type: { const: tombstone }
+            observation_id: { $ref: '#/components/schemas/ObservationId' }
+        - type: object
+          required: [log_seq, type, source_id]
+          additionalProperties: false
+          properties:
+            log_seq: { type: integer, minimum: 1 }
+            type: { const: source_retired }
+            source_id: { $ref: '#/components/schemas/SourceId' }
+
+    CatchUpPage:
+      type: object
+      required: [events, next_cursor, has_more]
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/FederationEvent' }
+        next_cursor: { type: string, pattern: '^c[0-9]+\.[0-9]+$', description: 'Opaque to the reader; pass it back as the after parameter.' }
+        has_more: { type: boolean }

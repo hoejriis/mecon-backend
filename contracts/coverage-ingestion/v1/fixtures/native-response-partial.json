@@ -1,0 +1,36 @@
+{
+  "durable": true,
+  "accepted": 2,
+  "duplicate": 1,
+  "rejected": 2,
+  "ignored": 0,
+  "results": [
+    {
+      "index": 0,
+      "observation_id": "n_0000000000000000000000000000000a",
+      "status": "accepted"
+    },
+    {
+      "index": 1,
+      "status": "rejected",
+      "reason": "content_not_accepted",
+      "retryable": false
+    },
+    {
+      "index": 2,
+      "observation_id": "n_0000000000000000000000000000000b",
+      "status": "accepted"
+    },
+    {
+      "index": 3,
+      "status": "rejected",
+      "reason": "bad_position",
+      "retryable": false
+    },
+    {
+      "index": 4,
+      "observation_id": "n_0000000000000000000000000000000a",
+      "status": "duplicate"
+    }
+  ]
+}

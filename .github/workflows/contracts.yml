@@ -28,3 +28,5 @@ jobs:
         run: node scripts/mutation-broker-proxy.mjs
       - name: Broker discovery checks, mutation check
         run: node scripts/mutation-broker-discovery.mjs
+      - name: Coverage ingestion checks, mutation check
+        run: node scripts/mutation-coverage-ingestion.mjs

@@ -1,0 +1,67 @@
+{
+  "durable": true,
+  "accepted": 7,
+  "duplicate": 0,
+  "rejected": 0,
+  "ignored": 0,
+  "results": [
+    {
+      "index": 0,
+      "observation_id": "a_14f6af2be299c5669e190f5321e239eb",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact",
+        "ping_counter",
+        "wire_tag"
+      ]
+    },
+    {
+      "index": 1,
+      "observation_id": "a_337459ba3b0c6c70d6886464b0e371f9",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    },
+    {
+      "index": 2,
+      "observation_id": "a_c22f42ef75605d4af4502c60a8c6a542",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    },
+    {
+      "index": 3,
+      "observation_id": "a_9095d2c16f6ef558c10bf9e440969363",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    },
+    {
+      "index": 4,
+      "observation_id": "a_02ea65b4eca0bedfbe66ea580be40f3f",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    },
+    {
+      "index": 5,
+      "observation_id": "a_260ffa78b1e10a4fd2cf95b9b11bd1ae",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    },
+    {
+      "index": 6,
+      "observation_id": "a_6d3cd39af694ddb33c904aa77e163821",
+      "status": "accepted",
+      "dropped_fields": [
+        "contact"
+      ]
+    }
+  ]
+}

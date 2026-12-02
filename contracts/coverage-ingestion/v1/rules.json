@@ -1,0 +1,161 @@
+{
+ "contract": "mecon-coverage-ingestion/1.0.0-draft.1",
+ "rules": [
+  {
+   "id": "cred-required",
+   "text": "Every upload and every catch-up needs a credential the Deployment knows; without one the answer is 401 unauthenticated and nothing is stored."
+  },
+  {
+   "id": "cred-kind",
+   "text": "A credential works only on the route of its kind: native on the native route, adapter on the compatibility route, peer on catch-up. Another route answers 403 wrong_credential_kind."
+  },
+  {
+   "id": "cred-revocation",
+   "text": "A revoked credential is refused at once with 401 credential_revoked, is never retried by a client, and the data it already delivered stays."
+  },
+  {
+   "id": "consent",
+   "text": "A source with no consent record, or with consent withdrawn, is refused with 403 consent_required or consent_withdrawn and nothing is stored. The record is a ConsentRecord, made before the source's first record is accepted."
+  },
+  {
+   "id": "attribution",
+   "text": "The source of a record is the credential's source, set by the Backend. A client cannot name its own source."
+  },
+  {
+   "id": "isolation",
+   "text": "A credential, a record and a catch-up belong to one Deployment. Another Deployment's credential is unknown, and nothing a Deployment stores reaches another."
+  },
+  {
+   "id": "batch-bound",
+   "text": "A native batch holds at most 200 observations, a compatibility batch at most 50, a body at most 262144 bytes. One over is 413 and nothing in it is stored."
+  },
+  {
+   "id": "batch-shape",
+   "text": "An empty batch is 400 empty_batch; a body that is not the route's shape is 400 bad_request."
+  },
+  {
+   "id": "partial-acceptance",
+   "text": "Each item is judged alone. A rejected item is reported with its reason and never retried; the others are stored; the answer is 200."
+  },
+  {
+   "id": "durable-ack",
+   "text": "A 200 answer means every accepted and duplicate item is committed. A request that cannot be committed is 503 storage_unavailable, retryable, with nothing stored, and the same batch is accepted once storage is back."
+  },
+  {
+   "id": "backpressure",
+   "text": "An overloaded Backend answers 429 rate_limited with a wait, retryable, and stores nothing."
+  },
+  {
+   "id": "dedup",
+   "text": "An observation identifier stored once is stored once: a repeat, a retry or a send to another peer is a duplicate, and peers converge on one record."
+  },
+  {
+   "id": "offline-replay",
+   "text": "An observation captured long ago is accepted while it is inside retention, which is at most 365 days; one outside retention is rejected expired; one from the future beyond the skew is rejected time_in_future."
+  },
+  {
+   "id": "no-content",
+   "text": "No message content, packet, path, hop or relay field is accepted or stored. The native route rejects the item; the compatibility route ignores the field and never stores it."
+  },
+  {
+   "id": "native-strict",
+   "text": "A native item has exactly the documented fields, a well formed identifier, a position and a time. An unknown field, a bad identifier or an altitude without a reference rejects the item."
+  },
+  {
+   "id": "adapter-envelope",
+   "text": "The compatibility route takes {\"data\": [...]} and nothing else; an item with an unsupported type is ignored and the request still succeeds."
+  },
+  {
+   "id": "adapter-stable-id",
+   "text": "An item forwarded without an identifier gets one derived from its source, type, time, position (six decimals, a tie to the even digit), radio preset text and identifying field, so a repeat of the same item is a duplicate and a different item is not."
+  },
+  {
+   "id": "adapter-fields",
+   "text": "Fields the mapping does not read are ignored and listed; fields it reads and does not keep (the encrypted ping tag, the ping counter, the auto mode) are dropped and listed; neither is stored."
+  },
+  {
+   "id": "evidence",
+   "text": "TX, RX, DISC and TRACE are coverage evidence. A DEFER is a deferred ping and a SCOPES is a repeater report: stored, marked, never coverage."
+  },
+  {
+   "id": "heard-repeats",
+   "text": "heard_repeats is parsed to repeaters with their short identifiers kept as prefixes with their length in bytes, an echo with no SNR kept without one, None kept as nothing heard. The short identifier is never resolved to a node."
+  },
+  {
+   "id": "altitude",
+   "text": "An altitude is stored only with its vertical reference, msl or ellipsoid. Without one it is dropped and the item kept."
+  },
+  {
+   "id": "measurements",
+   "text": "Radio preset, power, antenna and noise floor are parsed and kept when well formed; null is absent; a malformed value rejects the item; an RSSI of 0 is not a reading."
+  },
+  {
+   "id": "discovery",
+   "text": "A discovery stores the node, its type and its key; the key must begin with the short identifier; a failed discovery stores that nothing answered. A trace stores its node and readings."
+  },
+  {
+   "id": "scopes",
+   "text": "A scope answer keeps at most 33 names as sent, each an asterisk or 1 to 30 bytes not starting with a hash sign."
+  },
+  {
+   "id": "attribution-fields",
+   "text": "The app's zone code is kept as optional attribution when well formed and dropped when not. Its contact key is dropped unless the source has opted in, and kept (upper-case, when well formed) only then."
+  },
+  {
+   "id": "fed-credential",
+   "text": "Catch-up needs a peer credential of the same Deployment."
+  },
+  {
+   "id": "fed-chunked",
+   "text": "A catch-up page holds at most the requested number of events (1 to 500); has_more is true until the log is read; a reader can stop and resume from next_cursor."
+  },
+  {
+   "id": "fed-cursor",
+   "text": "A cursor that is not a cursor is 400 bad_cursor; one from a log that was rebuilt is 410 cursor_expired; reading again from the start applies nothing twice."
+  },
+  {
+   "id": "fed-convergence",
+   "text": "Peers of one Deployment that have applied the same events hold the same eligible records, whatever the order, with repeats; the reading is by events, never by copying a database."
+  },
+  {
+   "id": "fed-tombstone",
+   "text": "A deleted record is never sent again and never stored again, even when a peer that has not heard of the deletion sends it, or the tombstone arrives before the record."
+  },
+  {
+   "id": "fed-source-retire",
+   "text": "Deleting a source retires it for good on every peer: its records go, and no later record of it is accepted."
+  },
+  {
+   "id": "fed-retention",
+   "text": "A record older than the Deployment's retention is neither sent nor accepted."
+  },
+  {
+   "id": "fed-conflict",
+   "text": "Two peers that hold different content under one identifier, native or derived, keep the one with the smaller digest of its RFC 8785 canonical form, so they agree."
+  },
+  {
+   "id": "retention-max",
+   "text": "A Deployment's retention may be shortened below 365 days and is never longer: a setting above 365 is treated as 365."
+  },
+  {
+   "id": "tombstone-retention",
+   "text": "A tombstone or source retirement is kept for the Deployment's retention plus 30 days, then forgotten; a copy of the record that old is refused as expired, so nothing comes back."
+  },
+  {
+   "id": "contact-opt-in",
+   "text": "The contact key is dropped at ingestion, on both routes, unless the source has opted in; a dropped contact key is listed in dropped_fields and never stored."
+  },
+  {
+   "id": "cred-scope",
+   "text": "A user may create an ingestion credential for their own source, a fleet owner for a source of their fleet, an Instance Admin for any source and alone for a global one."
+  },
+  {
+   "id": "consent-record",
+   "text": "A source is accepted only once a consent record for it exists: who gave it, when, the notice they saw, and that it covers storage in this Deployment only."
+  },
+  {
+   "id": "read-access",
+   "text": "Raw records are read by the source's owner in full and by the owner of the source's fleet in a coarsened view: positions rounded to three decimals (within 100 m), time cut to the hour, no altitude, contact key, observation identifier or source identifier. No one else reads them, an Instance Admin included."
+  }
+ ]
+}

@@ -42,10 +42,10 @@ test('the broker contract validates, with 37 cases', () => {
   assert.equal(r.cases, 37);
 });
 
-test('the Proxy contract validates, with 40 cases', () => {
+test('the Proxy contract validates, with 41 cases', () => {
   const r = quiet(() => validateProxy());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 40);
+  assert.equal(r.cases, 41);
 });
 
 test('topic matching and ACL coverage follow MQTT', () => {
@@ -145,6 +145,11 @@ test('the Proxy check refuses an allowlist that differs from its OpenAPI documen
   refuses((rd, wr) => { const r = rd('routes.json'); r.allowlist.find((a) => a.id === 'reader-api.streamEvents').kind = 'rest'; wr('routes.json', r); }, /allowlist for reader-api differs/, 'a stream marked as plain REST');
   refuses((rd, wr) => { const r = rd('routes.json'); r.never_forwarded = r.never_forwarded.slice(1); wr('routes.json', r); }, /never_forwarded for session-lookup differs/, 'an internal route dropped from the list');
   refuses((rd, wr) => { const r = rd('routes.json'); r.allowlist.push({ id: 'reader-core.sneak', contract: 'reader-core/v1', method: 'GET', path_template: '/api/reader/v1/health', kind: 'rest', body: 'none' }); wr('routes.json', r); }, /sneak|differs/, 'an operation of an internal contract on the allowlist');
+  refuses((rd, wr) => { const r = rd('routes.json'); r.allowlist.find((a) => a.id === 'coverage-ingestion.uploadObservations').provisional = true; wr('routes.json', r); }, /a route is provisional, but every route now comes from a published contract/, 'a provisional route');
+  refuses((rd, wr) => { const c = rd('contract.json'); c.forwarding.passed_unchanged = c.forwarding.passed_unchanged.filter((h) => h !== 'x-api-key'); wr('contract.json', c); }, /x-api-key pass-through must both be in the contract/, 'the compatibility route without the x-api-key pass-through');
+  refuses((rd, wr) => { const r = rd('routes.json'); r.never_forwarded = r.never_forwarded.filter((n) => n.id !== 'coverage-ingestion.catchUpCoverageEvents'); wr('routes.json', r); }, /never_forwarded for coverage-ingestion differs/, 'the federation route dropped from the never-forwarded list');
+  refuses((rd, wr) => { const r = rd('routes.json'); r.allowlist = r.allowlist.filter((a) => a.id !== 'coverage-ingestion.forwardMeshMapperBatch'); wr('routes.json', r); }, /allowlist for coverage-ingestion differs/, 'the compatibility route missing from the allowlist');
+  refuses((rd, wr) => { const c = rd('contract.json'); c.rules = c.rules.filter((x) => x.id !== 'forward-api-key'); wr('contract.json', c); }, /forward-api-key|cites a rule/, 'a case citing the api-key rule when it does not exist');
   refuses((rd, wr) => { const c = rd('contract.json'); c.refusals.teapot = { status: 418, when: 'x' }; wr('contract.json', c); }, /no case expects the refusal teapot/, 'a refusal no case expects');
   refuses((rd, wr) => { const c = rd('contract.json'); c.rules.push({ id: 'unused-rule', text: 'x' }); wr('contract.json', c); }, /no case exercises the rule unused-rule/, 'a rule no case cites');
   refuses((rd, wr) => { const r = rd('routes.json'); r.allowlist.push({ id: 'reader-api.unshown', contract: 'reader-api/v1', method: 'GET', path_template: '/api/reader/v1/unshown', kind: 'rest', body: 'none' }); wr('routes.json', r); }, /no case shows reader-api.unshown forwarded/, 'an allowlisted route no case forwards');
@@ -156,6 +161,7 @@ test('the Proxy check refuses an allowlist that differs from its OpenAPI documen
   refuses((rd, wr) => { const f = rd('cases/routing.json'); const c = f.cases.find((x) => x.id === 'route-06'); c.steps = c.steps.filter((s) => !(s.do === 'request' && s.target === '/lookup')); wr('cases/routing.json', f); }, /no case refuses the internal route session-lookup/, 'an internal route no case refuses');
   refuses((rd, wr) => {
     for (const [f, k] of [['contract.json', 'version'], ['routes.json', 'version']]) { const o = rd(f); o[k] = '1.0.0'; wr(f, o); }
+    const r = rd('routes.json'); r.allowlist.find((a) => a.id === 'coverage-ingestion.uploadObservations').provisional = true; wr('routes.json', r);
   }, /provisional, so the contract and routes versions must be drafts/, 'a provisional route in a contract that is not a draft');
   refuses((rd, wr) => { const c = rd('contract.json'); delete c.transport_refusals.tls_required; c.refusals.tls_required = { status: 403, when: 'x' }; wr('contract.json', c); }, /invariant: code tls_required with status null|tls_required/, 'a transport refusal given an HTTP status');
   refuses((rd, wr) => { const w = rd('fixtures/world.json'); delete w.config.max_streams; wr('fixtures/world.json', w); }, /lacks the required limit max_streams/, 'a required limit missing');

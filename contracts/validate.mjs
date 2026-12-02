@@ -15,7 +15,7 @@ import { validateReaderCore } from './validate-reader-core.mjs';
 import { validatePublicMap } from './validate-public-map.mjs';
 
 const docs = ['reader-api/v1/openapi.yaml', 'observations/v1/openapi.yaml', 'session-lookup/v1/openapi.yaml',
-  'reader-core/v1/openapi.yaml', 'public-map/v1/openapi.yaml'];
+  'reader-core/v1/openapi.yaml', 'public-map/v1/openapi.yaml', 'coverage-ingestion/v1/openapi.yaml'];
 // Privacy: no observation fixture or schema may carry these fields (see the contract's description).
 const FORBIDDEN_KEY = /route|path|hop|relay|hash|payload|content|text|transmitter|sender|raw|bytes/i;
 const forbiddenKeys = (v, trail = '') =>
@@ -151,7 +151,9 @@ import { validateBroker } from './validate-broker.mjs';
 import { validateProxy } from './validate-proxy.mjs';
 // The broker discovery and failover contract: profile, fixtures, and every case replayed against the fake selector.
 import { validateBrokerDiscovery } from './validate-broker-discovery.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery()]) {
+// The coverage ingestion contract: its OpenAPI document, the rules, and every case replayed against the fake Deployment.
+import { validateCoverageIngestion } from './validate-coverage-ingestion.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion()]) {
   checked += r.checked;
   failures += r.failures;
 }

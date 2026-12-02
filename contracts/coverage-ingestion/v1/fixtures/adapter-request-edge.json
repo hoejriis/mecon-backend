@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "type": "FUTURE_TYPE",
+      "lat": 10.2,
+      "lon": 20.2,
+      "timestamp": 1768763100
+    },
+    {
+      "type": "RX",
+      "lat": 123.0,
+      "lon": 20.2,
+      "noisefloor": -104,
+      "heard_repeats": "77(9.75)",
+      "timestamp": 1768763110,
+      "external_antenna": false,
+      "power": "0.3w"
+    },
+    {
+      "type": "TX",
+      "lat": 10.201,
+      "lon": 20.201,
+      "noisefloor": null,
+      "altitude": 120,
+      "heard_repeats": "None",
+      "timestamp": 1768763120,
+      "external_antenna": false,
+      "power": null,
+      "auto_mode": "active",
+      "new_upstream_field": "x"
+    },
+    {
+      "type": "RX",
+      "lat": 10.202,
+      "lon": 20.202,
+      "noisefloor": -101,
+      "heard_repeats": "4E(null)",
+      "timestamp": 1768763130,
+      "external_antenna": false,
+      "power": "0.3w"
+    }
+  ]
+}

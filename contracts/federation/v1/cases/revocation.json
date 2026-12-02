@@ -36,7 +36,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -61,13 +60,11 @@
     {
      "do": "emit",
      "peer": "peer-a",
-     "kind": "user",
-     "entity": "user-1",
+     "kind": "revocation",
+     "entity": "rev-1",
      "data": {
-      "disabled": true,
-      "roles": [
-       "device_user"
-      ]
+      "target_kind": "user",
+      "target_id": "user-1"
      },
      "expect": {
       "status": 201
@@ -135,7 +132,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -227,7 +223,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -366,7 +361,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -390,13 +384,11 @@
     {
      "do": "emit",
      "peer": "peer-a",
-     "kind": "user",
-     "entity": "user-1",
+     "kind": "revocation",
+     "entity": "rev-1",
      "data": {
-      "disabled": true,
-      "roles": [
-       "device_user"
-      ]
+      "target_kind": "user",
+      "target_id": "user-1"
      },
      "expect": {
       "status": 201
@@ -493,7 +485,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -513,13 +504,11 @@
     {
      "do": "emit",
      "peer": "peer-a",
-     "kind": "user",
-     "entity": "user-1",
+     "kind": "revocation",
+     "entity": "rev-1",
      "data": {
-      "disabled": true,
-      "roles": [
-       "device_user"
-      ]
+      "target_kind": "user",
+      "target_id": "user-1"
      },
      "expect": {
       "status": 201
@@ -644,7 +633,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -735,7 +723,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]

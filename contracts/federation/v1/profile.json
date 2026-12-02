@@ -37,31 +37,31 @@
    "tombstone": true,
    "entity_id": "the user id",
    "written_by": "the peer where the change is made",
-   "carries": "Whether the account exists and is disabled, and its roles. The login address and other profile fields are the core's and ride along in data."
+   "carries": "That the account exists, and its roles. Not whether it is disabled: a disable is a `revocation`. The login address and other profile fields are the core's and ride along in data. A tombstone is a permanent deletion."
   },
   {
    "kind": "membership",
    "merge": "lww",
-   "tombstone": true,
+   "tombstone": false,
    "entity_id": "the fleet id and the user id",
    "written_by": "the peer where the change is made",
-   "carries": "A user's role in a fleet."
+   "carries": "A user's role in a fleet. A removal is a put with `removed` true, and a later put with a higher stamp re-creates the membership."
   },
   {
    "kind": "assignment",
    "merge": "lww",
-   "tombstone": true,
+   "tombstone": false,
    "entity_id": "the device id, so a device has one assignee",
    "written_by": "the peer where the change is made",
-   "carries": "Which user a device is assigned to."
+   "carries": "Which user a device is assigned to. An unassignment is a put with a null user, and a later put assigns the device again."
   },
   {
    "kind": "setting",
    "merge": "lww",
-   "tombstone": true,
+   "tombstone": false,
    "entity_id": "the scope and the key",
    "written_by": "the peer where the change is made",
-   "carries": "A setting of a scope that an administrator changes live."
+   "carries": "A setting of a scope that an administrator changes live. A reset is a put with `removed` true or the default value, and a later put sets it again."
   },
   {
    "kind": "revocation",
@@ -69,7 +69,15 @@
    "tombstone": false,
    "entity_id": "a revocation id",
    "written_by": "the peer where the revocation is made",
-   "carries": "That a user or a credential no longer has authority. It is never removed."
+   "carries": "That a user or a credential no longer has authority, and so a disable. It is never removed; only a `lift` that names it ends its effect."
+  },
+  {
+   "kind": "lift",
+   "merge": "grow_only",
+   "tombstone": false,
+   "entity_id": "a lift id",
+   "written_by": "the peer where an administrator re-enables",
+   "carries": "That the revocation named in `revocation_id` no longer applies. Grow-only: a lifted revocation stays lifted, and a new revocation has a new id."
   },
   {
    "kind": "credential",
@@ -78,7 +86,7 @@
    "terminal": "revoked",
    "entity_id": "the credential id",
    "written_by": "the peer where the credential is made or revoked",
-   "carries": "A coverage ingestion credential as a record: its source, its kind and whether it is active or revoked. Never the secret."
+   "carries": "A coverage ingestion credential as a record: its source, its kind and whether it is active or revoked (revoking is a put, final by the sticky rule). Never the secret. A tombstone is a permanent deletion."
   },
   {
    "kind": "consent",
@@ -87,7 +95,7 @@
    "terminal": "withdrawn",
    "entity_id": "the consent record id",
    "written_by": "the peer where the holder gives or withdraws it",
-   "carries": "A source's consent record: granted or withdrawn, and whether withdrawal deletes."
+   "carries": "A source's consent record: granted or withdrawn (withdrawing is a put, final by the sticky rule), and whether withdrawal deletes. A tombstone is a permanent deletion."
   },
   {
    "kind": "message",
@@ -95,7 +103,7 @@
    "tombstone": true,
    "entity_id": "the message id",
    "written_by": "the peer that accepted the message",
-   "carries": "An authorized message in the history the peers share. Written once."
+   "carries": "An authorized message in the history the peers share. Written once. A tombstone is a permanent deletion."
   },
   {
    "kind": "attempt",
@@ -153,7 +161,7 @@
    "why": "The nonces a peer has seen are its own replay cache."
   }
  ],
- "secret_field_pattern": "secret|password|passphrase|private|api_?key|token|key_material|seed",
+ "secret_field_rule": "segments of the name (split at _ - space and case changes, lower case): secret, password, passphrase, passwd or seed; or token as the last segment; or private, api, signing, access, auth or session followed by key; or key followed by material",
  "refusals": [
   "unauthenticated",
   "foreign_deployment",
@@ -175,6 +183,7 @@
   "secret_field",
   "event_conflict",
   "tombstone_not_allowed",
+  "deleted",
   "origin_mismatch",
   "authorization_stale",
   "user_not_authorized",
@@ -241,7 +250,7 @@
  "rules": [
   {
    "id": "fd-kinds",
-   "text": "The federated kinds are `user`, `membership`, `assignment`, `setting`, `revocation`, `credential`, `consent`, `message`, `attempt` and `peer`. Each is a set of entities with an id; a change is an event for one entity. Nothing else is federated."
+   "text": "The federated kinds are `user`, `membership`, `assignment`, `setting`, `revocation`, `lift`, `credential`, `consent`, `message`, `attempt` and `peer`. Each is a set of entities with an id; a change is an event for one entity. Nothing else is federated."
   },
   {
    "id": "fd-not-federated",
@@ -249,7 +258,7 @@
   },
   {
    "id": "fd-no-secrets",
-   "text": "No event carries a secret. A field whose name contains secret, password, passphrase, private, api key, token, key material or seed, at any depth of an event's data, gets the event refused secret_field. A credential is federated as a record (its source, its kind, whether it is revoked), never as its value."
+   "text": "No event carries a secret. A field name is judged by its whole segments, not by substrings. The name is split at underscores, hyphens, spaces and changes of case, and an event whose data has, at any depth, a name with a segment secret, password, passphrase, passwd or seed, with token as its last segment, with private, api, signing, access, auth or session directly before key, or with key directly before material, is refused secret_field. A name that only contains such letters, or has a segment such as private alone, is carried: private, private_channel_id, token_count, seeded_at and a field called key. A credential is federated as a record (its source, its kind, whether it is revoked), never as its value."
   },
   {
    "id": "fd-envelope",
@@ -285,7 +294,11 @@
   },
   {
    "id": "fd-lww",
-   "text": "For `user`, `membership`, `assignment` and `setting`, of two puts for one entity the one with the higher stamp is kept. An assignment is keyed by its device, so a device has one assignee at every peer."
+   "text": "For `user`, `membership`, `assignment` and `setting`, of two puts for one entity the one with the higher stamp is kept. An assignment is keyed by its device, so a device has one assignee at every peer. The user record says whether the account exists and its roles; it never says whether the user is disabled, so no edit of it can undo a disable."
+  },
+  {
+   "id": "fd-removal",
+   "text": "Removing a membership, unassigning a device and resetting a setting are ordinary changes, not tombstones: each is a put (`removed` true, a null user, the default value) under the normal rule of its kind, so a later put with a higher stamp re-creates it and the user can rejoin, the device can be assigned again and the setting can be set again. These three kinds cannot be tombstoned."
   },
   {
    "id": "fd-sticky",
@@ -293,7 +306,11 @@
   },
   {
    "id": "fd-grow-only",
-   "text": "A `revocation` is never removed. Of two events for one revocation the lowest stamp is kept. It cannot be tombstoned."
+   "text": "A `revocation` is never removed. Of two events for one revocation the lowest stamp is kept. It cannot be tombstoned. Only a `lift` ends its effect."
+  },
+  {
+   "id": "fd-lift",
+   "text": "A disable is a `revocation` naming the user, never a field of the user record. Re-enabling is a `lift`, an event of its own that names the id of the revocation it lifts in `revocation_id`; a lift that names none is refused bad_event, and a lift names one revocation only. A lift is grow-only: a lifted revocation stays lifted, and disabling again is a new revocation with a new id. A write to the user record, however late its stamp, lifts nothing."
   },
   {
    "id": "fd-immutable",
@@ -309,11 +326,15 @@
   },
   {
    "id": "fd-tombstone-final",
-   "text": "An entity with a tombstone is deleted at every peer that holds the tombstone, whatever the stamp of any put for it and whether the put was delivered before or after. Of two tombstones the lowest stamp is kept. An id is never reused."
+   "text": "A tombstone is a permanent deletion, and only a `user`, a `credential`, a `consent` record and a `message` may have one. Such an entity is deleted at every peer that holds the tombstone, whatever the stamp of any put for it and whether the put was delivered before or after. Of two tombstones the lowest stamp is kept. An id is never reused."
   },
   {
    "id": "fd-tombstone-kinds",
-   "text": "A `revocation`, an `attempt` and a `peer` entity cannot be tombstoned; the event is refused tombstone_not_allowed."
+   "text": "A `membership`, an `assignment`, a `setting`, a `revocation`, a `lift`, an `attempt` and a `peer` entity cannot be tombstoned; the event is refused tombstone_not_allowed."
+  },
+  {
+   "id": "fd-deleted",
+   "text": "The peer that would make a put for an entity it holds a tombstone of refuses it with 409 deleted and makes no event, so the caller learns that the id is gone. A put for it that arrives from another peer, made before that peer knew of the deletion, is stored and changes nothing."
   },
   {
    "id": "fd-tombstone-keep",
@@ -373,7 +394,7 @@
   },
   {
    "id": "fd-revoke-propagate",
-   "text": "A revocation (a `revocation` event, a user disabled, a credential revoked, a consent withdrawn) is an ordinary event. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach; this contract sets no other bound on it than the one below."
+   "text": "A revocation (a `revocation` event, which is also how a user is disabled; a credential revoked; a consent withdrawn) is an ordinary event. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach; this contract sets no other bound on it than the one below."
   },
   {
    "id": "fd-authz-age",
@@ -389,7 +410,7 @@
   },
   {
    "id": "fd-user-authorized",
-   "text": "A user is authorized at a peer when the peer holds the user entity, it is not deleted or disabled, and no revocation names the user. A user who is not authorized is refused user_not_authorized."
+   "text": "A user is authorized at a peer when the peer holds the user entity, not deleted, and no revocation naming the user is unlifted. A user who is not authorized is refused user_not_authorized."
   },
   {
    "id": "fd-compat-fields",
@@ -478,17 +499,29 @@
   {
    "id": "dc-sticky-terminal",
    "by": "contract author, following the user lifecycle decision",
-   "decision": "Revoked and withdrawn are final: authority withdrawn at one peer is never restored by a concurrent edit at another. A restored authority is a new record.",
+   "decision": "Revoked and withdrawn are final: authority withdrawn at one peer is never restored by a concurrent edit at another. A disable is a revocation, not a field of a record that an edit can overwrite, and only a lift that names the revocation restores it. A restored credential or consent is a new record.",
    "rules": [
     "fd-sticky",
     "fd-grow-only",
+    "fd-lift",
     "fd-revoke-propagate"
+   ]
+  },
+  {
+   "id": "dc-removal-is-a-change",
+   "by": "contract author, after a peer review",
+   "decision": "Removing a member, unassigning a device and resetting a setting are puts under the normal rule, not tombstones, so the id can be used again; only the entities whose id is never reused (a user, a credential, a consent record, a message) have permanent tombstones, and a peer refuses a put to one rather than answer 201 and change nothing.",
+   "rules": [
+    "fd-removal",
+    "fd-tombstone-final",
+    "fd-tombstone-kinds",
+    "fd-deleted"
    ]
   },
   {
    "id": "dc-tombstones-kept",
    "by": "contract author",
-   "decision": "Tombstones are kept for the life of the Deployment in version 1. Dropping one lets an old put return; the price is a table that only grows, which a later major version may bound.",
+   "decision": "Permanent tombstones are kept for the life of the Deployment in version 1. Dropping one lets an old put return; the price is a table that only grows, which a later major version may bound.",
    "rules": [
     "fd-tombstone-final",
     "fd-tombstone-keep"

@@ -3,7 +3,7 @@
   "$id": "urn:mecon:federation:v1:profile",
   "title": "Federation profile",
   "type": "object",
-  "required": ["contract", "version", "status", "builds_on", "parameters", "event_fields", "kinds", "not_federated", "secret_field_pattern", "refusals", "grant_operations", "routes", "request_signature", "retirement", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
+  "required": ["contract", "version", "status", "builds_on", "parameters", "event_fields", "kinds", "not_federated", "secret_field_rule", "refusals", "grant_operations", "routes", "request_signature", "retirement", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
   "additionalProperties": false,
   "properties": {
     "contract": {"const": "mecon-federation"},
@@ -23,7 +23,7 @@
       "carries": {"type": "string"}
     }}},
     "not_federated": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["item", "why"], "additionalProperties": false, "properties": {"item": {"type": "string", "pattern": "^[a-z_]+$"}, "why": {"type": "string", "minLength": 10}}}},
-    "secret_field_pattern": {"type": "string", "minLength": 1},
+    "secret_field_rule": {"type": "string", "minLength": 1},
     "refusals": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
     "grant_operations": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
     "routes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "method", "path", "auth", "note"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "method": {"const": "GET"}, "path": {"type": "string", "pattern": "^/api/federation/v1/"}, "auth": {"type": "string"}, "note": {"type": "string"}}}},

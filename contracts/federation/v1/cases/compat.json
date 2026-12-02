@@ -42,7 +42,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ],
@@ -66,7 +65,9 @@
      "expect": {
       "found": true,
       "value": {
-       "disabled": false
+       "roles": [
+        "device_user"
+       ]
       }
      }
     },
@@ -81,7 +82,6 @@
      "expect": {
       "found": true,
       "value": {
-       "disabled": false,
        "x_theme": "dark"
       },
       "x_priority": "high"
@@ -342,7 +342,6 @@
       "op": "merge",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]

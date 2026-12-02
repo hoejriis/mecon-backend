@@ -123,7 +123,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -1103,6 +1102,180 @@
      "peer": "peer-b",
      "expect": {
       "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-11",
+   "title": "A field name is judged by whole segments: private, private_channel_id, token_count and seeded_at are carried; secret, api_token, private_key and auth_secret are refused",
+   "rules": [
+    "fd-no-secrets"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-1",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "channel": {
+        "private": true
+       }
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-2",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "private_channel_id": "c1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-3",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "token_count": 3
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-4",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "seeded_at": "x"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-1",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "secret": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-2",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "api_token": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-3",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "nested": {
+        "private_key": "x"
+       }
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-4",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "authSecret": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 4
+      }
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 4
      }
     }
    ]

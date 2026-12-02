@@ -32,10 +32,11 @@ export const EMPTY_DIGEST = `sha256:${createHash('sha256').update('').digest('he
  */
 export const KINDS = {
   user: { merge: 'lww', tombstone: true },
-  membership: { merge: 'lww', tombstone: true },
-  assignment: { merge: 'lww', tombstone: true },
-  setting: { merge: 'lww', tombstone: true },
+  membership: { merge: 'lww', tombstone: false },
+  assignment: { merge: 'lww', tombstone: false },
+  setting: { merge: 'lww', tombstone: false },
   revocation: { merge: 'grow_only', tombstone: false },
+  lift: { merge: 'grow_only', tombstone: false },
   credential: { merge: 'sticky', terminal: 'revoked', tombstone: true },
   consent: { merge: 'sticky', terminal: 'withdrawn', tombstone: true },
   message: { merge: 'immutable', tombstone: true },
@@ -44,8 +45,21 @@ export const KINDS = {
 };
 /** Names of things that never leave the instance that holds them. An event naming one is refused, not held. */
 export const NOT_FEDERATED = ['session', 'grant_use', 'cache', 'secret', 'connection', 'coverage_observation', 'rate_limit', 'nonce'];
-/** A field with a name like this is never carried, at any depth of an event's data. */
-export const SECRET_FIELD = /secret|password|passphrase|private|api_?key|token|key_material|seed/i;
+/**
+ * The exact rule for a field name that is never carried, at any depth of an event's data. The name is split into segments at
+ * underscores, hyphens, spaces and changes of case, and lower-cased. It is refused when a segment is secret, password, passphrase,
+ * passwd or seed; when the last segment is token; or when two segments in a row are private, api, signing, access, auth or session
+ * followed by key, or key followed by material. A segment alone is not enough: private, token_count, seeded_at, private_channel_id
+ * and a field named key are carried.
+ */
+export const SECRET_FIELD_RULE = 'segments of the name (split at _ - space and case changes, lower case): secret, password, passphrase, passwd or seed; or token as the last segment; or private, api, signing, access, auth or session followed by key; or key followed by material';
+export const nameSegments = (name) => String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export const isSecretName = (name) => {
+  const s = nameSegments(name);
+  if (s.some((x) => ['secret', 'password', 'passphrase', 'passwd', 'seed'].includes(x))) return true;
+  if (s[s.length - 1] === 'token') return true;
+  return s.some((x, i) => (x === 'key' && ['private', 'api', 'signing', 'access', 'auth', 'session'].includes(s[i - 1])) || (x === 'key' && s[i + 1] === 'material'));
+};
 export const OPS = ['put', 'tombstone'];
 export const GRANT_OPS = ['issue_grant', 'accept_grant', 'exchanged_send'];
 export const CONFIRMATION_ACTION = 'wipe_after_convergence';
@@ -53,7 +67,7 @@ export const CONFIRMATION_ACTION = 'wipe_after_convergence';
 export const REFUSALS = [
   'unauthenticated', 'foreign_deployment', 'unknown_instance', 'instance_revoked', 'peer_retired', 'wrong_audience', 'bad_signature', 'stale_timestamp', 'replayed_nonce',
   'incompatible_version', 'bad_response_signature', 'bad_cursor', 'cursor_expired', 'bad_request', 'bad_event', 'unknown_origin', 'not_federated', 'secret_field', 'event_conflict',
-  'tombstone_not_allowed', 'origin_mismatch', 'authorization_stale', 'user_not_authorized', 'credential_revoked', 'confirmation_required', 'bad_ack', 'not_converged', 'unreplicated_events', 'peer_retiring', 'catalogue_rollback', 'unreachable',
+  'tombstone_not_allowed', 'deleted', 'origin_mismatch', 'authorization_stale', 'user_not_authorized', 'credential_revoked', 'confirmation_required', 'bad_ack', 'not_converged', 'unreplicated_events', 'peer_retiring', 'catalogue_rollback', 'unreachable',
 ];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -67,7 +81,7 @@ export const cmpStamp = (a, b) => (a.lamport - b.lamport) || cmpStr(a.origin, b.
 const versionOf = (contract) => (typeof contract === 'string' && contract.startsWith('mecon-federation/') ? contract.slice('mecon-federation/'.length) : null);
 export const contractOf = (version) => `mecon-federation/${version}`;
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const hasSecret = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, c]) => SECRET_FIELD.test(k) || hasSecret(c)) : false);
+const hasSecret = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, c]) => isSecretName(k) || hasSecret(c)) : false);
 export const attemptKey = (r) => `${r.deployment_id}/${r.identity_id}/${r.client_attempt_id}`;
 
 /** Chooses between two put events of one entity. Returns the one that stays. */
@@ -188,6 +202,7 @@ export class Peer {
   emit({ kind, entity, op = 'put', data, extra = {} }) {
     if (!this.known.has(kind)) throw new Error(`this peer does not know the kind ${kind}`);
     if (['retiring', 'retired'].includes(this.registryState(this.id))) return { status: 409, code: 'peer_retiring' };
+    if (op === 'put' && this.entry(kind, entity)?.deleted) return { status: 409, code: 'deleted' };
     const ev = {
       contract: contractOf(this.version), deployment_id: this.deployment_id, origin: this.id, origin_seq: this.seq + 1, id: `${this.id}:${this.seq + 1}`,
       kind, entity_id: entity, op, lamport: this.lamport + 1, ...(data === undefined ? {} : { data }), ...extra,
@@ -216,6 +231,7 @@ export class Peer {
     if (understood) {
       if (ev.op === 'tombstone' && !rule.tombstone) return 'tombstone_not_allowed';
       if (ev.kind === 'attempt' && !(ev.data?.peer_id === ev.origin && ev.entity_id === `${attemptKey(ev.data)}/${ev.origin}`)) return 'origin_mismatch';
+      if (ev.kind === 'lift' && !(typeof ev.data?.revocation_id === 'string' && ev.data.revocation_id.length > 0)) return 'bad_event';
       if (ev.kind === 'peer') { const r = this.checkRegistryEvent(ev); if (r) return r; }
     }
     this.lamport = Math.max(this.lamport, ev.lamport);
@@ -440,10 +456,15 @@ export class Peer {
   // ---- authorization ----
   authzAge() { return this.activePeers().length ? this.world.now - this.lastConverged : 0; }
   isolated() { return this.authzAge() > STALE_AUTHZ_S; }
+  /** The revocations naming a target that no lift names. A lift is grow-only, so a revocation once lifted stays lifted. */
+  activeRevocations(targetKind, targetId) {
+    const live = [...this.folded().state.values()].filter((v) => !v.deleted);
+    const lifted = new Set(live.filter((v) => v.event.kind === 'lift').map((v) => v.event.data.revocation_id));
+    return live.filter((v) => v.event.kind === 'revocation' && v.event.data?.target_kind === targetKind && v.event.data?.target_id === targetId && !lifted.has(v.event.entity_id));
+  }
+  /** Authorized: the user record exists and no revocation naming the user is unlifted. A write to the user record never lifts one. */
   userAuthorized(user) {
-    const u = this.value('user', user);
-    if (!u || u.disabled === true) return false;
-    return ![...this.folded().state.values()].some((v) => !v.deleted && v.event.kind === 'revocation' && v.event.data?.target_kind === 'user' && v.event.data?.target_id === user);
+    return this.value('user', user) !== undefined && this.activeRevocations('user', user).length === 0;
   }
   /** What the peer does when asked for one of the operations the bound applies to, or to sign a user in. */
   authz(op, user) {
@@ -454,7 +475,7 @@ export class Peer {
   /** A credential is honoured until this peer knows it is revoked; the isolation bound does not apply to it. */
   credentialCheck(id) {
     const c = this.value('credential', id);
-    const revoked = [...this.folded().state.values()].some((v) => !v.deleted && v.event.kind === 'revocation' && v.event.data?.target_kind === 'credential' && v.event.data?.target_id === id);
+    const revoked = this.activeRevocations('credential', id).length > 0;
     if (!c || c.state === 'revoked' || revoked) return { status: 401, code: 'credential_revoked' };
     return { status: 200, allowed: true };
   }

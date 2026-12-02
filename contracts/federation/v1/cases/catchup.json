@@ -502,12 +502,12 @@
     {
      "do": "emit",
      "peer": "peer-a",
-     "kind": "setting",
-     "entity": "s1",
+     "kind": "user",
+     "entity": "user-9",
      "data": {
-      "scope": "deployment",
-      "key": "retention_days",
-      "value": 1
+      "roles": [
+       "device_user"
+      ]
      },
      "expect": {
       "status": 201
@@ -516,8 +516,8 @@
     {
      "do": "emit",
      "peer": "peer-a",
-     "kind": "setting",
-     "entity": "s1",
+     "kind": "user",
+     "entity": "user-9",
      "op": "tombstone",
      "expect": {
       "status": 201
@@ -529,7 +529,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -582,8 +581,8 @@
     {
      "do": "state",
      "peer": "peer-c",
-     "kind": "setting",
-     "entity": "s1",
+     "kind": "user",
+     "entity": "user-9",
      "expect": {
       "found": true,
       "deleted": true

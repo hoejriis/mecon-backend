@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { validateFederation, replayCase } from './validate-federation.mjs';
 import {
   World, Peer, fold, stateDigest, cmpStamp, contractOf, sign, pub, verify, canon, digestOf, compatible, attemptKey, INSTANCE_ID_PATTERN, CONTRACT_VERSION, STALE_AUTHZ_S, SKEW_S, NONCE_TTL_S,
-  PAGE_DEFAULT, PAGE_MAX, KINDS, NOT_FEDERATED, SECRET_FIELD, REFUSALS, GRANT_OPS, CONFIRMATION_ACTION, EMPTY_DIGEST, ROUTES, OPS,
+  PAGE_DEFAULT, PAGE_MAX, KINDS, NOT_FEDERATED, SECRET_FIELD_RULE, isSecretName, nameSegments, REFUSALS, GRANT_OPS, CONFIRMATION_ACTION, EMPTY_DIGEST, ROUTES, OPS,
 } from './federation-reference.mjs';
 
 const quiet = (fn) => {
@@ -52,10 +52,10 @@ const known = new Map(Object.entries(KINDS));
 const winner = (events, kind = 'setting', entity = 'e') => { const f = fold(events, known); return f.state.get(`${kind}/${entity}`); };
 const shuffle = (list, seed) => { let s = seed; const rng = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-test('the federation contract validates, with 65 cases', () => {
+test('the federation contract validates, with 70 cases', () => {
   const r = quiet(() => validateFederation());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 65);
+  assert.equal(r.cases, 70);
 });
 
 test('the reference constants are the profile\'s', () => {
@@ -65,17 +65,20 @@ test('the reference constants are the profile\'s', () => {
   assert.equal(NONCE_TTL_S, 600);
   assert.equal(PAGE_DEFAULT, 100);
   assert.equal(PAGE_MAX, 500);
-  assert.deepEqual(Object.keys(KINDS), ['user', 'membership', 'assignment', 'setting', 'revocation', 'credential', 'consent', 'message', 'attempt', 'peer']);
+  assert.deepEqual(Object.keys(KINDS), ['user', 'membership', 'assignment', 'setting', 'revocation', 'lift', 'credential', 'consent', 'message', 'attempt', 'peer']);
   assert.deepEqual(NOT_FEDERATED, ['session', 'grant_use', 'cache', 'secret', 'connection', 'coverage_observation', 'rate_limit', 'nonce']);
   assert.deepEqual(GRANT_OPS, ['issue_grant', 'accept_grant', 'exchanged_send']);
   assert.deepEqual(OPS, ['put', 'tombstone']);
   assert.equal(CONFIRMATION_ACTION, 'wipe_after_convergence');
-  assert.equal(REFUSALS.length, 31);
-  assert.equal(new Set(REFUSALS).size, 31);
+  assert.equal(REFUSALS.length, 32);
+  assert.equal(new Set(REFUSALS).size, 32);
   assert.match(EMPTY_DIGEST, /^sha256:e3b0c442/);
   assert.deepEqual(ROUTES, { events: '/api/federation/v1/events', snapshot: '/api/federation/v1/snapshot' });
-  for (const k of ['secret', 'Password', 'my_passphrase', 'private_key', 'apiKey', 'api_key', 'access_token', 'key_material', 'seed']) assert.equal(SECRET_FIELD.test(k), true, k);
-  for (const k of ['source_id', 'state', 'tier_at_accept', 'content_ref', 'body_digest']) assert.equal(SECRET_FIELD.test(k), false, k);
+  for (const k of ['secret', 'Password', 'my_passphrase', 'passwd', 'private_key', 'privateKey', 'apiKey', 'api_key', 'signing-key', 'access_key', 'auth_secret', 'api_token', 'accessToken', 'token', 'key_material', 'seed', 'device seed']) assert.equal(isSecretName(k), true, k);
+  for (const k of ['source_id', 'state', 'tier_at_accept', 'content_ref', 'body_digest', 'private', 'private_channel_id', 'channel', 'token_count', 'tokens_used', 'seeded_at', 'key', 'keys', 'keyboard', 'material', 'secretary', 'passwords_policy_url', 'tokenizer']) assert.equal(isSecretName(k), false, k);
+  assert.deepEqual(nameSegments('apiKey_ID-v2'), ['api', 'key', 'id', 'v2']);
+  assert.deepEqual(nameSegments('auth_secret'), ['auth', 'secret']);
+  assert.match(SECRET_FIELD_RULE, /last segment/);
   for (const ok of ['peer-a', 'Peer_B', 'a']) assert.equal(INSTANCE_ID_PATTERN.test(ok), true, ok);
   for (const bad of ['', 'peer a', 'peer.a', 'peer/a', 'péer', 'peer-\u{1F600}', 'x'.repeat(65)]) assert.equal(INSTANCE_ID_PATTERN.test(bad), false, bad);
   assert.throws(() => new World({ deployment: DEP, peers: { 'peer-\u{1F600}': {}, 'peer-a': {} } }), /not ASCII/);
@@ -298,8 +301,8 @@ test('compaction keeps what the fold needs: the state, the held events and the c
   const w = world({ 'peer-a': { extra_kinds: ['widget'] }, 'peer-b': {} }, []);
   const a = w.peers['peer-a'];
   for (let i = 1; i <= 4; i++) a.emit({ kind: 'setting', entity: 's', data: setting(i) });
-  a.emit({ kind: 'setting', entity: 't', data: setting(1) });
-  a.emit({ kind: 'setting', entity: 't', op: 'tombstone' });
+  a.emit({ kind: 'user', entity: 't', data: { roles: [] } });
+  a.emit({ kind: 'user', entity: 't', op: 'tombstone' });
   a.emit({ kind: 'widget', entity: 'w', data: { x: 1 } });
   a.accept(E('peer-b', 1, 1, 'user', 'u', { disabled: false }, { op: 'merge' }));
   const before = stateDigest(a.folded());
@@ -427,38 +430,81 @@ test('the authorization age, its bound and what it applies to', () => {
   assert.deepEqual(a.activePeers(), ['peer-b', 'peer-c']);
 });
 
-test('authorization of a user and the credential check', () => {
+test('authorization of a user and the credential check: a disable is a revocation, only a lift that names it ends it', () => {
   const w = world();
   const a = w.peers['peer-a'];
   assert.equal(a.userAuthorized('u1'), false);
-  a.emit({ kind: 'user', entity: 'u1', data: { disabled: false } });
+  a.emit({ kind: 'user', entity: 'u1', data: { roles: [] } });
   assert.equal(a.userAuthorized('u1'), true);
+  assert.equal(a.userAuthorized('u1x'), false);
+  a.emit({ kind: 'user', entity: 'u1', data: { roles: [], disabled: true } });
+  assert.equal(a.userAuthorized('u1'), true, 'a disabled field in the user record means nothing: a disable is a revocation');
   a.emit({ kind: 'revocation', entity: 'r1', data: { target_kind: 'credential', target_id: 'u1' } });
   assert.equal(a.userAuthorized('u1'), true, 'a revocation of a credential is not of a user');
   a.emit({ kind: 'revocation', entity: 'r2', data: { target_kind: 'user', target_id: 'u2' } });
   assert.equal(a.userAuthorized('u1'), true, 'a revocation of another user');
-  a.emit({ kind: 'user', entity: 'u1', data: { disabled: true } });
+  a.emit({ kind: 'revocation', entity: 'r3', data: { target_kind: 'user', target_id: 'u1' } });
   assert.equal(a.userAuthorized('u1'), false);
-  a.emit({ kind: 'user', entity: 'u1', data: { disabled: false } });
+  a.emit({ kind: 'user', entity: 'u1', data: { roles: ['fleet_owner'] } });
+  assert.equal(a.userAuthorized('u1'), false, 'an edit of the user record lifts nothing');
+  assert.equal(a.emit({ kind: 'lift', entity: 'l0', data: {} }).code, 'bad_event');
+  assert.equal(a.emit({ kind: 'lift', entity: 'l0', data: { revocation_id: '' } }).code, 'bad_event');
+  assert.equal(a.emit({ kind: 'lift', entity: 'l0', data: { revocation_id: 7 } }).code, 'bad_event');
+  assert.equal(a.emit({ kind: 'lift', entity: 'l1', data: { revocation_id: 'r2' } }).status, 201);
+  assert.equal(a.userAuthorized('u1'), false, 'a lift of another revocation lifts nothing');
+  a.emit({ kind: 'lift', entity: 'l2', data: { revocation_id: 'r3' } });
   assert.equal(a.userAuthorized('u1'), true);
+  assert.equal(a.activeRevocations('user', 'u1').length, 0);
+  a.emit({ kind: 'user', entity: 'u1', data: { roles: [] } });
+  assert.equal(a.userAuthorized('u1'), true, 'an edit after a lift keeps the authority');
+  a.emit({ kind: 'revocation', entity: 'r4', data: { target_kind: 'user', target_id: 'u1' } });
+  assert.equal(a.userAuthorized('u1'), false, 'a new revocation has a new id and is not lifted');
+  assert.equal(a.emit({ kind: 'lift', entity: 'l3', op: 'tombstone' }).code, 'tombstone_not_allowed');
   a.emit({ kind: 'user', entity: 'u1', op: 'tombstone' });
-  assert.equal(a.userAuthorized('u1'), false);
-  a.emit({ kind: 'user', entity: 'u3', data: { disabled: false } });
-  a.emit({ kind: 'revocation', entity: 'r3', data: { target_kind: 'user', target_id: 'u3' } });
+  a.emit({ kind: 'lift', entity: 'l4', data: { revocation_id: 'r4' } });
+  assert.equal(a.userAuthorized('u1'), false, 'a deleted user is not authorized');
+  a.emit({ kind: 'user', entity: 'u3', data: { roles: [] } });
+  a.emit({ kind: 'revocation', entity: 'r5', data: { target_kind: 'user', target_id: 'u3' } });
   assert.equal(a.userAuthorized('u3'), false);
   assert.equal(a.credentialCheck('c1').code, 'credential_revoked');
   a.emit({ kind: 'credential', entity: 'c1', data: { source_id: 's', kind: 'native', state: 'active' } });
   assert.deepEqual(a.credentialCheck('c1'), { status: 200, allowed: true });
-  a.emit({ kind: 'revocation', entity: 'r4', data: { target_kind: 'credential', target_id: 'c1' } });
+  a.emit({ kind: 'revocation', entity: 'r6', data: { target_kind: 'credential', target_id: 'c1' } });
   assert.equal(a.credentialCheck('c1').code, 'credential_revoked');
+  a.emit({ kind: 'lift', entity: 'l5', data: { revocation_id: 'r6' } });
+  assert.equal(a.credentialCheck('c1').status, 200);
   a.emit({ kind: 'credential', entity: 'c2', data: { source_id: 's', kind: 'native', state: 'active' } });
-  a.emit({ kind: 'revocation', entity: 'r5', data: { target_kind: 'user', target_id: 'c2' } });
+  a.emit({ kind: 'revocation', entity: 'r7', data: { target_kind: 'user', target_id: 'c2' } });
   assert.equal(a.credentialCheck('c2').status, 200, 'a revocation of a user is not of a credential');
   a.emit({ kind: 'credential', entity: 'c2', data: { source_id: 's', kind: 'native', state: 'revoked' } });
   assert.equal(a.credentialCheck('c2').code, 'credential_revoked');
   a.emit({ kind: 'credential', entity: 'c3', data: { source_id: 's', kind: 'native', state: 'active' } });
   a.emit({ kind: 'credential', entity: 'c3', op: 'tombstone' });
   assert.equal(a.credentialCheck('c3').code, 'credential_revoked');
+});
+
+test('a put to an entity with a permanent tombstone is refused at the peer, and the kinds that can be removed by a put cannot be tombstoned', () => {
+  const w = world();
+  const [a, b] = [w.peers['peer-a'], w.peers['peer-b']];
+  a.emit({ kind: 'message', entity: 'm', data: { x: 1 } });
+  assert.equal(a.emit({ kind: 'message', entity: 'm', data: { x: 1 } }).status, 201, 'a second put of a live message is a put');
+  a.emit({ kind: 'message', entity: 'm', op: 'tombstone' });
+  const before = a.log.length;
+  assert.deepEqual(a.emit({ kind: 'message', entity: 'm', data: { x: 2 } }), { status: 409, code: 'deleted' });
+  assert.equal(a.log.length, before);
+  assert.equal(a.seq, before);
+  assert.equal(a.emit({ kind: 'message', entity: 'other', data: { x: 2 } }).status, 201);
+  assert.equal(a.emit({ kind: 'message', entity: 'm', op: 'tombstone' }).status, 201, 'a second tombstone is not a put');
+  for (const kind of ['membership', 'assignment', 'setting', 'revocation', 'lift', 'attempt', 'peer']) assert.equal(KINDS[kind].tombstone, false, kind);
+  for (const kind of ['user', 'credential', 'consent', 'message']) assert.equal(KINDS[kind].tombstone, true, kind);
+  // a put made elsewhere before the deletion was known is stored and changes nothing
+  w.sync();
+  assert.equal(b.accept(E('peer-a', 99, 99, 'message', 'm', { x: 3 })), 'applied');
+  assert.equal(b.entry('message', 'm').deleted, true);
+  // a removal is a put that a later put undoes
+  a.emit({ kind: 'membership', entity: 'f/u', data: { removed: true } });
+  assert.equal(a.emit({ kind: 'membership', entity: 'f/u', data: { removed: false, role: 'owner' } }).status, 201);
+  assert.equal(a.value('membership', 'f/u').role, 'owner');
 });
 
 test('retirement: the final sequence, the acknowledgement, the wipe and what it leaves', () => {
@@ -680,7 +726,7 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.kinds[0].tombstone = false; w('profile.json', p); }, /kind user differs/, 'a changed tombstone rule');
   refuses((r, w) => { const p = r('profile.json'); p.kinds.find((k) => k.kind === 'credential').terminal = 'gone'; w('profile.json', p); }, /kind credential differs/, 'a changed terminal state');
   refuses((r, w) => { const p = r('profile.json'); p.not_federated.pop(); w('profile.json', p); }, /not_federated differs/, 'a changed list of what is not federated');
-  refuses((r, w) => { const p = r('profile.json'); p.secret_field_pattern = 'secret'; w('profile.json', p); }, /secret_field_pattern differs/, 'a changed secret pattern');
+  refuses((r, w) => { const p = r('profile.json'); p.secret_field_rule = 'secret'; w('profile.json', p); }, /secret_field_rule differs/, 'a changed secret pattern');
   refuses((r, w) => { const p = r('profile.json'); p.grant_operations.pop(); w('profile.json', p); }, /grant_operations differ/, 'a changed list of grant operations');
   refuses((r, w) => { const p = r('profile.json'); p.retirement.confirmation_action = 'keep'; w('profile.json', p); }, /confirmation action differs/, 'a changed confirmation action');
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.2'; w('profile.json', p); }, /version 1.0.0-draft.2/, 'a version that is not the reference');
@@ -702,8 +748,8 @@ test('the schemas accept what a reader must tolerate and refuse what it must not
   const ex = JSON.parse(readFileSync('federation/v1/fixtures/examples.json', 'utf8'));
   refuses((r, w) => { const e = r('fixtures/examples.json'); delete e.events.user; w('fixtures/examples.json', e); }, /no golden event of the kind user/, 'a missing golden event');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.events.user.lamport = -1; w('fixtures/examples.json', e); }, /golden user event does not match/, 'a golden event the schema refuses');
-  refuses((r, w) => { const e = r('fixtures/examples.json'); e.entities.user = { disabled: 'no' }; w('fixtures/examples.json', e); }, /golden user data does not match/, 'golden data the schema refuses');
-  refuses((r, w) => { const e = r('fixtures/examples.json'); e.entities.user = { disabled: true }; w('fixtures/examples.json', e); }, /does not carry the golden user data/, 'a golden event and golden data that differ');
+  refuses((r, w) => { const e = r('fixtures/examples.json'); e.entities.user = { roles: 'x' }; w('fixtures/examples.json', e); }, /golden user data does not match/, 'golden data the schema refuses');
+  refuses((r, w) => { const e = r('fixtures/examples.json'); e.entities.user = { roles: ['fleet_owner'] }; w('fixtures/examples.json', e); }, /does not carry the golden user data/, 'a golden event and golden data that differ');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.entities.setting.token = 'x'; e.events.setting.data.token = 'x'; w('fixtures/examples.json', e); }, /carries a secret field name/, 'golden data with a secret name');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.events.attempt.data.tier_at_accept = 9; w('fixtures/examples.json', e); }, /does not carry a record of the cross-peer sends schema/, 'an attempt record the sends schema refuses');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.event_of_new_kind.kind = 'New Kind'; w('fixtures/examples.json', e); }, /event_of_new_kind must match/, 'an event of a new kind the schema refuses');
@@ -716,7 +762,7 @@ test('the schemas accept what a reader must tolerate and refuse what it must not
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.invalid.requests.valid = clone(e.request_auth); w('fixtures/examples.json', e); }, /request schema must refuse valid/, 'a valid request listed as invalid');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.invalid.registry.valid = clone(e.registry.retired); w('fixtures/examples.json', e); }, /registry schema must refuse valid/, 'valid registry data listed as invalid');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.invalid.entities.valid = { kind: 'user', data: clone(e.entities.user) }; w('fixtures/examples.json', e); }, /user schema must refuse valid/, 'valid entity data listed as invalid');
-  assert.equal(Object.values(ex.invalid).reduce((n, g) => n + Object.keys(g).length, 0), 39);
+  assert.equal(Object.values(ex.invalid).reduce((n, g) => n + Object.keys(g).length, 0), 41);
 });
 
 test('the validator refuses a case file of another version, a case the schema refuses and a case that crashes', () => {

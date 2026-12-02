@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  World, CONTRACT_VERSION, STALE_AUTHZ_S, SKEW_S, NONCE_TTL_S, PAGE_DEFAULT, PAGE_MAX, KINDS, NOT_FEDERATED, SECRET_FIELD, REFUSALS, GRANT_OPS, CONFIRMATION_ACTION, attemptKey,
+  World, CONTRACT_VERSION, STALE_AUTHZ_S, SKEW_S, NONCE_TTL_S, PAGE_DEFAULT, PAGE_MAX, KINDS, NOT_FEDERATED, SECRET_FIELD_RULE, isSecretName, REFUSALS, GRANT_OPS, CONFIRMATION_ACTION, attemptKey,
 } from './federation-reference.mjs';
 import { subset } from './validate-broker.mjs';
 
@@ -135,7 +135,7 @@ export function validateFederation(dir = 'federation/v1') {
     if (!r || k.merge !== r.merge || k.tombstone !== r.tombstone || (k.terminal ?? null) !== (r.terminal ?? null)) fail(`profile.json kind ${k.kind} differs from the reference`);
   }
   if (!same(profile.not_federated.map((n) => n.item), NOT_FEDERATED)) fail('profile.json not_federated differs from the reference');
-  if (profile.secret_field_pattern !== SECRET_FIELD.source) fail('profile.json secret_field_pattern differs from the reference');
+  if (profile.secret_field_rule !== SECRET_FIELD_RULE) fail('profile.json secret_field_rule differs from the reference');
   if (!same(profile.refusals, REFUSALS)) fail('profile.json refusals differ from the reference');
   if (!same(profile.grant_operations, GRANT_OPS)) fail('profile.json grant_operations differ from the reference');
   if (profile.retirement.confirmation_action !== CONFIRMATION_ACTION) fail('profile.json confirmation action differs from the reference');
@@ -235,7 +235,7 @@ export function validateFederation(dir = 'federation/v1') {
   ok(`every rule is cited, every kind is exercised and every refusal is asserted (${caseCount} cases)`);
   return { checked, failures, cases: caseCount };
 }
-const hasSecretName = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, c]) => SECRET_FIELD.test(k) || hasSecretName(c)) : false);
+const hasSecretName = (v) => (v && typeof v === 'object' ? Object.entries(v).some(([k, c]) => isSecretName(k) || hasSecretName(c)) : false);
 
 if (process.argv[1]?.endsWith('validate-federation.mjs')) {
   const r = validateFederation();

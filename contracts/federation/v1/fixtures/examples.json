@@ -12,7 +12,6 @@
    "op": "put",
    "lamport": 1,
    "data": {
-    "disabled": false,
     "roles": [
      "device_user"
     ]
@@ -82,16 +81,30 @@
     "reason": "disabled"
    }
   },
-  "credential": {
+  "lift": {
    "contract": "mecon-federation/1.0.0-draft.1",
    "deployment_id": "dep-sample-1",
    "origin": "peer-a",
    "origin_seq": 6,
    "id": "peer-a:6",
+   "kind": "lift",
+   "entity_id": "lift-1",
+   "op": "put",
+   "lamport": 6,
+   "data": {
+    "revocation_id": "rev-1"
+   }
+  },
+  "credential": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 7,
+   "id": "peer-a:7",
    "kind": "credential",
    "entity_id": "cred-1",
    "op": "put",
-   "lamport": 6,
+   "lamport": 7,
    "data": {
     "source_id": "src-1",
     "kind": "native",
@@ -102,12 +115,12 @@
    "contract": "mecon-federation/1.0.0-draft.1",
    "deployment_id": "dep-sample-1",
    "origin": "peer-a",
-   "origin_seq": 7,
-   "id": "peer-a:7",
+   "origin_seq": 8,
+   "id": "peer-a:8",
    "kind": "consent",
    "entity_id": "consent-1",
    "op": "put",
-   "lamport": 7,
+   "lamport": 8,
    "data": {
     "source_id": "src-1",
     "state": "granted",
@@ -118,12 +131,12 @@
    "contract": "mecon-federation/1.0.0-draft.1",
    "deployment_id": "dep-sample-1",
    "origin": "peer-a",
-   "origin_seq": 8,
-   "id": "peer-a:8",
+   "origin_seq": 9,
+   "id": "peer-a:9",
    "kind": "message",
    "entity_id": "msg-1",
    "op": "put",
-   "lamport": 8,
+   "lamport": 9,
    "data": {
     "identity_id": "ident-1",
     "fleet_id": "fleet-1",
@@ -135,12 +148,12 @@
    "contract": "mecon-federation/1.0.0-draft.1",
    "deployment_id": "dep-sample-1",
    "origin": "peer-a",
-   "origin_seq": 9,
-   "id": "peer-a:9",
+   "origin_seq": 10,
+   "id": "peer-a:10",
    "kind": "attempt",
    "entity_id": "dep-sample-1/ident-1/att-1/peer-a",
    "op": "put",
-   "lamport": 9,
+   "lamport": 10,
    "data": {
     "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
     "deployment_id": "dep-sample-1",
@@ -160,12 +173,12 @@
    "contract": "mecon-federation/1.0.0-draft.1",
    "deployment_id": "dep-sample-1",
    "origin": "peer-a",
-   "origin_seq": 10,
-   "id": "peer-a:10",
+   "origin_seq": 11,
+   "id": "peer-a:11",
    "kind": "peer",
    "entity_id": "peer-b",
    "op": "put",
-   "lamport": 10,
+   "lamport": 11,
    "data": {
     "state": "active"
    }
@@ -173,7 +186,6 @@
  },
  "entities": {
   "user": {
-   "disabled": false,
    "roles": [
     "device_user"
    ]
@@ -197,6 +209,9 @@
    "target_kind": "user",
    "target_id": "user-2",
    "reason": "disabled"
+  },
+  "lift": {
+   "revocation_id": "rev-1"
   },
   "credential": {
    "source_id": "src-1",
@@ -226,7 +241,6 @@
   "op": "put",
   "lamport": 1,
   "data": {
-   "disabled": false,
    "roles": [
     "device_user"
    ],
@@ -265,7 +279,6 @@
   "op": "merge",
   "lamport": 1,
   "data": {
-   "disabled": false,
    "roles": [
     "device_user"
    ]
@@ -284,7 +297,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -402,7 +414,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -418,7 +429,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -435,7 +445,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -452,7 +461,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -469,7 +477,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -486,7 +493,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -503,7 +509,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -519,7 +524,6 @@
     "entity_id": "user-1",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -536,7 +540,6 @@
     "op": "put",
     "lamport": -1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -553,7 +556,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -570,7 +572,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -598,7 +599,6 @@
     "op": "put",
     "lamport": 1,
     "data": {
-     "disabled": false,
      "roles": [
       "device_user"
      ]
@@ -628,7 +628,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -645,7 +644,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -662,7 +660,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -679,7 +676,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -696,7 +692,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -713,7 +708,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -730,7 +724,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -747,7 +740,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -764,7 +756,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -781,7 +772,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -798,7 +788,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -815,7 +804,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -832,7 +820,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -849,7 +836,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -866,7 +852,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -883,7 +868,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -900,7 +884,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -917,7 +900,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -934,7 +916,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -951,7 +932,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -968,7 +948,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -985,7 +964,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1002,7 +980,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1019,7 +996,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1036,7 +1012,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1053,7 +1028,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1070,7 +1044,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1087,7 +1060,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1104,7 +1076,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1121,7 +1092,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1138,7 +1108,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1155,7 +1124,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1172,7 +1140,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1189,7 +1156,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1206,7 +1172,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1223,7 +1188,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1240,7 +1204,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1257,7 +1220,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1274,7 +1236,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1291,7 +1252,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1308,7 +1268,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1325,7 +1284,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1342,7 +1300,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1359,7 +1316,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1376,7 +1332,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1393,7 +1348,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1410,7 +1364,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1427,7 +1380,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1444,7 +1396,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1461,7 +1412,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1478,7 +1428,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1495,7 +1444,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1512,7 +1460,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1529,7 +1476,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1546,7 +1492,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1563,7 +1508,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1580,7 +1524,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1597,7 +1540,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1614,7 +1556,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1631,7 +1572,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1648,7 +1588,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1665,7 +1604,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1682,7 +1620,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1699,7 +1636,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1716,7 +1652,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1733,7 +1668,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1750,7 +1684,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1767,7 +1700,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1784,7 +1716,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1801,7 +1732,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1818,7 +1748,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1835,7 +1764,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1852,7 +1780,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1869,7 +1796,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1886,7 +1812,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1903,7 +1828,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1920,7 +1844,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1937,7 +1860,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1954,7 +1876,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1971,7 +1892,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -1988,7 +1908,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2005,7 +1924,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2022,7 +1940,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2039,7 +1956,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2056,7 +1972,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2073,7 +1988,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2090,7 +2004,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2107,7 +2020,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2124,7 +2036,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2141,7 +2052,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2158,7 +2068,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2175,7 +2084,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2192,7 +2100,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2209,7 +2116,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2226,7 +2132,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2243,7 +2148,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2260,7 +2164,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2277,7 +2180,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2294,7 +2196,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2311,7 +2212,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2328,7 +2228,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2345,7 +2244,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2362,7 +2260,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2379,7 +2276,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2396,7 +2292,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2413,7 +2308,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2430,7 +2324,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2447,7 +2340,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2464,7 +2356,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2481,7 +2372,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2498,7 +2388,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2515,7 +2404,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2532,7 +2420,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2549,7 +2436,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2566,7 +2452,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2583,7 +2468,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2600,7 +2484,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2617,7 +2500,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2634,7 +2516,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2651,7 +2532,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2668,7 +2548,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2685,7 +2564,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2702,7 +2580,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2719,7 +2596,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2736,7 +2612,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2753,7 +2628,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2770,7 +2644,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2787,7 +2660,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2804,7 +2676,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2821,7 +2692,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2838,7 +2708,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2855,7 +2724,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2872,7 +2740,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2889,7 +2756,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2906,7 +2772,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2923,7 +2788,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2940,7 +2804,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2957,7 +2820,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2974,7 +2836,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -2991,7 +2852,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3008,7 +2868,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3025,7 +2884,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3042,7 +2900,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3059,7 +2916,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3076,7 +2932,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3093,7 +2948,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3110,7 +2964,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3127,7 +2980,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3144,7 +2996,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3161,7 +3012,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3178,7 +3028,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3195,7 +3044,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3212,7 +3060,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3229,7 +3076,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3246,7 +3092,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3263,7 +3108,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3280,7 +3124,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3297,7 +3140,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3314,7 +3156,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3331,7 +3172,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3348,7 +3188,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3365,7 +3204,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3382,7 +3220,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3399,7 +3236,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3416,7 +3252,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3433,7 +3268,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3450,7 +3284,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3467,7 +3300,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3484,7 +3316,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3501,7 +3332,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3518,7 +3348,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3535,7 +3364,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3552,7 +3380,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3569,7 +3396,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3586,7 +3412,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3603,7 +3428,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3620,7 +3444,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3637,7 +3460,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3654,7 +3476,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3671,7 +3492,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3688,7 +3508,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3705,7 +3524,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3722,7 +3540,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3739,7 +3556,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3756,7 +3572,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3773,7 +3588,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3790,7 +3604,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3807,7 +3620,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3824,7 +3636,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3841,7 +3652,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3858,7 +3668,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3875,7 +3684,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3892,7 +3700,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3909,7 +3716,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3926,7 +3732,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3943,7 +3748,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3960,7 +3764,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3977,7 +3780,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -3994,7 +3796,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4011,7 +3812,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4028,7 +3828,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4045,7 +3844,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4062,7 +3860,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4079,7 +3876,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4096,7 +3892,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4113,7 +3908,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4130,7 +3924,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4147,7 +3940,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4164,7 +3956,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4181,7 +3972,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4198,7 +3988,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4215,7 +4004,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4232,7 +4020,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4249,7 +4036,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4266,7 +4052,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4283,7 +4068,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4300,7 +4084,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4317,7 +4100,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4334,7 +4116,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4351,7 +4132,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4368,7 +4148,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4385,7 +4164,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4402,7 +4180,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4419,7 +4196,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4436,7 +4212,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4453,7 +4228,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4470,7 +4244,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4487,7 +4260,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4504,7 +4276,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4521,7 +4292,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4538,7 +4308,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4555,7 +4324,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4572,7 +4340,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4589,7 +4356,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4606,7 +4372,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4623,7 +4388,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4640,7 +4404,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4657,7 +4420,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4674,7 +4436,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4691,7 +4452,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4708,7 +4468,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4725,7 +4484,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4742,7 +4500,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4759,7 +4516,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4776,7 +4532,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4793,7 +4548,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4810,7 +4564,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4827,7 +4580,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4844,7 +4596,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4861,7 +4612,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4878,7 +4628,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4895,7 +4644,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4912,7 +4660,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4929,7 +4676,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4946,7 +4692,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4963,7 +4708,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4980,7 +4724,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -4997,7 +4740,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5014,7 +4756,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5031,7 +4772,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5048,7 +4788,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5065,7 +4804,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5082,7 +4820,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5099,7 +4836,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5116,7 +4852,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5133,7 +4868,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5150,7 +4884,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5167,7 +4900,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5184,7 +4916,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5201,7 +4932,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5218,7 +4948,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5235,7 +4964,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5252,7 +4980,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5269,7 +4996,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5286,7 +5012,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5303,7 +5028,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5320,7 +5044,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5337,7 +5060,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5354,7 +5076,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5371,7 +5092,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5388,7 +5108,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5405,7 +5124,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5422,7 +5140,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5439,7 +5156,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5456,7 +5172,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5473,7 +5188,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5490,7 +5204,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5507,7 +5220,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5524,7 +5236,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5541,7 +5252,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5558,7 +5268,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5575,7 +5284,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5592,7 +5300,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5609,7 +5316,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5626,7 +5332,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5643,7 +5348,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5660,7 +5364,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5677,7 +5380,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5694,7 +5396,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5711,7 +5412,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5728,7 +5428,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5745,7 +5444,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5762,7 +5460,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5779,7 +5476,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5796,7 +5492,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5813,7 +5508,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5830,7 +5524,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5847,7 +5540,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5864,7 +5556,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5881,7 +5572,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5898,7 +5588,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5915,7 +5604,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5932,7 +5620,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5949,7 +5636,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5966,7 +5652,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -5983,7 +5668,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6000,7 +5684,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6017,7 +5700,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6034,7 +5716,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6051,7 +5732,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6068,7 +5748,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6085,7 +5764,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6102,7 +5780,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6119,7 +5796,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6136,7 +5812,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6153,7 +5828,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6170,7 +5844,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6187,7 +5860,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6204,7 +5876,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6221,7 +5892,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6238,7 +5908,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6255,7 +5924,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6272,7 +5940,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6289,7 +5956,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6306,7 +5972,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6323,7 +5988,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6340,7 +6004,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6357,7 +6020,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6374,7 +6036,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6391,7 +6052,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6408,7 +6068,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6425,7 +6084,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6442,7 +6100,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6459,7 +6116,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6476,7 +6132,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6493,7 +6148,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6510,7 +6164,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6527,7 +6180,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6544,7 +6196,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6561,7 +6212,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6578,7 +6228,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6595,7 +6244,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6612,7 +6260,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6629,7 +6276,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6646,7 +6292,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6663,7 +6308,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6680,7 +6324,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6697,7 +6340,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6714,7 +6356,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6731,7 +6372,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6748,7 +6388,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6765,7 +6404,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6782,7 +6420,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6799,7 +6436,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6816,7 +6452,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6833,7 +6468,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6850,7 +6484,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6867,7 +6500,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6884,7 +6516,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6901,7 +6532,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6918,7 +6548,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6935,7 +6564,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6952,7 +6580,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6969,7 +6596,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -6986,7 +6612,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7003,7 +6628,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7020,7 +6644,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7037,7 +6660,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7054,7 +6676,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7071,7 +6692,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7088,7 +6708,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7105,7 +6724,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7122,7 +6740,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7139,7 +6756,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7156,7 +6772,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7173,7 +6788,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7190,7 +6804,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7207,7 +6820,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7224,7 +6836,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7241,7 +6852,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7258,7 +6868,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7275,7 +6884,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7292,7 +6900,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7309,7 +6916,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7326,7 +6932,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7343,7 +6948,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7360,7 +6964,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7377,7 +6980,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7394,7 +6996,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7411,7 +7012,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7428,7 +7028,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7445,7 +7044,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7462,7 +7060,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7479,7 +7076,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7496,7 +7092,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7513,7 +7108,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7530,7 +7124,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7547,7 +7140,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7564,7 +7156,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7581,7 +7172,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7598,7 +7188,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7615,7 +7204,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7632,7 +7220,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7649,7 +7236,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7666,7 +7252,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7683,7 +7268,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7700,7 +7284,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7717,7 +7300,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7734,7 +7316,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7751,7 +7332,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7768,7 +7348,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7785,7 +7364,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7802,7 +7380,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7819,7 +7396,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7836,7 +7412,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7853,7 +7428,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7870,7 +7444,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7887,7 +7460,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7904,7 +7476,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7921,7 +7492,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7938,7 +7508,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7955,7 +7524,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7972,7 +7540,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -7989,7 +7556,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8006,7 +7572,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8023,7 +7588,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8040,7 +7604,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8057,7 +7620,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8074,7 +7636,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8091,7 +7652,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8108,7 +7668,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8125,7 +7684,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8142,7 +7700,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8159,7 +7716,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8176,7 +7732,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8193,7 +7748,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8210,7 +7764,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8227,7 +7780,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8244,7 +7796,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8261,7 +7812,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8278,7 +7828,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8295,7 +7844,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8312,7 +7860,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8329,7 +7876,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8346,7 +7892,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8363,7 +7908,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8380,7 +7924,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8397,7 +7940,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8414,7 +7956,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8431,7 +7972,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8448,7 +7988,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8465,7 +8004,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8482,7 +8020,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8499,7 +8036,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8516,7 +8052,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8533,7 +8068,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8550,7 +8084,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8567,7 +8100,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8584,7 +8116,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8601,7 +8132,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8618,7 +8148,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8635,7 +8164,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8652,7 +8180,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8669,7 +8196,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8686,7 +8212,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8703,7 +8228,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8720,7 +8244,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8737,7 +8260,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8754,7 +8276,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8771,7 +8292,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8788,7 +8308,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8805,7 +8324,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8822,7 +8340,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8839,7 +8356,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8856,7 +8372,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8873,7 +8388,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8890,7 +8404,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8907,7 +8420,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8924,7 +8436,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8941,7 +8452,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8958,7 +8468,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8975,7 +8484,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -8992,7 +8500,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9009,7 +8516,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9026,7 +8532,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9043,7 +8548,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9060,7 +8564,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9077,7 +8580,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9094,7 +8596,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9111,7 +8612,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9128,7 +8628,6 @@
       "op": "put",
       "lamport": 1,
       "data": {
-       "disabled": false,
        "roles": [
         "device_user"
        ]
@@ -9283,16 +8782,31 @@
    }
   },
   "entities": {
-   "user_without_disabled": {
+   "user_without_roles": {
     "kind": "user",
     "data": {
-     "roles": []
+     "display": "x"
     }
    },
-   "user_disabled_as_text": {
+   "user_with_unknown_role": {
     "kind": "user",
     "data": {
-     "disabled": "no"
+     "roles": [
+      "root"
+     ]
+    }
+   },
+   "lift_without_revocation": {
+    "kind": "lift",
+    "data": {}
+   },
+   "membership_removed_as_text": {
+    "kind": "membership",
+    "data": {
+     "fleet_id": "f",
+     "user_id": "u",
+     "role": "owner",
+     "removed": "yes"
     }
    },
    "assignment_without_device": {

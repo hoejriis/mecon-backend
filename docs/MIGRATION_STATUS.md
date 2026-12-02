@@ -52,7 +52,7 @@ Every versioned contract in `contracts/`, and the contracts proposed for the dep
 | [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) | `1.0.0-draft.1` | Yes, 39 cases | A fake Deployment replays all 39 in `contracts/` CI, with a mutation check | Not started | No |
 | [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md) | `1.0.0-draft.1` | Yes, 87 cases | Fake client and fake Backends replay all 87 in `contracts/` CI, with a mutation check | Not started | No |
 | [`cross-peer-sends/v1`](../contracts/cross-peer-sends/v1/README.md) | `1.0.0-draft.1` | Yes, 31 cases | Fake peers and a fake world replay all 31 in `contracts/` CI, with a mutation check | Not started | No |
-| [`federation/v1`](../contracts/federation/v1/README.md) | `1.0.0-draft.1` | Yes, 65 cases | Fake peers replay all 65 in `contracts/` CI, with 25 random orders of the same events and a mutation check | Not started | No |
+| [`federation/v1`](../contracts/federation/v1/README.md) | `1.0.0-draft.1` | Yes, 70 cases | Fake peers replay all 70 in `contracts/` CI, with 25 random orders of the same events and a mutation check | Not started | No |
 | [`proxy/v1`](../contracts/proxy/v1/README.md) | `1.0.0-draft.2` | Yes, 41 cases | Fake Proxy and Backend tunnel replay all 41 in `contracts/` CI, with a mutation check | Not started | No |
 
 ### Proposed contracts (not published)

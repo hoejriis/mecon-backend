@@ -10,16 +10,17 @@ const attemptRecord = {
   body_digest: digestOf({ text: 'hello' }), peer_id: 'peer-a', state: 'accepted', tier_at_accept: 2, transmissions: 0, selection_rule: 1, rev: 1,
 };
 const entities = {
-  user: { disabled: false, roles: ['device_user'] },
+  user: { roles: ['device_user'] },
   membership: { fleet_id: 'fleet-1', user_id: 'user-1', role: 'owner' },
   assignment: { device_id: 'dev-1', fleet_id: 'fleet-1', user_id: 'user-1' },
   setting: { scope: 'deployment', key: 'retention_days', value: 365 },
   revocation: { target_kind: 'user', target_id: 'user-2', reason: 'disabled' },
+  lift: { revocation_id: 'rev-1' },
   credential: { source_id: 'src-1', kind: 'native', state: 'active' },
   consent: { source_id: 'src-1', state: 'granted', deletion: false },
   message: { identity_id: 'ident-1', fleet_id: 'fleet-1', created_at: 1000, content_ref: digestOf({ sealed: 'message-1' }) },
 };
-const entityIds = { user: 'user-1', membership: 'fleet-1/user-1', assignment: 'dev-1', setting: 'deployment/retention_days', revocation: 'rev-1', credential: 'cred-1', consent: 'consent-1', message: 'msg-1' };
+const entityIds = { user: 'user-1', membership: 'fleet-1/user-1', assignment: 'dev-1', setting: 'deployment/retention_days', revocation: 'rev-1', lift: 'lift-1', credential: 'cred-1', consent: 'consent-1', message: 'msg-1' };
 const event = (kind, n, data, o = {}) => ({ contract, deployment_id: dep, origin: 'peer-a', origin_seq: n, id: `peer-a:${n}`, kind, entity_id: entityIds[kind] ?? o.entity, op: 'put', lamport: n, data, ...o.extra });
 const events = {};
 let n = 0;
@@ -85,8 +86,10 @@ const ex = {
       state_that_goes_back: { state: 'rejoining' },
     },
     entities: {
-      user_without_disabled: { kind: 'user', data: { roles: [] } },
-      user_disabled_as_text: { kind: 'user', data: { disabled: 'no' } },
+      user_without_roles: { kind: 'user', data: { display: 'x' } },
+      user_with_unknown_role: { kind: 'user', data: { roles: ['root'] } },
+      lift_without_revocation: { kind: 'lift', data: {} },
+      membership_removed_as_text: { kind: 'membership', data: { fleet_id: 'f', user_id: 'u', role: 'owner', removed: 'yes' } },
       assignment_without_device: { kind: 'assignment', data: { fleet_id: 'fleet-1', user_id: 'user-1' } },
       credential_without_source: { kind: 'credential', data: { kind: 'native', state: 'active' } },
       credential_of_unknown_kind: { kind: 'credential', data: { source_id: 'src-1', kind: 'magic', state: 'active' } },

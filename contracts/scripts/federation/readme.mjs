@@ -69,7 +69,7 @@ The federated kinds are the application state that every peer must agree on (\`f
 | --- | --- | --- | --- | --- |
 ${kindRows}
 
-**Not federated** (\`fd-not-federated\`, \`fd-no-secrets\`). These never leave the instance that holds them. An event naming one of these kinds is refused \`not_federated\`: it is not stored and not relayed. An event whose data has a field named like a secret, at any depth, is refused \`secret_field\`.
+**Not federated** (\`fd-not-federated\`, \`fd-no-secrets\`). These never leave the instance that holds them. An event naming one of these kinds is refused \`not_federated\`: it is not stored and not relayed. An event whose data has a field with a secret's name, at any depth, is refused \`secret_field\`. The name is judged by its whole segments, split at underscores, hyphens, spaces and changes of case: refused are a segment \`secret\`, \`password\`, \`passphrase\`, \`passwd\` or \`seed\`, \`token\` as the last segment, \`private\`, \`api\`, \`signing\`, \`access\`, \`auth\` or \`session\` directly before \`key\`, and \`key\` directly before \`material\` (so \`secret\`, \`api_token\`, \`private_key\`, \`auth_secret\` and \`access_key\` are refused). Carried are \`private\`, \`private_channel_id\`, \`token_count\`, \`seeded_at\` and a field called \`key\`.
 
 | Kind that is refused | Why |
 | --- | --- |
@@ -91,13 +91,14 @@ An event is refused when its id is not its origin and sequence or its fields are
 
 The state of a peer is the fold of the events it holds (\`fd-fold\`). Every rule below picks between two events by a total order, so the result is the same whatever order the events arrive in and however often: there is no coordination and no peer waits for another. The conformance run delivers the same events to a fresh peer in 25 random orders with repeats and requires one state, the state the peers hold.
 
-- \`fd-lww\`: for \`user\`, \`membership\`, \`assignment\` and \`setting\` the higher stamp wins. An assignment is keyed by its device, so a device has one assignee.
+- \`fd-lww\`: for \`user\`, \`membership\`, \`assignment\` and \`setting\` the higher stamp wins. An assignment is keyed by its device, so a device has one assignee. The \`user\` record says that the account exists and its roles and **never whether it is disabled**, so no edit of it can undo a disable.
 - \`fd-sticky\`: a revoked \`credential\` and a withdrawn \`consent\` win over anything else, whatever the stamps. They are never restored: a new credential has a new id.
-- \`fd-grow-only\`: a \`revocation\` is never removed and cannot be tombstoned.
+- \`fd-grow-only\`: a \`revocation\` is never removed and cannot be tombstoned. \`fd-lift\`: a disable is a \`revocation\` naming the user; re-enabling is a \`lift\`, a grow-only event that names the id of the revocation it lifts (\`revocation_id\`), and only a lift ends a revocation. A user is authorized when the user record exists and no revocation naming the user is unlifted, so a concurrent role edit with any stamp, delivered in any order, cannot re-enable. Disabling again is a new revocation with a new id.
 - \`fd-immutable\`: a \`message\` is written once; of two for one id the lowest origin and sequence stays.
 - \`fd-single-writer\`: an \`attempt\` record has one writer; the higher \`rev\` stays.
 - \`fd-monotone\`: a \`peer\` entity goes active, retiring, retired and never back.
-- \`fd-tombstone-final\`: a deleted entity stays deleted, whatever put arrives, before or after. \`fd-tombstone-keep\`: in version 1 a tombstone is kept for the life of the Deployment.
+- \`fd-removal\`: removing a member, unassigning a device and resetting a setting are **ordinary puts** (\`removed\` true, a null user, the default value) under the normal rule, not tombstones: a later put with a higher stamp brings each back, and these kinds cannot be tombstoned (\`fd-tombstone-kinds\`).
+- \`fd-tombstone-final\`: the **permanent** tombstones are the deletion of a \`user\`, a \`credential\`, a \`consent\` record and a \`message\`, entities whose id is never reused. Such an entity stays deleted, whatever put arrives, before or after. \`fd-deleted\`: the peer that would make a put for it refuses with 409 \`deleted\` and makes no event, so no caller gets a 201 that changed nothing; a put made by another peer before it knew of the deletion is stored and changes nothing. Revoking a credential and withdrawing consent are puts (final by \`fd-sticky\`), not deletions. \`fd-tombstone-keep\`: in version 1 a permanent tombstone is kept for the life of the Deployment.
 
 The losing event stays in the logs; it is not in the state. A concurrent edit is therefore lost without a trace in the state (see the risks).
 
@@ -116,7 +117,7 @@ Refusals, in the order a peer applies them (\`fd-auth-required\`, \`fd-auth-keys
 
 ## Revocation and its bound
 
-A revocation is an ordinary event (\`fd-revoke-propagate\`): a \`revocation\`, a user disabled, a credential revoked or a consent withdrawn. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach. A user is authorized at a peer when the peer holds the user, not deleted or disabled, and no revocation names the user (\`fd-user-authorized\`).
+A revocation is an ordinary event (\`fd-revoke-propagate\`): a \`revocation\` (which is how a user is disabled), a credential revoked or a consent withdrawn. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach. A user is authorized at a peer when the peer holds the user, not deleted, and no revocation naming the user is unlifted (\`fd-user-authorized\`).
 
 **The bound** is endpoint discovery's, now defined on federation. The **authorization age** of a peer is the seconds since it last converged with any peer, and 0 when it has no peers; the peers counted are those its catalogue lists, not revoked there and not retired (\`fd-authz-age\`). A peer whose age is **more than 3600 seconds** is isolated from every peer: it refuses to issue or accept a session exchange grant, and refuses a send from an exchanged session, with 403 \`authorization_stale\`; it still signs in its own users, judged by its own state (\`fd-isolated\`). Convergence with one peer is enough to not be isolated. The bound applies to nothing else (\`fd-isolated-scope\`, and the first open choice): an ingestion credential or a consent is honoured until the revocation arrives.
 

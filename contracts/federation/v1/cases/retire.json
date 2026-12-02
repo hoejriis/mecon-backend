@@ -263,7 +263,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]
@@ -937,7 +936,6 @@
      "kind": "user",
      "entity": "user-1",
      "data": {
-      "disabled": false,
       "roles": [
        "device_user"
       ]

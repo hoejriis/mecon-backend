@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockCompanion, MockTransport } from '../src/ble/mockCompanion';
 import { CMD } from '../src/ble/protocol';
 import { DeviceSession } from '../src/device/session';
-import { runConnectBench, type BenchResult } from './connectBench';
+import { BENCH_SESSION_OPTIONS, runConnectBench, type BenchResult } from './connectBench';
 
 const S = 'SIMULATED, not hardware verified: Bluetooth connect bench';
 const sessions: DeviceSession[] = [];
@@ -21,7 +21,7 @@ function rig(silentOn?: number[], contactsSilent = false) {
   };
   const session = new DeviceSession(new MockTransport(mock), {
     detect: { stepTimeoutMs: 120 },
-    companion: { responseTimeoutMs: 120, connectTimeoutMs: 150, nowSec: () => 1700000000 },
+    companion: { ...BENCH_SESSION_OPTIONS.companion, responseTimeoutMs: 120, connectTimeoutMs: 150, nowSec: () => 1700000000 },
   });
   sessions.push(session);
   return { mock, session };
@@ -77,6 +77,19 @@ describe(S, () => {
     expect(r.contactsFinalCount).toBe(0);
     expect(r.finalLink).toBe('connected');
     expect(r.warns.map((w) => w.line)).toEqual(['[reader] response_timeout: no answer to GET_CONTACTS within 120 ms']);
+  });
+
+  it('message sync is off: a MESSAGES_WAITING push during the run sends nothing, and the device keeps its queue', async () => {
+    expect(BENCH_SESSION_OPTIONS.companion?.messageSync).toBe(false);
+    const { session, mock } = rig();
+    mock.queueDirectFromAlice('waiting');
+    const r = await runConnectBench(session);
+    mock.queueDirectFromAlice('waiting again');
+    await new Promise((res) => setTimeout(res, 40));
+    expect(r.connect).toEqual({ ok: true, error: null });
+    expect(r.commandsSent).not.toContain('SYNC_NEXT_MESSAGE');
+    expect(mock.writes.some((w) => w[0] === CMD.SYNC_NEXT_MESSAGE)).toBe(false);
+    expect(mock.writes.map((w) => w[0])).toEqual([0x7f, CMD.DEVICE_QUERY, CMD.APP_START, CMD.DEVICE_QUERY, CMD.GET_CONTACTS]);
   });
 
   it('restores console.warn when the run ends', async () => {

@@ -5,7 +5,7 @@
 // DeviceSession.connect() that DeviceContext's connect('ble') calls, with no sign-in session. The button's
 // click is the user gesture the browser's chooser needs. The outcome is published on window.__benchResult.
 import { createDeviceSession } from '../src/device/factory';
-import { runConnectBench, type BenchResult } from './connectBench';
+import { BENCH_SESSION_OPTIONS, runConnectBench, type BenchResult } from './connectBench';
 
 type BenchWindow = Window & {
   __benchResult?: BenchResult | null;
@@ -22,7 +22,7 @@ function start(): void {
   if (running) return;
   running = true;
   // First thing in the click: the session's connect() reaches requestDevice() inside the gesture.
-  const session = createDeviceSession('ble');
+  const session = createDeviceSession('ble', BENCH_SESSION_OPTIONS);
   void runConnectBench(session, { onUpdate: (r) => { w.__benchResult = r; } })
     .catch((e) => {
       const base = w.__benchResult;

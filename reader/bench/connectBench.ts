@@ -1,14 +1,17 @@
-import type { DeviceSession, SessionSnapshot } from '../src/device/session';
+import type { DeviceSession, SessionOptions, SessionSnapshot } from '../src/device/session';
 
 /**
  * The Bluetooth connect bench: runs the Reader's normal "Connect Bluetooth device" path on a
  * DeviceSession (chooser, GATT open, detection, the Companion hello, then the contact list in the
  * background) and records what a person would watch, as one JSON-serialisable object.
  *
- * Nothing here is part of the Reader build. It sends nothing the normal connect does not send, and
- * only read requests: detection's hello and device query, then APP_START, DEVICE_QUERY and
- * GET_CONTACTS. It never writes to the device and needs no signed-in session.
+ * Nothing here is part of the Reader build. It sends only read requests: detection's hello and device
+ * query, then APP_START, DEVICE_QUERY and GET_CONTACTS. It never writes to the device, never reads the
+ * device's message queue (message sync is off, see BENCH_SESSION_OPTIONS) and needs no signed-in session.
  */
+
+/** The session options the bench runs with: message sync off, so a message waiting on the device is never taken off its queue. */
+export const BENCH_SESSION_OPTIONS: SessionOptions = { companion: { messageSync: false } };
 
 export type ContactsState = 'idle' | 'loading' | 'loaded' | 'failed';
 

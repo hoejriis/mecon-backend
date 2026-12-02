@@ -3,7 +3,7 @@ import { BleAdapter, type AttemptFacts, type BackendSendPort } from './adapter';
 import { MockCompanion, MockTransport, type MockCompanionOptions } from './mockCompanion';
 import { SYNTHETIC_KEYS } from './fixtures/frames';
 import { BleError } from './transport';
-import { RESP } from './protocol';
+import { CMD, RESP } from './protocol';
 
 const S = 'SIMULATED — not Android hardware verified';
 
@@ -300,6 +300,26 @@ describe(`${S}: receive and storage`, () => {
     expect(inbox.map((m) => (m.kind === 'direct' ? m.message.text : m.message.text)).sort()).toEqual(['hello channel', 'hi from alice']);
     expect(inbox).toHaveLength(2);
     expect(mock.sendWrites()).toHaveLength(0);
+  });
+
+  it('message sync: the default reads the queue on a MESSAGES_WAITING push; with messageSync false nothing is sent', async () => {
+    const on = await connected();
+    on.mock.queueDirectFromAlice('one');
+    await wait(40);
+    expect(on.mock.writes.filter((w) => w[0] === CMD.SYNC_NEXT_MESSAGE).length).toBeGreaterThan(0);
+    expect(snap(on.adapter).inbox).toHaveLength(1);
+
+    const mock = new MockCompanion();
+    const adapter = new BleAdapter({ transport: new MockTransport(mock), responseTimeoutMs: 60, connectTimeoutMs: 60, nowSec: () => 1700000000, messageSync: false });
+    adapters.push(adapter);
+    expect(await adapter.connect()).toEqual({ ok: true, error: null });
+    const before = mock.writes.length;
+    mock.queueDirectFromAlice('two');
+    await wait(40);
+    await adapter.syncMessages();
+    expect(mock.writes).toHaveLength(before);
+    expect(mock.writes.some((w) => w[0] === CMD.SYNC_NEXT_MESSAGE)).toBe(false);
+    expect(snap(adapter).inbox).toHaveLength(0);
   });
 
   it('persists nothing: no localStorage, sessionStorage or IndexedDB use across a full session', async () => {

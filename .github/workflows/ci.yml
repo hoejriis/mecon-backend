@@ -34,6 +34,12 @@ jobs:
           RENDER_GIT_COMMIT: ${{ github.sha }}
       - run: npm test
       - run: npm run build
+      - name: The production build holds no bench code
+        run: |
+          if grep -rIl -e '__bench' dist; then
+            echo "dist/ contains a __bench string: bench code reached the production build" >&2
+            exit 1
+          fi
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - uses: actions/upload-artifact@v4

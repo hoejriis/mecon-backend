@@ -10,9 +10,11 @@ neither the production bundle nor the service worker's precache.
 The same call the Reader's connect makes: `createDeviceSession('ble')` (`src/device/factory.ts`), then
 `DeviceSession.connect()` (`src/device/session.ts`): the browser's device chooser, the GATT open, detection,
 the Companion hello (APP_START, DEVICE_QUERY), and then the contact list (GET_CONTACTS) in the background.
-It needs no signed-in session and never calls the Backend. It sends read requests only: detection's hello
-and device query, then APP_START, DEVICE_QUERY and GET_CONTACTS. It writes nothing to the device and sends
-nothing over radio.
+It needs no signed-in session and never calls the Backend. The bench sends only reads, and never syncs
+messages: detection's hello and device query, then APP_START, DEVICE_QUERY and GET_CONTACTS. Message sync
+is switched off for the bench (the adapter option `messageSync: false`), so when the device pushes
+MESSAGES_WAITING the bench does not send SYNC_NEXT_MESSAGE and leaves the device's message queue as it was.
+It writes nothing to the device and sends nothing over radio.
 
 ## Build
 

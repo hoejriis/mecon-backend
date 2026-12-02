@@ -1,12 +1,13 @@
 {
   "contract": "mecon-broker/1.0.0-draft.1",
   "synthetic": true,
+  "kinds": "A device is a `device` (the firmware speaking MQTT itself) unless it says `connector`, a USB Connector bridging one device.",
   "note": "Every id, login and credential handle here is made up. A credential handle names a credential the fake broker knows; it is not a secret. The `tap` login exists only for the harness: it subscribes to everything so a case can show that a denied publish reached nobody. It is not a role of the contract.",
   "brokers": ["b", "cloud", "proxy"],
   "deployments": {"A": ["dev1", "dev2"], "B": ["dev3"]},
   "devices": [
     {"id": "dev1", "device_id": "00112233445566778899aabbccddeeff", "username": "dev-gwa-g1", "credential": "handle-dev1", "epoch": 7},
-    {"id": "dev2", "device_id": "0123456789abcdef0123456789abcdef", "username": "dev-gwb-g1", "credential": "handle-dev2", "epoch": 3},
+    {"id": "dev2", "device_id": "0123456789abcdef0123456789abcdef", "username": "dev-gwb-g1", "credential": "handle-dev2", "epoch": 3, "kind": "connector"},
     {"id": "dev3", "device_id": "ffeeddccbbaa99887766554433221100", "username": "dev-gwc-g1", "credential": "handle-dev3", "epoch": 1}
   ],
   "logins": [

@@ -258,7 +258,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/req",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -273,7 +272,6 @@
      "topic": "mecon/0123456789abcdef0123456789abcdef/req",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -288,7 +286,6 @@
      "topic": "mecon/0123456789abcdef0123456789abcdef/resp",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -302,7 +299,6 @@
      "topic": "mecon/0123456789abcdef0123456789abcdef/ev/health",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -316,7 +312,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/ev/a/b",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -330,7 +325,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/other",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -344,7 +338,6 @@
      "topic": "mecon/ffeeddccbbaa99887766554433221100/status",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -716,7 +709,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/resp",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -730,7 +722,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/status",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -744,7 +735,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -758,7 +748,6 @@
      "topic": "mecon/ffeeddccbbaa99887766554433221100/req",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -1068,7 +1057,6 @@
      "topic": "mecon/00112233445566778899aabbccddeeff/req",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {

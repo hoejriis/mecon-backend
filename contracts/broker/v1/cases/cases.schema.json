@@ -29,7 +29,7 @@
       "type": "object",
       "required": ["do"],
       "properties": {
-        "do": {"enum": ["connect", "subscribe", "publish", "disconnect", "expire", "restart", "sessions", "backend_attach", "device_connect", "device_vanish", "device_disconnect", "device_emit", "device_respond", "broker_expire", "broker_restart", "tap_attach", "backend_send", "check"]},
+        "do": {"enum": ["connect", "subscribe", "publish", "disconnect", "expire", "restart", "sessions", "backend_attach", "backend_detach", "device_connect", "device_vanish", "device_disconnect", "device_emit", "device_respond", "device_status", "advance", "broker_expire", "broker_restart", "tap_attach", "backend_send", "check"]},
         "expect": {"type": "object", "minProperties": 1}
       }
     }

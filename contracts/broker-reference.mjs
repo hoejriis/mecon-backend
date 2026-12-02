@@ -46,6 +46,8 @@ export function expandAcl(role, login) {
   };
 }
 
+export const REPUBLISH_S = 300;
+export const STALE_AFTER_S = 2 * REPUBLISH_S;
 const TLS_ORDER = ['1.0', '1.1', '1.2', '1.3'];
 const tlsAtLeast = (v, min) => TLS_ORDER.indexOf(v) >= TLS_ORDER.indexOf(min);
 
@@ -58,11 +60,12 @@ export class FakeBroker {
     this.conns = new Map(); // client id -> { login, acl, will, subs: [], listener }
     this.retained = new Map();
     this.log = [];
+    this.now = 0;
   }
 
   login(username) { return this.world.logins.find((l) => l.username === username && (!l.brokers || l.brokers.includes(this.name))); }
 
-  connect({ client, username, credential, transport, tls_version: tlsVersion, will, listener }) {
+  connect({ client, username, credential, transport, tls_version: tlsVersion, will, listener, keepalive_s: keepalive = 20 }) {
     const plain = transport === 'tcp_plain' || transport === 'ws_plain';
     if (plain && !this.config.allow_plain) return { accepted: false, reason: 'tls_required', closed: [] };
     if (!plain && !tlsAtLeast(tlsVersion ?? '1.2', this.config.min_tls)) return { accepted: false, reason: 'tls_version', closed: [] };
@@ -74,7 +77,7 @@ export class FakeBroker {
     const closed = [];
     const old = this.conns.get(client);
     if (old) { closed.push(client); this.drop(client, false); }
-    this.conns.set(client, { login, acl, will, subs: [], listener, transport });
+    this.conns.set(client, { login, acl, will, subs: [], listener, transport, keepalive, lostAt: null });
     return { accepted: true, closed };
   }
 
@@ -122,6 +125,19 @@ export class FakeBroker {
     return { granted: true };
   }
 
+  /** The client's network link dropped with no DISCONNECT; the broker finds out after 1.5 keepalive intervals. */
+  markLost(client) { const c = this.conns.get(client); if (c) c.lostAt = this.now; }
+
+  /** Moves the clock and expires every connection silent for 1.5 keepalive intervals. */
+  tick(now) {
+    this.now = now;
+    const out = [];
+    for (const [id, c] of [...this.conns]) {
+      if (c.lostAt !== null && now - c.lostAt >= 1.5 * c.keepalive) out.push([id, this.drop(id, false)]);
+    }
+    return out;
+  }
+
   /** The broker's own keepalive expiry of a connection nobody closed. */
   expire(client) { return this.drop(client, false); }
 
@@ -146,6 +162,7 @@ export class FakeDevice {
     this.on = null;
     this.stale = new Set(); // brokers still holding a session the device walked away from
     this.requests = [];
+    this.kind = this.spec.kind ?? 'device';
     this.epoch = this.spec.epoch;
     this.seq = {};
   }
@@ -155,20 +172,27 @@ export class FakeDevice {
   connect(brokerName, { transport = 'tls', tls_version: tlsVersion = '1.3' } = {}) {
     if (this.on && this.on !== brokerName) this.disconnect(true);
     const b = this.brokers[brokerName];
-    const will = { topic: `${this.topicRoot}/status`, payload: '{"online":false}', retain: true };
-    const r = b.connect({ client: this.spec.username, username: this.spec.username, credential: this.spec.credential, transport, tls_version: tlsVersion, will, listener: (m) => { if (this.on === m.broker && m.topic.endsWith('/req')) this.requests.push(JSON.parse(m.payload).id); } });
+    const will = { topic: `${this.topicRoot}/status`, payload: '{"online":false}', retain: true, qos: this.kind === 'device' ? 1 : 0 };
+    const r = b.connect({ keepalive_s: this.kind === 'device' ? 20 : 30, client: this.spec.username, username: this.spec.username, credential: this.spec.credential, transport, tls_version: tlsVersion, will, listener: (m) => { if (this.on === m.broker && m.topic.endsWith('/req')) this.requests.push(JSON.parse(m.payload).id); } });
     if (!r.accepted) return r;
     this.on = brokerName;
     this.stale.delete(brokerName);
     b.subscribe({ client: this.spec.username, filter: `${this.topicRoot}/req` });
-    b.publish({ client: this.spec.username, topic: `${this.topicRoot}/status`, payload: '{"online":true}', retain: true });
+    this.status(brokerName);
     return r;
   }
 
-  /** A clean close says offline first, then disconnects, so no will is published. */
+  /** The retained online status: the device adds its profile and TLS mode, the Connector sends online only. */
+  status(brokerName = this.on) {
+    const payload = this.kind === 'device' ? '{"online":true,"profile":1,"tls":"verified"}' : '{"online":true}';
+    return this.brokers[brokerName].publish({ client: this.spec.username, topic: `${this.topicRoot}/status`, payload, retain: true });
+  }
+
+  /** A deliberate close is a plain DISCONNECT: no will, and a device publishes nothing first, so its retained
+   *  online status stays. A Connector releases explicitly: it publishes offline before it disconnects. */
   disconnect(clean) {
     if (!this.on) return {};
-    if (clean) this.brokers[this.on].publish({ client: this.spec.username, topic: `${this.topicRoot}/status`, payload: '{"online":false}', retain: true });
+    if (clean && this.kind === 'connector') this.brokers[this.on].publish({ client: this.spec.username, topic: `${this.topicRoot}/status`, payload: '{"online":false}', retain: true });
     const r = this.brokers[this.on].drop(this.spec.username, clean);
     this.on = null;
     return r;
@@ -177,6 +201,7 @@ export class FakeDevice {
   /** The device vanishes from the network: its session stays at the broker until the broker expires it. */
   vanish() {
     if (!this.on) return;
+    this.brokers[this.on].markLost(this.spec.username);
     this.stale.add(this.on);
     this.on = null;
   }
@@ -200,10 +225,11 @@ export class FakeDevice {
 
 /** A Backend instance attached to any number of brokers. */
 export class FakeBackend {
-  constructor(name, world, brokers) {
+  constructor(name, world, brokers, clock = () => 0) {
     this.name = name;
     this.world = world;
     this.brokers = brokers;
+    this.clock = clock;
     this.spec = world.logins.find((l) => l.username === name);
     this.attached = new Set();
     this.seen = new Set();
@@ -238,13 +264,16 @@ export class FakeBackend {
     for (const p of Object.values(this.presence)) delete p[brokerName];
   }
 
-  onMessage({ broker, topic, payload }) {
+  onMessage({ broker, topic, payload, retained }) {
     const [, device, kind, name] = topic.split('/');
     let body;
     try { body = JSON.parse(payload); } catch { return; }
     if (kind === 'status') {
+      // A retained copy carries no age and a fresh subscriber is handed the old one as if it were new: it is
+      // never a fresh sighting. Only a live status, received while the subscription has been continuous, is.
       const p = (this.presence[device] ??= {});
-      p[broker] = { online: body.online === true, order: ++this.tick };
+      const on = body.online === true;
+      p[broker] = { online: on, confirmed: on && !retained, fresh_at: on && !retained ? this.clock() : null, order: ++this.tick };
       return;
     }
     const key = kind === 'ev' ? `${device}|${name}|${body.epoch}|${body.seq}` : `${device}|resp|${body.id}`;
@@ -253,14 +282,18 @@ export class FakeBackend {
     this.observations.push({ device, kind, name: name ?? null, broker, key });
   }
 
-  online(device) { return Object.values(this.presence[device] ?? {}).some((x) => x.online); }
+  /** Brokers that count the device online: confirmed by a live status, and heard from within twice the 300 s
+   *  republish period; and of those only the latest, since a device holds one connection. */
+  alive(device) {
+    const up = Object.entries(this.presence[device] ?? {}).filter(([b, x]) => this.attached.has(b) && x.online && x.confirmed && this.clock() - x.fresh_at <= STALE_AFTER_S);
+    up.sort((a, b) => b[1].fresh_at - a[1].fresh_at || b[1].order - a[1].order);
+    return up.slice(0, 1).map(([b]) => b);
+  }
+
+  online(device) { return this.alive(device).length > 0; }
 
   /** The one broker a request for this device goes to, or null. */
-  chooseBroker(device) {
-    const up = Object.entries(this.presence[device] ?? {}).filter(([b, x]) => x.online && this.attached.has(b));
-    if (!up.length) return null;
-    return up.sort((a, b) => b[1].order - a[1].order)[0][0];
-  }
+  chooseBroker(device) { return this.alive(device)[0] ?? null; }
 
   sendCommand(device, requestId, { explicit_retry: retry = false } = {}) {
     if (this.commands[requestId] && !retry) return { published: false, reason: 'already_attempted' };

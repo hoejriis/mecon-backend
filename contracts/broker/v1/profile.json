@@ -2,7 +2,7 @@
   "contract": "mecon-broker",
   "version": "1.0.0-draft.1",
   "status": "draft",
-  "status_note": "Interface only. No broker implementation exists in this repository. The ACL tables restate the topic mapping the USB Connector already uses (connector/v1) for the device role; the Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. Fixtures and cases are synthetic.",
+  "status_note": "Interface only. No broker implementation exists in this repository. The ACL tables restate the topic mapping the USB Connector already uses (connector/v1) for the device role; the Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. Fixtures and cases are synthetic. The device column restates the public firmware's MQTT controller as checked by its owner (v0.3.23); the Connector column is read from this repository's Connector.",
   "wire_compatibility": {
     "mqtt_version": "3.1.1",
     "unchanged": "Standard MQTT 3.1.1 semantics and standard Mosquitto ACL semantics. Nothing here changes a firmware or Connector wire contract. The broker never parses, signs, rewrites or decrypts a MECON payload and owns no identity.",
@@ -32,12 +32,22 @@
         "template": "mecon/<device_id>/status",
         "publisher": "device",
         "subscriber": "backend",
-        "qos": 0,
         "retain": true,
-        "payload": {
-          "online": "boolean, and nothing else"
+        "device": {
+          "qos": 0,
+          "payload": "{\"online\":true,\"profile\":N,\"tls\":\"plain|verified|unverified\"}",
+          "published": "on connect and again every 300 s",
+          "last_will": "{\"online\":false}, retained, QoS 1, set at connect (mecon/<node_id>/status for a build without the device interface)",
+          "keepalive_s": 20
         },
-        "last_will": "{\"online\":false}, retained, QoS 0"
+        "connector": {
+          "qos": 0,
+          "payload": "{\"online\":true}, and {\"online\":false} when the serial port is not open",
+          "published": "on every connect and on every change; no 300 s republish",
+          "last_will": "{\"online\":false}, retained, QoS 0, set at connect",
+          "keepalive_s": "configuration, default 30"
+        },
+        "backend_reads": "the `online` member only; any other member is ignored"
       },
       "req": {
         "template": "mecon/<device_id>/req",
@@ -79,7 +89,7 @@
     }
   },
   "acl_semantics": {
-    "denied_publish": "not delivered to any subscriber. The broker may still acknowledge a QoS 1 publish; an acknowledgement is not evidence of delivery.",
+    "denied_publish": "not delivered to any subscriber. Whether the broker acknowledges a denied QoS 1 publish is to verify against a running broker; a client never treats an acknowledgement as evidence of delivery.",
     "denied_subscribe": "refused; the subscription does not exist and no message, retained or live, reaches it",
     "subscribe_check": "a subscription filter is allowed only when every topic it could match is inside an ACL pattern; a filter with a wildcard where the ACL has a literal level is denied",
     "system_topics": "the topics below `$SYS` are in no role's ACL"
@@ -115,17 +125,21 @@
     "broker_rule": "a connection below the minimum version, or plain where the profile does not allow it, is refused before any credential is read"
   },
   "connection": {
-    "one_active_per_login": "At most one connection per login at a time. A second connection with the same client id takes over: the older connection is closed by the broker and its last will is published before the newer connection is acknowledged (standard MQTT 3.1.1).",
+    "one_active_per_login": "At most one connection per login at a time. A second connection with the same client id takes over: the broker closes the older connection (standard MQTT 3.1.1). Whether the old connection's last will is published, and before or after the new session is acknowledged, is to verify against a running broker and is not a rule of this draft.",
     "one_active_per_device": "A device holds at most one broker connection at any moment, on one broker. Where two brokers exist it closes its connection to one before it uses the other.",
     "client_id": "must equal the login name; any other client id is refused",
     "session": "devices connect with a clean session; the broker keeps no queue for an absent device",
     "will": "a will topic is checked against the login's publish ACL at connect; a will outside it refuses the connection",
-    "clean_close": "A device closing a connection on purpose, such as before it uses the other broker, publishes {\"online\":false} on it first and then disconnects cleanly; the broker publishes no will for a clean close. A device that vanishes leaves its session to the broker, which publishes the will when it expires the connection."
+    "close": {
+      "deliberate_device": "A device closing on purpose (a broker switch, a profile edit, MQTT turned off) sends a plain DISCONNECT. It publishes nothing first and no will follows, so its retained online:true stays on the old broker.",
+      "deliberate_connector": "A USB Connector releases explicitly: it publishes {\"online\":false} on the retained status, then disconnects, so the retained status says offline. This is where the two differ.",
+      "link_drop": "A link that is lost (Wi-Fi or TCP) sends no DISCONNECT. The broker closes the connection after 1.5 keepalive intervals (30 s for a device, 45 s for a Connector at its default) and publishes the will."
+    }
   },
   "limits": {
     "max_payload_bytes": {
       "floor": 1600,
-      "note": "an upstream envelope on a console line is at most 1600 bytes; the largest Companion message is not yet confirmed, so the floor is a floor, and the value is configuration"
+      "note": "The device's MQTT packet buffer is 1600 bytes for header, topic and payload together. The largest payload it sends is 1536 bytes (resp); its ev payloads are smaller (screen 1300, observations 1024, job 896, others at most 800). The largest packet it can receive on req is 1600 bytes. A broker therefore carries at least 1600 bytes; the value is configuration. The Connector's console-line limit is a separate serial rule and is unrelated."
     },
     "oversized_publish": "not delivered, and the client connection is closed",
     "keepalive": "a connection silent for one and a half times its keepalive is closed as unclean and its will is published",
@@ -139,7 +153,7 @@
   "backend_attach": {
     "concurrent": "A Backend attaches to every Internet broker configured for it at the same time, with its own login and subscriptions on each. A failed attachment to one broker does not affect another.",
     "no_bridging": "Neither the broker nor the Backend copies messages from one broker to another.",
-    "presence": "A Backend keeps device presence per broker, from that broker's retained and live status. A device is online when any attached broker reports it online. A late or stale `online:false` from one broker never overrides an `online:true` from another.",
+    "presence": "A Backend keeps device presence per broker and counts a device online only on a broker whose status is confirmed live and not stale, and only on the one such broker with the latest sighting: a device holds one connection, so an older online status on another broker is inferred offline. Offline is inferred, never read from age: (1) the Backend received {\"online\":false}, retained or will; (2) it has received no live status republish on a continuous subscription for more than 2 x 300 s, timed from its own receipt of the last one (a device republishes every 300 s; the margin covers a slow loop pass or a reconnect); (3) the device is confirmed online on another broker later. A retained online:true handed over when the Backend (re)subscribes carries no age and is never a fresh sighting: the device is not counted online until a live status arrives, which a connected device sends at most 300 s later. A Connector's explicit offline makes the device offline at once; a device's deliberate close does not, so its offline is inferred.",
     "duplicates": "During a switch the same envelope may reach a Backend on both brokers, or twice on one (QoS 1). The Backend counts an envelope once, by (device, stream, epoch, seq) for an event and (device, request id) for an answer, whichever broker delivered it.",
     "commands": "A Backend publishes one request to exactly one broker: the one where the device is online; when it is online on both, the one whose online status arrived last; when on none, nowhere. It never publishes the same request again by itself, on either broker. A request published and unanswered during a switch is uncertain; only a person or a caller's explicit retry sends it again, with the same request id, to the one broker chosen again by the same rule.",
     "rf": "A broker switch never causes a radio transmission. A request is a signed command to the device, and a device that executes it once reports one result."
@@ -276,16 +290,37 @@
       "text": "With the device online on no broker, a request is not published."
     },
     {
-      "id": "clean-close-offline",
-      "text": "A device that leaves a broker on purpose publishes offline first; no will follows."
+      "id": "clean-close-no-offline",
+      "text": "A device that closes on purpose sends a plain DISCONNECT: no will, no offline status; its retained online stays."
+    },
+    {
+      "id": "connector-clean-close-offline",
+      "text": "A Connector publishes offline before it disconnects."
+    },
+    {
+      "id": "link-drop-will",
+      "text": "A dropped link leaves the session to the broker, which publishes the will after 1.5 keepalive intervals."
+    },
+    {
+      "id": "inferred-superseded",
+      "text": "A device confirmed online on a later broker is inferred offline on the older one."
+    },
+    {
+      "id": "inferred-stale",
+      "text": "A device not heard live for more than 2 x 300 s is inferred offline; a live republish every 300 s keeps it online."
+    },
+    {
+      "id": "retained-not-fresh",
+      "text": "A retained online status received on (re)subscribe is never a fresh sighting."
     }
   ],
   "open_items": [
     "The Backend role's ACL is derived from the device role; confirm it against the Backend that will run it.",
-    "The values of the per-client limits (connections, subscriptions, message rate) and the largest Companion message.",
     "The WebSocket path and whether the secure WebSocket listener shares a host name and port with the Proxy's HTTPS routes.",
     "How a deployment obtains the broker certificate (operator's choice; not specified here).",
     "The public_opt_in profile.",
-    "Verification against a running Mosquitto of the denied-publish acknowledgement and the takeover will ordering stated above."
+    "To verify against a running broker (not rules of this draft): whether a denied QoS 1 publish is acknowledged, and the order of the old connection's will against the new session on a takeover.",
+    "The values of the per-client limits (connections, subscriptions, message rate). The payload floor of 1600 bytes is the device's whole packet buffer.",
+    "A Backend that subscribes to a broker waits up to 300 s for a connected device's next live status before it counts it online; shortening that needs a field the firmware does not send."
   ]
 }

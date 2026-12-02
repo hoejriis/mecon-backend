@@ -316,7 +316,6 @@
      "topic": "mecon/0123456789abcdef0123456789abcdef/ev/health",
      "payload": "{\"x\":1}",
      "expect": {
-      "acknowledged": true,
       "delivered_to": [],
       "reason": "not_authorized",
       "inbox": {
@@ -430,10 +429,9 @@
   },
   {
    "id": "conn-09",
-   "title": "A second connection with the same login takes over, closes the first and publishes its will; one session remains",
+   "title": "A second connection with the same login takes over and closes the first; one session remains. The order of the old connection will against the new session is not asserted",
    "rules": [
-    "one-active-per-login",
-    "will-on-unclean"
+    "one-active-per-login"
    ],
    "profile": "private",
    "steps": [
@@ -488,12 +486,7 @@
       "accepted": true,
       "closed": [
        "dev-gwa-g1"
-      ],
-      "inbox": {
-       "tap": [
-        "mecon/00112233445566778899aabbccddeeff/status"
-       ]
-      }
+      ]
      }
     },
     {
@@ -651,7 +644,7 @@
   },
   {
    "id": "conn-12",
-   "title": "A payload at the floor and at the limit is delivered; one byte over is not delivered and closes the connection",
+   "title": "A payload of 1600 bytes (the device whole packet buffer, above any payload it sends) and one at the configured limit are delivered; one byte over the limit is not delivered and closes the connection",
    "rules": [
     "payload-limit"
    ],

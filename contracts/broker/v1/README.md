@@ -12,9 +12,9 @@ The versioned interface of the MQTT broker: its topic and ACL tables per role, i
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/acl.json` | 8 cases: what each role may publish and subscribe, and what a denial delivers. |
 | `cases/connection.json` | 13 cases: transport, TLS, login, client id, takeover, wills, payload limit, restart. |
-| `cases/backend-attach.json` | 10 cases: a Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
+| `cases/backend-attach.json` | 14 cases: a Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
 
-31 cases in all, in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
+35 cases in all, in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
 
 ## Wire compatibility
 
@@ -28,7 +28,7 @@ Standard MQTT 3.1.1 and standard Mosquitto ACL semantics, unchanged. The broker 
 | --- | --- | --- | --- | --- |
 | `mecon/<device_id>/resp` | device | Backend | 1 | no |
 | `mecon/<device_id>/ev/<ev>` | device | Backend | 1 | no |
-| `mecon/<device_id>/status` | device (and its last will) | Backend | 0 | yes, `{"online":true}` or `{"online":false}` |
+| `mecon/<device_id>/status` | device or Connector (and its last will) | Backend | 0 (will: 1 for a device, 0 for a Connector) | yes, see below |
 | `mecon/<device_id>/req` | Backend | device | 0 | never published retained |
 
 | Role | Publish | Subscribe |
@@ -37,8 +37,9 @@ Standard MQTT 3.1.1 and standard Mosquitto ACL semantics, unchanged. The broker 
 | Backend (one login per instance and broker) | `req` of the devices of its Deployment | `resp`, `status` and `ev/+` of those devices |
 
 - A Backend's ACL is expanded to the device ids of its own Deployment. A broker that serves two Deployments carries no wildcard device level in either Backend's ACL, so neither can reach the other's devices.
-- A denied publish is delivered to nobody. The broker may still acknowledge a QoS 1 publish, so an acknowledgement is never evidence of delivery. A denied subscribe is refused and nothing, retained or live, reaches it. A subscription filter is allowed only when every topic it could match is inside an ACL pattern.
+- A denied publish is delivered to nobody. Whether the broker acknowledges a denied QoS 1 publish is to be verified against a running broker; a client never treats an acknowledgement as evidence of delivery. A denied subscribe is refused and nothing, retained or live, reaches it. A subscription filter is allowed only when every topic it could match is inside an ACL pattern.
 - No role may reach `$SYS`, a wildcard device level, or another device.
+- **The status payload differs by sender.** A device (the firmware) sends `{"online":true,"profile":N,"tls":"plain|verified|unverified"}` on connect and again every 300 s, keepalive 20 s, with the will `{"online":false}` (retained, QoS 1) set at connect; a build without the device interface uses `mecon/<node_id>/status`. A Connector (read from this repository's Connector) sends `{"online":true}`, or `{"online":false}` while its serial port is not open, on every connect and change, with no 300 s republish, keepalive 30 s by default, and the will `{"online":false}` (retained, QoS 0). A Backend reads the `online` member only.
 - The `ev` name rule (`^[A-Za-z0-9_-]{1,32}$`) is kept by the sender and the receiving Backend: a level pattern cannot express it.
 
 ## Transports and TLS
@@ -53,8 +54,9 @@ Secure WebSocket is application-equivalent to TLS over TCP: the same logins, top
 
 ## One active connection
 
-- **Per login.** A second connection with the same client id takes over, standard MQTT: the broker closes the first and publishes its last will before it accepts the second. A client id other than the login name is refused.
-- **Per device.** A device holds at most one broker connection at a time. Where it has two brokers it closes one before it uses the other. A device that leaves a broker on purpose publishes `{"online":false}` there first and disconnects cleanly, so no will follows. A device that vanishes leaves its session to the broker, which publishes the will when it expires the connection.
+- **Per login.** A second connection with the same client id takes over, standard MQTT: the broker closes the first. Whether the first's will is published, and in which order against the new session, is to be verified against a running broker and is not a rule here. A client id other than the login name is refused.
+- **Per device.** A device holds at most one broker connection at a time. Where it has two brokers it closes one before it uses the other.
+- **Closing, which differs.** A device closing on purpose (a broker switch, a profile edit, MQTT turned off) sends a plain DISCONNECT: it publishes nothing first and no will follows, so its retained `online:true` stays on the old broker. A Connector releases explicitly: it publishes `{"online":false}` and then disconnects. A link that is lost (Wi-Fi or TCP) sends no DISCONNECT: the broker closes the connection after 1.5 keepalive intervals (30 s for a device, 45 s for a Connector at its default) and publishes the will.
 - Devices connect with a clean session; the broker keeps no queue for an absent device. A will outside the login's publish ACL refuses the connection.
 - Which broker a device uses and when it moves (discovery, trust, ordering, hysteresis, failback) is not decided here. That is a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees.
 
@@ -64,7 +66,8 @@ A Backend attaches to every Internet broker configured for it at once, with its 
 
 During a device's switch a Backend sees:
 
-1. **Online from both, briefly.** The old broker may still hold the device's session (retained `online:true`) while the new broker reports it online. The device is online when any attached broker says so, and a late `online:false` from the old broker, published when the old session expires, never overrides the new `online:true`.
+1. **Online on both, briefly or for long.** After a deliberate device close the old broker keeps the retained `online:true` indefinitely; after a link drop it keeps it until the will, 30 s later. The Backend counts the device online on the one broker with the latest live status and infers it offline on the other. A late `online:false` from the old broker never overrides the new `online:true`.
+   **Offline is inferred, not read from age.** A retained copy carries no age, so the Backend times staleness from its own receipt of the last live republish on a continuous subscription. A device is offline when the Backend received `{"online":false}`, when it has had no live status for more than 2 x 300 s (the republish period with a margin for a slow loop pass or a reconnect), or when it is confirmed online on another broker later. A retained `online:true` handed over on (re)subscribe is never a fresh sighting: the device is not counted online, and no request goes to it, until a live status arrives (at most 300 s for a connected device). A Connector's explicit offline is read at once.
 2. **Duplicates.** The same envelope may arrive on both brokers, or twice on one (QoS 1). The Backend counts an envelope once, by (device, stream, epoch, seq) for an event and (device, request id) for an answer, whichever broker delivered it. A new epoch with the same seq is a new envelope.
 3. **Commands.** A request goes to exactly one broker: where the device is online; when it is online on both, the one whose online status arrived last; when on neither, nowhere. The Backend never publishes the same request again by itself, on either broker. A request published to a broker the device had just left is uncertain, and only a person or a caller's explicit retry sends it again, with the same request id, to the one broker chosen again by the same rule.
 4. **No radio side effect.** A switch never causes a transmission. A request is a signed command to the device, which reports one result for one execution.
@@ -84,8 +87,9 @@ The validator refuses a case that could pass without proving anything: a step th
 Left for a decision, listed in `profile.json`:
 
 - The Backend role's ACL is derived; confirm it against the Backend that will run it.
-- The values of the per-client limits (connections, subscriptions, message rate) and the largest Companion message. The payload floor is 1600 bytes, the console-line limit.
+- The values of the per-client limits (connections, subscriptions, message rate). The payload floor of 1600 bytes is the device's whole MQTT packet buffer (header, topic and payload); the largest payload it sends is 1536 bytes (resp) and the largest packet it receives on req is 1600 bytes. The Connector's serial console-line limit is unrelated.
 - The WebSocket path, and whether the secure WebSocket listener shares a host name and port with the Proxy's HTTPS routes.
 - How a deployment obtains the broker certificate.
 - The opt-in public profile, with its abuse, size and connection limits, is not specified.
-- Verification against a running Mosquitto of the denied-publish acknowledgement and the takeover will ordering stated above.
+- To verify against a running broker, and not rules of this draft: whether a denied QoS 1 publish is acknowledged, and the order of the old connection's will against the new session on a takeover. No broker was available to run them here.
+- A Backend that subscribes waits up to 300 s for a connected device's next live status before it counts it online.

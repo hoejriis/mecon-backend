@@ -9,7 +9,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { FakeBroker, FakeDevice, FakeBackend, topicMatches, CONTRACT_VERSION } from './broker-reference.mjs';
 
-const ACTION_ONLY = new Set(['device_vanish', 'device_disconnect']);
+const ACTION_ONLY = new Set(['device_vanish', 'device_disconnect', 'backend_detach']);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Expected is a subset of actual; arrays and scalars compare exactly; an empty expected object means empty. */
@@ -31,17 +31,20 @@ export function replayCase(c, world, profiles) {
   const backends = {};
   const tapInbox = {};
   let inbox = {};
+  let now = 0;
   const listenerFor = (name) => (m) => (inbox[name] ??= []).push(m.topic);
   const deviceId = (id) => world.devices.find((d) => d.id === id).device_id;
   const dev = (id) => (devices[id] ??= new FakeDevice(id, world, brokers));
-  const be = (n) => (backends[n] ??= new FakeBackend(n, world, brokers));
+  const be = (n) => (backends[n] ??= new FakeBackend(n, world, brokers, () => now));
   const view = (backend) => {
     const b = be(backend);
-    const out = { observations: b.observations.length, duplicates: b.duplicates, attached: [...b.attached].sort(), online: {}, chosen: {}, presence: {}, device_on: {}, broker_sessions: {}, published_on: {}, commands: {}, device_requests: {}, tap_inbox: tapInbox };
+    const out = { observations: b.observations.length, duplicates: b.duplicates, attached: [...b.attached].sort(), online: {}, chosen: {}, presence: {}, confirmed: {}, inferred: {}, device_on: {}, broker_sessions: {}, published_on: {}, commands: {}, device_requests: {}, tap_inbox: tapInbox };
     for (const d of world.devices) {
       out.online[d.id] = b.online(d.device_id);
       out.chosen[d.id] = b.chooseBroker(d.device_id);
       out.presence[d.id] = Object.fromEntries(Object.entries(b.presence[d.device_id] ?? {}).map(([k, v]) => [k, v.online]));
+      out.confirmed[d.id] = Object.fromEntries(Object.entries(b.presence[d.device_id] ?? {}).map(([k, v]) => [k, v.confirmed]));
+      out.inferred[d.id] = Object.fromEntries(world.brokers.filter((n) => b.presence[d.device_id]?.[n]).map((n) => [n, b.alive(d.device_id).includes(n)]));
       out.device_on[d.id] = devices[d.id]?.on ?? null;
       out.broker_sessions[d.id] = world.brokers.filter((n) => brokers[n].sessionsOf(d.username)).sort();
       out.device_requests[d.id] = devices[d.id]?.requests ?? [];
@@ -76,11 +79,19 @@ export function replayCase(c, world, profiles) {
       case 'restart': r = bk.restart(); break;
       case 'sessions': r = { sessions: bk.sessionsOf(s.client) }; break;
       case 'backend_attach': r = be(s.backend).attach(s.broker); break;
+      case 'backend_detach': be(s.backend).detach(s.broker); r = {}; break;
       case 'device_connect': r = dev(s.device).connect(s.broker); break;
       case 'device_vanish': dev(s.device).vanish(); r = {}; break;
       case 'device_disconnect': dev(s.device).disconnect(s.clean); r = {}; break;
       case 'device_emit': r = dev(s.device).emit(s.stream, { seq: s.seq, epoch: s.epoch }); break;
       case 'device_respond': r = dev(s.device).respond(s.request_id); break;
+      case 'advance': {
+        now += s.s;
+        r = { now, expired: [] };
+        for (const bn of world.brokers) for (const [id, w] of brokers[bn].tick(now)) r.expired.push(`${bn}/${id}${w.will_published ? '+will' : ''}`);
+        break;
+      }
+      case 'device_status': r = dev(s.device).status(); break;
       case 'broker_expire': r = brokers[s.broker].expire(s.client); break;
       case 'broker_restart': {
         r = brokers[s.broker].restart();

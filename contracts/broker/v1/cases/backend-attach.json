@@ -222,9 +222,11 @@
   },
   {
    "id": "attach-04",
-   "title": "A device that vanishes from one broker and appears on the other: one device connection, online from the other broker, and a late will from the first does not make it offline",
+   "title": "A device whose link drops, with no DISCONNECT, leaves its session and retained online status on the old broker until the broker expires it after 1.5 keepalive intervals and publishes the will; meanwhile it appears on the other broker, which the Backend counts as the one current broker",
    "rules": [
     "device-one-broker",
+    "link-drop-will",
+    "inferred-superseded",
     "presence-any-broker",
     "backend-concurrent"
    ],
@@ -329,15 +331,47 @@
         "cloud": true,
         "proxy": true
        }
+      },
+      "inferred": {
+       "dev1": {
+        "cloud": false,
+        "proxy": true
+       }
       }
      }
     },
     {
-     "do": "broker_expire",
-     "broker": "cloud",
-     "client": "dev-gwa-g1",
+     "do": "advance",
+     "s": 29,
      "expect": {
-      "will_published": true
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "broker_sessions": {
+       "dev1": [
+        "cloud",
+        "proxy"
+       ]
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true,
+        "proxy": true
+       }
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "expired": [
+       "cloud/dev-gwa-g1+will"
+      ]
      }
     },
     {
@@ -364,6 +398,12 @@
         "cloud": false,
         "proxy": true
        }
+      },
+      "inferred": {
+       "dev1": {
+        "cloud": false,
+        "proxy": true
+       }
       }
      }
     }
@@ -371,9 +411,10 @@
   },
   {
    "id": "attach-05",
-   "title": "A device that leaves a broker on purpose says offline first; the Backend sees offline there and online on the other, with one connection throughout",
+   "title": "A device that changes broker on purpose sends a plain DISCONNECT: no will and no offline status, so its retained online stays on the old broker; the Backend infers offline there from the newer status on the other",
    "rules": [
-    "clean-close-offline",
+    "clean-close-no-offline",
+    "inferred-superseded",
     "device-one-broker",
     "presence-any-broker"
    ],
@@ -442,6 +483,12 @@
       },
       "presence": {
        "dev1": {
+        "cloud": true,
+        "proxy": true
+       }
+      },
+      "inferred": {
+       "dev1": {
         "cloud": false,
         "proxy": true
        }
@@ -457,31 +504,24 @@
      }
     },
     {
-     "do": "device_disconnect",
-     "device": "dev1",
-     "clean": true
+     "do": "advance",
+     "s": 600,
+     "expect": {
+      "expired": []
+     }
     },
     {
      "do": "check",
      "backend": "backend-a",
      "expect": {
-      "online": {
-       "dev1": false
-      },
-      "chosen": {
-       "dev1": null
-      },
       "presence": {
        "dev1": {
-        "cloud": false,
-        "proxy": false
+        "cloud": true,
+        "proxy": true
        }
       },
-      "device_on": {
-       "dev1": null
-      },
-      "broker_sessions": {
-       "dev1": []
+      "online": {
+       "dev1": true
       }
      }
     }
@@ -1039,6 +1079,441 @@
       "chosen": {
        "dev1": "cloud",
        "dev2": "proxy"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-11",
+   "title": "After a deliberate close the Backend keeps the device online for 2 x 300 s from the last status it received live, and not longer: 450 s and 600 s still online, 601 s offline",
+   "rules": [
+    "inferred-stale",
+    "clean-close-no-offline"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev1",
+     "clean": true
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true
+       }
+      },
+      "broker_sessions": {
+       "dev1": []
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 450,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "cloud"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 150,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": false
+      },
+      "chosen": {
+       "dev1": null
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-12",
+   "title": "A live republish every 300 s keeps a connected device online for any length of time; when the republishing stops it goes offline after 2 x 300 s",
+   "rules": [
+    "inferred-stale"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 300,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 300,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 300,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 599,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-13",
+   "title": "A retained online status handed over when the Backend subscribes is not a fresh sighting, however old: the device is not counted online, and no request is sent to it, until a live status arrives; a retained offline counts at once",
+   "rules": [
+    "retained-not-fresh"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1000,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "presence": {
+       "dev1": {
+        "cloud": true
+       }
+      },
+      "confirmed": {
+       "dev1": {
+        "cloud": false
+       }
+      },
+      "online": {
+       "dev1": false
+      },
+      "chosen": {
+       "dev1": null
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q5",
+     "expect": {
+      "published": false,
+      "reason": "no_online_broker"
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "confirmed": {
+       "dev1": {
+        "cloud": true
+       }
+      },
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "cloud"
+      }
+     }
+    },
+    {
+     "do": "backend_detach",
+     "backend": "backend-a",
+     "broker": "cloud"
+    },
+    {
+     "do": "advance",
+     "s": 100,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "presence": {
+       "dev1": {
+        "cloud": true
+       }
+      },
+      "confirmed": {
+       "dev1": {
+        "cloud": false
+       }
+      },
+      "online": {
+       "dev1": false
+      }
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-14",
+   "title": "A Connector releases explicitly: it publishes offline before it disconnects, and the Backend sees the device offline at once. A device does not",
+   "rules": [
+    "connector-clean-close-offline",
+    "clean-close-no-offline"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev2",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true,
+       "dev2": true
+      }
+     }
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev2",
+     "clean": true
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev1",
+     "clean": true
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true,
+       "dev2": false
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true
+       },
+       "dev2": {
+        "cloud": false
+       }
       }
      }
     }

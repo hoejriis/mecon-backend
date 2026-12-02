@@ -168,6 +168,8 @@ class Live:
 
     def __init__(self, brokers, enrolment="provisioned", **over):
         over.setdefault("mqtt", {})["brokers"] = brokers
+        if any(b.get("username") for b in brokers):
+            over["mqtt"].setdefault("client_id", None)  # a broker login is the client id (broker contract)
         base = {"backoff": {"base_s": 0.2, "max_s": 1.0, "jitter": 0.0, "stable_after_s": 5, "hold_down_s": 3}}
         over["mqtt"].update(base and {"backoff": base["backoff"], "connect_timeout_s": 3.0, "keepalive_s": 5})
         cfg = make_cfg(**over)

@@ -81,6 +81,6 @@ class BrokerTransport(Protocol):
         """Ends the session and discards the client object. Idempotent."""
 
     def probe(self, broker: BrokerConfig, timeout_s: float) -> ConnectResult:
-        """Checks that `broker` accepts a connection, on a separate short-lived client with its own
-        client id and a clean session, then disconnects. Never publishes or subscribes, never touches
-        the live session. Blocks up to timeout_s; the bridge calls it off its loop thread."""
+        """Checks that `broker` is reachable and, for TLS, that its certificate verifies (anchors and host
+        name, as a real session), then closes. Sends no MQTT packet at all, never touches the live session.
+        Blocks up to timeout_s; the bridge calls it off its loop thread."""

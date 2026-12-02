@@ -12,8 +12,10 @@ select = { by_id = "usb-REPLACE_WITH_YOUR_DEVICE_ID-*" }
 # select = { vid = 0x303A, pid = 0x1001, usb_serial = "REPLACE" }
 
 [mqtt]
-# The broker login's client id. Required; never generated.
-client_id = "example-connector-1"
+# Optional. A session's MQTT client id is its broker entry's `username` (the broker contract refuses any client
+# id other than the login). client_id is used only by a broker entry with no username; if it is set and differs
+# from the username of any broker entry that has one, the config is refused. Normally leave it out.
+# client_id = "example-connector-1"  # only for a broker entry with no username
 # The topic root provisioned for this device by whoever runs the broker and Backend.
 # mecon/<device_id>: the device's own id as 32 lowercase hex digits (from `hello` or `deployment.get`).
 # The Backend's mapping publishes under it: resp, ev/<name>, status; and reads req (contracts/connector/v1).
@@ -46,6 +48,14 @@ password_file = "/etc/mecon-connector/broker-password"   # a file, mode 600; the
 # busy_retry_s = 3  # a "busy" answer (no memory) changes nothing and is asked again this soon (1-60)
 # failed_threshold = 3  # this many "failed" answers (storage) in a row close the gate; fewer change nothing (1-10)
 # busy_backoff_after = 3  # after this many "busy" answers in a row, ask again after retry_s instead of busy_retry_s (1-100)
+
+# [mqtt.backoff]  # reconnect and failback timing; the defaults are shown
+# base_s = 1  # first retry delay, doubling to max_s
+# max_s = 60
+# jitter = 0.2
+# stable_after_s = 30  # a connection this long is stable: its failures and failback hold-down start over
+# hold_down_s = 60  # on a backup, wait this long before probing a better broker
+# hold_down_max_factor = 8  # each flap of a better broker doubles its hold-down, up to this many times hold_down_s (1-64; 1 = fixed)
 
 [queues]
 upstream_max_messages = 64

@@ -95,7 +95,7 @@ def test_secret_is_read_live_and_stripped(tmp_path):
     f = tmp_path / "pw"
     f.write_text("synthetic-test-password\n")
     assert read_secret(str(f)) == "synthetic-test-password"
-    cfg = parse(mod(mqtt__brokers=[{"host": "h", "username": "u", "password_file": str(f)}]))
+    cfg = parse(mod(mqtt__client_id=None, mqtt__brokers=[{"host": "h", "username": "u", "password_file": str(f)}]))
     assert "synthetic-test-password" not in repr(cfg)  # only the file's path is held
 
 
@@ -151,3 +151,41 @@ def test_gate_busy_backoff_after_default_and_bounds():
     for bad in ({"busy_backoff_after": 0}, {"busy_backoff_after": 101}, {"busy_backoff_after": 1.5}, {"busy_backoff_after": True}):
         with pytest.raises(ConfigError):
             make_cfg(downlink={"gate": bad})
+
+
+def test_hold_down_max_factor_defaults_to_eight_and_is_bounded():
+    assert parse(mod()).mqtt.hold_down_max_factor == 8
+    assert parse(mod(mqtt__backoff={"hold_down_max_factor": 1})).mqtt.hold_down_max_factor == 1
+    for bad in (0, 65, 2.5, "8"):
+        with pytest.raises(ConfigError):
+            parse(mod(mqtt__backoff={"hold_down_max_factor": bad}))
+
+
+# ---- the client id is the broker login (broker contract v1) -------------------------------
+
+TWO_LOGINS = [{"name": "a", "host": "h1", "username": "mecon-aaaa1111"}, {"name": "b", "host": "h2", "username": "mecon-bbbb2222"}]
+
+
+def test_client_id_is_optional_when_every_broker_has_a_login():
+    cfg = parse(mod(mqtt__client_id=None, mqtt__brokers=TWO_LOGINS))
+    assert cfg.mqtt.client_id is None
+    assert [b.username for b in cfg.mqtt.brokers] == ["mecon-aaaa1111", "mecon-bbbb2222"]
+
+
+@pytest.mark.parametrize("cid", ["mecon-aaaa1111", "mecon-bbbb2222", "other"])
+def test_a_set_client_id_is_refused_with_two_different_logins(cid):
+    msg = problems(mod(mqtt__client_id=cid, mqtt__brokers=TWO_LOGINS))
+    assert "client id is now the broker login" in msg and "broker contract" in msg
+
+
+def test_a_client_id_that_differs_from_the_login_is_refused_and_an_equal_one_accepted():
+    one = [{"host": "h", "username": "mecon-aaaa1111"}]
+    assert "differs from" in problems(mod(mqtt__client_id="c1", mqtt__brokers=one))
+    assert parse(mod(mqtt__client_id="mecon-aaaa1111", mqtt__brokers=one)).mqtt.client_id == "mecon-aaaa1111"
+
+
+def test_a_broker_without_a_login_needs_a_client_id():
+    assert "no username and mqtt.client_id is not set" in problems(mod(mqtt__client_id=None))
+    mixed = [{"name": "a", "host": "h1", "username": "mecon-aaaa1111"}, {"name": "b", "host": "h2"}]
+    assert "mqtt.brokers[1] has no username" in problems(mod(mqtt__client_id=None, mqtt__brokers=mixed))
+    assert "mqtt.brokers[0]" in problems(mod(mqtt__client_id="anon", mqtt__brokers=mixed))  # differs from broker 0's login

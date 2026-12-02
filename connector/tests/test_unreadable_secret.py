@@ -22,7 +22,7 @@ def write_config(tmp_path, pw_path):
     cfg = tmp_path / "config.toml"
     cfg.write_text(
         '[device]\nmode = "companion"\n[device.select]\nby_id = "usb-X-*"\n'
-        '[mqtt]\nclient_id = "c1"\ntopic_root = "a/b"\n'
+        '[mqtt]\ntopic_root = "a/b"\n'
         f'[[mqtt.brokers]]\nname = "p"\nhost = "h.invalid"\nusername = "u"\npassword_file = "{pw_path}"\n'
     )
     return cfg
@@ -89,7 +89,7 @@ def test_credential_unreadable_at_reconnect_is_a_counted_failed_attempt_not_a_cr
             raise AssertionError("no client may be created when the credential cannot be read")
 
     monkeypatch.setattr(pt.mqtt, "Client", Stub)
-    rig = Rig(mqtt={"brokers": [{"name": "primary", "host": "p.invalid", "tls": False, "insecure_allow_plain": True,
+    rig = Rig(mqtt={"client_id": None, "brokers": [{"name": "primary", "host": "p.invalid", "tls": False, "insecure_allow_plain": True,
                                   "username": "u", "password_file": str(p)}]})
     rig.bridge.transport = real = PahoTransport("cid", 30)
     real.callbacks = rig.bridge

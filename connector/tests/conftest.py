@@ -30,6 +30,8 @@ def make_cfg(mode="companion", brokers=("primary",), **over):
     }
     for k, v in over.items():
         raw.setdefault(k, {}).update(v)
+    if raw["mqtt"].get("client_id", 1) is None:
+        del raw["mqtt"]["client_id"]  # no client id: each session uses its broker's login
     return parse(raw)
 
 

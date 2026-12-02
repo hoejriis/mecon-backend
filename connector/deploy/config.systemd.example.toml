@@ -10,7 +10,7 @@ baud = 115200
 select = { by_id = "usb-REPLACE_WITH_YOUR_DEVICE_ID-*" }
 
 [mqtt]
-client_id = "example-connector-1"
+# client_id = "example-connector-1"  # only for a broker entry with no username
 topic_root = "mecon/00112233445566778899aabbccddeeff"
 upstream_qos = 1
 

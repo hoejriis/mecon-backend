@@ -59,7 +59,7 @@ class BrokerConfig:
 
 @dataclass(frozen=True)
 class MqttConfig:
-    client_id: str
+    client_id: str | None  # only for a broker entry with no username; a username is the client id (broker contract)
     topic_root: str
     topic_resp: str  # device -> broker: a response (a message with an `id`)
     topic_ev: str  # device -> broker: events go to f"{topic_ev}/<event name>"
@@ -74,6 +74,7 @@ class MqttConfig:
     backoff_jitter: float
     stable_after_s: float
     hold_down_s: float
+    hold_down_max_factor: int = 8  # the failback hold-down to a flapping broker grows by doubling, up to this many times hold_down_s
 
 
 @dataclass(frozen=True)
@@ -375,9 +376,9 @@ def parse(raw: dict[str, Any]) -> Config:
             "mqtt",
             errs,
         )
-        client_id = _get(m, "client_id", str, "", errs, "mqtt")
-        if not CLIENT_ID_RE.match(client_id or ""):
-            errs.append("mqtt.client_id is required: 1-64 chars of A-Za-z0-9._- (set it to the broker login's id)")
+        client_id = _get(m, "client_id", str, None, errs, "mqtt")
+        if client_id is not None and not CLIENT_ID_RE.match(client_id):
+            errs.append("mqtt.client_id must be 1-64 chars of A-Za-z0-9._-")
         root = _get(m, "topic_root", str, "", errs, "mqtt")
         if not ROOT_RE.match(root or ""):
             errs.append("mqtt.topic_root is required: plain topic levels, no wildcards, no leading slash, no $SYS")
@@ -403,12 +404,15 @@ def parse(raw: dict[str, Any]) -> Config:
             errs.append("mqtt.keepalive_s must be 5-600")
         ctimeout = float(_get(m, "connect_timeout_s", (int, float), 10.0, errs, "mqtt"))
         bo = m.get("backoff", {})
-        _check_unknown(bo, {"base_s", "max_s", "jitter", "stable_after_s", "hold_down_s"}, "mqtt.backoff", errs)
+        _check_unknown(bo, {"base_s", "max_s", "jitter", "stable_after_s", "hold_down_s", "hold_down_max_factor"}, "mqtt.backoff", errs)
         base = float(_get(bo, "base_s", (int, float), 1.0, errs, "mqtt.backoff"))
         bmax = float(_get(bo, "max_s", (int, float), 60.0, errs, "mqtt.backoff"))
         jitter = float(_get(bo, "jitter", (int, float), 0.2, errs, "mqtt.backoff"))
         stable = float(_get(bo, "stable_after_s", (int, float), 30.0, errs, "mqtt.backoff"))
         hold = float(_get(bo, "hold_down_s", (int, float), 60.0, errs, "mqtt.backoff"))
+        hold_max = _get(bo, "hold_down_max_factor", int, 8, errs, "mqtt.backoff")
+        if not 1 <= hold_max <= 64:
+            errs.append("mqtt.backoff.hold_down_max_factor must be 1-64 (1 keeps the hold-down fixed)")
         if not (0.1 <= base <= bmax <= 3600) or not 0 <= jitter <= 0.5:
             errs.append("mqtt.backoff needs 0.1 <= base_s <= max_s <= 3600 and 0 <= jitter <= 0.5")
 
@@ -455,10 +459,20 @@ def parse(raw: dict[str, Any]) -> Config:
                     plain_ok,
                 )
             )
+        for i, bk in enumerate(brokers):
+            if bk.username is None and client_id is None:
+                errs.append(f"mqtt.brokers[{i}] has no username and mqtt.client_id is not set: a session needs a client id, "
+                            "and a broker login is its client id")
+            elif bk.username is not None and client_id is not None and client_id != bk.username:
+                errs.append(
+                    f"mqtt.client_id {client_id!r} differs from mqtt.brokers[{i}].username {bk.username!r}: the client id is now "
+                    "the broker login (broker contract v1: a broker refuses any other client id). Remove mqtt.client_id, "
+                    "or set it equal to the username"
+                )
         mqtt = MqttConfig(
             client_id, root, f"{root}/{names['resp']}", f"{root}/{names['ev']}", f"{root}/{names['req']}",
             f"{root}/{names['status']}",
-            qos, keepalive, tuple(brokers), ctimeout, base, bmax, jitter, stable, hold,
+            qos, keepalive, tuple(brokers), ctimeout, base, bmax, jitter, stable, hold, hold_max,
         )
 
     dl = raw.get("downlink", {})

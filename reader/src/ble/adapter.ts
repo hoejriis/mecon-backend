@@ -138,6 +138,14 @@ interface Inflight {
   fail(e: BleError): void;
 }
 
+/** The tail of a GET_CONTACTS reply, after its first frame: it is fed by frame kind, never by the request line. */
+interface ContactStream {
+  /** Any frame from the device, whatever its kind: the device is alive, so the silence bound restarts. */
+  alive(): void;
+  onFrame(f: Frame): void;
+  fail(e: BleError): void;
+}
+
 export class BleAdapter {
   private readonly transport: CompanionTransport;
   private readonly responseTimeoutMs: number;
@@ -156,6 +164,9 @@ export class BleAdapter {
   private syncing = false;
   private offs: Array<() => void> = [];
   private linkEpoch = 0;
+  /** The contact list being streamed by the device, if one is. It is not the request line: other requests go ahead of it. */
+  private contactStream: ContactStream | null = null;
+  private contactsRun: Promise<void> | null = null;
   /** Count of frames that matched nothing in flight (duplicates, late replies). Diagnostic only. */
   strayFrames = 0;
 
@@ -301,6 +312,7 @@ export class BleAdapter {
     const f = this.inflight;
     this.inflight = null;
     f?.fail(new BleError('disconnected'));
+    this.contactStream?.fail(new BleError('disconnected'));
   }
 
   private withTimeout<T>(p: Promise<T>, ms: number, code: BleErrorCode, detail?: string): Promise<T> {
@@ -386,6 +398,9 @@ export class BleAdapter {
 
   private handleBytes(bytes: Uint8Array): void {
     const f = decodeFrame(bytes);
+    // The silence bound of a running contact load means "the device went quiet": any frame restarts it,
+    // so a device busy answering other requests between two contacts is not read as a dead stream.
+    this.contactStream?.alive();
     // Pushes are never replies to a command.
     if (f.kind === 'sendConfirmed') return this.onSendConfirmed(f.tag);
     if (f.kind === 'messagesWaiting') {
@@ -396,6 +411,16 @@ export class BleAdapter {
     // A reply to a send that we already saw (same tag) is a duplicate notification.
     if (f.kind === 'sent' && this.seenTags.has(f.tag)) {
       this.strayFrames++;
+      return;
+    }
+    // The device streams the contact list while it answers other requests. The stream's frames (start,
+    // contact, end) belong to the stream and to no other request; no other frame is read as one. So no
+    // other command may be answered with a contact frame (a test lists every encoder against its reply
+    // kinds). After a stream has failed, the device may still send the rest of the list: those frames
+    // fall to the request in flight below, and every reply handler returns `ignore` for contact kinds
+    // (counted as stray). A handler that ever accepts a contact kind would take them.
+    if (this.contactStream && (f.kind === 'contactsStart' || f.kind === 'contact' || f.kind === 'endOfContacts')) {
+      this.contactStream.onFrame(f);
       return;
     }
     const cur = this.inflight;
@@ -442,37 +467,94 @@ export class BleAdapter {
     if (err) throw new BleError('device_error', err.kind === 'error' ? err.name : 'error');
   }
 
+  /**
+   * Starts GET_CONTACTS and returns once the device has answered its first frame (the request line is
+   * held only for that), then reads the rest of the stream in the background. The device sends one contact
+   * per loop pass and serves other commands first (it answers a send, a sync or `channel.list` between
+   * two contact frames), so another request goes ahead at once. Its reply cannot be mistaken for a
+   * contact frame: the kinds differ and the stream's frames are routed by kind. The device refuses a
+   * second GET_CONTACTS while one is streaming (BAD_STATE), so only one load runs at a time. Every load
+   * reads the whole list.
+   */
   private async fetchContacts(): Promise<Contact[]> {
     const found: Contact[] = [];
-    const err = await this.exchange('GET_CONTACTS', encodeGetContacts(), (f) => {
-      if (f.kind === 'contactsStart') return 'more';
-      if (f.kind === 'contact') {
-        // A duplicated notification must not list a contact twice.
-        if (!found.some((c) => c.publicKey === f.contact.publicKey)) found.push(f.contact);
-        return 'more';
-      }
-      if (f.kind === 'endOfContacts') return 'done';
-      return 'ignore';
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let finish!: () => void;
+    let fail!: (e: BleError) => void;
+    const done = new Promise<void>((res, rej) => {
+      finish = res;
+      fail = rej;
     });
-    this.mustNotBeError(err);
+    done.catch(() => undefined);
+    const stop = (): void => {
+      if (t !== undefined) this.clear(t);
+      t = undefined;
+      if (this.contactStream === stream) this.contactStream = null;
+    };
+    // The same silence bound as every reply: it restarts with each frame of the stream.
+    const arm = (): void => {
+      if (t !== undefined) this.clear(t);
+      t = this.timer(() => {
+        stop();
+        console.warn(`[reader] response_timeout: no answer to GET_CONTACTS within ${this.responseTimeoutMs} ms`);
+        fail(new BleError('response_timeout', 'no answer to GET_CONTACTS'));
+      }, this.responseTimeoutMs);
+    };
+    const stream: ContactStream = {
+      alive: arm,
+      onFrame: (f) => {
+        if (f.kind === 'contact') {
+          // A duplicated notification must not list a contact twice.
+          if (!found.some((c) => c.publicKey === f.contact.publicKey)) found.push(f.contact);
+          arm();
+        } else if (f.kind === 'endOfContacts') {
+          stop();
+          finish();
+        }
+      },
+      fail: (e) => {
+        stop();
+        fail(e);
+      },
+    };
+    await this.serial(async () => {
+      const err = await this.exchange('GET_CONTACTS', encodeGetContacts(), (f) => {
+        if (f.kind !== 'contactsStart') return 'ignore';
+        // Registered in the turn the first frame arrives, so no later frame finds no reader.
+        this.contactStream = stream;
+        arm();
+        return 'done';
+      });
+      this.mustNotBeError(err);
+    });
+    await done;
     return found;
   }
 
   /**
-   * Reads the contact list through the same exchange (silence bound, one request at a time). A
-   * failure marks the load `failed` and leaves the connection up; it never ends the link.
+   * Reads the contact list. A failure marks the load `failed` and leaves the connection up; it never
+   * ends the link. Calling it while a load runs joins that load.
    */
-  async loadContacts(): Promise<void> {
+  loadContacts(): Promise<void> {
+    if (this.contactsRun) return this.contactsRun;
     const epoch = this.linkEpoch;
     this.set({ contactsState: 'loading' });
-    try {
-      const found = await this.serial(() => this.fetchContacts());
-      // The list and its state belong to the link that asked: a load that outlives its link writes nothing.
-      if (epoch === this.linkEpoch) this.set({ contacts: found, contactsState: 'loaded' });
-    } catch (e) {
-      if (epoch === this.linkEpoch) this.set({ contactsState: 'failed' });
-      throw e;
-    }
+    const run = (async () => {
+      try {
+        const found = await this.fetchContacts();
+        // The list and its state belong to the link that asked: a load that outlives its link writes nothing.
+        if (epoch === this.linkEpoch) this.set({ contacts: found, contactsState: 'loaded' });
+      } catch (e) {
+        if (epoch === this.linkEpoch) this.set({ contactsState: 'failed' });
+        throw e;
+      }
+    })();
+    this.contactsRun = run;
+    const clear = (): void => {
+      if (this.contactsRun === run) this.contactsRun = null;
+    };
+    run.then(clear, clear);
+    return run;
   }
 
   async refreshContacts(): Promise<void> {

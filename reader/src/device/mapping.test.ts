@@ -57,6 +57,34 @@ describe(`${S}: the device channel list is read with channel.list`, () => {
     expect(r.session.getSnapshot().deviceChannels).toEqual({ status: 'ready', channels: DEFAULT_CHANNELS });
   });
 
+  it('channel.list is answered within a second while a 500-contact list streams at 250 ms a frame, and the list still completes', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const contacts = Array.from({ length: 500 }, (_, i) => ({ key: (i + 1).toString(16).padStart(4, '0').repeat(16), name: `C${i}` }));
+      const mock = new MockCompanion({ mecon: true, channels: DEFAULT_CHANNELS, contacts, contactFrameGapMs: 250 });
+      const session = new DeviceSession(new MockTransport(mock), { detect: { stepTimeoutMs: 8000 }, companion: { responseTimeoutMs: 5000, connectTimeoutMs: 5000, nowSec: () => 1700000000 } });
+      sessions.push(session);
+      const p = session.connect();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await p).toEqual({ ok: true, error: null });
+      expect(session.getSnapshot().companion?.contactsState).toBe('loading');
+      // The session's own read of the table, made while the list streams, did not wait for it.
+      expect(session.getSnapshot().deviceChannels).toEqual({ status: 'ready', channels: DEFAULT_CHANNELS });
+      let env: unknown = null;
+      void session.request('channel.list').then((e) => (env = e));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(env).toMatchObject({ status: 'ok' });
+      expect(session.getSnapshot().companion?.contactsState).toBe('loading');
+      await vi.advanceTimersByTimeAsync(130_000);
+      expect(session.getSnapshot().companion).toMatchObject({ contactsState: 'loaded' });
+      expect(session.getSnapshot().companion?.contacts).toHaveLength(500);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('the sims answer contact.list too (paged by 6) and a Repeater answers its one management slot but never contact.list', async () => {
     const mock = new MockCompanion({ mecon: true, channels: true, contacts: Array.from({ length: 8 }, (_, i) => ({ key: i.toString(16).padStart(2, '0').repeat(32), name: `C${i}` })) });
     const t = new MockTransport(mock);

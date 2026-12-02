@@ -151,3 +151,11 @@ def test_gate_busy_backoff_after_default_and_bounds():
     for bad in ({"busy_backoff_after": 0}, {"busy_backoff_after": 101}, {"busy_backoff_after": 1.5}, {"busy_backoff_after": True}):
         with pytest.raises(ConfigError):
             make_cfg(downlink={"gate": bad})
+
+
+def test_hold_down_max_factor_defaults_to_eight_and_is_bounded():
+    assert parse(mod()).mqtt.hold_down_max_factor == 8
+    assert parse(mod(mqtt__backoff={"hold_down_max_factor": 1})).mqtt.hold_down_max_factor == 1
+    for bad in (0, 65, 2.5, "8"):
+        with pytest.raises(ConfigError):
+            parse(mod(mqtt__backoff={"hold_down_max_factor": bad}))

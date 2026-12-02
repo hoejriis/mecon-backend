@@ -9,6 +9,7 @@ Connector manages reconnection itself, so paho's own is held off.
 
 from __future__ import annotations
 
+import socket
 import ssl
 import threading
 
@@ -34,7 +35,9 @@ class PahoTransport:
 
     def connect(self, broker: BrokerConfig, will: Will, subscriptions: list[tuple[str, int]]) -> int:
         self.disconnect()
-        c = self._new_client(self._client_id, broker)
+        # A broker that follows the broker contract refuses a client id other than the login name, so the
+        # session uses the broker's own login as its client id; mqtt.client_id serves a broker with no login.
+        c = self._new_client(broker.username or self._client_id, broker)
         with self._lock:
             self._session += 1
             session = self._session
@@ -106,50 +109,49 @@ class PahoTransport:
         if broker.username:
             c.username_pw_set(broker.username, pw)
         if broker.tls:
-            ctx = ssl.create_default_context(cafile=broker.ca_file)
-            ctx.check_hostname = True
-            ctx.verify_mode = ssl.CERT_REQUIRED
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            c.tls_set_context(ctx)
+            c.tls_set_context(PahoTransport._tls_context(broker))
         return c
 
+    @staticmethod
+    def _tls_context(broker: BrokerConfig) -> ssl.SSLContext:
+        """The one set of verification rules, for sessions and probes alike: anchors from ca_file (or the
+        system store), host name checked, TLS 1.2 or later."""
+        ctx = ssl.create_default_context(cafile=broker.ca_file)
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        return ctx
+
     def probe(self, broker: BrokerConfig, timeout_s: float) -> ConnectResult:
-        """Can `broker` be reached and does it accept our login? Uses a separate client with its own
-        client id (never the live one: the broker would drop the working session) and a clean
-        session. It sets no will, subscribes to nothing and publishes nothing."""
+        """Can `broker` be reached, and does its certificate verify? A TCP connection and, for a TLS broker,
+        a handshake with exactly the verification of a real session (anchors, host name as server name),
+        then close. No MQTT packet is ever sent, so no login, client id or will is involved and a broker
+        that refuses any client id but the login cannot refuse the probe. A plain broker (only with
+        insecure_allow_plain) gets the TCP connect alone: there is no certificate to check."""
         try:
-            c = self._new_client(self._client_id + "-probe", broker)
-        except TransportError:
-            return ConnectResult(False, "auth")
-        done = threading.Event()
-        out: list[ConnectResult] = []
-        tls_failed = [False]
-
-        def finish(r: ConnectResult) -> None:
-            if not out:
-                out.append(r)
-            done.set()
-
-        def on_connect(_cl, _ud, _flags, rc, _props):  # type: ignore[no-untyped-def]
-            finish(ConnectResult(True) if not rc.is_failure
-                   else ConnectResult(False, "auth" if rc.value in _AUTH_RC else "refused"))
-
-        def on_connect_fail(_cl, _ud):  # type: ignore[no-untyped-def]
-            finish(ConnectResult(False, "tls" if tls_failed[0] else "network"))
-
-        def on_log(_cl, _ud, _level, buf):  # type: ignore[no-untyped-def]
-            if "CERTIFICATE_VERIFY_FAILED" in buf or "certificate verify failed" in buf.lower():
-                tls_failed[0] = True
-
-        c.on_connect, c.on_connect_fail, c.on_log = on_connect, on_connect_fail, on_log
+            ctx = self._tls_context(broker) if broker.tls else None
+            raw = socket.create_connection((broker.host, broker.port), timeout=timeout_s)
+        except socket.timeout:
+            return ConnectResult(False, "timeout")
+        except (OSError, ssl.SSLError):
+            return ConnectResult(False, "network")
         try:
-            c.connect_async(broker.host, broker.port, self._keepalive)
-            c.loop_start()
-            if not done.wait(timeout_s):
-                finish(ConnectResult(False, "timeout"))
+            if ctx is None:
+                return ConnectResult(True)
+            with ctx.wrap_socket(raw, server_hostname=broker.host):  # the handshake happens here
+                pass
+            return ConnectResult(True)
+        except ssl.SSLError:
+            return ConnectResult(False, "tls")  # includes a certificate or host name that does not verify
+        except socket.timeout:
+            return ConnectResult(False, "timeout")
+        except OSError:
+            return ConnectResult(False, "network")
         finally:
-            self._close(c)
-        return out[0]
+            try:
+                raw.close()
+            except OSError:
+                pass
 
     @staticmethod
     def _close(c: mqtt.Client) -> None:

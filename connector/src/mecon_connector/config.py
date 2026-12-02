@@ -74,6 +74,7 @@ class MqttConfig:
     backoff_jitter: float
     stable_after_s: float
     hold_down_s: float
+    hold_down_max_factor: int = 8  # the failback hold-down to a flapping broker grows by doubling, up to this many times hold_down_s
 
 
 @dataclass(frozen=True)
@@ -403,12 +404,15 @@ def parse(raw: dict[str, Any]) -> Config:
             errs.append("mqtt.keepalive_s must be 5-600")
         ctimeout = float(_get(m, "connect_timeout_s", (int, float), 10.0, errs, "mqtt"))
         bo = m.get("backoff", {})
-        _check_unknown(bo, {"base_s", "max_s", "jitter", "stable_after_s", "hold_down_s"}, "mqtt.backoff", errs)
+        _check_unknown(bo, {"base_s", "max_s", "jitter", "stable_after_s", "hold_down_s", "hold_down_max_factor"}, "mqtt.backoff", errs)
         base = float(_get(bo, "base_s", (int, float), 1.0, errs, "mqtt.backoff"))
         bmax = float(_get(bo, "max_s", (int, float), 60.0, errs, "mqtt.backoff"))
         jitter = float(_get(bo, "jitter", (int, float), 0.2, errs, "mqtt.backoff"))
         stable = float(_get(bo, "stable_after_s", (int, float), 30.0, errs, "mqtt.backoff"))
         hold = float(_get(bo, "hold_down_s", (int, float), 60.0, errs, "mqtt.backoff"))
+        hold_max = _get(bo, "hold_down_max_factor", int, 8, errs, "mqtt.backoff")
+        if not 1 <= hold_max <= 64:
+            errs.append("mqtt.backoff.hold_down_max_factor must be 1-64 (1 keeps the hold-down fixed)")
         if not (0.1 <= base <= bmax <= 3600) or not 0 <= jitter <= 0.5:
             errs.append("mqtt.backoff needs 0.1 <= base_s <= max_s <= 3600 and 0 <= jitter <= 0.5")
 
@@ -458,7 +462,7 @@ def parse(raw: dict[str, Any]) -> Config:
         mqtt = MqttConfig(
             client_id, root, f"{root}/{names['resp']}", f"{root}/{names['ev']}", f"{root}/{names['req']}",
             f"{root}/{names['status']}",
-            qos, keepalive, tuple(brokers), ctimeout, base, bmax, jitter, stable, hold,
+            qos, keepalive, tuple(brokers), ctimeout, base, bmax, jitter, stable, hold, hold_max,
         )
 
     dl = raw.get("downlink", {})

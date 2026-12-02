@@ -141,6 +141,12 @@ class Bridge:
         self._session = 0
         self._fails = [0] * n
         self._cool = [0.0] * n
+        # Failback hold-down multiplier per broker: doubles each time a connection to it ends before it was
+        # stable (or a return to it fails to connect), up to hold_down_max_factor; back to 1 once a connection
+        # to it has stayed up for stable_after_s.
+        self._hold_factor = [1] * n
+        self._returning = -1  # the broker a failback switch is connecting to
+        self._switching = False  # a failback switch ended the session; the next connect is the return
         self._connect_started = 0.0
         self._connected_at = 0.0
         self._stopped = False
@@ -261,6 +267,7 @@ class Bridge:
             return
         self._state = "connected"
         self._connected_at = now
+        self._returning = -1
         self.m.inc("broker_connect_attempts_total", 1, "ok")
         if self._last_connected not in (-1, self._active):
             self.m.inc("broker_failovers_total")
@@ -289,6 +296,7 @@ class Bridge:
         else:
             self._fails[i] += 1
             self._cool[i] = now + self._delay("network", self._fails[i])
+            self._grow_hold(i)
         self.log.warn("broker_disconnected", broker=self.cfg.mqtt.brokers[i].name)
         self._end_session()
 
@@ -326,6 +334,9 @@ class Bridge:
         d = min(cap, base * (2 ** max(0, failures - 1)))
         return d * (1 + c.backoff_jitter * (2 * self.rng() - 1))
 
+    def _grow_hold(self, i: int) -> None:
+        self._hold_factor[i] = min(self.cfg.mqtt.hold_down_max_factor, self._hold_factor[i] * 2)
+
     def _end_session(self) -> None:
         self._probe_active = None
         self._settle_since = None
@@ -338,6 +349,9 @@ class Bridge:
         i = self._active
         self._fails[i] += 1
         self._cool[i] = now + self._delay(kind, self._fails[i])
+        if i == self._returning:
+            self._grow_hold(i)  # a failed return is a flap too
+            self._returning = -1
         self.m.inc("broker_connect_attempts_total", 1, kind if kind in ("network", "tls", "auth", "refused", "timeout") else "network")
         self.log.warn("broker_connect_failed", broker=self.cfg.mqtt.brokers[i].name, kind=kind, failures=self._fails[i])
         self._end_session()
@@ -354,8 +368,11 @@ class Bridge:
         elif self._state == "connecting":
             if now - self._connect_started >= c.connect_timeout_s:
                 self._attempt_failed(now, "timeout")
-        elif self._state == "connected" and self._active > 0:
-            self._return_step(now)
+        elif self._state == "connected":
+            if now - self._connected_at >= c.stable_after_s:
+                self._hold_factor[self._active] = 1  # stable: the next flap starts from the base hold-down again
+            if self._active > 0:
+                self._return_step(now)
 
     def _return_step(self, now: float) -> None:
         """Back to a higher-priority broker without ever ending a working session blind.
@@ -375,9 +392,9 @@ class Bridge:
                 # The probe thread has not come back in time; whatever it reports later is ignored.
                 self._on_probe_result(now, token, i, ConnectResult(False, "timeout"))
             return
-        if now - self._connected_at < c.hold_down_s:
-            return
         for i in range(self._active):
+            if now - self._connected_at < c.hold_down_s * self._hold_factor[i]:
+                continue  # the better broker flapped: its hold-down has grown
             if self._cool[i] <= now:
                 self._start_probe(now, i)  # at most one probe per cool-down of the better broker
                 break
@@ -419,6 +436,7 @@ class Bridge:
         self.m.inc("broker_disconnects_total")
         self.m.inc("upstream_uncertain_total", len(self._inflight))  # still unsettled at the bound
         self._inflight.clear()
+        self._switching = True
         self._end_session()
 
     def _start_connect(self, now: float, i: int, b: BrokerConfig) -> None:
@@ -426,6 +444,8 @@ class Bridge:
         will = Will(c.topic_status, status_payload(False), 0, True)
         subs = [(c.topic_req, 0)]
         self._active = i
+        self._returning = i if self._switching else -1
+        self._switching = False
         self._state = "connecting"
         self._connect_started = now
         try:

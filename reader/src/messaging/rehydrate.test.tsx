@@ -243,6 +243,38 @@ describe('drafts keep their id through a reload', { timeout: 20_000 }, () => {
     expect((await cache.listDrafts()).filter((x) => x.draftId === 'draft-race-1')).toHaveLength(0);
   });
 
+  it('a cache write that never settles queues one waiting run, warns once, and the newest text is written when it settles', async () => {
+    const s = await seeded();
+    const cache = await reload(s.store, s.keys);
+    act(() => live.loadConversations());
+    await waitFor(() => expect(live.conversations.status).toBe('ready'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const realSave = cache.saveDraft.bind(cache);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held = false;
+    let saves = 0;
+    cache.saveDraft = async (d: DraftRecord) => {
+      saves++;
+      if (!held) {
+        held = true;
+        await gate; // a hung IndexedDB transaction
+      }
+      return realSave(d);
+    };
+    act(() => live.setDraftText(TARGET, 'first'));
+    await waitFor(() => expect(held).toBe(true), CACHE_WAIT);
+    // Many changes while the write hangs: they coalesce into one waiting run, not one per keystroke.
+    for (const t of ['s', 'se', 'sec', 'seco', 'secon', 'second']) act(() => live.setDraftText(TARGET, t));
+    await new Promise((r) => setTimeout(r, 5600));
+    expect(saves).toBe(1);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('draft cache write waiting')).length).toBe(1);
+    release();
+    await waitFor(async () => expect((await cache.listDrafts()).map((x) => x.text)).toEqual(['second']), CACHE_WAIT);
+    expect(saves).toBe(2); // the held write, then one coalesced write of the newest text
+    warn.mockRestore();
+  });
+
   it('a draft typed before a reload is written under its own id and comes back with that id', async () => {
     const s = await seeded();
     const cache = await reload(s.store, s.keys);

@@ -89,6 +89,10 @@ const MUTANTS = [
   // Offline lease gate
   { id: 'sync1', description: 'draft write-through runs are not serialised: a run does not wait for the previous one', file: 'src/offline/OfflineSync.tsx', tests: T.gate,
     edits: [["      await prior;\n", ""]] },
+  { id: 'sync2', description: 'every draft change queues its own run behind a hung cache write (unbounded)', file: 'src/offline/OfflineSync.tsx', tests: T.gate,
+    edits: [["    if (queued.current) return; // the waiting run", "    if (false) return; // the waiting run"]] },
+  { id: 'sync3', description: 'a hung previous cache write is never reported', file: 'src/offline/OfflineSync.tsx', tests: T.gate,
+    edits: [["if (!settled) console.warn('[reader] draft cache write waiting", "if (false) console.warn('[reader] draft cache write waiting"]] },
   { id: 'gate1', description: 'DeviceSession.authorize ignores the offline guard decision', file: 'src/device/session.ts', tests: T.gate,
     edits: [["if (!decision.allowed) throw new OfflineSendBlocked(decision);", "void decision;"]] },
   { id: 'gate2', description: 'offlineSendGuard allows every send', file: 'src/offline/gate.ts', tests: T.gate,

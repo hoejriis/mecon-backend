@@ -38,6 +38,8 @@ const cats = {
   'cat-bad-public': { signed_by: 'key-d1-root', body: body(2, [E.local, E.lan], { form: 'public' }) },
   'cat-v3-revoked-local': { signed_by: 'key-d1-root', body: body(3, [E.cloud], { form: 'public', revoked_instances: ['L1'] }) },
   'cat-v1-alt': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud]) },
+  'cat-v1-ext-same': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud, E.proxy], { issued_at: 1000, expires_at: 2593000 }) },
+  'cat-v2-ext': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy], { issued_at: 1000, expires_at: 2593000 }) },
   'cat-fresh': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy], { issued_at: 10000, expires_at: 2600000 }) },
 };
 const world = {

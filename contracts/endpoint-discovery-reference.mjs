@@ -36,7 +36,7 @@ export const PARAMS = {
   catalogue_grace_s: 7776000,
   max_endpoints: 8,
   send_timeout_s: 20,
-  identity_rate_per_min: 60,
+  identity_rate_per_min: 600,
   throttle_retry_after_s: 10,
   exchange_retry_s: 60,
   repost_delays_s: [2, 4],
@@ -390,6 +390,7 @@ export class FakeClient {
     const w = this.world;
     const nonce = `n${w.now}-${e.id}`;
     const r = w.identity(e.id, nonce, this.reach);
+    // A 429 is no answer: it counts no failure for an endpoint that is up (it stays up), and neither proves nor fails one that is not.
     if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }
     if (r.err) return this.probeFailed(e);
     if (e.tls?.mode === 'pinned_spki' && !e.tls.pins.includes(w.presentedPin(e.id))) return this.refuse(e, 'pin_mismatch');
@@ -745,7 +746,7 @@ export class FakeClient {
       switches: [...this.log],
       hold_down_s: Object.fromEntries(Object.values(this.eps).map((e) => [e.id, this.holdFor(e)])),
       sessions: Object.fromEntries(Object.values(this.eps).map((e) => [e.id, this.hasSession(e) ? this.persist.sessions[e.id].via : null])),
-      catalogue: { version: this.cat?.version ?? null, root: this.persist.pinned?.root_key ?? null, state: this.catalogueState(), endpoints: Object.keys(this.eps).sort(), error: this.errors.catalogue ?? null },
+      catalogue: { version: this.cat?.version ?? null, expires_at: this.cat?.expires_at ?? null, root: this.persist.pinned?.root_key ?? null, state: this.catalogueState(), endpoints: Object.keys(this.eps).sort(), error: this.errors.catalogue ?? null },
       cursors: { ...this.persist.cursors },
       stream: { ...this.stream },
       cache: { ...this.cache },

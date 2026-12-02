@@ -43,10 +43,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 82 cases', () => {
+test('the endpoint discovery contract validates, with 85 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 82);
+  assert.equal(r.cases, 85);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -220,8 +220,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 82);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 82);
+  assert.equal(cases.length, 85);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 85);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -525,11 +525,12 @@ test('the sends: only 400, 403, 404, 409 and 422 are definite; 401 and 429 are n
   assert.equal(DEFINITE_REFUSALS.includes(429), false);
 });
 
-test('the identity route: sixty answers a minute per source and endpoint, then 429 with the time left, to the second', () => {
+test('the identity route: 600 answers a minute per source and endpoint, then 429 with the time left, to the second', () => {
   const { w } = mk();
   const all = Object.keys(w.endpoints);
   const ask = (ep, source) => w.identity(ep, 'n1', all, source);
-  for (let k = 0; k < 60; k++) assert.equal(ask('ep-local', 'a').err, undefined);
+  assert.equal(PARAMS.identity_rate_per_min, 600);
+  for (let k = 0; k < 600; k++) assert.equal(ask('ep-local', 'a').err, undefined);
   const over = ask('ep-local', 'a');
   assert.deepEqual([over.err, over.retry_after], ['throttled', 60]);
   assert.equal(ask('ep-local', 'b').err, undefined, 'another source has its own share');
@@ -617,4 +618,21 @@ test('the client: a manual refresh asks an endpoint that is up; an accepted vers
   calm.w.serve = (ep, from, req) => { if (req.op === 'catalogue') fetched++; return serve(ep, from, req); };
   calm.c.advance(60);
   assert.equal(fetched, 0, 'an endpoint that names the version already held is not asked for it');
+});
+
+test('the client: an endpoint that is up stays up through repeated 429s, one that is not up is not brought up by one', () => {
+  const { c, w } = mk({ login: ['ep-local'] });
+  c.advance(2);
+  assert.equal(c.eps['ep-local'].status, 'up');
+  const real = w.identity.bind(w);
+  w.identity = (ep, ...rest) => (ep === 'ep-local' ? { err: 'throttled', retry_after: 1 } : real(ep, ...rest));
+  c.advance(120);
+  assert.equal(c.eps['ep-local'].status, 'up', 'no failure is counted');
+  assert.equal(c.eps['ep-local'].fails, 0);
+  const cold = mk({ login: ['ep-local'] });
+  const real2 = cold.w.identity.bind(cold.w);
+  cold.w.identity = (ep, ...rest) => (ep === 'ep-local' ? { err: 'throttled', retry_after: 1 } : real2(ep, ...rest));
+  cold.c.advance(60);
+  assert.equal(cold.c.eps['ep-local'].status, 'unknown', 'a 429 proves nothing');
+  assert.equal(cold.c.eps['ep-local'].fails, 0);
 });

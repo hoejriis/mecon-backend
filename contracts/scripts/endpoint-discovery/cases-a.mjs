@@ -135,6 +135,16 @@ add('catalogue', 'cat', [
   T('An endpoint probed earlier in the round that the catalogue then revokes gets no credential either', ['id-catalogue-version', 'cat-revoked'], nat({ catalogue_at: { 'ep-cloud': 'cat-v3-revoked-local' } }), [
     adv(2, { catalogue: { version: 3, endpoints: ['ep-cloud'] }, credentialed: { 'ep-local': 0, 'ep-proxy': 0 }, active: 'ep-cloud' }),
   ]),
+  T('Re-issuing a catalogue only to extend its expiry raises the version: at the same version it is refused, at a higher one it is accepted and the validity is longer', ['cat-rollback', 'cat-expiry'], nat(), [
+    adv(2, { catalogue: { expires_at: 2592000 } }),
+    serveCat('ep-local', 'cat-v1-ext-same'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'version_conflict' } },
+    chk({ catalogue: { expires_at: 2592000 } }),
+    serveCat('ep-local', 'cat-v2-ext'),
+    ctl({ do: 'refresh_catalogue', expect: { version: 2, error: null } }),
+    chk({ catalogue: { expires_at: 2593000 } }),
+    { do: 'jump', s: 2592500, expect: { catalogue: { state: 'valid', version: 2 } } },
+  ]),
   T('A public-form catalogue that lists a pinned key or an address literal is refused', ['cat-forms'], bare({ catalogue_at: { 'ep-local': 'cat-bad-public' } }), [
     enrol('ep-local', { accepted: false, reason: 'address_in_public_form' }),
     ctl(enrol('ep-cloud', { accepted: true, version: 1 })),
@@ -162,15 +172,29 @@ const rogueCase = (title, as, reason, rule, ep = 'ep-cloud', first = false) => T
 ]);
 add('trust', 'tr', [
   rogueCase('An endpoint that advertises a catalogue version it cannot show is refused and gets nothing', { catalogue_version: 9 }, 'catalogue_unproven', 'id-catalogue-version'),
-  T('The identity route answers 60 requests a minute per source and then 429; one source does not use up another\'s share', ['id-rate'], nat(), [
-    { do: 'identity_requests', endpoint: 'ep-local', source: 'other', n: 70, expect: { answered: 60, throttled: 10, retry_after: 60 } },
+  T('The identity route answers 600 requests a minute per source and then 429; one source does not use up another\'s share', ['id-rate'], nat(), [
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'other', n: 700, expect: { answered: 600, throttled: 100, retry_after: 60 } },
     adv(2, { status: { 'ep-local': 'up' } }),
     { do: 'jump', s: 60 },
     { do: 'identity_requests', endpoint: 'ep-local', source: 'other', n: 1, expect: { answered: 1, throttled: 0 } },
   ]),
   T('A client that is answered 429 on the identity route is not told the instance is down; it asks again after Retry-After', ['id-rate'], nat(), [
-    { do: 'identity_requests', endpoint: 'ep-local', source: 'client', n: 60, expect: { answered: 60, throttled: 0 } },
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'client', n: 600, expect: { answered: 600, throttled: 0 } },
     adv(2, { status: { 'ep-local': 'unknown' } }),
+    adv(60, { status: { 'ep-local': 'up' } }),
+  ]),
+  T('An endpoint that is up stays up when it answers 429; the next probe waits Retry-After', ['id-rate'], nat(), [
+    adv(2, { status: { 'ep-local': 'up' }, active: 'ep-local' }),
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'client', n: 600, expect: { answered: 599, throttled: 1, retry_after: 59 } },
+    adv(16, { status: { 'ep-local': 'up' }, active: 'ep-local', probes: { 'ep-local': 2 } }),
+    adv(60, { status: { 'ep-local': 'up' }, active: 'ep-local', probes: { 'ep-local': 4 } }),
+  ]),
+  T('An endpoint that is down is not brought up by a 429, and comes up at the first answer after Retry-After', ['id-rate'], nat(), [
+    { do: 'net', target: 'ep-local', mode: 'refused' },
+    adv(50, { status: { 'ep-local': 'down' } }),
+    { do: 'net', target: 'ep-local', mode: 'ok' },
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'client', n: 600, expect: { answered: 600, throttled: 0 } },
+    adv(16, { status: { 'ep-local': 'down' } }),
     adv(60, { status: { 'ep-local': 'up' } }),
   ]),
   T('Every configured endpoint is proven by a challenge before any credential is sent to it', ['id-proof'], nat(), [

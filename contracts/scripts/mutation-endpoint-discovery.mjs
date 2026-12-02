@@ -331,13 +331,16 @@ const MUTANTS = [
   { id: "iv3", description: "an equal version triggers a fetch", file: R, edits: [["if (r.body.catalogue_version > this.cat.version) {", "if (r.body.catalogue_version >= this.cat.version) {"]] },
   { id: "iv5", description: "the catalogue version is not in the answer", file: R, edits: [["catalogue_version: as?.catalogue_version ?? this.catalogues[ep.catalogue].version,", "catalogue_version: as?.catalogue_version ?? 1,"]] },
   { id: "rl1", description: "the identity route has no limit", file: R, edits: [["    if (log.length >= PARAMS.identity_rate_per_min) return { err: 'throttled', retry_after: log[0] + 60 - this.now };\n", ""]] },
-  { id: "rl2", description: "the limit is 61 a minute", file: R, edits: [["  identity_rate_per_min: 60,", "  identity_rate_per_min: 61,"]] },
+  { id: "rl2", description: "the limit is 601 a minute", file: R, edits: [["  identity_rate_per_min: 600,", "  identity_rate_per_min: 601,"]] },
   { id: "rl3", description: "the window is a second too long", file: R, edits: [["while (log.length && log[0] <= this.now - 60) log.shift();", "while (log.length && log[0] < this.now - 60) log.shift();"]] },
   { id: "rl4", description: "the limit is shared by every source", file: R, edits: [["`${epId}/${caller}`", "`${epId}`"]] },
   { id: "rl5", description: "Retry-After is wrong", file: R, edits: [["retry_after: log[0] + 60 - this.now };", "retry_after: 60 };"]] },
   { id: "rl6", description: "a 429 on the identity route is a failed probe", file: R, edits: [["    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }\n", "    if (r.err === 'throttled') return this.probeFailed(e);\n"]] },
   { id: "rl7", description: "a 429 on the identity route is not waited for", file: R, edits: [["    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }", "    if (r.err === 'throttled') { return; }"]] },
   { id: "hd1", description: "a handoff loses the draft text", file: R, edits: [["drafts: Object.entries(this.persist.drafts).map(([id, d]) => ({ id, text: d.text })),", "drafts: Object.entries(this.persist.drafts).map(([id]) => ({ id, text: '' })),"]] },
+  { id: "rl8", description: "a 429 brings an endpoint up", file: R, edits: [["{ e.next = this.now + r.retry_after; return; }\n", "{ e.next = this.now + r.retry_after; e.status = 'up'; e.upSince ??= this.now; e.oks += 1; return; }\n"]] },
+  { id: "rl9", description: "a 429 counts as a failure for an endpoint that is up", file: R, edits: [["{ e.next = this.now + r.retry_after; return; }\n", "{ e.next = this.now + r.retry_after; if (e.status === 'up') { e.fails += 1; if (e.fails >= this.p.down_after) e.status = 'down'; } return; }\n"]] },
+  { id: "vx1", description: "a re-issue at the same version with a later expiry is accepted", file: R, edits: [["pinned.digests[doc.form] !== digestOf(doc)) return { ok: false, reason: 'version_conflict' }", "pinned.digests[doc.form] !== digestOf({ ...doc, expires_at: 0, issued_at: 0 })) return { ok: false, reason: 'version_conflict' }"]] },
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);

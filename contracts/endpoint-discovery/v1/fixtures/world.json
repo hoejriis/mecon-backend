@@ -1134,6 +1134,98 @@
     "revoked_instances": []
    }
   },
+  "cat-v1-ext-same": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d1-root",
+    "root_label": "key-d1-root",
+    "form": "public",
+    "version": 1,
+    "issued_at": 1000,
+    "expires_at": 2593000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-proxy",
+      "kind": "proxy",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://proxy.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": []
+   }
+  },
+  "cat-v2-ext": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_2fefcda7f2206a8e36c6b5e0aaa9b814",
+    "genesis_label": "key-d1-root",
+    "root_label": "key-d1-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 1000,
+    "expires_at": 2593000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-proxy",
+      "kind": "proxy",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://proxy.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": []
+   }
+  },
   "cat-fresh": {
    "signed_by": "key-d1-root",
    "body": {

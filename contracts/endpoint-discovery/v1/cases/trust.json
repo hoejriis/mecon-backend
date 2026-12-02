@@ -63,7 +63,7 @@
   },
   {
    "id": "tr-02",
-   "title": "The identity route answers 60 requests a minute per source and then 429; one source does not use up another's share",
+   "title": "The identity route answers 600 requests a minute per source and then 429; one source does not use up another's share",
    "rules": [
     "id-rate"
    ],
@@ -82,10 +82,10 @@
      "do": "identity_requests",
      "endpoint": "ep-local",
      "source": "other",
-     "n": 70,
+     "n": 700,
      "expect": {
-      "answered": 60,
-      "throttled": 10,
+      "answered": 600,
+      "throttled": 100,
       "retry_after": 60
      }
     },
@@ -135,9 +135,9 @@
      "do": "identity_requests",
      "endpoint": "ep-local",
      "source": "client",
-     "n": 60,
+     "n": 600,
      "expect": {
-      "answered": 60,
+      "answered": 600,
       "throttled": 0
      }
     },
@@ -163,6 +163,138 @@
   },
   {
    "id": "tr-04",
+   "title": "An endpoint that is up stays up when it answers 429; the next probe waits Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 600,
+     "expect": {
+      "answered": 599,
+      "throttled": 1,
+      "retry_after": 59
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local",
+      "probes": {
+       "ep-local": 2
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local",
+      "probes": {
+       "ep-local": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-05",
+   "title": "An endpoint that is down is not brought up by a 429, and comes up at the first answer after Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 50,
+     "expect": {
+      "status": {
+       "ep-local": "down"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "ok"
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 600,
+     "expect": {
+      "answered": 600,
+      "throttled": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-local": "down"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-06",
    "title": "Every configured endpoint is proven by a challenge before any credential is sent to it",
    "rules": [
     "id-proof"
@@ -193,7 +325,7 @@
    ]
   },
   {
-   "id": "tr-05",
+   "id": "tr-07",
    "title": "An endpoint that signs with a key the catalogue does not list is refused",
    "rules": [
     "id-proof",
@@ -251,7 +383,7 @@
    ]
   },
   {
-   "id": "tr-06",
+   "id": "tr-08",
    "title": "An endpoint that answers as another instance is refused",
    "rules": [
     "id-proof",
@@ -309,7 +441,7 @@
    ]
   },
   {
-   "id": "tr-07",
+   "id": "tr-09",
    "title": "An endpoint that answers as another Deployment is refused",
    "rules": [
     "id-proof",
@@ -367,7 +499,7 @@
    ]
   },
   {
-   "id": "tr-08",
+   "id": "tr-10",
    "title": "An endpoint that relays the genuine answer of another endpoint is refused: the signed host is not the origin probed",
    "rules": [
     "id-proof",
@@ -425,7 +557,7 @@
    ]
   },
   {
-   "id": "tr-09",
+   "id": "tr-11",
    "title": "An endpoint that repeats an earlier answer is refused: the signed nonce is not the challenge",
    "rules": [
     "id-proof",
@@ -489,7 +621,7 @@
    ]
   },
   {
-   "id": "tr-10",
+   "id": "tr-12",
    "title": "A native client pins a local endpoint by public key; a changed key is refused and nothing is sent",
    "rules": [
     "tls-pin",
@@ -547,7 +679,7 @@
    ]
   },
   {
-   "id": "tr-11",
+   "id": "tr-13",
    "title": "A web client cannot pin: a pinned endpoint is unsupported, not down, and the others work",
    "rules": [
     "tls-web"

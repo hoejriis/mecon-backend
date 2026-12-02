@@ -990,6 +990,86 @@
   },
   {
    "id": "cat-19",
+   "title": "Re-issuing a catalogue only to extend its expiry raises the version: at the same version it is refused, at a higher one it is accepted and the validity is longer",
+   "rules": [
+    "cat-rollback",
+    "cat-expiry"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "expires_at": 2592000
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1-ext-same"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "version_conflict"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "expires_at": 2592000
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v2-ext"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "expires_at": 2593000
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 2592500,
+     "expect": {
+      "catalogue": {
+       "state": "valid",
+       "version": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-20",
    "title": "A public-form catalogue that lists a pinned key or an address literal is refused",
    "rules": [
     "cat-forms"
@@ -1023,7 +1103,7 @@
    ]
   },
   {
-   "id": "cat-20",
+   "id": "cat-21",
    "title": "A caller with no session or invitation is given the public form; a signed-in caller or an invited one, the full form",
    "rules": [
     "cat-forms"
@@ -1087,7 +1167,7 @@
    ]
   },
   {
-   "id": "cat-21",
+   "id": "cat-22",
    "title": "A refresh that is given the public form never removes an entry only the full form carries",
    "rules": [
     "cat-forms"

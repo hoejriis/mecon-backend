@@ -52,7 +52,7 @@
   "catalogue_grace_s": 7776000,
   "max_endpoints": 8,
   "send_timeout_s": 20,
-  "identity_rate_per_min": 60,
+  "identity_rate_per_min": 600,
   "throttle_retry_after_s": 10,
   "exchange_retry_s": 60,
   "repost_delays_s": [
@@ -96,7 +96,7 @@
  "identity": {
   "route": "GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>",
   "answer": "A document naming the Deployment id, the instance id, the host name the instance was asked on, the challenge nonce, the instance's authorization age in seconds, its id scope and the version of the catalogue it serves, signed by the instance key the catalogue lists for that endpoint.",
-  "rate_limit": "At most 60 answers per minute per source address; the next request is answered 429 with Retry-After. A client treats a 429 as no answer, neither a failure nor a proof, and probes again after Retry-After.",
+  "rate_limit": "At most 600 answers per minute per source address and endpoint; the next request is answered 429 with Retry-After. A client probes each endpoint every 15 s, 4 a minute, so 600 serves about 150 clients behind one address; an operator may raise it. A client treats a 429 as no answer: an endpoint that is up stays up with no failure counted, one that is not up is neither proved nor failed, and the next probe waits Retry-After.",
   "refusals": [
    "deployment_mismatch",
    "instance_mismatch",
@@ -278,7 +278,7 @@
   },
   {
    "id": "cat-rollback",
-   "text": "A catalogue with a version lower than the one accepted is refused and the held one stays. The same version is accepted again only if its canonical form (RFC 8785, without the signature) is identical to the held one of the same form; a different document under the same version is refused as a version conflict and the held one stays."
+   "text": "A catalogue with a version lower than the one accepted is refused and the held one stays. The same version is accepted again only if its canonical form (RFC 8785, without the signature) is identical to the held one of the same form; a different document under the same version is refused as a version conflict and the held one stays. Every re-issue raises the version, an expiry-only extension included: a catalogue re-signed with a later expiry at the same version is refused everywhere, so an issuer who wants clients to stay valid issues the extension as a new version."
   },
   {
    "id": "cat-refresh",
@@ -322,7 +322,7 @@
   },
   {
    "id": "id-rate",
-   "text": "The identity route answers at most 60 requests a minute per source address and then 429 with Retry-After. A client treats a 429 as no answer, not as a failure of the instance and not as a proof, and probes again after Retry-After. The Proxy must pass the source address on, or apply the limit itself."
+   "text": "The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The Proxy must pass the source address on, or apply the limit itself."
   },
   {
    "id": "id-refusals",
@@ -516,7 +516,7 @@
  "needs_from_other_contracts": [
   {
    "contract": "proxy/v1",
-   "need": "Pass the client's source address on to the instance (or apply the identity route's per-source limit itself), because the instance counts 60 requests a minute per source. Allowlist the four routes of this profile, forward the Host and Origin it received unchanged and the CORS answers of the catalogue and identity routes untouched, and never cache the identity answer. The Proxy contract is not changed by this one."
+   "need": "Pass the client's source address on to the instance (or apply the identity route's per-source limit itself), because the instance counts 600 requests a minute per source and endpoint. Allowlist the four routes of this profile, forward the Host and Origin it received unchanged and the CORS answers of the catalogue and identity routes untouched, and never cache the identity answer. The Proxy contract is not changed by this one."
   },
   {
    "contract": "reader-api/v1",

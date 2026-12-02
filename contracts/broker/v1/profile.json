@@ -159,7 +159,7 @@
     "rf": "A broker switch never causes a radio transmission. A request is a signed command to the device, and a device that executes it once reports one result."
   },
   "separate_contracts": [
-    "Which broker a device or Connector uses and when it switches (discovery, trust, ordering, hysteresis, failback): a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees from a switch.",
+    "Which broker a device or Connector uses and when it switches (discovery, trust, ordering, hysteresis, failback): the device and Connector broker discovery and failover contract (contracts/broker-discovery/v1). This contract states only what a Backend sees from a switch.",
     "Reader endpoint discovery and failover: a separate contract."
   ],
   "profiles": {

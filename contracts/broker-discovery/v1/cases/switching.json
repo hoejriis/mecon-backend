@@ -1,0 +1,718 @@
+{
+ "contract": "mecon-broker-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "switching",
+ "cases": [
+  {
+   "id": "sw-01",
+   "title": "Failover and recovery: the LAN broker restarts, the client moves to the primary at once and returns after the hold-down, ending exactly one session",
+   "rules": [
+    "switch-failover",
+    "switch-restart",
+    "switch-hold-down",
+    "switch-close",
+    "choice-one-active",
+    "view-presence",
+    "view-local-backend"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "dep": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_mecon-broker._tcp",
+      "v": "1",
+      "dep": "a1b2c3d4e5f60718",
+      "tls": "1",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "sessions": [
+       "lan"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "online": true,
+       "chosen": "lan",
+       "presence": {
+        "lan": true
+       }
+      }
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "switches": [
+       "initial:lan:192.168.1.10:8883",
+       "failover:cloud"
+      ],
+      "backend": {
+       "online": true,
+       "chosen": "cloud",
+       "presence": {
+        "cloud": true
+       }
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 59,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "sessions": [
+       "lan"
+      ],
+      "switches": [
+       "initial:lan:192.168.1.10:8883",
+       "failover:cloud",
+       "failback:lan:192.168.1.10:8883"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "online": true,
+       "chosen": "lan",
+       "presence": {
+        "cloud": true,
+        "lan": true
+       },
+       "inferred": {
+        "cloud": false,
+        "lan": true
+       },
+       "attached": [
+        "cloud",
+        "lan",
+        "proxy"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-02",
+   "title": "A better broker is tried only after the hold-down since the current connection began",
+   "rules": [
+    "switch-hold-down",
+    "choice-order"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "dep": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud",
+      "switches": [
+       "initial:cloud"
+      ]
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_mecon-broker._tcp",
+      "v": "1",
+      "dep": "a1b2c3d4e5f60718",
+      "tls": "1",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 58,
+     "expect": {
+      "active": "cloud",
+      "attempts": {
+       "cloud": 1
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "sessions": [
+       "lan"
+      ],
+      "switches": [
+       "initial:cloud",
+       "failback:lan:192.168.1.10:8883"
+      ],
+      "failbacks_after_hold_down": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-03",
+   "title": "A failed probe leaves the active session untouched, counts against the better broker and backs off",
+   "rules": [
+    "switch-probe",
+    "switch-backoff",
+    "choice-one-active"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "dep": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "net",
+     "target": "192.168.1.10",
+     "up": false
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_mecon-broker._tcp",
+      "v": "1",
+      "dep": "a1b2c3d4e5f60718",
+      "tls": "1",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "attempts": {
+       "lan:192.168.1.10:8883": 1
+      },
+      "fails": {
+       "lan:192.168.1.10:8883": 1
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "sessions": [
+       "cloud"
+      ],
+      "attempts": {
+       "lan:192.168.1.10:8883": 2
+      },
+      "fails": {
+       "lan:192.168.1.10:8883": 2
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "attempts": {
+       "lan:192.168.1.10:8883": 2
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "sessions": [
+       "cloud"
+      ],
+      "attempts": {
+       "lan:192.168.1.10:8883": 3
+      },
+      "fails": {
+       "lan:192.168.1.10:8883": 3
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "192.168.1.10",
+     "up": true
+    },
+    {
+     "do": "advance",
+     "s": 3,
+     "expect": {
+      "active": "cloud",
+      "attempts": {
+       "lan:192.168.1.10:8883": 3
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "sessions": [
+       "lan"
+      ],
+      "switches": [
+       "initial:cloud",
+       "failback:lan:192.168.1.10:8883"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-04",
+   "title": "A flapping primary draws no switch loop: failbacks stay after the hold-down and move further apart",
+   "rules": [
+    "switch-no-loop",
+    "switch-stability",
+    "switch-hold-down"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": null,
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "flap",
+     "target": "cloud",
+     "up_s": 10,
+     "down_s": 10
+    },
+    {
+     "do": "advance",
+     "s": 3600,
+     "expect": {
+      "active": "proxy",
+      "failbacks_after_hold_down": true,
+      "gaps_nondecreasing": true,
+      "failback_count": 2,
+      "switch_count": 5,
+      "unstable": {
+       "cloud": 3
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-05",
+   "title": "A flapping LAN broker draws no switch loop either",
+   "rules": [
+    "switch-no-loop",
+    "switch-hold-down"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "dep": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_mecon-broker._tcp",
+      "v": "1",
+      "dep": "a1b2c3d4e5f60718",
+      "tls": "1",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "flap",
+     "target": "192.168.1.10",
+     "up_s": 20,
+     "down_s": 20
+    },
+    {
+     "do": "advance",
+     "s": 3600,
+     "expect": {
+      "active": "cloud",
+      "failbacks_after_hold_down": true,
+      "gaps_nondecreasing": true,
+      "failback_count": 4,
+      "switch_count": 9,
+      "unstable": {
+       "lan:192.168.1.10:8883": 5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-06",
+   "title": "A broker restart: one the client is not on changes nothing, the active one is replaced at once and returns after the hold-down",
+   "rules": [
+    "switch-restart",
+    "switch-failover",
+    "switch-close"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": null,
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "proxy",
+     "expect": {
+      "closed": []
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "switches": [
+       "initial:cloud"
+      ]
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "cloud",
+     "expect": {
+      "closed": [
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": "proxy",
+      "sessions": [
+       "proxy"
+      ],
+      "switches": [
+       "initial:cloud",
+       "failover:proxy"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "switches": [
+       "initial:cloud",
+       "failover:proxy",
+       "failback:cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-08",
+   "title": "With one broker only, a restart ends in a reconnect to it after its delay",
+   "rules": [
+    "switch-restart",
+    "switch-backoff"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": null,
+    "brokers": [
+     "cloud"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "cloud",
+      "switches": [
+       "initial:cloud"
+      ]
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "cloud",
+     "expect": {
+      "closed": [
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": null,
+      "sessions": []
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "switches": [
+       "initial:cloud",
+       "reconnect:cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sw-07",
+   "title": "A connection that lasts the stability time resets the broker failure count; one that ends sooner does not",
+   "rules": [
+    "switch-stability",
+    "switch-backoff"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": null,
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "net",
+     "target": "cloud",
+     "up": false
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "proxy",
+      "fails": {
+       "cloud": 1
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "cloud",
+     "up": true
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "cloud",
+      "fails": {
+       "cloud": 1
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 29,
+     "expect": {
+      "active": "cloud",
+      "fails": {
+       "cloud": 1
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud",
+      "fails": {
+       "cloud": 0
+      },
+      "unstable": {
+       "cloud": 0
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

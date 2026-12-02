@@ -26,3 +26,5 @@ jobs:
         run: node scripts/mutation-public-map.mjs
       - name: Broker and Proxy checks, mutation check
         run: node scripts/mutation-broker-proxy.mjs
+      - name: Broker discovery checks, mutation check
+        run: node scripts/mutation-broker-discovery.mjs

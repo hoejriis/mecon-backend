@@ -58,7 +58,7 @@ Secure WebSocket is application-equivalent to TLS over TCP: the same logins, top
 - **Per device.** A device holds at most one broker connection at a time. Where it has two brokers it closes one before it uses the other.
 - **Closing, which differs.** A device closing on purpose (a broker switch, a profile edit, MQTT turned off) sends a plain DISCONNECT: it publishes nothing first and no will follows, so its retained `online:true` stays on the old broker. A Connector releases explicitly: it publishes `{"online":false}` and then disconnects. A link that is lost (Wi-Fi or TCP) sends no DISCONNECT: the broker closes the connection after 1.5 keepalive intervals (30 s for a device, 45 s for a Connector at its default) and publishes the will.
 - Devices connect with a clean session; the broker keeps no queue for an absent device. A will topic is checked against the login's publish ACL at connect; a will outside it is expected to refuse the connection, which is to be verified against a running broker and is asserted by no case.
-- Which broker a device uses and when it moves (discovery, trust, ordering, hysteresis, failback) is not decided here. That is a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees.
+- Which broker a device uses and when it moves (discovery, trust, ordering, hysteresis, failback) is not decided here. That is the [broker discovery and failover contract](../../broker-discovery/v1/README.md). This contract states only what a Backend sees.
 
 ## A Backend on more than one broker
 

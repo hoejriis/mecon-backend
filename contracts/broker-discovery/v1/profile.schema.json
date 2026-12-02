@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:broker-discovery:v1:profile",
+  "title": "Broker discovery and failover profile (mecon-broker-discovery v1)",
+  "type": "object",
+  "required": ["contract", "version", "status", "status_note", "builds_on", "firmware_facts", "scope", "discovery", "trust", "choice", "switching", "connector_today", "firmware_dependencies", "rules", "open_items"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-broker-discovery"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"enum": ["draft"]},
+    "status_note": {"type": "string"},
+    "builds_on": {"type": "object", "required": ["broker", "proxy", "deployments"]},
+    "firmware_facts": {"type": "object", "required": ["checked_by", "facts", "unchanged"], "properties": {"facts": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
+    "scope": {"type": "object", "required": ["clients", "brokers", "out_of_scope"]},
+    "discovery": {
+      "type": "object",
+      "required": ["mechanism", "service_type", "records", "ignore_reasons"],
+      "properties": {"service_type": {"const": "_mecon-broker._tcp"}, "ignore_reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
+    },
+    "trust": {
+      "type": "object",
+      "required": ["anchors", "verification", "tls_reasons", "management_refusals", "no_tofu"],
+      "properties": {"tls_reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "management_refusals": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
+    },
+    "choice": {"type": "object", "required": ["order", "one_active"]},
+    "switching": {
+      "type": "object",
+      "required": ["events", "failover", "failback", "parameters"],
+      "properties": {
+        "parameters": {
+          "type": "object",
+          "required": ["backoff_base_s", "backoff_max_s", "cooldown_base_s", "cooldown_max_s", "stable_after_s", "hold_down_s", "failback_max_s", "max_candidates", "max_anchors"],
+          "additionalProperties": {"type": "number", "minimum": 1}
+        }
+      }
+    },
+    "connector_today": {"type": "object", "required": ["source", "matches", "lacks", "conflicts"]},
+    "firmware_dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "object", "required": ["id", "need", "status"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^fw-[a-z-]+$"}, "need": {"type": "string", "minLength": 1}, "status": {"type": "string", "minLength": 1}}}
+    },
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "text": {"type": "string", "minLength": 1}, "unverified": {"const": true}}}},
+    "open_items": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+  }
+}

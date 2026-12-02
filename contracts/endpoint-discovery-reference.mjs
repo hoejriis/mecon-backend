@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
+/** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
+export const WEB_KINDS = ['cloud', 'proxy'];
 export const PARAMS = {
   probe_interval_s: 15,
   probe_backoff_max_s: 60,
@@ -52,6 +54,9 @@ export function signCatalogue(spec) {
   return { ...doc, ...(spec.tamper_after ?? {}) };
 }
 
+/** An endpoint that is not for a public catalogue: a pinned key, or an address literal for a host. */
+export const isPrivateEntry = (e) => e.tls?.mode === 'pinned_spki' || /^https:\/\/\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(e.origin ?? '');
+
 /** What the client checks about a catalogue document. Returns { ok, reason? } and, when ok, nothing is changed. */
 export function checkCatalogue(doc, ctx) {
   const { pinned, invitation, now, p = PARAMS } = ctx;
@@ -63,6 +68,7 @@ export function checkCatalogue(doc, ctx) {
     ids.add(e.id);
     if (!(e.kind in KIND_RANK)) return { ok: false, reason: 'unknown_kind' };
   }
+  if (doc.form === 'public' && doc.endpoints.some(isPrivateEntry)) return { ok: false, reason: 'address_in_public_form' };
   if (doc.endpoints.length > p.max_endpoints) return { ok: false, reason: 'too_many_endpoints' };
   if (doc.expires_at - doc.issued_at > p.catalogue_max_validity_s) return { ok: false, reason: 'validity_too_long' };
   if (!pinned) {
@@ -113,8 +119,12 @@ export class FakeWorld {
       this.instances[name] = { name, ...i, up: true, sessions: new Map(), jtis: new Set(), disabled: new Set(), lastConverge: 0, events: [], executions: {}, posts: {}, snapshots: 0, presented: [], csrfGen: 0, sid: 0, jti: 0 };
     }
     this.endpoints = {};
-    for (const [id, e] of Object.entries(spec.endpoints)) this.endpoints[id] = { id, ...e, mode: 'ok', loss: null, probes: 0, identity: null, catalogue: e.catalogue ?? spec.default_catalogue, credentialed: 0, sidsSeen: [] };
+    for (const [id, e] of Object.entries(spec.endpoints)) this.endpoints[id] = { id, ...e, mode: 'ok', loss: null, probes: 0, identity: null, catalogue: e.catalogue ?? spec.default_catalogue, credentialed: 0, sidsSeen: [], identityRequests: 0 };
     this.catalogues = Object.fromEntries(Object.entries(spec.catalogues).map(([n, c]) => [n, signCatalogue(c)]));
+    // A full-form catalogue has a public sibling without its private entries, which is what a caller with no session or invitation is given.
+    for (const [n, c] of Object.entries(spec.catalogues)) {
+      if (c.body.form === 'full') this.catalogues[`${n}:public`] = signCatalogue({ ...c, tamper_after: undefined, body: { ...c.body, form: 'public', endpoints: c.body.endpoints.filter((e) => !isPrivateEntry(e)) } });
+    }
     this.partitioned = false;
     this.lastIdentity = {};
   }
@@ -139,6 +149,7 @@ export class FakeWorld {
 
   /** The identity answer of an endpoint to a challenge. */
   identity(epId, nonce, from) {
+    this.endpoints[epId].identityRequests += 1;
     const r = this.path(epId, from, true);
     if (r.err) return r;
     const { ep, inst } = r;
@@ -171,7 +182,12 @@ export class FakeWorld {
     const { ep, inst } = r;
     if (req.sid || req.grant) ep.credentialed += 1;
     if (req.sid) ep.sidsSeen.push(req.sid);
-    if (req.op === 'catalogue') return { status: 200, doc: this.catalogues[ep.catalogue] };
+    if (req.op === 'catalogue') {
+      const full = this.catalogues[ep.catalogue];
+      const s0 = inst.sessions.get(req.sid);
+      const entitled = req.invitation || (s0 && s0.expires > this.now && !inst.disabled.has(s0.user));
+      return { status: 200, doc: full.form === 'full' && !entitled ? this.catalogues[`${ep.catalogue}:public`] : full };
+    }
     if (req.op === 'exchange') return this.exchange(inst, req.grant);
     const s = inst.sessions.get(req.sid);
     if (!s || s.expires <= this.now || inst.disabled.has(s.user)) return { status: 401, code: 'unauthenticated' };
@@ -250,7 +266,6 @@ export class FakeClient {
     this.kind = setup.client ?? 'native';
     this.user = setup.user ?? 'u1';
     this.reach = setup.reach ? [...setup.reach] : Object.keys(world.endpoints);
-    this.blocked = new Set(setup.pna_blocked ?? []);
     this.spec = spec;
     this.persist = { catalogue: null, pinned: null, sessions: {}, cursors: {}, drafts: {}, attempts: {}, pendingRevoke: [] };
     this.boot();
@@ -265,6 +280,7 @@ export class FakeClient {
     this.log = this.log ?? [];
     this.navigations = this.navigations ?? [];
     this.handoff = null;
+    this.notice = null;
     this.errors = {};
     this.unstable = {};
     this.refused = {};
@@ -285,7 +301,7 @@ export class FakeClient {
   // ---- catalogue
   enrol({ via, deployment }) {
     this.persist.pinned = null;
-    const r = this.world.serve(via, this.reach, { op: 'catalogue' });
+    const r = this.world.serve(via, this.reach, { op: 'catalogue', invitation: true });
     if (!r.doc) return { accepted: false, reason: 'unreachable' };
     const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment) }, now: this.now });
     if (!c.ok) return { accepted: false, reason: c.reason };
@@ -305,6 +321,8 @@ export class FakeClient {
       keep[e.id] = this.eps[e.id] ?? { id: e.id, status: 'unknown', fails: 0, oks: 0, upSince: null, window: [], next: this.now, rtt: 0 };
       Object.assign(keep[e.id], { kind: e.kind, instance: e.instance_id, origin: e.origin, tls: e.tls, instance_key: e.instance_key, rtt: e.rtt_hint_ms ?? 0 });
     }
+    // A public-form catalogue never removes a held entry that only the full form carries.
+    if (doc.form === 'public') for (const [id, e] of Object.entries(this.eps)) if (!keep[id] && isPrivateEntry({ tls: e.tls, origin: e.origin }) && !revoked.has(e.instance)) keep[id] = e;
     for (const id of Object.keys(this.eps)) {
       if (!keep[id]) {
         delete this.persist.sessions[id];
@@ -318,7 +336,7 @@ export class FakeClient {
     this.nextCatalogueAt = this.now + this.p.catalogue_refresh_s;
     const src = Object.values(this.eps).find((e) => e.status === 'up');
     if (!src) return;
-    const r = this.world.serve(src.id, this.reach, { op: 'catalogue' });
+    const r = this.world.serve(src.id, this.reach, { op: 'catalogue', sid: this.persist.sessions[src.id]?.sid });
     if (!r.doc) return;
     const c = checkCatalogue(r.doc, { pinned: this.persist.pinned, now: this.now });
     if (!c.ok) { this.errors.catalogue = c.reason; return; }
@@ -337,10 +355,11 @@ export class FakeClient {
   }
 
   // ---- probing
+  /** A web client never probes or uses a Local Backend, nor any endpoint that needs a pinned key. */
+  unsupported(e) { return this.kind === 'web' && (!WEB_KINDS.includes(e.kind) || e.tls?.mode === 'pinned_spki'); }
+
   probe(e) {
     const w = this.world;
-    if (this.kind === 'web' && e.tls?.mode === 'pinned_spki') { e.status = 'unsupported'; return; }
-    if (this.kind === 'web' && this.blocked.has(e.id)) { e.status = 'blocked'; return; }
     const nonce = `n${w.now}-${e.id}`;
     const r = w.identity(e.id, nonce, this.reach);
     if (r.err) return this.probeFailed(e);
@@ -414,6 +433,7 @@ export class FakeClient {
     this.connectStream(e);
     if (this.kind === 'web' && prev && prev !== e.id) {
       this.navigations.push(`${prev}>${e.id}`);
+      this.notice = `endpoint_changed:${e.id}`;
       this.handoff = { from: prev, to: e.id, drafts: Object.keys(this.persist.drafts), attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance }])) };
     }
     if (this.cacheInstance && this.cacheInstance !== e.instance) this.cache = { from: this.cacheInstance, state: e.id_scope === 'deployment' ? 'merge_by_id' : 'unproven' };
@@ -516,6 +536,7 @@ export class FakeClient {
     const interval = anyUp ? this.p.probe_interval_s : Math.min(this.p.probe_backoff_max_s, this.p.probe_interval_s * 2 ** (this.allDownRounds ?? 0));
     let ran = false;
     for (const e of Object.values(this.eps)) {
+      if (this.unsupported(e)) { e.status = 'unsupported'; continue; }
       if (this.now < e.next) continue;
       e.next = this.now + interval;
       e.probeCount = (e.probeCount ?? 0) + 1;
@@ -686,6 +707,8 @@ export class FakeClient {
       sids_seen: Object.fromEntries(Object.values(w.endpoints).map((e) => [e.id, [...new Set(e.sidsSeen)]])),
       credentialed: Object.fromEntries(Object.values(w.endpoints).map((e) => [e.id, e.credentialed])),
       navigations: [...this.navigations],
+      notice: this.notice ?? null,
+      requests: Object.fromEntries(Object.values(w.endpoints).map((e) => [e.id, e.identityRequests])),
       handoff: this.handoff,
       exchange_errors: [...this.exchangeErrors],
       pending_revoke: [...this.persist.pendingRevoke].sort(),

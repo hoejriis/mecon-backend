@@ -844,6 +844,156 @@
      "control": true
     }
    ]
+  },
+  {
+   "id": "cat-16",
+   "title": "A public-form catalogue that lists a pinned key or an address literal is refused",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-bad-public"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "address_in_public_form"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-17",
+   "title": "A caller with no session or invitation is given the public form; a signed-in caller or an invited one, the full form",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "expect": {
+      "form": "public",
+      "endpoints": [
+       "ep-cloud",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "signed_in": true,
+     "expect": {
+      "form": "full",
+      "endpoints": [
+       "ep-cloud",
+       "ep-lan",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "invitation": true,
+     "expect": {
+      "form": "full",
+      "endpoints": [
+       "ep-cloud",
+       "ep-lan",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-18",
+   "title": "A refresh that is given the public form never removes an entry only the full form carries",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "default_catalogue": "cat-v2",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    }
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "version": 2,
+       "endpoints": [
+        "ep-cloud",
+        "ep-lan",
+        "ep-local",
+        "ep-proxy"
+       ]
+      }
+     }
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "endpoints": [
+        "ep-cloud",
+        "ep-lan",
+        "ep-local",
+        "ep-proxy"
+       ]
+      }
+     }
+    }
+   ]
   }
  ]
 }

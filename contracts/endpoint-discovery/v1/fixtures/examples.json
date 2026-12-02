@@ -5,6 +5,7 @@
   "deployment_id": "dep_7396da43e5ddbcd6",
   "genesis_key_id": "key-d1-root",
   "root_key_id": "key-d1-root",
+  "form": "public",
   "version": 1,
   "issued_at": 0,
   "expires_at": 2592000,
@@ -42,7 +43,7 @@
   ],
   "revoked_instances": [],
   "root_chain": [],
-  "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+  "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
  },
  "identity": {
   "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
@@ -102,6 +103,7 @@
    "deployment_id": "dep_7396da43e5ddbcd6",
    "genesis_key_id": "key-d1-root",
    "root_key_id": "key-d1-root",
+   "form": "public",
    "version": 1,
    "issued_at": 0,
    "expires_at": 2592000,
@@ -119,13 +121,14 @@
    ],
    "revoked_instances": [],
    "root_chain": [],
-   "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+   "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
   },
   "catalogue_origin_with_path": {
    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
    "deployment_id": "dep_7396da43e5ddbcd6",
    "genesis_key_id": "key-d1-root",
    "root_key_id": "key-d1-root",
+   "form": "public",
    "version": 1,
    "issued_at": 0,
    "expires_at": 2592000,
@@ -143,13 +146,14 @@
    ],
    "revoked_instances": [],
    "root_chain": [],
-   "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+   "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
   },
   "catalogue_unknown_kind": {
    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
    "deployment_id": "dep_7396da43e5ddbcd6",
    "genesis_key_id": "key-d1-root",
    "root_key_id": "key-d1-root",
+   "form": "public",
    "version": 1,
    "issued_at": 0,
    "expires_at": 2592000,
@@ -167,13 +171,14 @@
    ],
    "revoked_instances": [],
    "root_chain": [],
-   "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+   "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
   },
   "catalogue_pinned_without_pins": {
    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
    "deployment_id": "dep_7396da43e5ddbcd6",
    "genesis_key_id": "key-d1-root",
    "root_key_id": "key-d1-root",
+   "form": "public",
    "version": 1,
    "issued_at": 0,
    "expires_at": 2592000,
@@ -191,13 +196,14 @@
    ],
    "revoked_instances": [],
    "root_chain": [],
-   "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+   "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
   },
   "catalogue_nine_endpoints": {
    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
    "deployment_id": "dep_7396da43e5ddbcd6",
    "genesis_key_id": "key-d1-root",
    "root_key_id": "key-d1-root",
+   "form": "public",
    "version": 1,
    "issued_at": 0,
    "expires_at": 2592000,
@@ -295,7 +301,7 @@
    ],
    "revoked_instances": [],
    "root_chain": [],
-   "signature": "sig:key-d1-root:5ff300b88c3c0007e055c8b53bf9bfa2"
+   "signature": "sig:key-d1-root:58c3d4e14c5b602a9c7c2721e9ad8ab1"
   },
   "identity_without_nonce": {
    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",

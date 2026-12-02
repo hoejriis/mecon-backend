@@ -4,11 +4,12 @@
   "title": "Signed endpoint catalogue of a Deployment",
   "description": "What GET /.well-known/mecon/endpoints/v1/catalogue returns. Signed by the Deployment's root key; the signature covers the canonical JSON of every other field.",
   "type": "object",
-  "required": ["contract", "deployment_id", "genesis_key_id", "root_key_id", "root_chain", "version", "issued_at", "expires_at", "endpoints", "revoked_instances", "signature"],
+  "required": ["contract", "deployment_id", "form", "genesis_key_id", "root_key_id", "root_chain", "version", "issued_at", "expires_at", "endpoints", "revoked_instances", "signature"],
   "additionalProperties": false,
   "properties": {
     "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
     "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{16}$"},
+    "form": {"enum": ["public", "full"], "description": "public: no pinned key and no address literal; given to anyone who asks. full: given with a session of the instance or an invitation."},
     "genesis_key_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "The first root key. deployment_id is the first 16 hex digits of its SHA-256."},
     "root_key_id": {"type": "string", "minLength": 1, "maxLength": 128, "description": "The root key that signed this document."},
     "root_chain": {

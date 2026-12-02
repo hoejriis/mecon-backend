@@ -2,13 +2,13 @@
 
 The versioned interface for how a Reader, the web Reader and a future native app, learns which endpoints of its Deployment it may use, proves each one is genuine, holds a session on each, chooses one, and moves between them without losing a draft, an event or the identity of a send. Version `1.0.0-draft.1`.
 
-**Draft, interface only; target, not built.** No client, Backend or Proxy implements any of it. The cases are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key is a label for a fake signature. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); where a choice is the owner's, it is under [open choices](#open-choices-for-the-owner) and nothing here decides it.
+**Draft, interface only; target, not built.** No client, Backend or Proxy implements any of it. The cases are synthetic and run against a fake client and fake Backends of a made-up world, never a real one. Every name in the fixtures uses a reserved example domain or a documentation or private address, and every key is a label for a fake signature. Where the web Reader cannot do something a native app can, this document says so ([browser constraints](#what-a-browser-can-and-cannot-do)); the choices made, three by the owner and four by the contract's author, are under [decided](#decided-2026-12-02) and none is open.
 
 It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/openapi.yaml), [session lookup](../../session-lookup/v1/openapi.yaml), [Reader core](../../reader-core/v1/openapi.yaml) and the [Proxy](../../proxy/v1/README.md): see [what stays unchanged](#what-the-existing-contracts-keep).
 
 | File | What it is |
 | --- | --- |
-| `profile.json` | The contract: the endpoint kinds, parameters, refusal reasons, routes, browser constraints, the numbered rules the cases exercise, what stays unchanged, what the Reader must change, what is needed from other contracts, the open choices and what is not established. |
+| `profile.json` | The contract: the endpoint kinds, parameters, refusal reasons, routes, browser constraints, the numbered rules the cases exercise, what stays unchanged, what the Reader must change, what is needed from other contracts, the decisions and what is not established. |
 | `profile.schema.json` | JSON Schema for `profile.json`. |
 | `schemas/catalogue.schema.json` | The signed endpoint catalogue. |
 | `schemas/identity.schema.json` | The signed identity answer to a challenge. |
@@ -17,16 +17,16 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `fixtures/world.json` | The made-up world: two Deployments, three instances, five endpoints and the signed catalogues they can serve, including forged and damaged ones. |
 | `fixtures/examples.json` | A golden example of each document, and documents each schema must refuse. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/catalogue.json` | 15 cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
-| `cases/trust.json` | 9 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
+| `cases/catalogue.json` | 18 cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
+| `cases/trust.json` | 8 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
 | `cases/sessions.json` | 11 cases: per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
 | `cases/selection.json` | 6 cases: the order, sessions, measured demotion, equals, no endpoint. |
 | `cases/switching.json` | 10 cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
 | `cases/reconcile.json` | 4 cases: event cursors and snapshots across origins and instances. |
 | `cases/commands.json` | 12 cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
-| `cases/negative.json` | 2 cases: internal routes never requested; nothing of another Deployment used. |
+| `cases/negative.json` | 3 cases: internal routes never requested; nothing of another Deployment used. |
 
-69 cases in all.
+72 cases in all.
 
 ## The three endpoint kinds
 
@@ -70,9 +70,9 @@ The web Reader is a page loaded from one origin. Everything below follows from w
 | --- | --- | --- |
 | `bc-mixed-content` | A page served over https cannot fetch an http origin (mixed content). A cookie named with the host prefix requires Secure. | Every endpoint origin is https. A plain-http Local Backend on a LAN address is out of the contract, for both clients. |
 | `bc-secure-context` | The service worker, the cache encryption (Web Crypto) and installation need a secure context. | A Local Backend served over plain http cannot host the web Reader at all; this is the same rule as above, stated for the page. |
-| `bc-cert-trust` | A page trusts what the operating system and browser trust and cannot pin a key or add an anchor. A failed TLS handshake is reported to the page as a network error with no reason. | A web-usable Local endpoint needs a certificate a public authority issued for a name, or a private authority the user installed in the operating system. A page cannot tell that case from an outage and treats the probe as failed. |
-| `bc-ip-literal` | Public authorities do not issue certificates for private addresses. | An endpoint on a private address literal is pinned_spki and usable by a native client only. |
-| `bc-private-network` | A page from a public origin that fetches a private-network origin may be blocked, or need a preflight the private endpoint answers, or a user permission, depending on the browser and its version. The page sees a network error either way. | Probes of a Local endpoint from a public shell may fail while the endpoint is up. The client treats the endpoint as blocked only when its own platform check says so, never from the failed request; a blocked endpoint is neither a failure nor a candidate. |
+| `bc-cert-trust` | A page trusts what the operating system and browser trust and cannot pin a key or add an anchor. A failed TLS handshake is reported to the page as a network error with no reason. | A Local Backend endpoint cannot be vouched for by a page, so the web Reader never uses one: the Local Backend is reached from a browser only through the Proxy. The native client pins the key. |
+| `bc-ip-literal` | Public authorities do not issue certificates for private addresses. | An endpoint on a private address literal is pinned_spki and usable by a native client only; the web Reader never uses a local endpoint at all. |
+| `bc-private-network` | A page from a public origin that fetches a private-network origin may be blocked, or need a preflight the private endpoint answers, or a user permission, depending on the browser and its version. The page sees a network error either way. | It does not arise for the web Reader, which never probes a local endpoint. A native client is not a page and is not subject to it. |
 | `bc-cors-cookies` | The session cookie is host-only and the Reader API allows no cross-origin requests. A cross-site cookie needs SameSite=None, which several browsers block or partition. | The authenticated API is reached only from the shell's own origin. Only the catalogue and the identity answer are readable cross-origin, without credentials. |
 | `bc-storage` | IndexedDB, Cache Storage, the service worker registration and local storage belong to one origin. | The encrypted cache, the drafts and the attempt records do not follow a move to another origin. They move by a handoff, and the new origin rebuilds its cache from the Backend. |
 | `bc-pwa-scope` | An installed web app is scoped to one origin. Navigating to another origin leaves the app window on some platforms and opens it in an in-app browser view on others. | A web client switches endpoints of different origins by navigation. Whether that stays inside the installed window depends on the platform and is not established here. |
@@ -82,7 +82,7 @@ Taken together:
 
 - **A web Reader works on the origin it was loaded from.** Its authenticated calls go there and nowhere else. It can read the catalogue and the identity answer of other endpoints cross-origin, without credentials, to monitor them. It cannot hold a session on another origin from the same page.
 - **A web Reader fails over by navigation.** To move to an endpoint of another origin it hands over its state and navigates there (see [the handoff](#pwa-origin-and-cache-continuity)). It needs a session at that origin; it does not exchange silently, so an origin it has not signed in at needs a sign-in.
-- **A web Reader cannot use** a Local Backend that is only reachable on an address literal, over plain http, or behind a certificate that no public authority issued and the user has not installed. It can use one that has a public-authority certificate for a name that resolves to a private address.
+- **A web Reader never uses a Local Backend endpoint.** It does not probe one and does not select one, whatever its state: the owner decided that the Local Backend endpoint is for the native client, with a pinned key and address literals allowed. The web Reader's candidates are the cloud and the proxy, in that order, and it reaches the Local Backend through the Proxy.
 - **A native client** can pin a key, use an address literal, keep a session at every endpoint at once, switch in the same process and, if it chooses, discover endpoints on the local network. It still verifies each by the catalogue and the identity proof.
 
 ## Sessions
@@ -109,7 +109,7 @@ Each endpoint origin is its own web app: its own install, service worker, Indexe
 
 ## Monitoring and choosing
 
-All numbers are reference values the cases pin; see [open choices](#open-choices-for-the-owner).
+All numbers are reference values the cases pin; see [decided](#decided-2026-12-02).
 
 | Parameter | Value |
 | --- | --- |
@@ -121,7 +121,7 @@ All numbers are reference values the cases pin; see [open choices](#open-choices
 | Degraded | up, but under 80 percent of the last 20 probes answered (at least 10) |
 | Catalogue refresh | every 3600 s |
 
-**Choice.** Only endpoints that are up are candidates, and while any candidate has a live session only those with one. The order is local, then cloud, then proxy; within a kind the lower measured round trip, then the endpoint already in use, then the id. A degraded endpoint ranks after every healthy one of any kind: the owner's order is kept, and measurement can only demote an endpoint, never promote a lower kind above a healthy higher one. An endpoint that fails identity, or that a browser cannot pin or probe, is never ranked.
+**Choice.** Only endpoints that are up are candidates, and while any candidate has a live session only those with one. The order is local, then cloud, then proxy (a web client has no local candidate, so cloud then proxy); within a kind the lower measured round trip, then the endpoint already in use, then the id. A degraded endpoint ranks after every healthy one of any kind: the owner's order is kept, and measurement can only demote an endpoint, never promote a lower kind above a healthy higher one. An endpoint that fails identity, or that a web client may not use, is never ranked.
 
 **Failover has no hysteresis, return has.** A lost active endpoint is replaced at once by the best candidate. A better one is returned to only after it has answered three probes in a row, has been up for the hold-down, the client has been on its current endpoint for the hold-down, and no send is in flight. A better endpoint that answers every other probe never reaches three in a row and is never returned to. There is one active endpoint at a time and commands go to it alone; the other endpoints receive probes, session checks and exchanges, never a command.
 
@@ -142,7 +142,7 @@ An event cursor belongs to the user and the instance, not the origin. The client
 - **One endpoint.** A send goes to the active endpoint, never to two. A client that watches both Internet endpoints does not write to both.
 - **Identity.** The draft id, the attempt id, the idempotency key and the body never change across a switch.
 - **Ambiguous.** A send with no usable answer, or in flight when the connection is lost, is ambiguous. The Reader API already allows the same attempt to be posted again to the same Backend, which deduplicates it; this contract allows at most two such reposts, at 2 and 4 seconds, only while that instance is active.
-- **Bound.** An attempt is bound to the instance it was first posted to. It is **never posted to another instance**, automatically or at a switch, however long it stays ambiguous. A user who wants to know where it stands uses the check-outcome action, which posts the same attempt again, by that action, to an endpoint of the same instance; a user who wants to send again makes a new attempt with a new id, naming the old, and the interface says the first may still arrive. Nothing is ever retransmitted automatically across peers.
+- **Bound.** An attempt is bound to the instance it was first posted to. It is **never posted to another instance**, automatically or at a switch, however long it stays ambiguous. A user who wants to know where it stands uses the check-outcome action, which posts the same attempt again, by that action, to an endpoint of the same instance; a user who wants to send again makes a new attempt with a new id, naming the old, and the interface says the first may still arrive. Nothing is ever retransmitted automatically across peers: "never resent automatically" in this repository means never to another Backend, while the same attempt may be posted again to the same Backend, which deduplicates it.
 - **Definite.** Only a 4xx answer ends an attempt as rejected, including `authorization_stale`. Drafts are never discarded or sent by a switch, a sign-in request or a restart.
 - **Duplicate prevention across peers is not claimed.** Two peers that have not converged may each hold an attempt with the same key if a user makes a new attempt. The contract stops the client from causing it by itself; it does not stop a user.
 
@@ -189,17 +189,18 @@ The cases cite these ids; every one is cited.
 - `cat-update`: An endpoint absent from a newer catalogue is forgotten: it is no longer probed, and its session record is deleted. A new one is adopted and proven by its identity before any use.
 - `cat-revoked`: An instance the catalogue lists as revoked is dropped like an absent endpoint, every endpoint of it, at once. The active endpoint is replaced by the failover rule if it was one of them.
 - `cat-expiry`: A catalogue past its expiry is stale: its endpoints are still used. Past the expiry and a grace of 90 days it is dead: no endpoint is used until the client is enrolled again. A document already expired when fetched is refused.
+- `cat-forms`: A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation is given the public form; a caller with a session of that instance, or the invitation, is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does.
 - `cat-origin`: Every endpoint origin is https, a host name or address and an optional port, with no user information, path, query or fragment.
 - `cat-limits`: A catalogue has at most 8 endpoints, each id once, only the three kinds, and a validity of at most 30 days.
 - `cat-rotation`: The root key is replaced by a chain link; a catalogue signed by a key with no chain from the root held is refused, and so is the old root once it has been replaced.
 - `id-proof`: Before a credential is sent to an endpoint, the client sends a fresh challenge and requires an identity answer signed by the instance key the catalogue lists for that endpoint, naming the pinned Deployment, that instance, the host probed and the challenge. A credential is never sent to an endpoint that has not passed.
 - `id-refusals`: An identity answer that fails in any of these ways marks the endpoint refused and sends it nothing: another Deployment, another instance, another host (a relayed answer), another challenge (a replayed answer), a signature the listed key does not make, or, for a pinned endpoint, another public key. A later right answer clears the refusal.
 - `tls-pin`: A native client accepts a pinned endpoint only for a listed public key and checks it before the identity exchange; it never falls back to the system store.
-- `tls-web`: A web client marks a pinned endpoint unsupported. That is not a failure and the endpoint is not a candidate.
-- `web-blocked`: A web client marks an endpoint blocked when its platform check says the probe cannot be made from this shell. Blocked counts as neither a failure nor a recovery, and the endpoint is not a candidate.
-- `web-navigate`: A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff. An origin with no session needs a sign-in there.
-- `sel-order`: Among the candidates the order is local, cloud, proxy; within a kind the lower measured round trip, then the endpoint the client is on, then the id.
-- `sel-eligible`: A candidate is an endpoint that is up. A refused, blocked, unsupported, down or unknown endpoint is not.
+- `tls-web`: A web client marks a pinned endpoint unsupported, without probing it. That is not a failure and the endpoint is not a candidate.
+- `web-no-local`: A web client never probes or selects a local endpoint, whatever its state, and never uses an endpoint that needs a pinned key. Its candidates are cloud and proxy endpoints only, in that order; it reaches the Local Backend through the proxy endpoint.
+- `web-navigate`: A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff and a visible notice. An origin with no session needs a sign-in there.
+- `sel-order`: Among the candidates the order is local, cloud, proxy (for a web client, cloud then proxy); within a kind the lower measured round trip, then the endpoint the client is on, then the id.
+- `sel-eligible`: A candidate is an endpoint that is up. A refused, unsupported, down or unknown endpoint is not.
 - `sel-session`: While any candidate has a live session, only candidates with a live session are ranked. If none has one, the best candidate is chosen and the client asks for a sign-in.
 - `sel-measured`: An endpoint that is up but answered fewer than 80 percent of its last 20 probes (with at least 10 probes) is degraded and ranks after every healthy one. The order is the owner's; measurement only demotes.
 - `sel-stay`: Among equals the client stays where it is.
@@ -237,53 +238,21 @@ The cases cite these ids; every one is cited.
 
 ## Cases and the fake harness
 
-`endpoint-discovery-reference.mjs` is a fake client (catalogue check, challenge, monitor, selector, sessions, exchange, stream, sends) and a fake world (instances, endpoints, a path to each, sessions, events), one tick per second. `validate-endpoint-discovery.mjs` replays every case against them. A future implementation replays the same case files through its own adapter: the verbs a case uses are `enrol`, `advance`, `advance_until`, `jump`, `net`, `instance`, `roam`, `lossy`, `serve_identity`, `clear_identity`, `serve_catalogue`, `refresh_catalogue`, `swap_pin`, `login`, `exchange`, `disable_user`, `converge`, `partition`, `heal`, `logout`, `draft`, `send`, `resolve`, `recheck`, `new_attempt`, `emit`, `restart_client`, `request` and `check`; the expectations are the contract, and an expectation lists only what it asserts.
+`endpoint-discovery-reference.mjs` is a fake client (catalogue check, challenge, monitor, selector, sessions, exchange, stream, sends) and a fake world (instances, endpoints, a path to each, sessions, events), one tick per second. `validate-endpoint-discovery.mjs` replays every case against them. A future implementation replays the same case files through its own adapter: the verbs a case uses are `enrol`, `fetch_catalogue`, `advance`, `advance_until`, `jump`, `net`, `instance`, `roam`, `lossy`, `serve_identity`, `clear_identity`, `serve_catalogue`, `refresh_catalogue`, `swap_pin`, `login`, `exchange`, `disable_user`, `converge`, `partition`, `heal`, `logout`, `draft`, `send`, `resolve`, `recheck`, `new_attempt`, `emit`, `restart_client`, `request` and `check`; the expectations are the contract, and an expectation lists only what it asserts.
 
 The validator refuses a case that could pass without proving anything: a step that asserts nothing (other than time passing and set-up), a case that does not end on an assertion, a refusal with no later control step that shows the same thing accepted, a case citing no rule or a rule that does not exist, and a rule, refusal reason, switch kind or state no case asserts. The mutation check (`scripts/mutation-endpoint-discovery.mjs`) breaks each rule of the reference once and each check of the validator once and requires a test to fail for each.
 
-## Open choices for the owner
+## Decided (2026-12-02)
 
-Left for the owner, each with options and a recommendation. Nothing above decides them: the reference values and the rules assume the recommendation.
+Seven decisions, each a rule that the cases pin. Three were put to the owner and answered on 2026-12-02; four were the contract's author's to make under the technical design of session and origin trust and switching. Changing one is a new version. No question is open.
 
-1. **oc-repost.** May the client repost an ambiguous attempt to the same instance by itself, at most twice, as the Reader API describes, or must every ambiguous send wait for the user's check-outcome action?
-   - Option a: Keep the bounded same-instance repost (the instance deduplicates; it never reaches another instance)
-   - Option b: No automatic repost at all
-   - Recommendation: Keep the bounded same-instance repost.
-
-2. **oc-web-switch.** How does the web Reader fail over between endpoints of different origins?
-   - Option a: Navigation to the next origin with a handoff; on an installed iOS app this may leave the app window
-   - Option b: One shell origin with a cookie-less bearer token for cross-origin calls (changes the Reader API; larger blast radius for a script injection)
-   - Option c: The web Reader stays on one endpoint and only offers a switch; seamless switching is the native client's
-   - Recommendation: Navigation with a handoff, a visible notice, and the native client for seamless switching.
-
-3. **oc-stale-limit.** How long may an instance cut off from its peers keep accepting grants and sends from exchanged sessions?
-   - Option a: 900 seconds
-   - Option b: 3600 seconds
-   - Option c: 86400 seconds
-   - Option d: No limit, only a flag
-   - Recommendation: 3600 seconds.
-
-4. **oc-session-life.** How long may an exchanged session last?
-   - Option a: 1 hour
-   - Option b: 12 hours
-   - Option c: 7 days
-   - Recommendation: 12 hours; it bounds how long a native client can fail over with the issuing instance unreachable.
-
-5. **oc-local-cert.** What certificate does a Local Backend present to a browser?
-   - Option a: A certificate from a public authority for a name the Deployment owns that resolves to a private address
-   - Option b: A private authority the user installs in the operating system
-   - Option c: The Local Backend is native-client only (pinned key, address literal allowed)
-   - Recommendation: A public-authority name for the web Reader; pinned keys for the native client; no private address literal for the web Reader.
-
-6. **oc-catalogue-visibility.** May the catalogue be read without signing in, from any endpoint, as the web Reader needs for the first fetch?
-   - Option a: Yes: only origins, kinds and keys, no private address literal in the public form
-   - Option b: No: the full catalogue only to a signed-in or invited client
-   - Recommendation: Public for names and keys; address literals only in the invitation and the signed-in form.
-
-7. **oc-parameters.** Are the reference numbers (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes) to be kept until measured, or measured first?
-   - Option a: Keep as the starting values and revise from a measured trial
-   - Option b: Measure before publishing the contract as stable
-   - Recommendation: Keep as starting values; they are in the profile and the cases pin them, so a change is a version.
+- **dc-repost** (owner, 2026-12-02: "Same Backend only"). An ambiguous attempt may be posted again, as the same attempt with the same idempotency key, to the same instance, at most twice, 2 and 4 seconds later, while that instance is active; the instance deduplicates it. It is never posted to another instance, so "never resent automatically" means never to another Backend. (rules: `cmd-ambiguous`, `cmd-bound`)
+- **dc-web-switch** (owner, 2026-12-02: "Navigate with handoff"). The web Reader moves between endpoints of different origins (cloud and proxy) by navigation with a handoff and a visible notice; on an installed iOS app that may leave the app window. Seamless in-process switching is the native client's. (rules: `web-navigate`)
+- **dc-local-native** (owner, 2026-12-02: "Local only via native app"). The Local Backend endpoint is for the native client only, with a pinned key and address literals allowed. The web Reader never probes or selects a local endpoint; its candidates are cloud and proxy, in that order, and it reaches the Local Backend through the Proxy. (rules: `web-no-local`, `tls-pin`, `tls-web`)
+- **dc-stale-limit** (the contract's author). An instance with peers that has not converged with any of them for more than 3600 seconds stops issuing and accepting grants, and refuses sends from exchanged sessions with 403 authorization_stale; its own sign-ins are unaffected. The limit is a parameter of this contract: changing it is a new version. (rules: `ses-stale`)
+- **dc-session-life** (the contract's author). An exchanged session lasts at most 12 hours and never beyond the session it came from. That bounds how long a native client can fail over while the instance that issued its grant is unreachable; when it ends, the client exchanges again, or the user signs in. (rules: `ses-lifetime`)
+- **dc-catalogue-visibility** (the contract's author). The catalogue is public in a public form that carries names, kinds and keys only, and never an address literal or a pinned key; the full form, with those entries, is given only with a session of the instance or with the invitation, and a signed-in client refreshes with its session. (rules: `cat-forms`)
+- **dc-parameters** (the contract's author). The numbers in this profile (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes, and the rest of the parameters) are the starting values. They are kept until a measured trial gives a reason to change them; a change is a new version of the contract and of the cases that pin it. (rules: `sw-failback`, `sw-growth`, `sel-measured`)
 
 ## Not established
 

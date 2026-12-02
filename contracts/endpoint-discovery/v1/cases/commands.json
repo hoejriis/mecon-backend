@@ -815,7 +815,7 @@
     },
     "login": [
      "ep-cloud",
-     "ep-local"
+     "ep-proxy"
     ]
    },
    "steps": [
@@ -823,8 +823,9 @@
      "do": "advance",
      "s": 2,
      "expect": {
-      "active": "ep-local",
-      "shell": "https://local.example.org"
+      "active": "ep-cloud",
+      "shell": "https://cloud.example.org",
+      "notice": null
      }
     },
     {
@@ -844,33 +845,34 @@
     },
     {
      "do": "instance",
-     "instance": "L1",
+     "instance": "C1",
      "state": "down"
     },
     {
      "do": "advance",
      "s": 30,
      "expect": {
-      "active": "ep-cloud",
-      "shell": "https://cloud.example.org",
+      "active": "ep-proxy",
+      "shell": "https://proxy.example.org",
+      "notice": "endpoint_changed:ep-proxy",
       "navigations": [
-       "ep-local>ep-cloud"
+       "ep-cloud>ep-proxy"
       ],
       "handoff": {
-       "from": "ep-local",
-       "to": "ep-cloud",
+       "from": "ep-cloud",
+       "to": "ep-proxy",
        "drafts": [
         "d1"
        ],
        "attempts": {
         "a1": {
          "state": "ambiguous",
-         "instance": "L1"
+         "instance": "C1"
         }
        }
       },
       "instances": {
-       "C1": {
+       "L1": {
         "posts": {}
        }
       }

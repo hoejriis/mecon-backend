@@ -413,7 +413,7 @@
       "status": {
        "ep-lan": "unsupported",
        "ep-cloud": "up",
-       "ep-local": "up"
+       "ep-proxy": "up"
       },
       "active": "ep-cloud"
      }
@@ -424,53 +424,6 @@
      "expect": {
       "status": {
        "ep-lan": "unsupported"
-      },
-      "active": "ep-cloud",
-      "switches": [
-       "initial:ep-cloud"
-      ]
-     }
-    }
-   ]
-  },
-  {
-   "id": "tr-09",
-   "title": "A probe the browser blocks (cross-origin or private network) is blocked, not down, and never counted as a failure",
-   "rules": [
-    "web-blocked"
-   ],
-   "setup": {
-    "client": "web",
-    "enrolled": {
-     "via": "ep-cloud",
-     "deployment": "D1"
-    },
-    "login": [
-     "ep-cloud"
-    ],
-    "pna_blocked": [
-     "ep-local"
-    ]
-   },
-   "steps": [
-    {
-     "do": "advance",
-     "s": 2,
-     "expect": {
-      "status": {
-       "ep-local": "blocked",
-       "ep-cloud": "up"
-      },
-      "active": "ep-cloud",
-      "state": "connected"
-     }
-    },
-    {
-     "do": "advance",
-     "s": 200,
-     "expect": {
-      "status": {
-       "ep-local": "blocked"
       },
       "active": "ep-cloud",
       "switches": [

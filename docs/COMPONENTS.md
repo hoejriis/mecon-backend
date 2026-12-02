@@ -54,7 +54,7 @@ Coverage is standard in every full Backend profile. The coverage API and ingeste
 | Reader API | Reader and a full Backend | Published draft |
 | Broker profiles and Proxy | Backend, device, Connector and Proxy | Published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md)): interface only; the tunnel wire protocol is not chosen |
 | Broker discovery and failover | Device, Connector, Backend and brokers | Published draft ([`broker-discovery/v1`](../contracts/broker-discovery/v1/README.md)): interface only; target, not built; firmware status stated: what exists, what differs, what is missing |
-| Reader endpoint discovery and failover | Reader and every endpoint | Published draft ([`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md)): interface only; target, not built; what a browser cannot do is stated, and seven owner choices are open |
+| Reader endpoint discovery and failover | Reader and every endpoint | Published draft ([`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md)): interface only; target, not built; what a browser cannot do is stated; the owner's three choices were answered on 2 December 2026 and none is open |
 | Federation | Full peers | Proposed |
 | Coverage ingestion and convergence | Uploaders, Proxy and full peers | Proposed |
 | Session lookup, reader-core | Facade and core | Published drafts, internal |

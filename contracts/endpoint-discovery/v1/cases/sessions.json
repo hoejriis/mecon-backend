@@ -606,16 +606,16 @@
      "do": "advance",
      "s": 2,
      "expect": {
-      "active": "ep-local",
+      "active": "ep-proxy",
       "state": "needs_signin",
       "sessions": {
-       "ep-local": null
+       "ep-proxy": null
       }
      }
     },
     {
      "do": "login",
-     "endpoint": "ep-local",
+     "endpoint": "ep-proxy",
      "expect": {
       "accepted": true
      }
@@ -625,7 +625,7 @@
      "expect": {
       "state": "connected",
       "sessions": {
-       "ep-local": "login"
+       "ep-proxy": "login"
       }
      }
     }
@@ -669,7 +669,7 @@
      "do": "advance",
      "s": 2,
      "expect": {
-      "active": "ep-local",
+      "active": "ep-proxy",
       "state": "needs_signin"
      }
     },

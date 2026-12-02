@@ -5,11 +5,12 @@
 // reference and the checks one rule at a time and requires a test here to fail for each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateEndpointDiscovery, replayCase } from './validate-endpoint-discovery.mjs';
-import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, hostOf, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
+import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -42,10 +43,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key_id: 'key-d1-root', version: 2 };
 
-test('the endpoint discovery contract validates, with 69 cases', () => {
+test('the endpoint discovery contract validates, with 72 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 69);
+  assert.equal(r.cases, 72);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -184,10 +185,10 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses((r, w) => { const p = r('profile.json'); p.parameters.hold_down_s = 59; w('profile.json', p); }, /parameters differ/, 'a changed parameter');
   refuses((r, w) => { const p = r('profile.json'); p.client_routes = p.client_routes.slice(1); w('profile.json', p); }, /client_routes differ/, 'a changed route list');
   refuses((r, w) => { const p = r('profile.json'); p.preference = ['cloud', 'local', 'proxy']; w('profile.json', p); }, /preference differs/, 'a changed preference');
+  refuses((r, w) => { const p = r('profile.json'); p.web_preference = ['proxy', 'cloud']; w('profile.json', p); }, /web_preference differs/, 'a changed web preference');
   refuses((r, w) => { const p = r('profile.json'); p.routes[0].path = '/other/catalogue'; w('profile.json', p); }, /outside client_routes/, 'a route outside the client routes');
   refuses((r, w) => { const p = r('profile.json'); p.builds_on.reader_api = 'mecon-reader-api/9.9.9'; w('profile.json', p); }, /builds_on.reader_api/, 'a version the sibling does not carry');
   refuses((r, w) => { const p = r('profile.json'); p.version = '1.0.0-draft.2'; w('profile.json', p); }, /version 1.0.0-draft.2/, 'a version that is not the reference');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].question += ' Changed.'; w('profile.json', p); }, /open choice oc-repost verbatim/, 'an open choice the README does not carry');
   refuses((r, w) => { const p = r('profile.json'); p.browser_constraints.push({ id: 'bc-zz', constraint: 'x', effect: 'y' }); w('profile.json', p); }, /browser constraint bc-zz/, 'a browser constraint the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('cases/negative.json', 'cases/other.json')); void r; void w; }, /does not reference cases\/negative.json/, 'a case file the README omits');
   refuses((r, w, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('Version `1.0.0-draft.1`', 'Version 1')); void r; void w; }, /does not state the profile version/, 'a README that omits the version');
@@ -212,8 +213,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 69);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 69);
+  assert.equal(cases.length, 72);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 72);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -295,13 +296,26 @@ test('the client: the first requests carry no credential, and a jump counts as c
   assert.equal(w.authzAge(w.instances.L1), 0, 'a long absence is not a partition');
 });
 
-test('the client: a blocked endpoint is probed again when the platform no longer blocks it', () => {
-  const { c } = mk({ client: 'web', pna_blocked: ['ep-local'], login: ['ep-cloud'], enrolled: { via: 'ep-cloud', deployment: 'D1' } });
-  c.advance(2);
-  assert.equal(c.view().status['ep-local'], 'blocked');
-  c.blocked.clear();
-  c.advance(16);
-  assert.equal(c.view().status['ep-local'], 'up');
+test('the client: a web client never probes or selects a local endpoint or a pinned one, and a native client does', () => {
+  const web = mk({ client: 'web', login: ['ep-cloud', 'ep-proxy'], enrolled: { via: 'ep-cloud', deployment: 'D1' } });
+  web.c.adopt(signCatalogue(world.catalogues['cat-v2']));
+  web.c.advance(40);
+  const v = web.c.view();
+  assert.deepEqual([v.status['ep-local'], v.status['ep-lan']], ['unsupported', 'unsupported']);
+  assert.deepEqual([v.requests['ep-local'], v.requests['ep-lan'], v.probes['ep-local']], [0, 0, 0]);
+  assert.equal(v.active, 'ep-cloud');
+  const native = mk({ login: ['ep-local'] });
+  native.c.adopt(signCatalogue(world.catalogues['cat-v2']));
+  native.c.advance(40);
+  assert.equal(native.c.view().status['ep-local'], 'up');
+  assert.equal(native.c.view().status['ep-lan'], 'up');
+  assert.deepEqual(['cloud', 'proxy'], WEB_KINDS);
+  assert.ok(native.c.view().requests['ep-local'] > 0, 'a native client does ask a local endpoint to prove itself');
+  const cloud = web.c.eps['ep-cloud'];
+  assert.equal(web.c.unsupported(cloud), false);
+  cloud.tls = { mode: 'pinned_spki', pins: ['x'] };
+  assert.equal(web.c.unsupported(cloud), true, 'a web client never uses a pinned endpoint, of whatever kind');
+  assert.equal(native.c.unsupported(native.c.eps['ep-lan']), false);
 });
 
 test('the client: the catalogue it drops takes its sessions, its place and its activity with it', () => {
@@ -439,4 +453,60 @@ test('the catalogue check: every link of a chain must start where the last ended
   const fine = chained([['key-d1-root', 'key-a'], ['key-a', 'key-d1-n1']], 'key-d1-n1');
   assert.deepEqual(checkCatalogue(fine, enrolCtx), { ok: true });
   assert.deepEqual(checkCatalogue(fine, { pinned, now: 100 }), { ok: true });
+});
+
+test('the catalogue forms: a public form lists no private entry, the world gives it to a caller with no entitlement, and a full form to the others', () => {
+  assert.equal(isPrivateEntry({ origin: 'https://192.168.1.20:8443', tls: { mode: 'public_ca' } }), true);
+  assert.equal(isPrivateEntry({ origin: 'https://local.example.org', tls: { mode: 'pinned_spki', pins: ['x'] } }), true);
+  assert.equal(isPrivateEntry({ origin: 'https://local.example.org', tls: { mode: 'public_ca' } }), false);
+  assert.equal(isPrivateEntry({ origin: 'https://10.0.0.1', tls: { mode: 'public_ca' } }), true);
+  assert.equal(checkCatalogue(cat('cat-bad-public'), enrolCtx).reason, 'address_in_public_form');
+  assert.deepEqual(checkCatalogue(cat('cat-v2'), enrolCtx), { ok: true });
+  const { w } = mk({ login: ['ep-local'] });
+  const all = Object.keys(w.endpoints);
+  w.endpoints['ep-cloud'].catalogue = 'cat-v2';
+  const form = (req) => w.serve('ep-cloud', all, { op: 'catalogue', ...req }).doc.form;
+  assert.equal(form({}), 'public');
+  assert.equal(form({ invitation: true }), 'full');
+  w.instances.C1.sessions.set('s', { user: 'u1', via: 'login', expires: 100 });
+  assert.equal(form({ sid: 's' }), 'full');
+  assert.equal(form({ sid: 'unknown' }), 'public', 'an unknown session is no entitlement');
+  w.now = 100;
+  assert.equal(form({ sid: 's' }), 'public', 'nor is an ended one');
+  w.now = 0;
+  w.instances.C1.disabled.add('u1');
+  assert.equal(form({ sid: 's' }), 'public', 'nor one of a disabled user');
+});
+
+test('the validator refuses a decision the README does not carry or that names a rule that does not exist', () => {
+  refuses((r, w) => { const p = r('profile.json'); p.decisions[0].decision += ' Changed.'; w('profile.json', p); }, /decision dc-repost verbatim/, 'a decision the README lacks');
+  refuses((r, w) => { const p = r('profile.json'); p.decisions[0].rules = ['zz-missing']; w('profile.json', p); }, /names a rule that does not exist: zz-missing/, 'a decision naming no rule');
+});
+
+test('the committed generated files are what the generators produce', () => {
+  const r = spawnSync('node', ['scripts/gen-endpoint-discovery.mjs', '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+});
+
+test('the client: a public refresh keeps held private entries, except those of an instance it revokes', () => {
+  const { c, w } = mk({ login: ['ep-local'] });
+  w.endpoints['ep-local'].catalogue = 'cat-v2';
+  c.adopt(signCatalogue(world.catalogues['cat-v2']));
+  assert.ok('ep-lan' in c.eps);
+  w.endpoints['ep-cloud'].catalogue = 'cat-v3-revoked-local';
+  c.adopt(signCatalogue(world.catalogues['cat-v3-revoked-local']));
+  assert.deepEqual(Object.keys(c.eps), ['ep-cloud'], 'the local instance is revoked and so is its address literal');
+});
+
+test('the client: a signed-in refresh is given the full form and so learns an address-literal entry; one with no session does not', () => {
+  const signedIn = mk({ login: ['ep-local'] });
+  signedIn.c.advance(2);
+  signedIn.w.endpoints['ep-local'].catalogue = 'cat-v2';
+  assert.equal(signedIn.c.forceRefresh().version, 2);
+  assert.ok('ep-lan' in signedIn.c.eps, 'the full form added the pinned entry');
+  const anonymous = mk();
+  anonymous.c.advance(2);
+  anonymous.w.endpoints['ep-local'].catalogue = 'cat-v2';
+  assert.equal(anonymous.c.forceRefresh().version, 2);
+  assert.equal('ep-lan' in anonymous.c.eps, false, 'the public form did not');
 });

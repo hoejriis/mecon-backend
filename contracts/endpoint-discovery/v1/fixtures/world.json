@@ -68,6 +68,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -113,6 +114,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "full",
     "version": 2,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -171,6 +173,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 3,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -206,6 +209,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 3,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -253,6 +257,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -301,6 +306,7 @@
     "deployment_id": "dep_aa7b8675c2f83cc6",
     "genesis_key_id": "key-d2-root",
     "root_key_id": "key-d2-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -326,6 +332,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d2-root",
     "root_key_id": "key-d2-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -351,6 +358,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -386,6 +394,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -421,6 +430,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -456,6 +466,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 99999999,
@@ -491,6 +502,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 2,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -552,6 +564,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-n1",
+    "form": "public",
     "version": 4,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -597,6 +610,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-x",
+    "form": "public",
     "version": 4,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -642,6 +656,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 4,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -687,6 +702,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 7200,
@@ -732,6 +748,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -837,6 +854,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 1,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -862,6 +880,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 2,
     "issued_at": 7900000,
     "expires_at": 10000000,
@@ -913,6 +932,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-n1",
+    "form": "public",
     "version": 4,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -957,6 +977,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "full",
     "version": 2,
     "issued_at": 0,
     "expires_at": 2592000,
@@ -1010,6 +1031,73 @@
     "revoked_instances": []
    }
   },
+  "cat-bad-public": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_7396da43e5ddbcd6",
+    "genesis_key_id": "key-d1-root",
+    "root_key_id": "key-d1-root",
+    "form": "public",
+    "version": 2,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-local",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://local.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-lan",
+      "kind": "local",
+      "instance_id": "L1",
+      "instance_key": "key-l1",
+      "origin": "https://192.168.1.20:8443",
+      "tls": {
+       "mode": "pinned_spki",
+       "pins": [
+        "pin-lan"
+       ]
+      }
+     }
+    ],
+    "revoked_instances": []
+   }
+  },
+  "cat-v3-revoked-local": {
+   "signed_by": "key-d1-root",
+   "body": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_7396da43e5ddbcd6",
+    "genesis_key_id": "key-d1-root",
+    "root_key_id": "key-d1-root",
+    "form": "public",
+    "version": 3,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-cloud",
+      "kind": "cloud",
+      "instance_id": "C1",
+      "instance_key": "key-c1",
+      "origin": "https://cloud.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [
+     "L1"
+    ]
+   }
+  },
   "cat-fresh": {
    "signed_by": "key-d1-root",
    "body": {
@@ -1017,6 +1105,7 @@
     "deployment_id": "dep_7396da43e5ddbcd6",
     "genesis_key_id": "key-d1-root",
     "root_key_id": "key-d1-root",
+    "form": "public",
     "version": 2,
     "issued_at": 10000,
     "expires_at": 2600000,

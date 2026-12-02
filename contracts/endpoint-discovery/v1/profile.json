@@ -28,6 +28,10 @@
   "cloud",
   "proxy"
  ],
+ "web_preference": [
+  "cloud",
+  "proxy"
+ ],
  "parameters": {
   "probe_interval_s": 15,
   "probe_backoff_max_s": 60,
@@ -76,7 +80,8 @@
    "duplicate_endpoint",
    "too_many_endpoints",
    "validity_too_long",
-   "unknown_kind"
+   "unknown_kind",
+   "address_in_public_form"
   ],
   "states": [
    "none",
@@ -116,7 +121,7 @@
    "path": "/.well-known/mecon/endpoints/v1/catalogue",
    "auth": "none",
    "cors": "any origin, no credentials",
-   "note": "Served by every full Backend instance of the Deployment, the same signed document. Cacheable by version."
+   "note": "Served by every full Backend instance of the Deployment, in the public or the full form of the same signed document. Cacheable by version and form."
   },
   {
    "id": "identity",
@@ -168,7 +173,6 @@
   "up",
   "down",
   "refused",
-  "blocked",
   "unsupported"
  ],
  "client_states": [
@@ -205,17 +209,17 @@
   {
    "id": "bc-cert-trust",
    "constraint": "A page trusts what the operating system and browser trust and cannot pin a key or add an anchor. A failed TLS handshake is reported to the page as a network error with no reason.",
-   "effect": "A web-usable Local endpoint needs a certificate a public authority issued for a name, or a private authority the user installed in the operating system. A page cannot tell that case from an outage and treats the probe as failed."
+   "effect": "A Local Backend endpoint cannot be vouched for by a page, so the web Reader never uses one: the Local Backend is reached from a browser only through the Proxy. The native client pins the key."
   },
   {
    "id": "bc-ip-literal",
    "constraint": "Public authorities do not issue certificates for private addresses.",
-   "effect": "An endpoint on a private address literal is pinned_spki and usable by a native client only."
+   "effect": "An endpoint on a private address literal is pinned_spki and usable by a native client only; the web Reader never uses a local endpoint at all."
   },
   {
    "id": "bc-private-network",
    "constraint": "A page from a public origin that fetches a private-network origin may be blocked, or need a preflight the private endpoint answers, or a user permission, depending on the browser and its version. The page sees a network error either way.",
-   "effect": "Probes of a Local endpoint from a public shell may fail while the endpoint is up. The client treats the endpoint as blocked only when its own platform check says so, never from the failed request; a blocked endpoint is neither a failure nor a candidate."
+   "effect": "It does not arise for the web Reader, which never probes a local endpoint. A native client is not a page and is not subject to it."
   },
   {
    "id": "bc-cors-cookies",
@@ -276,6 +280,10 @@
    "text": "A catalogue past its expiry is stale: its endpoints are still used. Past the expiry and a grace of 90 days it is dead: no endpoint is used until the client is enrolled again. A document already expired when fetched is refused."
   },
   {
+   "id": "cat-forms",
+   "text": "A catalogue has a public form and a full form. The public form lists no endpoint with a pinned key or an address literal; a catalogue marked public that lists one is refused. A caller with no session of the instance and no invitation is given the public form; a caller with a session of that instance, or the invitation, is given the full form. A refresh that is given the public form never removes a held entry only the full form carries; only a full form or a revoked instance does."
+  },
+  {
    "id": "cat-origin",
    "text": "Every endpoint origin is https, a host name or address and an optional port, with no user information, path, query or fragment."
   },
@@ -301,23 +309,23 @@
   },
   {
    "id": "tls-web",
-   "text": "A web client marks a pinned endpoint unsupported. That is not a failure and the endpoint is not a candidate."
+   "text": "A web client marks a pinned endpoint unsupported, without probing it. That is not a failure and the endpoint is not a candidate."
   },
   {
-   "id": "web-blocked",
-   "text": "A web client marks an endpoint blocked when its platform check says the probe cannot be made from this shell. Blocked counts as neither a failure nor a recovery, and the endpoint is not a candidate."
+   "id": "web-no-local",
+   "text": "A web client never probes or selects a local endpoint, whatever its state, and never uses an endpoint that needs a pinned key. Its candidates are cloud and proxy endpoints only, in that order; it reaches the Local Backend through the proxy endpoint."
   },
   {
    "id": "web-navigate",
-   "text": "A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff. An origin with no session needs a sign-in there."
+   "text": "A web client holds a session only for origins it signed in at, makes no exchange of its own, and moves to an endpoint of another origin by navigation with a handoff and a visible notice. An origin with no session needs a sign-in there."
   },
   {
    "id": "sel-order",
-   "text": "Among the candidates the order is local, cloud, proxy; within a kind the lower measured round trip, then the endpoint the client is on, then the id."
+   "text": "Among the candidates the order is local, cloud, proxy (for a web client, cloud then proxy); within a kind the lower measured round trip, then the endpoint the client is on, then the id."
   },
   {
    "id": "sel-eligible",
-   "text": "A candidate is an endpoint that is up. A refused, blocked, unsupported, down or unknown endpoint is not."
+   "text": "A candidate is an endpoint that is up. A refused, unsupported, down or unknown endpoint is not."
   },
   {
    "id": "sel-session",
@@ -494,74 +502,67 @@
    "need": "A marker of the last convergence with a peer, to compute the authorization age; and ids that are stable across the peers of a Deployment, for id scope deployment."
   }
  ],
- "open_choices": [
+ "decisions": [
   {
-   "id": "oc-repost",
-   "question": "May the client repost an ambiguous attempt to the same instance by itself, at most twice, as the Reader API describes, or must every ambiguous send wait for the user's check-outcome action?",
-   "options": [
-    "Keep the bounded same-instance repost (the instance deduplicates; it never reaches another instance)",
-    "No automatic repost at all"
-   ],
-   "recommendation": "Keep the bounded same-instance repost."
+   "id": "dc-repost",
+   "by": "owner, 2026-12-02: \"Same Backend only\"",
+   "decision": "An ambiguous attempt may be posted again, as the same attempt with the same idempotency key, to the same instance, at most twice, 2 and 4 seconds later, while that instance is active; the instance deduplicates it. It is never posted to another instance, so \"never resent automatically\" means never to another Backend.",
+   "rules": [
+    "cmd-ambiguous",
+    "cmd-bound"
+   ]
   },
   {
-   "id": "oc-web-switch",
-   "question": "How does the web Reader fail over between endpoints of different origins?",
-   "options": [
-    "Navigation to the next origin with a handoff; on an installed iOS app this may leave the app window",
-    "One shell origin with a cookie-less bearer token for cross-origin calls (changes the Reader API; larger blast radius for a script injection)",
-    "The web Reader stays on one endpoint and only offers a switch; seamless switching is the native client's"
-   ],
-   "recommendation": "Navigation with a handoff, a visible notice, and the native client for seamless switching."
+   "id": "dc-web-switch",
+   "by": "owner, 2026-12-02: \"Navigate with handoff\"",
+   "decision": "The web Reader moves between endpoints of different origins (cloud and proxy) by navigation with a handoff and a visible notice; on an installed iOS app that may leave the app window. Seamless in-process switching is the native client's.",
+   "rules": [
+    "web-navigate"
+   ]
   },
   {
-   "id": "oc-stale-limit",
-   "question": "How long may an instance cut off from its peers keep accepting grants and sends from exchanged sessions?",
-   "options": [
-    "900 seconds",
-    "3600 seconds",
-    "86400 seconds",
-    "No limit, only a flag"
-   ],
-   "recommendation": "3600 seconds."
+   "id": "dc-local-native",
+   "by": "owner, 2026-12-02: \"Local only via native app\"",
+   "decision": "The Local Backend endpoint is for the native client only, with a pinned key and address literals allowed. The web Reader never probes or selects a local endpoint; its candidates are cloud and proxy, in that order, and it reaches the Local Backend through the Proxy.",
+   "rules": [
+    "web-no-local",
+    "tls-pin",
+    "tls-web"
+   ]
   },
   {
-   "id": "oc-session-life",
-   "question": "How long may an exchanged session last?",
-   "options": [
-    "1 hour",
-    "12 hours",
-    "7 days"
-   ],
-   "recommendation": "12 hours; it bounds how long a native client can fail over with the issuing instance unreachable."
+   "id": "dc-stale-limit",
+   "by": "the contract's author",
+   "decision": "An instance with peers that has not converged with any of them for more than 3600 seconds stops issuing and accepting grants, and refuses sends from exchanged sessions with 403 authorization_stale; its own sign-ins are unaffected. The limit is a parameter of this contract: changing it is a new version.",
+   "rules": [
+    "ses-stale"
+   ]
   },
   {
-   "id": "oc-local-cert",
-   "question": "What certificate does a Local Backend present to a browser?",
-   "options": [
-    "A certificate from a public authority for a name the Deployment owns that resolves to a private address",
-    "A private authority the user installs in the operating system",
-    "The Local Backend is native-client only (pinned key, address literal allowed)"
-   ],
-   "recommendation": "A public-authority name for the web Reader; pinned keys for the native client; no private address literal for the web Reader."
+   "id": "dc-session-life",
+   "by": "the contract's author",
+   "decision": "An exchanged session lasts at most 12 hours and never beyond the session it came from. That bounds how long a native client can fail over while the instance that issued its grant is unreachable; when it ends, the client exchanges again, or the user signs in.",
+   "rules": [
+    "ses-lifetime"
+   ]
   },
   {
-   "id": "oc-catalogue-visibility",
-   "question": "May the catalogue be read without signing in, from any endpoint, as the web Reader needs for the first fetch?",
-   "options": [
-    "Yes: only origins, kinds and keys, no private address literal in the public form",
-    "No: the full catalogue only to a signed-in or invited client"
-   ],
-   "recommendation": "Public for names and keys; address literals only in the invitation and the signed-in form."
+   "id": "dc-catalogue-visibility",
+   "by": "the contract's author",
+   "decision": "The catalogue is public in a public form that carries names, kinds and keys only, and never an address literal or a pinned key; the full form, with those entries, is given only with a session of the instance or with the invitation, and a signed-in client refreshes with its session.",
+   "rules": [
+    "cat-forms"
+   ]
   },
   {
-   "id": "oc-parameters",
-   "question": "Are the reference numbers (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes) to be kept until measured, or measured first?",
-   "options": [
-    "Keep as the starting values and revise from a measured trial",
-    "Measure before publishing the contract as stable"
-   ],
-   "recommendation": "Keep as starting values; they are in the profile and the cases pin them, so a change is a version."
+   "id": "dc-parameters",
+   "by": "the contract's author",
+   "decision": "The numbers in this profile (probe 15 s, down after 3, up after 3, hold-down 60 s growing to 900 s, degraded below 80 percent of 20 probes, and the rest of the parameters) are the starting values. They are kept until a measured trial gives a reason to change them; a change is a new version of the contract and of the cases that pin it.",
+   "rules": [
+    "sw-failback",
+    "sw-growth",
+    "sel-measured"
+   ]
   }
  ],
  "not_established": [

@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, CONTRACT_VERSION, sign, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
+import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, CONTRACT_VERSION, sign, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
 
 const ACTION_ONLY = new Set(['advance', 'jump', 'advance_until', 'swap_pin', 'net', 'instance', 'roam', 'lossy', 'serve_identity', 'clear_identity', 'serve_catalogue', 'disable_user', 'converge', 'partition', 'heal', 'draft', 'emit', 'restart_client', 'login_silent']);
@@ -55,6 +55,12 @@ export function replayCase(c, spec) {
       case 'serve_identity': world.endpoints[st.endpoint].identity = st.as; r = {}; break;
       case 'clear_identity': world.endpoints[st.endpoint].identity = null; r = {}; break;
       case 'serve_catalogue': world.endpoints[st.endpoint].catalogue = st.catalogue; r = {}; break;
+      case 'fetch_catalogue': {
+        const sid = st.signed_in ? client.persist.sessions[st.endpoint]?.sid : undefined;
+        const d = world.serve(st.endpoint, client.reach, { op: 'catalogue', sid, invitation: st.invitation }).doc;
+        r = { form: d.form, endpoints: d.endpoints.map((e) => e.id).sort() };
+        break;
+      }
       case 'refresh_catalogue': r = client.forceRefresh(); break;
       case 'swap_pin': world.endpoints[st.endpoint].spki = st.spki; r = {}; break;
       case 'login': r = client.signIn(st.endpoint); break;
@@ -121,6 +127,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
   if (JSON.stringify(profile.parameters) !== JSON.stringify(PARAMS)) fail('profile.json parameters differ from the reference parameters');
   if (JSON.stringify(profile.client_routes) !== JSON.stringify(ROUTES)) fail('profile.json client_routes differ from the reference routes');
+  if (JSON.stringify(profile.web_preference) !== JSON.stringify(WEB_KINDS)) fail('profile.json web_preference differs from the reference');
   if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail('profile.json preference differs from the reference order');
   for (const r of profile.routes) if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(`route ${r.id} is outside client_routes`);
   for (const key of ['reader_api', 'session_lookup', 'reader_core', 'proxy']) {
@@ -162,7 +169,10 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const files = ['profile.json', 'profile.schema.json', ...Object.values(schemas), 'fixtures/world.json', 'fixtures/examples.json', 'cases/cases.schema.json', ...caseFiles.map((f) => `cases/${f}`)];
   for (const f of files) if (!readme.includes(f)) fail(`README.md does not reference ${f}`);
   if (!readme.includes(`Version \`${profile.version}\``)) fail('README.md does not state the profile version');
-  for (const c of profile.open_choices) if (!readme.includes(c.question)) fail(`README.md does not carry the open choice ${c.id} verbatim`);
+  for (const d of profile.decisions) {
+    if (!readme.includes(d.decision)) fail(`README.md does not carry the decision ${d.id} verbatim`);
+    for (const r of d.rules) if (!profile.rules.some((x) => x.id === r)) fail(`decision ${d.id} names a rule that does not exist: ${r}`);
+  }
   for (const b of profile.browser_constraints) if (!readme.includes(b.id)) fail(`README.md does not list the browser constraint ${b.id}`);
   for (const [n, text] of [['README.md', readme], ['profile.json', JSON.stringify(profile)], ['fixtures/world.json', JSON.stringify(world)], ['fixtures/examples.json', JSON.stringify(examples)]]) scan(n, text, fail);
   ok('README.md references every file, open choice and browser constraint; no unreserved host name or address, issue number or token');

@@ -1,22 +1,125 @@
 # Deployment models and lifecycle — target
 
-**Post-MVP architecture.** MVP1 reuses the existing MECON Backend; these models describe the eventual public application, not a released installer. The only current deployment of this repository is the restricted Reader described at the end of this document; there is no public production service. A bounded capture shadow trial is recorded in [migration status](MIGRATION_STATUS.md).
+**Post-MVP architecture.** Four deployment profiles are the canonical models (below). MVP1 reuses the existing MECON Backend; these models describe the eventual public application, not a released installer. The only current deployment of this repository is the restricted Reader described at the end of this document; there is no public production service. A bounded capture shadow trial is recorded in [migration status](MIGRATION_STATUS.md).
 
 ## Vocabulary
 
 **Deployment:** one administrator/trust domain with long-lived cryptographic identity, users, fleets and authority. **Backend instance:** one independently authenticated server in that Deployment. **Fleet:** devices owned by one Fleet Owner. **Site:** physical/network location hosting components. **Broker:** MQTT transport, not application storage or authority.
 
-## 1. Single-site self-hosted
+## The four deployment profiles (target)
 
-One Raspberry Pi or other host runs Backend+served Reader, SQLite, Mosquitto and optional USB Connector. Browser clients connect over HTTPS; direct BLE/USB Companion access depends on platform support. No public cloud is mandatory for local operation. Devices retain independent MeshCore RF operation if MECON is down.
+**Canonical and target only.** Accepted 29 November 2026 ([decision](ARCHITECTURE_DECISIONS.md#deployment-profiles-proxy-and-reader-endpoints--accepted-29-november-2026)); diagrams are in the [target architecture](TARGET_ARCHITECTURE.md#deployment-profiles-target). No profile is shipped as an installable product, no installer or install command exists, and no provider is supported or required. A hosted managed service is a product offering, not a fifth Backend architecture.
 
-## 2. Distributed or hybrid
+Common to all four profiles:
 
-Backend+Reader and broker can run on different hosts/sites; a USB Connector may be near a radio. MECON Backend can be reachable over VPN while only an MQTT rendezvous is Internet-facing. Backend attaches to configured local and public brokers; a device chooses one active broker profile, preferring verified LAN when available, then public primary and secondary. Broker credentials and topic ACLs are not application user grants.
+- **Identical software.** Cloud and Local run the same Backend software, each with its own application SQLite and its own coverage SQLite. No peer is a privileged cloud primary.
+- **Devices.** A device keeps one active broker and the existing trusted-LAN, then primary, then secondary failover. MeshCore RF operation continues independently if MECON is down.
+- **Backends and brokers.** A Backend connects concurrently to every Internet broker configured for it. Brokers are transport only.
+- **Reader endpoints.** A Reader knows every configured endpoint and prefers direct trusted Local, then Cloud, then Local via Proxy ([ADR-023](ARCHITECTURE_DECISIONS.md)); it never sends one message to two endpoints, and never resends an uncertain attempt automatically.
+- **Coverage** is a standard component of every full Backend.
 
-## 3. Multiple Backends in one Deployment
+| | Cloud Only | Local Only | Local + Proxy (recommended) | N × Local + Cloud + Proxy |
+|---|---|---|---|---|
+| Full Backends | 1 cloud | 1 local | 1 local | N local and 1 cloud |
+| Proxy | No | No | Yes | Yes, separate from the cloud peer |
+| Needs the Internet | Yes | No | Only for remote access | Only for remote access and federation with the cloud peer |
+| Inbound ports at a site | Not applicable | None needed | None: the tunnel is outbound | None: tunnels are outbound |
+| Intended for | An operator with no site hardware | A site that wants no cloud | The general case | Several sites or redundancy |
 
-Peer Backends reconcile authorized Deployment state via versioned events/snapshots, with direct authenticated HTTPS preferred and MQTT fallback. Instances have their own keys; the Deployment is one trust domain. This is not a feature for merging independently administered Deployments.
+Terms used below: **Proxy** is the stateless cloud broker and tunnel endpoint; **peer** is a full Backend. Where a section says "not yet specified", the matter is listed under [unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions) and nothing is claimed.
+
+### Cloud Only
+
+One complete Backend, Reader, SQLite files and broker on a cloud host.
+
+- **Prerequisites:** a cloud host the operator chooses, a DNS name, a certificate, and an email service if magic-link login is wanted (magic links need email configured). No provider is mandatory.
+- **Hardware and storage:** not yet measured. Sizing for the processes and for the two SQLite files, including retention, is not recorded.
+- **Network, DNS and TLS:** one public name serving HTTPS for the Reader and API, and the broker over TLS or secure WebSocket on standard ports where the host allows. Certificates are the operator's.
+- **First-admin bootstrap:** not yet specified; the operator creates the Deployment and its first Instance Admin. Accounts are invitation-only ([security](SECURITY_AND_PRIVACY.md)).
+- **Broker provisioning:** the broker runs with the Backend and uses standard credentials and topic ACLs; the provisioning flow is not yet specified. No tunnel.
+- **Joining peers:** another peer can later join the same Deployment ([migration between profiles](#migrating-between-profiles)).
+- **Upgrades:** the Backend and its SQLite migrations are upgraded together; a documented, tested upgrade and rollback procedure is a public-installation acceptance item and does not exist yet.
+- **Backup and restore:** the operator backs up both SQLite files. A tested restore procedure is not yet written. Continuity material restores authority, not history.
+- **Failure behaviour:** see the [matrix](#failure-matrix). The cloud host is a single point of failure for MECON service; MeshCore RF is unaffected.
+- **Local and remote access:** Reader over the Internet only. A site's devices reach the broker over the Internet.
+
+### Local Only
+
+The same stack on a local host such as a Raspberry Pi, with no Internet dependency.
+
+- **Prerequisites:** a local host and the site network. No cloud account.
+- **Hardware and storage:** a Raspberry Pi class host is the documented reference for one site, with Mosquitto and the USB Connector beside it. Memory and storage needs are not yet measured (the Connector's own footprint on a small board is not measured either).
+- **Network, DNS and TLS:** LAN name resolution and certificates the operator controls, for example a local certificate authority and mDNS; guidance is a public-installation acceptance item, not yet written.
+- **First-admin bootstrap:** not yet specified. Magic links need email, which a site with no Internet cannot rely on; the alternative first-login path is unresolved.
+- **Broker provisioning:** a local broker with TLS and topic ACLs; devices prefer it when the LAN is verified.
+- **Joining peers:** a second peer joins through an approved continuity flow, or the profile changes ([migration](#migrating-between-profiles)).
+- **Upgrades, backup and restore:** as for Cloud Only; the operator owns both. Not yet documented as a tested procedure.
+- **Failure behaviour:** the host is the single point of failure for MECON service; RF is unaffected.
+- **Local and remote access:** Reader on the LAN only. No remote access by design in this profile.
+
+### Local + Proxy (recommended)
+
+A complete local stack plus a lightweight cloud broker and stateless Proxy. The general-purpose profile because the site keeps working with no Internet, and remote access and a second broker add no inbound port.
+
+- **Prerequisites:** those of Local Only, plus a cloud host for the Proxy, a DNS name and a certificate for it, and a scoped pairing credential that registers the local Backend with the Proxy. Provider choice is the operator's; no provider is claimed supported.
+- **Hardware and storage:** the local host as in Local Only. The Proxy holds no durable data, so it needs no storage for application state. Whether the lowest-priced hosting tiers can run it is **not yet measured** (long-lived connections, idle shutdown, MQTT over TCP and WebSocket, request limits and cost have not been measured here).
+- **Network, DNS and TLS:** the site opens no inbound port: the Backend opens an outbound, authenticated reverse HTTPS tunnel to the Proxy, preferring standard HTTPS and secure WebSocket on port 443. The Proxy terminates HTTPS for the public routes (initially acceptable; the Proxy operator can see that traffic, see [security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)) and re-encrypts into the tunnel.
+- **First-admin bootstrap:** as Local Only; remote first login additionally depends on the Proxy being registered. Not yet specified.
+- **Broker provisioning:** a local broker and a cloud broker; the Backend connects to both, and a device keeps one active broker. Easy setup through a deploy template and the scoped pairing credential is the target; the flow is not yet specified, and no central MECON service may be required.
+- **Joining peers:** a further local peer or a cloud peer makes the fourth profile.
+- **Upgrades:** the local Backend and the Proxy are upgraded independently; the tunnel contract version must stay compatible across an upgrade. No tested procedure yet.
+- **Backup and restore:** back up the local SQLite files. Nothing needs restoring on the Proxy; a replaced Proxy is re-registered.
+- **Failure behaviour:** the site keeps working with the Proxy or the Internet down ([matrix](#failure-matrix)).
+- **Local and remote access:** direct on the LAN (preferred), and remotely through the Proxy.
+
+### N × Local + Cloud + Proxy
+
+N local full peers and one full cloud peer, plus a separate stateless Proxy, preferably on a provider independent of the cloud peer.
+
+- **Prerequisites:** those of Local + Proxy for each site, a cloud host for the cloud peer, and a cloud host for the Proxy.
+- **Hardware and storage:** as above for each peer; the cloud peer holds its own SQLite files. Not yet measured.
+- **Network, DNS and TLS:** each local peer opens its own outbound tunnel; the cloud peer has its own public name and certificate; the Proxy has its own. Peer-to-peer traffic uses mutually authenticated instance keys, direct HTTPS first and MQTT fallback.
+- **First-admin bootstrap:** once, in the Deployment; further peers join rather than bootstrap.
+- **Broker provisioning:** each peer connects to the Internet brokers configured for it; a site's devices keep one active broker.
+- **Joining peers:** a short-lived pairing code made by one Backend and redeemed by the other, with mutually authenticated instance keys retained, or the approved continuity flow ([enrollment](#enrollment-and-continuity)). Convergence by versioned events and snapshots, with no copying of SQLite files.
+- **Upgrades:** peers upgrade one at a time. Version compatibility rules between peers (including the federation contract version) are not yet specified.
+- **Backup and restore:** every peer holds its own copy, so a lost peer can rejoin and catch up from the others; a Deployment with no surviving trusted peer needs the separate cold Recovery. The catch-up procedure is not yet specified.
+- **Failure behaviour:** [matrix](#failure-matrix). No peer is a primary, so no single peer's loss ends service while another peer is reachable.
+- **Local and remote access:** direct local, else the cloud peer, else a local peer via the Proxy.
+
+### Failure matrix
+
+Target behaviour. Each cell describes what is expected once the profile exists; none of it is verified. MeshCore RF and any direct BLE or USB use continue in every row.
+
+| Failure | Cloud Only | Local Only | Local + Proxy | N × Local + Cloud + Proxy |
+|---|---|---|---|---|
+| Internet lost at a site | MECON unreachable from the site | No effect | Local use unaffected; remote access and the cloud broker unavailable until restored | Local peers serve the site; federation with other peers pauses and resumes with catch-up |
+| Cloud host lost | MECON service down | Not applicable | Not applicable (the cloud holds no application data) | The other peers serve; the cloud peer catches up when back |
+| Proxy lost | Not applicable | Not applicable | Remote access and the cloud broker unavailable; local use unaffected; replace and re-register | Reader falls back to direct local or the cloud peer; local peers keep federating over direct HTTPS where reachable |
+| Local host lost | Not applicable | MECON service down until restored | MECON service down; the Proxy has nothing to forward | Other peers serve; devices fail over by their broker profile |
+| Broker lost | Devices cannot reach MECON | Devices cannot reach MECON | Devices fail over to the other broker; Backend uses the one still up | As Local + Proxy per site |
+| Network partition between peers | Not applicable | Not applicable | Not applicable | Each peer keeps serving with its own data; events converge deterministically on rejoin |
+| A send whose result is uncertain on a failing endpoint | Marked unknown, never resent automatically | Same | Same, also across a failover | Same, across peers |
+| Backend unreachable but the Reader app is available | Cached read-only plus local BLE or USB while a lease is valid | Same | Same | Same, and other endpoints are tried first |
+
+**App offline is not Backend offline.** Reader unable to reach any endpoint (the app is offline) and a Backend being down are different states; the client monitors endpoints and distinguishes them, see [security](SECURITY_AND_PRIVACY.md#app-offline-versus-backend-offline).
+
+### Migrating between profiles
+
+A Deployment keeps its identity, users, fleets and authority when its profile changes: moving to another profile adds or removes peers and Proxies, it never replaces the Deployment. All of the following is target design; no migration procedure is shipped.
+
+| From to | What changes |
+|---|---|
+| Local Only to Local + Proxy | Add a cloud broker and Proxy, register the local Backend with a scoped pairing credential; no inbound port opens |
+| Cloud Only to Local + Proxy, or Local + Proxy to Cloud Only | A peer is added in the new place and joined to the Deployment, converges, and the old one is retired; the identity stays |
+| Local + Proxy to N × Local + Cloud + Proxy | Join further local peers and a cloud peer to the Deployment |
+| Any to Local Only | Retire the cloud peers and the Proxy; remote access ends |
+
+Unresolved: the exact join, convergence and retirement procedure, what a retired peer's data becomes, and how coverage data moves ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
+
+### Lowest-tier hosting feasibility
+
+Not yet measured. The repository holds no measurement of long-lived connections, idle shutdown, MQTT over TCP and WebSocket, multi-instance routing, request limits or cost on a low-priced hosting tier. Feasibility will be recorded here as measured and not assumed. No hosting provider is mandatory; a provider-neutral fallback is a design requirement.
 
 ## Enrollment and continuity
 
@@ -50,7 +153,7 @@ Evidence is recorded in the [acceptance matrix](MVP1_ACCEPTANCE.md); the normati
 
 ## Reverse proxy and internal routes
 
-When a Reader facade and a core run as separate services, the calls between them (the session-lookup and reader-core contracts) are internal routes: plain HTTP on the deployment's private network, gated by a per-deployment service token. A public reverse proxy must route only the Reader API and the observation paths to the facade, and must never route the internal routes: they are never reachable from a browser. The deployer chooses the internal base path, so configure the proxy by an explicit allow-list of public paths, not by excluding a prefix.
+When a Reader facade and a core run as separate services, the calls between them (the session-lookup and reader-core contracts) are internal routes: plain HTTP on the deployment's private network, gated by a per-deployment service token. A public reverse proxy must route only the Reader API and the observation paths to the facade, and must never route the internal routes: they are never reachable from a browser. The deployer chooses the internal base path, so configure the proxy by an explicit allow-list of public paths, not by excluding a prefix. The same rule binds the target Proxy ([components](COMPONENTS.md#public-routes-and-internal-routes)): the Proxy never carries the session-lookup or reader-core routes.
 
 ## Known limitation: interrupted serial DFU needs UF2 recovery
 

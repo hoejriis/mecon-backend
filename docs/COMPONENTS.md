@@ -6,11 +6,58 @@
 |---|---|---|
 | Reader (React/TypeScript) | GUI, capability-aware navigation, direct supported BLE/USB, selected offline cache later | Online MQTT login, Backend business logic, private-key custody, admin bypass |
 | Backend (Python/FastAPI) | Session/auth, user/fleet authorization, message/observation history, send orchestration, device jobs, federation | Implicitly treat operator as user, infer RF ACK/read receipts |
-| SQLite | Application state and authorized history per Backend | Serve as MQTT broker or federation transport |
-| Mosquitto | Transparent MQTT routing/ACL, public/private transport profiles | Decrypt traffic, own identities, decide sharing permissions |
+| SQLite | Application state and authorized history per Backend, plus a separate coverage database per full Backend | Serve as MQTT broker or federation transport |
+| Mosquitto (broker) | Transparent MQTT routing/ACL, public/private transport profiles | Decrypt traffic, own identities, decide sharing permissions |
+| Proxy (target; evolves the broker component) | Stateless public entry: outbound reverse HTTPS tunnel from a local Backend, public route allowlist, bounded forwarding, HTTPS termination (initially) | Persist application data or a queue, log payloads or credentials, hold application authority, expose internal routes |
+| Coverage API and ingester (target; in every full Backend) | Accept mobile coverage uploads, store raw eligible observations in a separate coverage SQLite, converge them across same-Deployment peers | Receive message content, share across Deployments by default, depend on a third-party service |
 | USB Connector | Transparent serial↔MQTT bridge for attached radio | Inspect plaintext, substitute identity, choose packet routes |
 | mecon-firmware | Generic managed-device interfaces, telemetry, updates, native send/receive | Require MECON Backend, override native MeshCore RF independence |
 | Companion | Canonical MeshCore identity, native RF, local BLE/USB | Delegate send-as merely from receive delegation |
+
+## Deployment profile composition (target)
+
+The four profiles ([deployments](DEPLOYMENTS.md)) are compositions of the same components. Nothing is added that a profile does not use.
+
+| Component | Cloud Only | Local Only | Local + Proxy | N × Local + Cloud + Proxy |
+|---|---|---|---|---|
+| Full Backend (Reader, application SQLite, coverage SQLite) | 1, on a cloud host | 1, local | 1, local | N local, plus 1 cloud peer |
+| Broker | With the Backend | With the Backend | Local, plus the cloud broker of the Proxy | Local and cloud brokers, plus the Proxy's |
+| Proxy and reverse tunnel | No | No | Yes | Yes, separate from the cloud peer |
+| USB Connector | Optional | Optional | Optional | Optional |
+
+## Cloud peer versus Proxy
+
+A **cloud full peer** is a Backend: it has accounts, sessions, an application SQLite and a coverage SQLite, holds authorized state and can be the only Backend of a Deployment. The **Proxy** is not a Backend: it has no database, no accounts and no authority, so losing or replacing it loses no application data. The two are separate processes and, in the largest profile, are deployed separately and preferably on independent providers. MQTT through the broker and the reverse HTTPS tunnel are two logically isolated trust boundaries with separate credentials; compromise of one grants nothing on the other.
+
+## Public routes and internal routes
+
+Through the Proxy and any public reverse proxy, by explicit allowlist only:
+
+| Public route family | Contract | Notes |
+|---|---|---|
+| Reader REST and SSE, `/api/reader/v1` | [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Authenticated session, CSRF and Origin checks stay at the Backend |
+| Authorized observations | [`observations/v1`](../contracts/observations/v1/openapi.yaml) | Authenticated, capability-scoped |
+| Polled anonymous public map, `/api/public/v1` | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | Polled, not SSE |
+| Coverage upload (proposed) | Not yet published | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
+| Static Reader assets | None | Served by the Backend |
+
+**Never through the Proxy:** [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml) and [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) routes, and any internal management route. They are internal, private-network calls gated by a per-deployment service token, and the allowlist is by public path, never by excluding an internal prefix.
+
+## Coverage
+
+Coverage is standard in every full Backend profile. The coverage API and ingester are independent of message handling and write to their own SQLite file. Raw eligible observations, not only aggregates, converge among the full peers of one Deployment through the federation port (versioned events and cursors, chunked catch-up, deletion tombstones; not SQLite replication). Uploads carry scoped ingestion credentials, consent and revocation, stable observation identifiers (so a retry or an endpoint failover does not duplicate a record), bounded batches, partial acceptance and durable acknowledgment. No raw message content is accepted, and nothing is shared across Deployments by default. An unmodified third-party mapping app that can forward its uploads over HTTP is a supported ingestion source, with best-effort delivery that depends on that app; native MECON clients upload independently and retry durably; no third-party cloud service is required. The contracts are proposed, with synthetic conformance first, and are not published ([contract inventory](MIGRATION_STATUS.md#contract-inventory)).
+
+## Interface ownership summary (target)
+
+| Interface | Between | Contract status |
+|---|---|---|
+| Reader API | Reader and a full Backend | Published draft |
+| Broker and Proxy profiles, tunnel | Backend, device, Connector and Proxy | Proposed |
+| Endpoint discovery and failover | Reader and every endpoint | Proposed |
+| Federation | Full peers | Proposed |
+| Coverage ingestion and convergence | Uploaders, Proxy and full peers | Proposed |
+| Session lookup, reader-core | Facade and core | Published drafts, internal |
+| Connector wire and hold | Connector, broker or Backend | Published drafts |
 
 ## Reader / Backend contract
 

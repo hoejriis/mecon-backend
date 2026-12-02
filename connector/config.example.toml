@@ -15,7 +15,7 @@ select = { by_id = "usb-REPLACE_WITH_YOUR_DEVICE_ID-*" }
 # Optional. A session's MQTT client id is its broker entry's `username` (the broker contract refuses any client
 # id other than the login). client_id is used only by a broker entry with no username; if it is set and differs
 # from the username of any broker entry that has one, the config is refused. Normally leave it out.
-client_id = "example-connector-1"
+# client_id = "example-connector-1"  # only for a broker entry with no username
 # The topic root provisioned for this device by whoever runs the broker and Backend.
 # mecon/<device_id>: the device's own id as 32 lowercase hex digits (from `hello` or `deployment.get`).
 # The Backend's mapping publishes under it: resp, ev/<name>, status; and reads req (contracts/connector/v1).

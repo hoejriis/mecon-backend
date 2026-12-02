@@ -57,6 +57,24 @@ export function OfflineSync() {
     .join('|');
   // The draft id last written per target, so a consumed or replaced draft's record is removed.
   const savedDraftIds = useRef(new Map<string, string>());
+  // Write-through runs are serialised: a run starts only after the previous one has finished, so a
+  // write still in flight from an older state can never land after a newer run's delete of the
+  // same draft and re-create a consumed draft's record.
+  const syncChain = useRef<Promise<void>>(Promise.resolve());
+  // At most one run waits behind the one in progress. It reads the draft state live when it starts, so
+  // coalescing later changes into it loses nothing, and a cache operation that never settles (a hung
+  // IndexedDB transaction) leaves one waiting run, not one per keystroke.
+  const queued = useRef(false);
+  // A waiting run reads these when it starts, so it writes the newest cache, targets and drafts. They are
+  // updated in an effect declared before the write-through effect, so each commit refreshes them first.
+  const cacheRef = useRef(cache);
+  const targetsRef = useRef(targets);
+  const mRef = useRef(m);
+  useEffect(() => {
+    cacheRef.current = cache;
+    targetsRef.current = targets;
+    mRef.current = m;
+  });
 
   useEffect(() => {
     if (!cache) {
@@ -65,8 +83,25 @@ export function OfflineSync() {
       return;
     }
     if (!m.messaging) return; // nothing to restore into yet; retried when messaging is available
-    let stale = false;
-    void (async () => {
+    if (queued.current) return; // the waiting run will write the latest state when it starts
+    queued.current = true;
+    const prior = syncChain.current;
+    const run = (async () => {
+      // Never abandon the previous run (a later delete could then race its save); say so if it hangs.
+      let settled = false;
+      const warn = setTimeout(() => {
+        if (!settled) console.warn('[reader] draft cache write waiting: the previous cache operation has not finished after 5 s');
+      }, 5000);
+      try {
+        await prior;
+      } finally {
+        settled = true;
+        clearTimeout(warn);
+        queued.current = false;
+      }
+      if (cacheRef.current !== cache) return; // the cache changed (signed out or switched user) meanwhile
+      const m = mRef.current;
+      const targets = targetsRef.current;
       if (restored.current !== cache.userId) {
         restored.current = cache.userId;
         // Newest draft per target wins; it keeps its original draft id.
@@ -79,7 +114,6 @@ export function OfflineSync() {
         m.rehydrate(await cache.listAttempts());
         for (const d of newest.values()) m.restoreDraft(d.target, d.draftId, d.text);
       }
-      if (stale) return;
       for (const t of targets) {
         const k = targetKey(t);
         const text = m.draftText(t);
@@ -96,10 +130,7 @@ export function OfflineSync() {
         for (const a of m.attemptsFor(t)) await cache.saveAttempt(a);
       }
     })().catch(() => undefined);
-    return () => {
-      stale = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    syncChain.current = run;
   }, [cache, dsig, m.messaging]);
 
   return null;

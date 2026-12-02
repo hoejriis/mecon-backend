@@ -38,14 +38,14 @@ Through the Proxy and any public reverse proxy, by explicit allowlist only ([`pr
 | Reader REST and SSE, `/api/reader/v1` | [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Authenticated session, CSRF and Origin checks stay at the Backend |
 | Authorized observations | [`observations/v1`](../contracts/observations/v1/openapi.yaml) | Authenticated, capability-scoped |
 | Polled anonymous public map, `/api/public/v1` | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | Polled, not SSE |
-| Coverage upload (proposed) | Not yet published; the Proxy allowlist holds a provisional placeholder entry | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
+| Coverage upload | [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) (draft); the Proxy allowlist still holds its provisional placeholder entry, which matches the native route's path and does not yet list the compatibility route | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
 | Static Reader assets | None | Served by the Backend |
 
 **Never through the Proxy:** [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml) and [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) routes, and any internal management route. They are internal, private-network calls gated by a per-deployment service token, and the allowlist is by public path, never by excluding an internal prefix.
 
 ## Coverage
 
-Coverage is standard in every full Backend profile. The coverage API and ingester are independent of message handling and write to their own SQLite file. Raw eligible observations, not only aggregates, converge among the full peers of one Deployment through the federation port (versioned events and cursors, chunked catch-up, deletion tombstones; not SQLite replication). Uploads carry scoped ingestion credentials, consent and revocation, stable observation identifiers (so a retry or an endpoint failover does not duplicate a record), bounded batches, partial acceptance and durable acknowledgment. No raw message content is accepted, and nothing is shared across Deployments by default. An unmodified third-party mapping app that can forward its uploads over HTTP is a supported ingestion source, with best-effort delivery that depends on that app; native MECON clients upload independently and retry durably; no third-party cloud service is required. The contracts are proposed, with synthetic conformance first, and are not published ([contract inventory](MIGRATION_STATUS.md#contract-inventory)).
+Coverage is standard in every full Backend profile. The coverage API and ingester are independent of message handling and write to their own SQLite file. Raw eligible observations, not only aggregates, converge among the full peers of one Deployment through the federation port (versioned events and cursors, chunked catch-up, deletion tombstones; not SQLite replication). Uploads carry scoped ingestion credentials, consent and revocation, stable observation identifiers (so a retry or an endpoint failover does not duplicate a record), bounded batches, partial acceptance and durable acknowledgment. No raw message content is accepted, and nothing is shared across Deployments by default. An unmodified third-party mapping app that can forward its uploads over HTTP is a supported ingestion source, with best-effort delivery that depends on that app; native MECON clients upload independently and retry durably; no third-party cloud service is required. The ingestion and catch-up interface is published as a draft ([`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md), version `1.0.0-draft.1`): a native upload route, a compatibility route for an unmodified MeshMapper app's custom forwarding (best-effort delivery that depends on that app), and the same-Deployment federation catch-up, with 34 replayable cases against a fake. Interface only: no Backend implements it, and the owner policy choices it lists are open ([contract inventory](MIGRATION_STATUS.md#contract-inventory)).
 
 ## Interface ownership summary (target)
 
@@ -56,7 +56,7 @@ Coverage is standard in every full Backend profile. The coverage API and ingeste
 | Broker discovery and failover | Device, Connector, Backend and brokers | Published draft ([`broker-discovery/v1`](../contracts/broker-discovery/v1/README.md)): interface only; target, not built; firmware status stated: what exists, what differs, what is missing |
 | Reader endpoint discovery and failover | Reader and every endpoint | Proposed |
 | Federation | Full peers | Proposed |
-| Coverage ingestion and convergence | Uploaders, Proxy and full peers | Proposed |
+| Coverage ingestion and convergence | Uploaders, Proxy and full peers | Published draft ([`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md)): interface only; target, not built; open owner policy choices listed in it |
 | Session lookup, reader-core | Facade and core | Published drafts, internal |
 | Connector wire and hold | Connector, broker or Backend | Published drafts |
 

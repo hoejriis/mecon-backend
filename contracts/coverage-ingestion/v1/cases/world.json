@@ -1,0 +1,94 @@
+{
+ "contract": "mecon-coverage-ingestion/1.0.0-draft.1",
+ "synthetic": true,
+ "deployments": [
+  {
+   "id": "dep-a",
+   "now": 1768800000,
+   "retention_days": 30,
+   "peers": [
+    "a1",
+    "a2",
+    "a3"
+   ],
+   "sources": [
+    {
+     "source_id": "src_aaaa000000000001",
+     "consent": "granted"
+    },
+    {
+     "source_id": "src_aaaa000000000002",
+     "consent": "granted"
+    },
+    {
+     "source_id": "src_aaaa000000000003",
+     "consent": "none"
+    },
+    {
+     "source_id": "src_aaaa000000000004",
+     "consent": "withdrawn"
+    },
+    {
+     "source_id": "src_aaaa000000000009",
+     "consent": "granted"
+    }
+   ],
+   "credentials": [
+    {
+     "handle": "cred-native-1",
+     "kind": "native",
+     "source_id": "src_aaaa000000000001"
+    },
+    {
+     "handle": "cred-adapter-1",
+     "kind": "adapter",
+     "source_id": "src_aaaa000000000002"
+    },
+    {
+     "handle": "cred-native-noconsent",
+     "kind": "native",
+     "source_id": "src_aaaa000000000003"
+    },
+    {
+     "handle": "cred-adapter-withdrawn",
+     "kind": "adapter",
+     "source_id": "src_aaaa000000000004"
+    },
+    {
+     "handle": "cred-native-9",
+     "kind": "native",
+     "source_id": "src_aaaa000000000009"
+    },
+    {
+     "handle": "cred-peer-a2",
+     "kind": "peer"
+    }
+   ]
+  },
+  {
+   "id": "dep-b",
+   "now": 1768800000,
+   "retention_days": 30,
+   "peers": [
+    "b1"
+   ],
+   "sources": [
+    {
+     "source_id": "src_bbbb000000000001",
+     "consent": "granted"
+    }
+   ],
+   "credentials": [
+    {
+     "handle": "cred-native-b1",
+     "kind": "native",
+     "source_id": "src_bbbb000000000001"
+    },
+    {
+     "handle": "cred-peer-b1",
+     "kind": "peer"
+    }
+   ]
+  }
+ ]
+}

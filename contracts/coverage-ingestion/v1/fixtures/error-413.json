@@ -1,0 +1,6 @@
+{
+  "code": "batch_too_large",
+  "message": "The batch holds more observations than the bound; nothing was stored.",
+  "request_id": "req_0001",
+  "retryable": false
+}

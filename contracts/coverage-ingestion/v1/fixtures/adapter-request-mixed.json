@@ -1,0 +1,101 @@
+{
+  "data": [
+    {
+      "type": "TX",
+      "lat": 10.12345,
+      "lon": 20.12345,
+      "noisefloor": -103,
+      "altitude": 84,
+      "altitude_ref": "msl",
+      "altitude_acc": 6,
+      "radio_freq": "910.525,62.5,7,5",
+      "heard_repeats": "4E(12.25),77(8.50)",
+      "timestamp": 1768762843,
+      "external_antenna": false,
+      "power": "0.3w",
+      "ping_counter": 42,
+      "wire_tag": "MM:Synthetic01",
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    },
+    {
+      "type": "RX",
+      "lat": 10.124,
+      "lon": 20.124,
+      "noisefloor": -105,
+      "heard_repeats": "4E(12.00)",
+      "timestamp": 1768762900,
+      "external_antenna": false,
+      "power": "0.3w",
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    },
+    {
+      "type": "DISC",
+      "lat": 10.1245,
+      "lon": 20.1245,
+      "noisefloor": -102,
+      "repeater_id": "5E7A5E",
+      "node_type": "REPEATER",
+      "local_snr": 11.75,
+      "local_rssi": -85,
+      "remote_snr": 9.5,
+      "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A",
+      "timestamp": 1768762950,
+      "external_antenna": true,
+      "power": "1.0w",
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    },
+    {
+      "type": "DISC",
+      "lat": 10.125,
+      "lon": 20.125,
+      "noisefloor": -100,
+      "repeater_id": "None",
+      "timestamp": 1768762980,
+      "external_antenna": true,
+      "power": "1.0w",
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    },
+    {
+      "type": "TRACE",
+      "lat": 10.1255,
+      "lon": 20.1255,
+      "noisefloor": -104,
+      "repeater_id": "4e2f",
+      "local_snr": 10.5,
+      "local_rssi": -88,
+      "remote_snr": 8.25,
+      "timestamp": 1768763010,
+      "external_antenna": false,
+      "power": "0.3w",
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    },
+    {
+      "type": "DEFER",
+      "lat": 10.126,
+      "lon": 20.126,
+      "timestamp": 1768763020,
+      "contact": "0A1B2C3D",
+      "iata": "ZZA",
+      "radio_freq": "910.525,62.5,7,5",
+      "held": "tx"
+    },
+    {
+      "type": "SCOPES",
+      "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+      "scopes": [
+        "ROOM1",
+        "*"
+      ],
+      "timestamp": 1768763050,
+      "lat": 10.1245,
+      "lon": 20.1245,
+      "contact": "0A1B2C3D",
+      "iata": "ZZA"
+    }
+  ]
+}

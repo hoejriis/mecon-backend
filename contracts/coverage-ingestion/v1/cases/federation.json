@@ -1,0 +1,1045 @@
+{
+ "contract": "mecon-coverage-ingestion/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "federation",
+ "cases": [
+  {
+   "id": "federation-01",
+   "title": "Catch-up is read in pages of the size asked, resumable from the cursor, and a stopped reader loses nothing",
+   "rules": [
+    "fed-chunked",
+    "fed-convergence"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 5
+      }
+     },
+     "generate": {
+      "count": 5,
+      "template": "native_rx",
+      "id_base": 1000
+     }
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 2,
+      "has_more": true,
+      "event_types": [
+       "observation",
+       "observation"
+      ]
+     },
+     "limit": 2
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 2,
+      "has_more": true
+     },
+     "limit": 2,
+     "after": "$previous"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 1,
+      "has_more": false
+     },
+     "limit": 2,
+     "after": "$previous"
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "pages": 1,
+      "done": false
+     },
+     "limit": 2,
+     "max_pages": 1
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 2
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "pages": 2,
+      "done": true
+     },
+     "limit": 2
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 5
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "pages": 1,
+      "done": true
+     },
+     "limit": 2
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 5,
+     "count_all": 5
+    }
+   ]
+  },
+  {
+   "id": "federation-02",
+   "title": "A page carries records, tombstones and source retirements, and not a deleted record",
+   "rules": [
+    "fed-chunked",
+    "fed-tombstone",
+    "fed-source-retire"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 4
+      }
+     },
+     "from_fixture": "native-request.json"
+    },
+    {
+     "do": "delete_record",
+     "peer": "a1",
+     "observation_id": "n_00000000000000000000000000000002"
+    },
+    {
+     "do": "delete_source",
+     "peer": "a1",
+     "source": "src_aaaa000000000009"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 3,
+      "has_more": true,
+      "event_types": [
+       "observation",
+       "observation",
+       "observation"
+      ],
+      "body_fixture": "federation-page.json"
+     },
+     "limit": 3
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 2,
+      "has_more": false,
+      "event_types": [
+       "tombstone",
+       "source_retired"
+      ],
+      "body_fixture": "federation-page-last.json"
+     },
+     "limit": 3,
+     "after": "$previous"
+    }
+   ]
+  },
+  {
+   "id": "federation-03",
+   "title": "A page limit outside 1 to 500 is 400",
+   "rules": [
+    "fed-chunked"
+   ],
+   "steps": [
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     },
+     "limit": 501
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     },
+     "limit": 0
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 0,
+      "has_more": false
+     },
+     "limit": 500
+    }
+   ]
+  },
+  {
+   "id": "federation-04",
+   "title": "A cursor that is not one is 400, one from a rebuilt log is 410, and starting again applies nothing twice",
+   "rules": [
+    "fed-cursor"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 3
+      }
+     },
+     "generate": {
+      "count": 3,
+      "template": "native_rx",
+      "id_base": 1000
+     }
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 400,
+      "code": "bad_cursor"
+     },
+     "after": "garbage"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 410,
+      "code": "cursor_expired",
+      "retryable": false
+     },
+     "after": "c1.999"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 2,
+      "has_more": true
+     },
+     "limit": 2
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "compact",
+     "peer": "a1"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 410,
+      "code": "cursor_expired"
+     },
+     "after": "$previous"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 3,
+      "has_more": false
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 3,
+     "count_all": 3
+    }
+   ]
+  },
+  {
+   "id": "federation-05",
+   "title": "Peers that apply each other's events, even by relay, hold the same records",
+   "rules": [
+    "fed-convergence",
+    "dedup"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 3
+      }
+     },
+     "generate": {
+      "count": 3,
+      "template": "native_rx",
+      "id_base": 1000
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a2",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 3
+      }
+     },
+     "generate": {
+      "count": 3,
+      "template": "native_rx",
+      "id_base": 2000
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a3",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 3
+      }
+     },
+     "generate": {
+      "count": 3,
+      "template": "native_rx",
+      "id_base": 3000
+     }
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2",
+      "a3"
+     ],
+     "same": false
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a3",
+     "from": "a2",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a1",
+     "from": "a3",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a3",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 9
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 9
+    },
+    {
+     "do": "assert_records",
+     "peer": "a3",
+     "count": 9
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2",
+      "a3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "federation-06",
+   "title": "A deleted record is not brought back by a peer that has not heard of the deletion, or by one that hears of it first",
+   "rules": [
+    "fed-tombstone"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       },
+       {
+        "observation_id": "n_00000000000000000000000000000002",
+        "kind": "rx",
+        "captured_at": 1768762845,
+        "position": {
+         "lat": 11.0002,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "delete_record",
+     "peer": "a1",
+     "observation_id": "n_00000000000000000000000000000001"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "count_all": 1
+    },
+    {
+     "do": "sync",
+     "to": "a3",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a3",
+     "count": 1,
+     "ids": [
+      "n_00000000000000000000000000000002"
+     ],
+     "count_all": 1
+    },
+    {
+     "do": "sync",
+     "to": "a3",
+     "from": "a2",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a3",
+     "count": 1,
+     "ids": [
+      "n_00000000000000000000000000000002"
+     ]
+    },
+    {
+     "do": "sync",
+     "to": "a1",
+     "from": "a2",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "ids": [
+      "n_00000000000000000000000000000002"
+     ]
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 1,
+     "ids": [
+      "n_00000000000000000000000000000002"
+     ]
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2",
+      "a3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "federation-07",
+   "title": "Deleting a source retires it for good on every peer",
+   "rules": [
+    "fed-source-retire",
+    "cred-revocation"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-9",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 3
+      }
+     },
+     "generate": {
+      "count": 3,
+      "template": "native_rx",
+      "id_base": 1000
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "generate": {
+      "count": 2,
+      "template": "native_rx",
+      "id_base": 2000
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 5
+    },
+    {
+     "do": "delete_source",
+     "peer": "a1",
+     "source": "src_aaaa000000000009"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "sources": [
+      "src_aaaa000000000001"
+     ],
+     "count_all": 2
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 2,
+     "sources": [
+      "src_aaaa000000000001"
+     ],
+     "count_all": 2
+    },
+    {
+     "do": "native_upload",
+     "peer": "a2",
+     "credential": "cred-native-9",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000bb8",
+        "kind": "rx",
+        "captured_at": 1768765843,
+        "position": {
+         "lat": 11.3,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "federation-08",
+   "title": "A record past retention is neither sent nor accepted",
+   "rules": [
+    "fed-retention"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1766294400,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       },
+       {
+        "observation_id": "n_00000000000000000000000000000002",
+        "kind": "rx",
+        "captured_at": 1768762845,
+        "position": {
+         "lat": 11.0002,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 172800
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 1,
+      "has_more": false,
+      "event_types": [
+       "observation"
+      ]
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 1,
+     "count_all": 1,
+     "ids": [
+      "n_00000000000000000000000000000002"
+     ]
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "federation-09",
+   "title": "Two peers holding different content under one identifier keep the same one",
+   "rules": [
+    "fed-conflict"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 11.0,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a2",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 12.0,
+         "lon": 22.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a1",
+     "from": "a2",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 1
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2"
+     ]
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 200,
+      "event_count": 1,
+      "has_more": false,
+      "event_types": [
+       "observation"
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "include": [
+      {
+       "observation_id": "n_00000000000000000000000000000001",
+       "position": {
+        "lat": 12.0,
+        "lon": 22.0
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "federation-10",
+   "title": "A revoked or unknown peer credential reads nothing",
+   "rules": [
+    "fed-credential",
+    "cred-revocation"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "revoke",
+     "credential": "cred-peer-a2"
+    },
+    {
+     "do": "catch_up",
+     "peer": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked",
+      "done": false
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count_all": 0
+    }
+   ]
+  }
+ ]
+}

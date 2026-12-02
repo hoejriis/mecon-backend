@@ -1,0 +1,6 @@
+{
+  "code": "cursor_expired",
+  "message": "The cursor belongs to a log that was rebuilt; read again from the start.",
+  "request_id": "req_0001",
+  "retryable": false
+}

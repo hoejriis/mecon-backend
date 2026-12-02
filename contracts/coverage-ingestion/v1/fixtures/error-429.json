@@ -1,0 +1,6 @@
+{
+  "code": "rate_limited",
+  "message": "Too many requests; send the same batch after the wait.",
+  "request_id": "req_0001",
+  "retryable": true
+}

@@ -140,6 +140,8 @@ interface Inflight {
 
 /** The tail of a GET_CONTACTS reply, after its first frame: it is fed by frame kind, never by the request line. */
 interface ContactStream {
+  /** Any frame from the device, whatever its kind: the device is alive, so the silence bound restarts. */
+  alive(): void;
   onFrame(f: Frame): void;
   fail(e: BleError): void;
 }
@@ -396,6 +398,9 @@ export class BleAdapter {
 
   private handleBytes(bytes: Uint8Array): void {
     const f = decodeFrame(bytes);
+    // The silence bound of a running contact load means "the device went quiet": any frame restarts it,
+    // so a device busy answering other requests between two contacts is not read as a dead stream.
+    this.contactStream?.alive();
     // Pushes are never replies to a command.
     if (f.kind === 'sendConfirmed') return this.onSendConfirmed(f.tag);
     if (f.kind === 'messagesWaiting') {
@@ -409,7 +414,11 @@ export class BleAdapter {
       return;
     }
     // The device streams the contact list while it answers other requests. The stream's frames (start,
-    // contact, end) belong to the stream and to no other request; no other frame is read as one.
+    // contact, end) belong to the stream and to no other request; no other frame is read as one. So no
+    // other command may be answered with a contact frame (a test lists every encoder against its reply
+    // kinds). After a stream has failed, the device may still send the rest of the list: those frames
+    // fall to the request in flight below, and every reply handler returns `ignore` for contact kinds
+    // (counted as stray). A handler that ever accepts a contact kind would take them.
     if (this.contactStream && (f.kind === 'contactsStart' || f.kind === 'contact' || f.kind === 'endOfContacts')) {
       this.contactStream.onFrame(f);
       return;
@@ -492,6 +501,7 @@ export class BleAdapter {
       }, this.responseTimeoutMs);
     };
     const stream: ContactStream = {
+      alive: arm,
       onFrame: (f) => {
         if (f.kind === 'contact') {
           // A duplicated notification must not list a contact twice.

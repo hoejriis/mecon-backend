@@ -614,6 +614,36 @@ describe(`${S}: requests go ahead while the contact list streams`, () => {
     expect(adapter.strayFrames).toBeLessThanOrEqual(1);
   });
 
+  it('contacts paused for 12 s while the device answers other requests: the load stays alive and completes', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t0 = Date.now();
+    // Holds the contact frames that would arrive between 2 s and 14 s until 14 s, in order; every other frame passes.
+    class Paused extends MockTransport {
+      override onFrame(cb: (f: Uint8Array) => void): () => void {
+        return super.onFrame((f) => {
+          const now = Date.now() - t0;
+          if ((f[0] === RESP.CONTACT || f[0] === RESP.END_OF_CONTACTS) && now >= 2000 && now < 14_000) setTimeout(() => cb(f), 14_000 - now);
+          else cb(f);
+        });
+      }
+    }
+    const peer = new MockCompanion({ contacts: big, contactFrameGapMs: 250 });
+    const adapter = new BleAdapter({ transport: new Paused(peer), nowSec: () => 1700000000 });
+    adapters.push(adapter);
+    const p = adapter.connect();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await p).toEqual({ ok: true, error: null });
+    // Slow replies arrive every 3 s while no contact frame does (silence of 12 s > the 5 s bound).
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(i === 0 ? 2500 : 3000);
+      expect(await adapter.sendDirect({ clientDraftId: `p${i}`, clientAttemptId: `pa${i}`, contactKey: alice, text: 'z' })).toMatchObject({ deviceAccepted: true });
+    }
+    await vi.advanceTimersByTimeAsync(130_000);
+    expect(snap(adapter)).toMatchObject({ contactsState: 'loaded', lastError: null });
+    expect(snap(adapter).contacts).toHaveLength(500);
+  });
+
   it('a refresh during the load joins it: no second GET_CONTACTS, no refusal', async () => {
     const { peer, adapter } = await start();
     await vi.advanceTimersByTimeAsync(2000);

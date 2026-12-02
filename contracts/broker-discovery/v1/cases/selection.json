@@ -25,10 +25,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -67,7 +66,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -82,10 +81,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -266,6 +264,86 @@
       "switches": [
        "initial:proxy",
        "failback:cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-05",
+   "title": "Among equal LAN candidates the client stays on the one it uses and never switches to another",
+   "rules": [
+    "choice-prefer-current",
+    "choice-order"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "b",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.20",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "lan:192.168.1.20:8883",
+      "switches": [
+       "initial:lan:192.168.1.20:8883"
+      ]
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "a",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 200,
+     "expect": {
+      "active": "lan:192.168.1.20:8883",
+      "switches": [
+       "initial:lan:192.168.1.20:8883"
+      ],
+      "candidates": [
+       "192.168.1.10:8883",
+       "192.168.1.20:8883"
       ]
      }
     }

@@ -15,7 +15,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -35,10 +35,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -95,7 +94,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -115,10 +114,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -166,16 +164,16 @@
   },
   {
    "id": "trust-03",
-   "title": "A self-signed certificate is refused; the right certificate is accepted",
+   "title": "A self-signed certificate that is not an anchor has no chain to one and is refused; the right certificate is accepted",
    "rules": [
-    "trust-self-signed",
+    "trust-chain",
     "trust-fail-closed"
    ],
    "setup": {
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -195,10 +193,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -217,7 +214,7 @@
        "cloud"
       ],
       "rejected": {
-       "lan:192.168.1.10:8883": "self_signed"
+       "lan:192.168.1.10:8883": "untrusted_issuer"
       },
       "credentials_leaked": 0
      }
@@ -255,7 +252,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -282,10 +279,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -333,7 +329,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -348,10 +344,9 @@
      "do": "advertise",
      "advert": {
       "id": "rogue",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.66",
@@ -428,16 +423,17 @@
   },
   {
    "id": "trust-06",
-   "title": "An anchor changes only through a connection the client already trusts, and never to more than two or fewer than one",
+   "title": "An anchor update needs a valid signature and a fresh counter, a bad one is refused and changes nothing, and the last profile cannot be removed",
    "rules": [
     "trust-provisioned",
+    "trust-update-authorised",
     "trust-last-anchor"
    ],
    "setup": {
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -470,8 +466,40 @@
      "add": [
       "ca-home-2"
      ],
+     "signature": "invalid",
+     "counter": 1,
+     "expect": {
+      "accepted": false,
+      "reason": "bad_signature"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "lan_anchors": [
+       "ca-home"
+      ]
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-home-2"
+     ],
+     "counter": 1,
      "expect": {
       "accepted": true
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-spare"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": false,
+      "reason": "replayed_update"
      }
     },
     {
@@ -485,20 +513,11 @@
     },
     {
      "do": "provision_trust",
-     "add": [
-      "ca-rogue"
-     ],
-     "expect": {
-      "accepted": false,
-      "reason": "trust_set_full"
-     }
-    },
-    {
-     "do": "provision_trust",
      "remove": [
       "ca-home",
       "ca-home-2"
      ],
+     "counter": 2,
      "expect": {
       "accepted": false,
       "reason": "last_anchor"
@@ -509,6 +528,7 @@
      "remove": [
       "ca-home"
      ],
+     "counter": 2,
      "expect": {
       "accepted": true
      }
@@ -559,7 +579,7 @@
   },
   {
    "id": "trust-08",
-   "title": "CA rotation with overlap: the new anchor first, the certificate second, the old anchor last, and the LAN broker is never lost",
+   "title": "CA rotation with overlap: the new profile is added first and the old removed last, and the LAN broker is unavailable only for its restart and the hold-down (about 60 s) while the client stays on its primary",
    "rules": [
     "trust-rotation-overlap",
     "trust-provisioned"
@@ -568,7 +588,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -583,10 +603,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -600,7 +619,8 @@
      "do": "advance",
      "s": 40,
      "expect": {
-      "active": "lan:192.168.1.10:8883"
+      "active": "lan:192.168.1.10:8883",
+      "lan_profile": "ca-home"
      }
     },
     {
@@ -608,6 +628,7 @@
      "add": [
       "ca-home-2"
      ],
+     "counter": 1,
      "expect": {
       "accepted": true
      }
@@ -632,14 +653,17 @@
      "broker": "lan",
      "expect": {
       "closed": [
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
     {
      "do": "check",
      "expect": {
-      "active": "cloud"
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ]
      }
     },
     {
@@ -650,7 +674,8 @@
       "rejected": {},
       "sessions": [
        "lan"
-      ]
+      ],
+      "lan_profile": "ca-home-2"
      }
     },
     {
@@ -658,6 +683,7 @@
      "remove": [
       "ca-home"
      ],
+     "counter": 2,
      "expect": {
       "accepted": true
      }
@@ -675,7 +701,7 @@
   },
   {
    "id": "trust-09",
-   "title": "CA rotation without a lockout: a client that missed the new anchor refuses the LAN broker, stays on the Internet broker, receives the anchor there and returns",
+   "title": "CA rotation without a lockout: a client that missed the new profile refuses the LAN broker, stays on the Internet broker, receives the profile there and returns",
    "rules": [
     "trust-rotation-no-lockout",
     "trust-provisioned",
@@ -685,7 +711,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -700,10 +726,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -730,7 +755,7 @@
      "broker": "lan",
      "expect": {
       "closed": [
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
@@ -831,6 +856,373 @@
        "initial:proxy",
        "failback:cloud"
       ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "trust-11",
+   "title": "A misordered rotation, the old profile removed before the new one is added, is safe: the profile in use cannot be removed, and once it is removed the LAN broker is refused and the client falls back to its Internet brokers with no lockout",
+   "rules": [
+    "trust-rotation-no-lockout",
+    "trust-in-use",
+    "trust-fail-closed"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home",
+      "ca-spare"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "lan_profile": "ca-home"
+     }
+    },
+    {
+     "do": "provision_trust",
+     "remove": [
+      "ca-home"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": false,
+      "reason": "profile_in_use"
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "provision_trust",
+     "remove": [
+      "ca-home"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "lan_anchors": [
+       "ca-spare"
+      ],
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "cloud",
+      "sessions": [
+       "cloud"
+      ],
+      "rejected": {
+       "lan:192.168.1.10:8883": "untrusted_issuer"
+      },
+      "credentials_leaked": 0
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-home-2"
+     ],
+     "counter": 2,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home-2"
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "sessions": [
+       "lan"
+      ],
+      "rejected": {},
+      "lan_anchors": [
+       "ca-spare",
+       "ca-home-2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "trust-12",
+   "title": "With all six profiles held, a new anchor is refused and an atomic replace is the way out; replacing an anchor not held, or the one in use, is refused",
+   "rules": [
+    "trust-replace",
+    "trust-last-anchor",
+    "trust-in-use"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home",
+      "ca-home-2",
+      "ca-old-1",
+      "ca-old-2",
+      "ca-old-3",
+      "ca-old-4"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "lan_profile": "ca-home"
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-spare"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": false,
+      "reason": "trust_set_full"
+     }
+    },
+    {
+     "do": "provision_trust",
+     "replace": {
+      "old": "ca-old-1",
+      "new": "ca-spare"
+     },
+     "counter": 1,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "lan_anchors": [
+       "ca-home",
+       "ca-home-2",
+       "ca-spare",
+       "ca-old-2",
+       "ca-old-3",
+       "ca-old-4"
+      ]
+     }
+    },
+    {
+     "do": "provision_trust",
+     "replace": {
+      "old": "ca-old-1",
+      "new": "ca-rogue"
+     },
+     "counter": 2,
+     "expect": {
+      "accepted": false,
+      "reason": "unknown_anchor"
+     }
+    },
+    {
+     "do": "provision_trust",
+     "replace": {
+      "old": "ca-home",
+      "new": "ca-rogue"
+     },
+     "counter": 2,
+     "expect": {
+      "accepted": false,
+      "reason": "profile_in_use"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "lan_anchors": [
+       "ca-home",
+       "ca-home-2",
+       "ca-spare",
+       "ca-old-2",
+       "ca-old-3",
+       "ca-old-4"
+      ],
+      "active": "lan:192.168.1.10:8883"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trust-13",
+   "title": "A client whose clock was never set skips only the date check: an out-of-date certificate is accepted and a wrong name is still refused",
+   "rules": [
+    "trust-validity",
+    "trust-name",
+    "trust-fail-closed"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "time_trusted": false
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home-short"
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "rejected": {}
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home-other-name"
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "cloud",
+      "rejected": {
+       "lan:192.168.1.10:8883": "name_mismatch"
+      },
+      "credentials_leaked": 0
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home"
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "rejected": {}
      }
     }
    ]

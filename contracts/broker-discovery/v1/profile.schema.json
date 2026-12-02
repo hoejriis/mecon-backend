@@ -16,7 +16,7 @@
     "discovery": {
       "type": "object",
       "required": ["mechanism", "service_type", "records", "ignore_reasons"],
-      "properties": {"service_type": {"const": "_mecon-broker._tcp"}, "ignore_reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
+      "properties": {"service_type": {"const": "_secure-mqtt._tcp"}, "ignore_reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
     },
     "trust": {
       "type": "object",
@@ -39,7 +39,7 @@
     "firmware_dependencies": {
       "type": "array",
       "minItems": 1,
-      "items": {"type": "object", "required": ["id", "need", "status"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^fw-[a-z-]+$"}, "need": {"type": "string", "minLength": 1}, "status": {"type": "string", "minLength": 1}}}
+      "items": {"type": "object", "required": ["id", "topic", "exists", "different", "missing", "p4_work"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^fw-[a-z-]+$"}, "topic": {"type": "string", "minLength": 1}, "exists": {"type": "string", "minLength": 1}, "different": {"type": "string", "minLength": 1}, "missing": {"type": "string", "minLength": 1}, "p4_work": {"type": "boolean"}}}
     },
     "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "text": {"type": "string", "minLength": 1}, "unverified": {"const": true}}}},
     "open_items": {"type": "array", "minItems": 1, "items": {"type": "string"}}

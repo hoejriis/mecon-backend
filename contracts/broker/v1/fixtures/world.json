@@ -14,6 +14,7 @@
     {"username": "dev-gwa-g1", "role": "device", "device_id": "00112233445566778899aabbccddeeff", "credential": "handle-dev1"},
     {"username": "dev-gwb-g1", "role": "device", "device_id": "0123456789abcdef0123456789abcdef", "credential": "handle-dev2"},
     {"username": "dev-gwc-g1", "role": "device", "device_id": "ffeeddccbbaa99887766554433221100", "credential": "handle-dev3"},
+    {"username": "mecon-0a1b2c3d", "role": "device", "device_id": "ffeeddccbbaa99887766554433221100", "credential": "handle-dev3m"},
     {"username": "backend-a", "role": "backend", "deployment": "A", "device_ids": ["00112233445566778899aabbccddeeff", "0123456789abcdef0123456789abcdef"], "credential": "handle-backend-a"},
     {"username": "backend-b", "role": "backend", "deployment": "B", "device_ids": ["ffeeddccbbaa99887766554433221100"], "credential": "handle-backend-b"},
     {"username": "backend-c", "role": "backend", "deployment": "A", "device_ids": ["00112233445566778899aabbccddeeff"], "credential": "handle-backend-c", "brokers": ["cloud"]},

@@ -8,7 +8,7 @@
 import { FakeDevice } from './broker-reference.mjs';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
-export const SERVICE = '_mecon-broker._tcp';
+export const SERVICE = '_secure-mqtt._tcp';
 export const SUPPORTED_MAJOR = '1';
 
 /** Values the reference runs with. They are drafts: the contract fixes the rules, not these numbers (open items). */
@@ -20,8 +20,9 @@ export const PARAMS = {
   stable_after_s: 30,
   hold_down_s: 60,
   failback_max_s: 3600,
-  max_candidates: 4,
-  max_anchors: 2,
+  max_candidates: 6,
+  max_anchors: 6,
+  drop_retry_s: 5,
 };
 
 /** Link-local or private address: the only addresses a LAN candidate may name. */
@@ -30,7 +31,7 @@ export function isLocalAddress(addr) {
   if (v4) {
     const [a, b, c, d] = v4.slice(1).map(Number);
     if ([a, b, c, d].some((n) => n > 255)) return false;
-    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
   }
   const v6 = addr.toLowerCase();
   if (!/^[0-9a-f:]+$/.test(v6) || !v6.includes(':')) return false;
@@ -41,9 +42,8 @@ export function isLocalAddress(addr) {
 export function evaluateAdvert(adv, lan) {
   if (!lan) return { accepted: false, reason: 'no_lan_profile' };
   if (adv.service !== SERVICE) return { accepted: false, reason: 'wrong_service' };
-  if (adv.v !== SUPPORTED_MAJOR) return { accepted: false, reason: 'unsupported_version' };
-  if (adv.tls !== '1') return { accepted: false, reason: 'tls_not_offered' };
-  if (adv.dep !== lan.dep) return { accepted: false, reason: 'deployment_mismatch' };
+  if (adv.v !== undefined && adv.v !== SUPPORTED_MAJOR) return { accepted: false, reason: 'unsupported_version' };
+  if (adv.site !== lan.site) return { accepted: false, reason: 'deployment_mismatch' };
   if (!Number.isInteger(adv.port) || adv.port < 1 || adv.port > 65535) return { accepted: false, reason: 'bad_port' };
   if (typeof adv.addr !== 'string' || !isLocalAddress(adv.addr)) return { accepted: false, reason: 'address_not_local' };
   if (adv.ttl === 0) return { goodbye: true };
@@ -54,7 +54,6 @@ export function evaluateAdvert(adv, lan) {
  *  The name checked is the one provisioned for the broker, never one the advertisement carries. */
 export function verifyCert(cert, expectedName, anchors, now, timeTrusted = true) {
   if (!cert) return { ok: false, reason: 'no_certificate' };
-  if (cert.issuer === 'self') return { ok: false, reason: 'self_signed' };
   if (!anchors.includes(cert.issuer)) return { ok: false, reason: 'untrusted_issuer' };
   if (!cert.names.includes(expectedName)) return { ok: false, reason: 'name_mismatch' };
   if (timeTrusted && (now < cert.not_before || now > cert.not_after)) return { ok: false, reason: 'expired' };
@@ -63,7 +62,7 @@ export function verifyCert(cert, expectedName, anchors, now, timeTrusted = true)
 
 export class FakeSelector {
   /**
-   * @param {object} setup { device, lan: null | { name, dep, anchors }, brokers: ['cloud', 'proxy'], time_trusted }
+   * @param {object} setup { device, lan: null | { name, site, anchors }, brokers: ['cloud', 'proxy'], time_trusted }
    * @param {object} world the fixtures world
    * @param {object} brokers FakeBroker by name
    * @param {object} params PARAMS
@@ -72,7 +71,11 @@ export class FakeSelector {
     this.world = world;
     this.p = params;
     this.dev = new FakeDevice(setup.device, world, brokers);
-    this.lan = setup.lan ? { name: setup.lan.name, dep: setup.lan.dep, anchors: [...setup.lan.anchors] } : null;
+    this.lan = setup.lan ? { name: setup.lan.name, site: setup.lan.site, anchors: [...setup.lan.anchors] } : null;
+    this.probe = setup.probe !== false;
+    this.retryInPlace = setup.restart_retry === true;
+    this.hold = null;
+    this.counter = 0;
     this.internet = setup.brokers ?? ['cloud', 'proxy'];
     this.timeTrusted = setup.time_trusted !== false;
     this.now = 0;
@@ -92,9 +95,7 @@ export class FakeSelector {
     this.republished = 0;
     this.attempts = {};
     this.endpointCredentials = 0; // credentials a verified-but-not-a-broker endpoint received
-    this.executed = new Set();
     this.rfTx = 0;
-    this.cached = 0;
     this.seenRequests = 0;
   }
 
@@ -121,6 +122,9 @@ export class FakeSelector {
   order() {
     // Candidates exist only for a client with a LAN profile (advertise refuses the rest).
     const lan = [...this.candidates.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).map((c) => ({ key: `lan:${c.key}`, kind: 'lan', broker: 'lan', c }));
+    // Among equal LAN candidates the one in use stays first: a client never switches between equals.
+    const cur = lan.findIndex((t) => t.key === this.active?.key);
+    if (cur > 0) lan.unshift(...lan.splice(cur, 1));
     const net = this.internet.map((n, i) => ({ key: n, kind: i === 0 ? 'primary' : 'secondary', broker: n }));
     return [...lan, ...net];
   }
@@ -164,7 +168,7 @@ export class FakeSelector {
     const r = this.dev.connect(ep.broker);
     if (!r.accepted) return { ok: false, kind: 'auth', reason: r.reason };
     this.dropInflight();
-    this.active = { key: t.key, broker: ep.broker, kind: t.kind, since: this.now };
+    this.active = { key: t.key, broker: ep.broker, kind: t.kind, since: this.now, anchor: t.kind === 'lan' ? this.world.certs[ep.cert].issuer : null };
     this.log.push({ at: this.now, kind, to: t.key });
     this.lastKey = t.key;
     return { ok: true };
@@ -183,13 +187,24 @@ export class FakeSelector {
     if (cause === 'restart') this.dev.on = null; else this.dev.vanish();
     this.dropInflight();
     const heldFor = this.now - a.since;
-    if (heldFor >= this.p.stable_after_s) this.cool[a.key] = this.now + this.p.backoff_base_s; // stable: its counts were reset by the tick
+    if (heldFor >= this.p.stable_after_s) {
+      this.cool[a.key] = this.now + this.p.backoff_base_s; // stable: its counts were reset by the tick
+      if (this.retryInPlace && cause === 'restart') this.hold = { key: a.key, until: this.now + this.p.drop_retry_s };
+    }
     else { this.fails[a.key] = (this.fails[a.key] ?? 0) + 1; this.unstable[a.key] = (this.unstable[a.key] ?? 0) + 1; this.cool[a.key] = this.now + this.delay('network', this.fails[a.key]); }
     this.active = null;
   }
 
   connectNext() {
-    for (const t of this.order()) {
+    let list = this.order();
+    if (this.hold) {
+      if (this.now < this.hold.until) return; // retry the same broker in place first
+      const i = list.findIndex((t) => t.key === this.hold.key);
+      this.cool[this.hold.key] = 0;
+      if (i > 0) list.unshift(...list.splice(i, 1));
+      this.hold = null;
+    }
+    for (const t of list) {
       if ((this.cool[t.key] ?? 0) > this.now) continue;
       const r = this.check(t);
       if (r.ok) {
@@ -210,6 +225,17 @@ export class FakeSelector {
     for (const t of order.slice(0, Math.max(here, 0))) {
       if ((this.cool[t.key] ?? 0) > this.now) continue;
       if (this.now - this.active.since < this.holdFor(t)) continue;
+      if (!this.probe) {
+        // Break before make: close cleanly, try the better broker; on failure it cools down and the next connects.
+        this.dev.disconnect(true);
+        this.dropInflight();
+        this.active = null;
+        const r = this.check(t);
+        if (!r.ok) { this.failed(t, r); this.connectNext(); return; }
+        const o = this.open(t, 'failback');
+        if (!o.ok) { this.failed(t, o); this.connectNext(); }
+        return;
+      }
       const r = this.check(t);
       if (!r.ok) { this.failed(t, r); return; }
       const o = this.open(t, 'failback');
@@ -246,13 +272,25 @@ export class FakeSelector {
   // ---- trust management -------------------------------------------------------------------------------------
 
   /** The signed management path: possible only through a live broker connection, never from the LAN advertisement. */
-  provisionTrust({ add = [], remove = [] }) {
+  provisionTrust({ add = [], remove = [], replace = null, signature = 'valid', counter } = {}) {
     if (!this.lan) return { accepted: false, reason: 'no_lan_profile' };
     if (!this.active) return { accepted: false, reason: 'no_management_path' };
-    const next = [...new Set([...this.lan.anchors, ...add])].filter((a) => !remove.includes(a));
+    if (signature !== 'valid') return { accepted: false, reason: 'bad_signature' };
+    const n = counter ?? this.counter + 1;
+    if (n <= this.counter) return { accepted: false, reason: 'replayed_update' };
+    const inUse = this.active.kind === 'lan' ? this.active.anchor : null;
+    if (inUse && (remove.includes(inUse) || replace?.old === inUse)) return { accepted: false, reason: 'profile_in_use' };
+    let next;
+    if (replace) {
+      if (!this.lan.anchors.includes(replace.old)) return { accepted: false, reason: 'unknown_anchor' };
+      next = [...new Set(this.lan.anchors.map((a) => (a === replace.old ? replace.new : a)))];
+    } else {
+      next = [...new Set([...this.lan.anchors, ...add])].filter((a) => !remove.includes(a));
+    }
     if (next.length > this.p.max_anchors) return { accepted: false, reason: 'trust_set_full' };
     if (next.length === 0) return { accepted: false, reason: 'last_anchor' };
     this.lan.anchors = next;
+    this.counter = n;
     return { accepted: true };
   }
 
@@ -266,15 +304,11 @@ export class FakeSelector {
 
   ack() { this.inflight = []; }
 
-  /** The device runs each request id once; a repeated id is answered from its cache and transmits nothing. */
+  /** Each request delivered to the device is run once and transmits once. Whether the real request id cache survives a
+   *  switch is not modelled: the contract asserts only that a switch itself transmits nothing. */
   processRequests() {
     const reqs = this.dev.requests;
-    while (this.seenRequests < reqs.length) {
-      const id = reqs[this.seenRequests++];
-      if (this.executed.has(id)) { this.cached++; continue; }
-      this.executed.add(id);
-      this.rfTx++;
-    }
+    while (this.seenRequests < reqs.length) { this.seenRequests++; this.rfTx++; }
   }
 
   view() {
@@ -305,8 +339,8 @@ export class FakeSelector {
       fails: { ...this.fails },
       unstable: { ...this.unstable },
       lan_anchors: this.lan ? [...this.lan.anchors] : null,
+      lan_profile: this.active?.anchor ?? null,
       rf_tx: this.rfTx,
-      answered_from_cache: this.cached,
       epoch: this.dev.epoch,
       topic_root: this.dev.topicRoot,
       emitted: { ...this.dev.seq },

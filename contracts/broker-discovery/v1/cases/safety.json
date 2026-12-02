@@ -14,7 +14,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -56,10 +56,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -98,7 +97,7 @@
      "expect": {
       "closed": [
        "backend-a",
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
@@ -138,7 +137,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -180,10 +179,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -218,7 +216,7 @@
      "expect": {
       "closed": [
        "backend-a",
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
@@ -261,7 +259,7 @@
   },
   {
    "id": "safe-03",
-   "title": "A switch causes no radio transmission, a request is not run again after it, and an explicit repeat of its id is answered from the cache",
+   "title": "A switch causes no radio transmission and the Backend does not repeat a request by itself",
    "rules": [
     "safe-no-rf",
     "view-commands"
@@ -270,7 +268,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -312,10 +310,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -361,7 +358,7 @@
      "expect": {
       "closed": [
        "backend-a",
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
@@ -371,7 +368,6 @@
      "expect": {
       "active": "cloud",
       "rf_tx": 1,
-      "answered_from_cache": 0,
       "backend": {
        "commands": {
         "req-1": [
@@ -396,32 +392,6 @@
      }
     },
     {
-     "do": "backend_send",
-     "backend": "backend-a",
-     "request_id": "req-1",
-     "explicit_retry": true,
-     "expect": {
-      "published": true,
-      "broker": "cloud"
-     }
-    },
-    {
-     "do": "check",
-     "backend": "backend-a",
-     "expect": {
-      "rf_tx": 1,
-      "answered_from_cache": 1,
-      "backend": {
-       "commands": {
-        "req-1": [
-         "lan",
-         "cloud"
-        ]
-       }
-      }
-     }
-    },
-    {
      "do": "backend_attach",
      "backend": "backend-a",
      "broker": "lan",
@@ -439,8 +409,26 @@
        "failover:cloud",
        "failback:lan:192.168.1.10:8883"
       ],
+      "rf_tx": 1
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
       "rf_tx": 1,
-      "answered_from_cache": 1
+      "backend": {
+       "commands": {
+        "req-1": [
+         "lan"
+        ]
+       },
+       "published_on": {
+        "lan": 1,
+        "cloud": 0,
+        "proxy": 0
+       }
+      }
      }
     }
    ]

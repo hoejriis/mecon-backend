@@ -37,15 +37,15 @@ const withCopy = (edit) => {
 const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages}`); };
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 
-test('the discovery contract validates, with 35 cases', () => {
+test('the discovery contract validates, with 41 cases', () => {
   const r = quiet(() => validateBrokerDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 35);
+  assert.equal(r.cases, 41);
 });
 
 test('only link-local and private addresses are local', () => {
-  for (const a of ['10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', '169.254.1.1', 'fe80::1', 'febf::1', 'fd00::1', 'fc00::2']) assert.equal(isLocalAddress(a), true, a);
-  for (const a of ['172.15.0.1', '172.32.0.1', '11.0.0.1', '8.8.8.8', '203.0.113.9', '127.0.0.1', '192.169.0.1', '169.253.0.1', '256.1.1.1', '2001:db8::1', 'fec0::1', 'abc', '']) assert.equal(isLocalAddress(a), false, a);
+  for (const a of ['10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', 'fe80::1', 'febf::1', 'fd00::1', 'fc00::2']) assert.equal(isLocalAddress(a), true, a);
+  for (const a of ['172.15.0.1', '172.32.0.1', '11.0.0.1', '8.8.8.8', '203.0.113.9', '127.0.0.1', '192.169.0.1', '169.254.1.1', '100.64.0.1', '0.0.0.0', '224.0.0.1', '256.1.1.1', '::1', '::', 'ff02::1', '2001:db8::1', 'fec0::1', 'abc', '']) assert.equal(isLocalAddress(a), false, a);
 });
 
 test('the certificate check refuses each failure with its own reason and accepts a right certificate', () => {
@@ -53,7 +53,7 @@ test('the certificate check refuses each failure with its own reason and accepts
   assert.deepEqual(verifyCert(ok, 'b.example', ['ca-a'], 15), { ok: true });
   assert.deepEqual(verifyCert(ok, 'b.example', ['ca-b', 'ca-a'], 15), { ok: true });
   assert.equal(verifyCert(null, 'b.example', ['ca-a'], 15).reason, 'no_certificate');
-  assert.equal(verifyCert({ ...ok, issuer: 'self' }, 'b.example', ['ca-a', 'self'], 15).reason, 'self_signed');
+  assert.equal(verifyCert({ ...ok, issuer: 'self' }, 'b.example', ['ca-a'], 15).reason, 'untrusted_issuer');
   assert.equal(verifyCert(ok, 'b.example', ['ca-b'], 15).reason, 'untrusted_issuer');
   assert.equal(verifyCert(ok, 'c.example', ['ca-a'], 15).reason, 'name_mismatch');
   assert.equal(verifyCert({ ...ok, names: ['c.example', 'b.example'] }, 'b.example', ['ca-a'], 15).ok, true);
@@ -65,15 +65,16 @@ test('the certificate check refuses each failure with its own reason and accepts
 });
 
 test('the advertisement filter names each reason', () => {
-  const lan = { name: 'b.example', dep: 'd', anchors: ['a'] };
-  const good = { service: SERVICE, v: '1', dep: 'd', tls: '1', port: 8883, addr: '10.0.0.5', ttl: 60 };
+  const lan = { name: 'b.example', site: 'd', anchors: ['a'] };
+  const good = { service: SERVICE, v: '1', site: 'd', port: 8883, addr: '10.0.0.5', ttl: 60 };
   assert.deepEqual(evaluateAdvert(good, lan), { accepted: true });
+  assert.equal(SERVICE, '_secure-mqtt._tcp');
+  assert.equal(evaluateAdvert({ ...good, v: undefined }, lan).accepted, true, 'v is optional');
+  assert.equal(evaluateAdvert({ ...good, service: '_mqtt._tcp' }, lan).reason, 'wrong_service');
   assert.equal(evaluateAdvert(good, null).reason, 'no_lan_profile');
   assert.equal(evaluateAdvert({ ...good, service: '_x._tcp' }, lan).reason, 'wrong_service');
   assert.equal(evaluateAdvert({ ...good, v: '2' }, lan).reason, 'unsupported_version');
-  assert.equal(evaluateAdvert({ ...good, tls: '0' }, lan).reason, 'tls_not_offered');
-  assert.equal(evaluateAdvert({ ...good, tls: undefined }, lan).reason, 'tls_not_offered');
-  assert.equal(evaluateAdvert({ ...good, dep: 'e' }, lan).reason, 'deployment_mismatch');
+  assert.equal(evaluateAdvert({ ...good, site: 'e' }, lan).reason, 'deployment_mismatch');
   assert.equal(evaluateAdvert({ ...good, port: 0 }, lan).reason, 'bad_port');
   assert.equal(evaluateAdvert({ ...good, port: 65536 }, lan).reason, 'bad_port');
   assert.equal(evaluateAdvert({ ...good, port: 65535 }, lan).accepted, true);
@@ -99,19 +100,40 @@ test('an anchor change follows the management rules', () => {
   const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
   const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
   const brokers = Object.fromEntries(world.brokers.map((n) => [n, new FakeBroker(n, world, config)]));
-  const lan = { name: world.lan_name, dep: world.deployment_hint, anchors: ['ca-home'] };
+  const lan = { name: world.lan_name, site: world.site, anchors: ['ca-home'] };
   const sel = new FakeSelector({ device: 'dev1', lan, brokers: ['cloud', 'proxy'] }, world, brokers);
   assert.equal(sel.provisionTrust({ add: ['ca-home-2'] }).reason, 'no_management_path');
   sel.tick();
   assert.equal(sel.active?.key, 'cloud');
-  assert.deepEqual(sel.provisionTrust({ add: ['ca-home-2'] }), { accepted: true });
+  assert.equal(sel.provisionTrust({ add: ['ca-home-2'], signature: 'invalid' }).reason, 'bad_signature');
+  assert.deepEqual(sel.provisionTrust({ add: ['ca-home-2'], counter: 5 }), { accepted: true });
+  assert.equal(sel.provisionTrust({ add: ['ca-spare'], counter: 5 }).reason, 'replayed_update');
+  assert.equal(sel.provisionTrust({ add: ['ca-spare'], counter: 4 }).reason, 'replayed_update');
   assert.deepEqual(sel.provisionTrust({ add: ['ca-home-2'] }), { accepted: true }, 'adding a held anchor again changes nothing');
   assert.deepEqual(sel.lan.anchors, ['ca-home', 'ca-home-2']);
-  assert.equal(sel.provisionTrust({ add: ['ca-rogue'] }).reason, 'trust_set_full');
   assert.equal(sel.provisionTrust({ remove: ['ca-home', 'ca-home-2'] }).reason, 'last_anchor');
-  assert.deepEqual(sel.lan.anchors, ['ca-home', 'ca-home-2']);
-  assert.deepEqual(sel.provisionTrust({ remove: ['ca-home'] }), { accepted: true });
-  assert.deepEqual(sel.lan.anchors, ['ca-home-2']);
+  assert.equal(sel.provisionTrust({ replace: { old: 'ca-rogue', new: 'ca-spare' } }).reason, 'unknown_anchor');
+  assert.deepEqual(sel.provisionTrust({ replace: { old: 'ca-home', new: 'ca-spare' } }), { accepted: true });
+  assert.deepEqual(sel.lan.anchors, ['ca-spare', 'ca-home-2']);
+  sel.lan.anchors = ['ca-home', 'ca-home-2', 'ca-old-1', 'ca-old-2', 'ca-old-3', 'ca-old-4'];
+  assert.equal(sel.provisionTrust({ add: ['ca-spare'] }).reason, 'trust_set_full');
+  assert.deepEqual(sel.provisionTrust({ replace: { old: 'ca-old-1', new: 'ca-spare' } }), { accepted: true });
+  assert.equal(sel.lan.anchors.length, 6);
+  assert.deepEqual(sel.provisionTrust({ remove: ['ca-old-2'] }), { accepted: true });
+  assert.equal(sel.lan.anchors.length, 5);
+});
+
+test('delays never shrink while failures continue, stay between their base and cap, and the hold-down is bounded', () => {
+  const world = JSON.parse(readFileSync('broker-discovery/v1/fixtures/world.json', 'utf8'));
+  const config = JSON.parse(readFileSync('broker/v1/profile.json', 'utf8')).profiles.private;
+  const brokers = Object.fromEntries(world.brokers.map((n) => [n, new FakeBroker(n, world, config)]));
+  const sel = new FakeSelector({ device: 'dev1', lan: null, brokers: ['cloud', 'proxy'] }, world, brokers);
+  for (const [kind, lo, hi] of [['network', PARAMS.backoff_base_s, PARAMS.backoff_max_s], ['tls', PARAMS.cooldown_base_s, PARAMS.cooldown_max_s]]) {
+    let prev = 0;
+    for (let n = 1; n <= 20; n++) { const d = sel.delay(kind, n); assert.ok(d >= prev && d >= lo && d <= hi, `${kind} ${n}`); prev = d; }
+  }
+  let prev = 0;
+  for (let n = 0; n < 20; n++) { sel.unstable.cloud = n; const h = sel.holdFor({ key: 'cloud' }); assert.ok(h >= prev && h >= PARAMS.hold_down_s && h <= PARAMS.failback_max_s); prev = h; }
 });
 
 test('a case that expects the wrong thing, or asserts nothing, fails the replay', () => {
@@ -135,7 +157,7 @@ test('the discovery check refuses what could pass without proving anything', () 
   refuses((rd, wr) => { const p = rd('profile.json'); p.discovery.ignore_reasons.push('made_up'); wr('profile.json', p); }, /no case asserts the ignore reason made_up/, 'an ignore reason no case asserts');
   refuses((rd, wr) => { const p = rd('profile.json'); p.trust.tls_reasons.push('made_up'); wr('profile.json', p); }, /no case asserts the certificate refusal made_up/, 'a certificate refusal no case asserts');
   refuses((rd, wr) => { const p = rd('profile.json'); p.trust.management_refusals.push('made_up'); wr('profile.json', p); }, /no case asserts the management refusal made_up/, 'a management refusal no case asserts');
-  refuses((rd, wr) => { const f = rd('cases/switching.json'); f.cases = f.cases.filter((c) => c.id !== 'sw-08'); wr('cases/switching.json', f); }, /no case asserts a switch of kind reconnect/, 'a switch kind no case asserts');
+  refuses((rd, wr) => { const f = rd('cases/switching.json'); f.cases = f.cases.filter((c) => !['sw-08', 'sw-09', 'sw-10'].includes(c.id)); wr('cases/switching.json', f); }, /no case asserts a switch of kind reconnect/, 'a switch kind no case asserts');
   refuses((rd, wr) => { const f = rd('cases/trust.json'); const c = findCase(f, 'trust-01'); c.steps = c.steps.slice(0, 3); wr('cases/trust.json', f); }, /refused with no later step that shows it active/, 'a refusal with no control');
   refuses((rd, wr) => { const f = rd('cases/trust.json'); const c = findCase(f, 'trust-10'); c.steps = c.steps.slice(0, 2); wr('cases/trust.json', f); }, /refused with no later step that shows it active/, 'a refusal of an Internet broker with no control');
   refuses((rd, wr) => { const f = rd('cases/trust.json'); const c = findCase(f, 'trust-01'); delete c.steps[2].expect.credentials_leaked; wr('cases/trust.json', f); }, /must also assert credentials_leaked/, 'a refusal that does not assert no credential was sent');

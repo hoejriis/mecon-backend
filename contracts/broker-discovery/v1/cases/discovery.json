@@ -16,7 +16,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -31,10 +31,8 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
-      "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "service": "_secure-mqtt._tcp",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -90,7 +88,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -107,8 +105,24 @@
       "id": "a-svc",
       "service": "_other._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": false,
+      "reason": "wrong_service"
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "a-plain",
+      "service": "_mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -123,10 +137,9 @@
      "do": "advertise",
      "advert": {
       "id": "a-ver",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "2",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -140,29 +153,10 @@
     {
      "do": "advertise",
      "advert": {
-      "id": "a-tls",
-      "service": "_mecon-broker._tcp",
-      "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "0",
-      "host": "hub.home.example",
-      "port": 8883,
-      "addr": "192.168.1.10",
-      "ttl": 3600
-     },
-     "expect": {
-      "accepted": false,
-      "reason": "tls_not_offered"
-     }
-    },
-    {
-     "do": "advertise",
-     "advert": {
       "id": "a-dep",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "0000000000000000",
-      "tls": "1",
+      "site": "0000000000000000",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -177,10 +171,9 @@
      "do": "advertise",
      "advert": {
       "id": "a-public",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "203.0.113.9",
@@ -195,10 +188,9 @@
      "do": "advertise",
      "advert": {
       "id": "a-noaddr",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": null,
@@ -213,10 +205,9 @@
      "do": "advertise",
      "advert": {
       "id": "a-port",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 0,
       "addr": "192.168.1.10",
@@ -242,7 +233,7 @@
       "ignored": {
        "a-svc": "wrong_service",
        "a-ver": "unsupported_version",
-       "a-tls": "tls_not_offered",
+       "a-plain": "wrong_service",
        "a-dep": "deployment_mismatch",
        "a-public": "address_not_local",
        "a-noaddr": "address_not_local",
@@ -263,7 +254,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -278,10 +269,9 @@
      "do": "advertise",
      "advert": {
       "id": "claims-the-name",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "broker.home.example",
       "port": 8883,
       "addr": "192.168.1.66",
@@ -306,10 +296,9 @@
      "do": "advertise",
      "advert": {
       "id": "other-name",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -346,7 +335,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -361,10 +350,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -400,7 +388,7 @@
      "broker": "lan",
      "expect": {
       "closed": [
-       "dev-gwa-g1"
+       "mecon-0a1b2c3d"
       ]
      }
     },
@@ -421,10 +409,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -438,10 +425,9 @@
      "do": "advertise",
      "advert": {
       "id": "home-broker",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.10",
@@ -463,7 +449,7 @@
   },
   {
    "id": "disc-05",
-   "title": "A flood of advertisements is bounded, none of the refused candidates is sent a credential, and the Internet brokers carry on",
+   "title": "A flood of advertisements is bounded at six candidates, none of the refused candidates is sent a credential, and the Internet brokers carry on",
    "rules": [
     "disc-bounded",
     "disc-no-grant",
@@ -473,7 +459,7 @@
     "device": "dev1",
     "lan": {
      "name": "broker.home.example",
-     "dep": "a1b2c3d4e5f60718",
+     "site": "a1b2c3d4e5f60718",
      "anchors": [
       "ca-home"
      ]
@@ -488,10 +474,9 @@
      "do": "advertise",
      "advert": {
       "id": "r1",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.66",
@@ -505,10 +490,9 @@
      "do": "advertise",
      "advert": {
       "id": "r2",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.67",
@@ -522,10 +506,9 @@
      "do": "advertise",
      "advert": {
       "id": "r3",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.68",
@@ -539,10 +522,9 @@
      "do": "advertise",
      "advert": {
       "id": "r4",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.69",
@@ -556,13 +538,44 @@
      "do": "advertise",
      "advert": {
       "id": "r5",
-      "service": "_mecon-broker._tcp",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
       "addr": "192.168.1.70",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "r6",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.71",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "r7",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.72",
       "ttl": 3600
      },
      "expect": {
@@ -573,14 +586,13 @@
     {
      "do": "advertise",
      "advert": {
-      "id": "r6",
-      "service": "_mecon-broker._tcp",
+      "id": "r8",
+      "service": "_secure-mqtt._tcp",
       "v": "1",
-      "dep": "a1b2c3d4e5f60718",
-      "tls": "1",
+      "site": "a1b2c3d4e5f60718",
       "host": "hub.home.example",
       "port": 8883,
-      "addr": "192.168.1.71",
+      "addr": "192.168.1.73",
       "ttl": 3600
      },
      "expect": {
@@ -601,17 +613,21 @@
        "192.168.1.66:8883",
        "192.168.1.67:8883",
        "192.168.1.68:8883",
-       "192.168.1.69:8883"
+       "192.168.1.69:8883",
+       "192.168.1.70:8883",
+       "192.168.1.71:8883"
       ],
       "rejected": {
        "lan:192.168.1.66:8883": "untrusted_issuer",
        "lan:192.168.1.67:8883": "name_mismatch",
-       "lan:192.168.1.68:8883": "self_signed",
-       "lan:192.168.1.69:8883": "untrusted_issuer"
+       "lan:192.168.1.68:8883": "untrusted_issuer",
+       "lan:192.168.1.69:8883": "untrusted_issuer",
+       "lan:192.168.1.70:8883": "untrusted_issuer",
+       "lan:192.168.1.71:8883": "untrusted_issuer"
       },
       "ignored": {
-       "r5": "candidate_limit",
-       "r6": "candidate_limit"
+       "r7": "candidate_limit",
+       "r8": "candidate_limit"
       }
      }
     }

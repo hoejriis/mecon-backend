@@ -83,7 +83,7 @@ export function replayCase(c, world0, brokerConfig) {
       case 'device_emit': r = sel.emit(s.stream, { seq: s.seq, epoch: s.epoch, ack: s.ack }); break;
       case 'device_ack': sel.ack(); r = {}; break;
       case 'backend_send': r = be(s.backend).sendCommand(device.device_id, s.request_id, { explicit_retry: s.explicit_retry }); sel.processRequests(); break;
-      case 'provision_trust': r = sel.provisionTrust({ add: s.add, remove: s.remove }); break;
+      case 'provision_trust': r = sel.provisionTrust({ add: s.add, remove: s.remove, replace: s.replace, signature: s.signature, counter: s.counter }); break;
       case 'check': r = { ...sel.view(), ...(s.backend ? { backend: bview(be(s.backend)) } : {}) }; break;
       default: errors.push(`${at}: unknown step`); return;
     }

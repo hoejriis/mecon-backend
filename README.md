@@ -15,8 +15,8 @@ The application combines a familiar MeshCore Reader, fleet operations, observati
 
 ## Understand the system
 
-- [Components and contracts](docs/COMPONENTS.md) and [migration status](docs/MIGRATION_STATUS.md)
-- [Deployment models, multi-site operation and recovery](docs/DEPLOYMENTS.md)
+- [Components and contracts](docs/COMPONENTS.md), [migration status and contract inventory](docs/MIGRATION_STATUS.md#contract-inventory)
+- [Deployment models, the four target profiles, multi-site operation and recovery](docs/DEPLOYMENTS.md)
 - [Roadmap — active MVP versus future target](docs/ROADMAP.md)
 
 ## The Reader experience
@@ -32,6 +32,8 @@ A web Reader for Device Users, targeting Bluefy on iPhone/iPad, with MeshCore On
 - **Test bench only:** the USB Connector. Release v0.9.6 (serial DFU, the enrolment-gate probe classification and the clean DFU stop) runs as a service on a test bench against the hosted Backend. There is no user deployment yet.
 - **Shadow trial:** the public capture service (release v0.9.2) has run since 2026-11-25 as a bounded 7-day subscribe-only shadow trial beside the hosted Backend. As last recorded it was connected and subscribed but had received no observation traffic, so there is no capture-parity evidence and nothing has been cut over.
 - **Target:** the live observation Map (its anonymous public feed is specified as a contract, `contracts/public-map/v1`, and not served by anything in this repository), contacts and the staged public Backend, described in the [target architecture](docs/TARGET_ARCHITECTURE.md).
+
+**Target deployment profiles (not shipped).** Four composable profiles are the target: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy. No installer, provider support or production cutover exists, and lowest-tier hosting feasibility is not yet measured. See [deployments](docs/DEPLOYMENTS.md) and [target architecture](docs/TARGET_ARCHITECTURE.md#deployment-profiles-target).
 
 This is not a public release.
 

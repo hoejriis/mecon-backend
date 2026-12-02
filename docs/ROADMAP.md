@@ -34,6 +34,10 @@ The Backend moves into this repository one testable block at a time: the contrac
 
 **Shipped so far (merged, none serving users):** contracts with conformance cases or fixtures for the Reader API, session lookup, reader-core, observations, the anonymous public map feed, observation capture and processing, job lifecycle and device dispatch; public capture and processing services; the Reader facade with its session-lookup and reader-core HTTP adapters, which serves REST and SSE and has run only against fakes and a stub. **Next:** an interop run of the facade against the reference Backend's reader-core, and then a public core, with message history, deduplication and send outcomes. **Planned, not built:** the anonymous public map feed in a public Backend, job lifecycle and device dispatch implementations, and the core. Per-block status and the conformance replays are in [migration status](MIGRATION_STATUS.md).
 
+## Deployment profiles (target)
+
+The public Backend is planned as four composable profiles: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy, all running identical Backend software with a standard coverage component. A hosted managed service is a product offering, not a fifth architecture. Nothing in this section is shipped. Planned, in dependency order: the broker and Proxy contracts and implementation, the Reader endpoint discovery and failover contract, the coverage contracts, and federation, which depends on the core and so moves last. Lowest-tier hosting feasibility is not yet measured. See [deployments](DEPLOYMENTS.md), the [decision](ARCHITECTURE_DECISIONS.md#deployment-profiles-proxy-and-reader-endpoints--accepted-29-november-2026) and the [contract inventory](MIGRATION_STATUS.md#contract-inventory).
+
 ## Availability
 
 The roadmap describes intended capabilities, not a claim that they are implemented. See the [public availability statement](https://github.com/hoejriis/MeshContinuum/blob/main/docs/CAPABILITIES.md) for current software and hardware evidence.

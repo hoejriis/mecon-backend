@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockCompanion, MockTransport, type MockCompanionOptions } from '../ble/mockCompanion';
 import { CMD } from '../ble/protocol';
+import { BleError } from '../ble/transport';
+import { encodeMeconFrames } from './meconIface';
+import { helloEnvelope } from './sim/hello';
 import { detectBleDevice } from './detect';
 import { authFor, companionRig, tryMapDirect, wait } from './rig.test-util';
 import { DeviceSession, type SessionOptions } from './session';
@@ -142,6 +145,269 @@ describe(`${S}: detection`, () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('detection with a first write that waits for pairing', () => {
+    /** The first write is held until released; the frame reaches the device only when the write resolves (nothing is delivered earlier or later). */
+    class PairingTransport extends MockTransport {
+      held: Array<() => void> = [];
+      holdFirst = true;
+      override async write(frame: Uint8Array): Promise<void> {
+        if (this.holdFirst) {
+          this.holdFirst = false;
+          await new Promise<void>((res) => this.held.push(res));
+        }
+        return super.write(frame);
+      }
+    }
+    async function rigPairing(mockOpts: MockCompanionOptions, opts: { stepTimeoutMs?: number; writeTimeoutMs?: number } = {}) {
+      const mock = new MockCompanion(mockOpts);
+      const t = new PairingTransport(mock);
+      await t.requestDevice();
+      await t.connect();
+      return { mock, t, run: () => detectBleDevice(t, opts) };
+    }
+
+    it('the first write pending 12 s, then done: the hello is answered and MECON firmware is identified', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON);
+        const p = r.run();
+        await vi.advanceTimersByTimeAsync(12_000);
+        r.t.held.forEach((h) => h());
+        await vi.advanceTimersByTimeAsync(12_000);
+        const d = await p;
+        expect(d).toMatchObject({ firmware: 'mecon', role: 'companion', carriage: 'companion-frames', companionBinary: true });
+        expect(ifaceOps(r.mock)).toEqual(['hello']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the answer comes 3 s after a write that took 12 s: the reply wait is counted from the write completing, so it is still identified', async () => {
+      vi.useFakeTimers();
+      try {
+        const mock = new MockCompanion(MECON);
+        class SlowPairing extends PairingTransport {
+          override onFrame(cb: (f: Uint8Array) => void): () => void {
+            return super.onFrame((f) => void setTimeout(() => cb(f), 3000));
+          }
+        }
+        const t = new SlowPairing(mock);
+        await t.requestDevice();
+        await t.connect();
+        const p = detectBleDevice(t);
+        await vi.advanceTimersByTimeAsync(12_000);
+        t.held.forEach((h) => h());
+        await vi.advanceTimersByTimeAsync(20_000);
+        const d = await p;
+        expect(d).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames' });
+        expect(d.evidence.join(' ')).not.toMatch(/re-sent/); // found by the first hello, not rescued by the retry
+        expect(ifaceOps(mock)).toEqual(['hello']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the write completed but nothing answers: the step still gives up 8 s after the write completed, and detection falls through', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing({ ...MECON, silent: true });
+        const p = r.run();
+        let settled = false;
+        void p.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(12_000);
+        r.t.held.forEach((h) => h()); // the write completes at 12 s
+        await vi.advanceTimersByTimeAsync(7_900);
+        expect(settled).toBe(false); // 7.9 s after the write: still waiting for the hello answer
+        await vi.advanceTimersByTimeAsync(20_000);
+        const d = await p;
+        expect(d.firmware).toBe('unknown');
+        expect(d.evidence.join(' ')).toMatch(/hello over Companion frames got no interface answer/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a write that never completes fails the step at the pairing bound (60 s) with the reason, not earlier', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON);
+        const p = r.run();
+        let settled = false;
+        void p.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(2_000);
+        const d = await p;
+        expect(d.evidence.join(' ')).toMatch(/interface hello.*write not completed within 60000 ms \(pairing not finished\?\)/);
+        expect(d.firmware).toBe('unknown');
+        expect(d.evidence).toContain('write timed out; remaining detection steps skipped (a GATT write is still pending)');
+        expect(d.commandsSent).toEqual(['frame-iface:hello']); // no query, no re-send
+        expect(r.mock.writes).toEqual([]);
+        expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('after a write timeout no later write is attempted, on a transport that rejects any write while one is pending', async () => {
+      vi.useFakeTimers();
+      try {
+        const mock = new MockCompanion(MECON);
+        let pending = 0;
+        const attempts: number[] = [];
+        class OneAtATime extends MockTransport {
+          override async write(frame: Uint8Array): Promise<void> {
+            attempts.push(frame[0]!);
+            if (pending > 0) throw new BleError('write_failed', 'GATT operation already in progress');
+            pending++;
+            await new Promise<void>(() => undefined); // the first write never completes
+            return super.write(frame);
+          }
+        }
+        const t = new OneAtATime(mock);
+        await t.requestDevice();
+        await t.connect();
+        const p = detectBleDevice(t);
+        await vi.advanceTimersByTimeAsync(61_000);
+        const d = await p;
+        expect(attempts).toEqual([0x7f]);
+        expect(d.evidence.join(' ')).not.toMatch(/write failed/);
+        expect(d.evidence).toContain('write timed out; remaining detection steps skipped (a GATT write is still pending)');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the write bound is the option when given', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON, { writeTimeoutMs: 5_000 });
+        const p = r.run();
+        await vi.advanceTimersByTimeAsync(5_100);
+        const d = await p;
+        expect(d.evidence.join(' ')).toMatch(/write not completed within 5000 ms/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('detection when the first hello is written before pairing and never reaches the device', () => {
+    /** Swallows the first `drop` hello writes (0x7F frames): the write completes, the device never sees it. Queries pass. */
+    class DroppingTransport extends MockTransport {
+      constructor(
+        peer: MockCompanion,
+        public drop: number,
+      ) {
+        super(peer);
+      }
+      override async write(frame: Uint8Array): Promise<void> {
+        if (frame[0] === 0x7f && this.drop > 0) {
+          this.drop--;
+          return;
+        }
+        return super.write(frame);
+      }
+    }
+    async function rigDrop(mockOpts: MockCompanionOptions, drop: number) {
+      const mock = new MockCompanion(mockOpts);
+      const t = new DroppingTransport(mock, drop);
+      await t.requestDevice();
+      await t.connect();
+      return { mock, t };
+    }
+
+    it('hello dropped, query answered: the hello is re-sent once with a new id and MECON firmware is identified', async () => {
+      const r = await rigDrop(MECON, 1);
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d).toMatchObject({ firmware: 'mecon', role: 'companion', carriage: 'companion-frames', companionBinary: true });
+      expect(d.evidence).toContain('hello re-sent after the link answered (first write likely before pairing)');
+      expect(ifaceOps(r.mock)).toEqual(['hello']);
+      expect(r.mock.ifaceRequests.map((q) => q.id)).toEqual(['rd-ble-2']);
+    });
+
+    it('the re-sent hello is dropped too: one retry only, then it falls through as unknown', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigDrop(MECON, 99);
+        const p = detectBleDevice(r.t);
+        await vi.advanceTimersByTimeAsync(60_000);
+        const d = await p;
+        expect(d.firmware).toBe('unknown');
+        expect(r.t.drop).toBe(97); // exactly two hello writes were made
+        expect(d.evidence.filter((e) => e.startsWith('hello re-sent'))).toHaveLength(1);
+        expect(d.evidence).toContain('re-sent hello got no interface answer');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('after a re-send the capabilities and the summary equal a first-time hello-then-query run', async () => {
+      const first = await rigDrop(MECON, 0);
+      const normal = await detectBleDevice(first.t, { stepTimeoutMs: 100 });
+      const resent = await rigDrop(MECON, 1);
+      const d = await detectBleDevice(resent.t, { stepTimeoutMs: 100 });
+      expect(d.evidence).toContain('hello re-sent after the link answered (first write likely before pairing)');
+      expect(normal.capabilities).toEqual(expect.arrayContaining(['message.send.direct', 'identity.read']));
+      expect(d.capabilities).toEqual(normal.capabilities);
+      expect(d.summary).toBe(normal.summary);
+      expect(d).toMatchObject({ role: normal.role, roleSource: normal.roleSource, companionBinary: true, firmware: 'mecon' });
+    });
+
+    it('the re-sent hello uses its own transfer id, and a late fragment of the first answer during the re-send does not spoil it', async () => {
+      const mock = new MockCompanion(MECON);
+      const stale = encodeMeconFrames(1, JSON.stringify(helloEnvelope('rd-ble-1', 'companion', {})));
+      expect(stale.length).toBeGreaterThan(1);
+      class Late extends DroppingTransport {
+        override onFrame(cb: (f: Uint8Array) => void): () => void {
+          let injected = false;
+          return super.onFrame((f) => {
+            cb(f);
+            if (f[0] === 0x7f && f[1] === 2 && !injected) {
+              injected = true;
+              cb(stale[0]!); // a late fragment of the first answer, between the re-sent answer's frames
+            }
+          });
+        }
+      }
+      const t = new Late(mock, 1);
+      const sentHelloXids: number[] = [];
+      const w = t.write.bind(t);
+      t.write = async (f: Uint8Array) => {
+        if (f[0] === 0x7f) sentHelloXids.push(f[1]!);
+        return w(f);
+      };
+      await t.requestDevice();
+      await t.connect();
+      const d = await detectBleDevice(t, { stepTimeoutMs: 100 });
+      expect(sentHelloXids).toEqual([1, 2]);
+      expect(d).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames', companionBinary: true });
+    });
+
+    it('an error-frame answer (stock firmware) is not retried', async () => {
+      const r = await rigDrop({}, 0);
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d.firmware).toBe('unknown');
+      expect(d.companionBinary).toBe(true);
+      expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
+      expect(r.mock.writes.filter((w) => w[0] === 0x7f)).toHaveLength(1);
+    });
+
+    it('the query fails too: no retry', async () => {
+      const r = await rigDrop({ ...MECON, silent: true }, 0);
+      const writes: number[] = [];
+      const orig = r.t.write.bind(r.t);
+      r.t.write = async (f: Uint8Array) => {
+        writes.push(f[0]!);
+        return orig(f);
+      };
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d.firmware).toBe('unknown');
+      expect(writes.filter((b) => b === 0x7f)).toHaveLength(1);
+      expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
+    });
   });
 
   it('the link drops during detection: reported, not hung', async () => {

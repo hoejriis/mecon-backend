@@ -56,6 +56,7 @@ JSON-serialisable object, or `null` before the click); it is updated on every ch
 | `warns` | Every `console.warn` line that began with `[reader]`, with `atMs`. |
 | `commandsSent` | The request names detection sent. |
 | `detectedSummary` | Detection's one-line description of the device. |
+| `detectedEvidence` | The facts detection decided from, one line each (what answered, what was refused, a failed or stalled write, a re-sent hello). No device keys and no PIN. |
 
 A pass for a slow PIN: `connect.ok` is `true`, `helloCompleteMs` is a few seconds beyond the time taken to
 answer the PIN, and `errors` and `warns` are empty. A pass for a large contact list: `helloCompleteMs` comes

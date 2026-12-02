@@ -24,7 +24,7 @@ _AUTH_RC = {4, 5, 134, 135}  # v3.1.1 bad credentials / not authorised; v5-style
 class PahoTransport:
     callbacks: BrokerCallbacks
 
-    def __init__(self, client_id: str, keepalive_s: int) -> None:
+    def __init__(self, client_id: str | None, keepalive_s: int) -> None:
         self._client_id = client_id
         self._keepalive = keepalive_s
         self._client: mqtt.Client | None = None
@@ -37,7 +37,7 @@ class PahoTransport:
         self.disconnect()
         # A broker that follows the broker contract refuses a client id other than the login name, so the
         # session uses the broker's own login as its client id; mqtt.client_id serves a broker with no login.
-        c = self._new_client(broker.username or self._client_id, broker)
+        c = self._new_client(self.client_id_for(broker), broker)
         with self._lock:
             self._session += 1
             session = self._session
@@ -85,6 +85,12 @@ class PahoTransport:
         c.connect_async(broker.host, broker.port, self._keepalive)
         c.loop_start()
         return session
+
+    def client_id_for(self, broker: BrokerConfig) -> str:
+        cid = broker.username or self._client_id
+        if not cid:  # the config refuses this; never connect with a generated id
+            raise TransportError("no client id: the broker has no username and mqtt.client_id is not set")
+        return cid
 
     @staticmethod
     def _new_client(client_id: str, broker: BrokerConfig) -> mqtt.Client:
@@ -141,8 +147,10 @@ class PahoTransport:
             with ctx.wrap_socket(raw, server_hostname=broker.host):  # the handshake happens here
                 pass
             return ConnectResult(True)
+        except ssl.SSLCertVerificationError:
+            return ConnectResult(False, "tls")  # the certificate chain or the host name does not verify
         except ssl.SSLError:
-            return ConnectResult(False, "tls")  # includes a certificate or host name that does not verify
+            return ConnectResult(False, "network")  # a close mid-handshake (a restart), a protocol error: not a bad certificate
         except socket.timeout:
             return ConnectResult(False, "timeout")
         except OSError:

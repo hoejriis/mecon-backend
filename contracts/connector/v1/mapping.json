@@ -163,7 +163,7 @@
       "unchanged_bytes": "Nothing is added or removed. The Connector does not verify, rewrite or re-sign: a Connector that rewrote an answer or event would break its usig signature."
     },
     "client_id": {
-      "rule": "configured, 1-64 chars of A-Za-z0-9._- ; never generated or derived from the device",
+      "rule": "optional, 1-64 chars of A-Za-z0-9._- ; the MQTT client id of a session is the broker entry's username (the broker contract refuses any other client id), and mqtt.client_id is used only by a broker entry with no username; a set client id that differs from the username of any broker entry that has one is a configuration error; never generated or derived from the device",
       "unique_per_connector": true,
       "note": "two sessions with one id make the broker evict the older one"
     },
@@ -288,7 +288,8 @@
     { "name": "downlink_write_failed_total", "type": "counter", "labels": {} },
     { "name": "broker_connect_attempts_total", "type": "counter", "labels": { "result": ["ok", "network", "tls", "auth", "refused", "timeout", "probe"] } },
     { "name": "broker_disconnects_total", "type": "counter", "labels": {} },
-    { "name": "broker_failovers_total", "type": "counter", "labels": {} }
+    { "name": "broker_failovers_total", "type": "counter", "labels": {} },
+    { "name": "broker_failback_refused_after_probe_total", "type": "counter", "labels": {} }
   ],
   "metrics_prefix": "mecon_connector_",
   "metrics_identity": "upstream_envelopes_total = upstream_published_total + sum(upstream_dropped_total) + upstream_queue_depth",

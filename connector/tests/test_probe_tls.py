@@ -136,6 +136,51 @@ def test_a_host_name_that_is_not_in_the_certificate_fails_the_probe(tmp_path, tp
         srv.close()
 
 
+def test_a_server_that_closes_mid_handshake_is_a_network_failure_not_a_bad_certificate(tmp_path, tp):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(4)
+
+    def slam():
+        while True:
+            try:
+                c, _ = s.accept()
+            except OSError:
+                return
+            c.recv(1)  # the ClientHello starts, then the broker goes away (a restart)
+            c.close()
+
+    threading.Thread(target=slam, daemon=True).start()
+    try:
+        r = tp.probe(broker(s.getsockname()[1]), 3.0)
+        assert (r.ok, r.kind) == (False, "network")
+    finally:
+        s.close()
+
+
+def test_a_server_that_answers_with_something_that_is_not_tls_is_a_network_failure(tmp_path, tp):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(4)
+
+    def babble():
+        while True:
+            try:
+                c, _ = s.accept()
+            except OSError:
+                return
+            c.recv(4096)
+            c.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")  # a protocol error (ssl.SSLError), not a certificate
+            c.close()
+
+    threading.Thread(target=babble, daemon=True).start()
+    try:
+        r = tp.probe(broker(s.getsockname()[1]), 3.0)
+        assert (r.ok, r.kind) == (False, "network")
+    finally:
+        s.close()
+
+
 def test_unreachable_and_silent_brokers_fail_the_probe(tmp_path, tp):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -271,7 +316,7 @@ def test_failback_succeeds_against_brokers_that_refuse_any_client_id_but_the_log
                 "username": LOGIN, "password_file": str(pw)}
 
     cfg = make_cfg(mqtt={
-        "client_id": "configured-id-that-is-not-the-login",
+        "client_id": None,
         "brokers": [entry("primary", dead), entry("backup", backup.port)],
         "keepalive_s": 5, "connect_timeout_s": 3.0,
         "backoff": {"base_s": 0.2, "max_s": 1.0, "jitter": 0.0, "stable_after_s": 5, "hold_down_s": 1.5},

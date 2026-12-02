@@ -86,4 +86,15 @@ def test_a_return_that_fails_to_connect_also_grows_the_hold_down():
     rig.step(int(HOLD * 3 / 0.5), dt=0.5)
     assert rig.net.brokers["primary"].connects >= 2  # the first start plus at least one return that failed
     assert rig.bridge._hold_factor[0] >= 2
+    # each return whose probe passed and whose real connection failed is counted, once per such return
+    assert rig.metrics.get("broker_failback_refused_after_probe_total") == rig.net.brokers["primary"].connects - 1
+    assert rig.metrics.get("broker_failback_refused_after_probe_total") >= 1
     assert on(rig) == "backup"
+
+
+def test_a_failed_probe_is_not_a_refused_return():
+    rig = make_rig()
+    rig.net.brokers["primary"].up = False
+    rig.step(int(HOLD * 3 / 0.5), dt=0.5)
+    assert rig.metrics.get("broker_failback_refused_after_probe_total") == 0
+    assert rig.metrics.get("broker_connect_attempts_total", "probe") >= 1

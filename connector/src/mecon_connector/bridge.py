@@ -351,6 +351,7 @@ class Bridge:
         self._cool[i] = now + self._delay(kind, self._fails[i])
         if i == self._returning:
             self._grow_hold(i)  # a failed return is a flap too
+            self.m.inc("broker_failback_refused_after_probe_total")
             self._returning = -1
         self.m.inc("broker_connect_attempts_total", 1, kind if kind in ("network", "tls", "auth", "refused", "timeout") else "network")
         self.log.warn("broker_connect_failed", broker=self.cfg.mqtt.brokers[i].name, kind=kind, failures=self._fails[i])

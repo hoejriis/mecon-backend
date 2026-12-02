@@ -96,3 +96,15 @@ def test_each_session_uses_the_brokers_login_as_its_client_id(tr):
     assert StubClient.instances[-1].k["client_id"] == "mecon-ab12cd34"
     tr.connect(replace(BROKER, username=None), WILL, [])
     assert StubClient.instances[-1].k["client_id"] == "cid"  # no login: the configured id
+
+
+def test_each_broker_of_two_logins_gets_its_own_login_as_client_id(tr):
+    """No configured client id: every session takes its broker's login."""
+    from dataclasses import replace
+    t = pt.PahoTransport(None, 30)
+    t.callbacks = Rec()
+    for user in ("mecon-aaaa1111", "mecon-bbbb2222"):
+        t.connect(replace(BROKER, username=user, password_file=None), WILL, [])
+        assert StubClient.instances[-1].k["client_id"] == user
+    with pytest.raises(TransportError):
+        t.connect(replace(BROKER, username=None), WILL, [])  # nothing to use: refused, never generated

@@ -41,6 +41,7 @@ REGISTRY: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "broker_connect_attempts_total": ("counter", "Broker connection attempts; result=probe counts a failed probe of a better broker", ("result",)),
     "broker_disconnects_total": ("counter", "Established broker sessions that ended", ()),
     "broker_failovers_total": ("counter", "Switches to a different broker profile", ()),
+    "broker_failback_refused_after_probe_total": ("counter", "Returns to a better broker whose probe passed and whose real connection then failed (the working session was already ended)", ()),
 }
 
 REASONS = {

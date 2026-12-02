@@ -59,7 +59,7 @@ class BrokerConfig:
 
 @dataclass(frozen=True)
 class MqttConfig:
-    client_id: str
+    client_id: str | None  # only for a broker entry with no username; a username is the client id (broker contract)
     topic_root: str
     topic_resp: str  # device -> broker: a response (a message with an `id`)
     topic_ev: str  # device -> broker: events go to f"{topic_ev}/<event name>"
@@ -376,9 +376,9 @@ def parse(raw: dict[str, Any]) -> Config:
             "mqtt",
             errs,
         )
-        client_id = _get(m, "client_id", str, "", errs, "mqtt")
-        if not CLIENT_ID_RE.match(client_id or ""):
-            errs.append("mqtt.client_id is required: 1-64 chars of A-Za-z0-9._- (set it to the broker login's id)")
+        client_id = _get(m, "client_id", str, None, errs, "mqtt")
+        if client_id is not None and not CLIENT_ID_RE.match(client_id):
+            errs.append("mqtt.client_id must be 1-64 chars of A-Za-z0-9._-")
         root = _get(m, "topic_root", str, "", errs, "mqtt")
         if not ROOT_RE.match(root or ""):
             errs.append("mqtt.topic_root is required: plain topic levels, no wildcards, no leading slash, no $SYS")
@@ -459,6 +459,16 @@ def parse(raw: dict[str, Any]) -> Config:
                     plain_ok,
                 )
             )
+        for i, bk in enumerate(brokers):
+            if bk.username is None and client_id is None:
+                errs.append(f"mqtt.brokers[{i}] has no username and mqtt.client_id is not set: a session needs a client id, "
+                            "and a broker login is its client id")
+            elif bk.username is not None and client_id is not None and client_id != bk.username:
+                errs.append(
+                    f"mqtt.client_id {client_id!r} differs from mqtt.brokers[{i}].username {bk.username!r}: the client id is now "
+                    "the broker login (broker contract v1: a broker refuses any other client id). Remove mqtt.client_id, "
+                    "or set it equal to the username"
+                )
         mqtt = MqttConfig(
             client_id, root, f"{root}/{names['resp']}", f"{root}/{names['ev']}", f"{root}/{names['req']}",
             f"{root}/{names['status']}",

@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         serve_in_thread(server)
     log.info("started", version=__version__, mode=cfg.device.mode, transport=cfg.transport,
              brokers=len(cfg.mqtt.brokers) if cfg.mqtt is not None else 0)
+    if not hold:
+        for b in cfg.mqtt.brokers:
+            log.info("broker_client_id", broker=b.name, client_id=b.username or cfg.mqtt.client_id)
     try:
         bridge.run(stop)
     finally:

@@ -67,7 +67,7 @@ A complete local stack plus a lightweight cloud broker and stateless Proxy. The 
 - **First-admin bootstrap:** as Local Only; remote first login additionally depends on the Proxy being registered. Not yet specified.
 - **Broker provisioning:** a local broker and a cloud broker; the Backend connects to both, and a device keeps one active broker. Easy setup through a deploy template and the scoped pairing credential is the target; the flow is not yet specified, and no central MECON service may be required.
 - **Joining peers:** a further local peer or a cloud peer makes the fourth profile.
-- **Upgrades:** the local Backend and the Proxy are upgraded independently; the tunnel contract version must stay compatible across an upgrade. No tested procedure yet.
+- **Upgrades:** the local Backend and the Proxy are upgraded independently; the tunnel contract version must stay compatible across an upgrade (the draft [Proxy contract](../contracts/proxy/v1/README.md) has a registration that lists the versions a Backend speaks). No tested procedure yet.
 - **Backup and restore:** back up the local SQLite files. Nothing needs restoring on the Proxy; a replaced Proxy is re-registered.
 - **Failure behaviour:** the site keeps working with the Proxy or the Internet down ([matrix](#failure-matrix)).
 - **Local and remote access:** direct on the LAN (preferred), and remotely through the Proxy.

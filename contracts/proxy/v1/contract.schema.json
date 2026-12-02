@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:proxy:v1:contract",
+  "title": "Proxy contract (mecon-proxy v1)",
+  "type": "object",
+  "required": ["contract", "version", "status", "status_note", "trust_boundaries", "public_side", "tunnel", "registration", "refusals", "transport_refusals", "routing", "forwarding", "upload", "streaming", "limits", "reconnect", "persistence", "observability", "rules", "open_items"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-proxy"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"enum": ["draft"]},
+    "status_note": {"type": "string"},
+    "trust_boundaries": {"type": "object", "required": ["separate", "proxy_authority", "plaintext"]},
+    "public_side": {"type": "object", "required": ["tls", "host_binding", "request_target", "normalization"], "properties": {"tls": {"type": "object", "properties": {"minimum_version": {"const": "1.2"}}}}},
+    "tunnel": {"type": "object", "required": ["direction", "tls", "wire_protocol", "versions"]},
+    "registration": {"type": "object", "required": ["credential", "claims", "result", "liveness", "closes_at_expiry", "rotation"]},
+    "transport_refusals": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "required": ["when", "outcome"]}},
+    "refusals": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "required": ["status", "when"], "additionalProperties": false, "properties": {"status": {"type": "integer", "minimum": 400, "maximum": 599}, "when": {"type": "string"}}}},
+    "routing": {"type": "object", "required": ["allowlist", "never_forwarded", "tenant", "instances", "never_two"]},
+    "forwarding": {"type": "object", "required": ["set_by_proxy", "removed_from_client", "passed_unchanged", "no_retry", "no_queue", "answers"]},
+    "upload": {"type": "object", "required": ["route", "acknowledgement", "uncertain"]},
+    "streaming": {"type": "object", "required": ["kinds", "backpressure", "end", "bounds"]},
+    "limits": {"type": "object", "required": ["note", "required", "oversized_body"], "properties": {"required": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
+    "reconnect": {"type": "object", "required": ["client", "proxy"]},
+    "persistence": {"type": "object", "required": ["durable", "transient", "restart"]},
+    "observability": {"type": "object", "required": ["log_fields", "never_logged"], "properties": {"log_fields": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "text": {"type": "string", "minLength": 1}}}},
+    "open_items": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+  }
+}

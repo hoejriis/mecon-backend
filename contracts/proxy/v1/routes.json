@@ -1,0 +1,319 @@
+{
+ "contract": "mecon-proxy-routes",
+ "version": "1.0.0-draft.1",
+ "note": "The public route allowlist of the Proxy. It is by public path and method, never by excluding a prefix. Each entry other than the provisional one is checked against the OpenAPI document of its contract: the allowlist names exactly the operations that document publishes, and nothing else. A route of another contract, an internal route or an unlisted path is refused and never forwarded.",
+ "path_params": "^[A-Za-z0-9_.:~-]{1,256}$",
+ "allowlist": [
+  {
+   "id": "reader-api.getHealth",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/health",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.startLogin",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/login",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.pollLogin",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/login/{request_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.getSession",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/session",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.logout",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/logout",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.listDevices",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/devices",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.listIdentities",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/identities",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.listConversations",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/conversations",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.getConversation",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/conversations/{conversation_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.markConversationRead",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/conversations/{conversation_id}/read",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.listMessages",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/conversations/{conversation_id}/messages",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.listContacts",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/contacts",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.listChannels",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/channels",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.createSendAttempt",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/send-attempts",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.getSendAttempt",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/send-attempts/{attempt_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.streamEvents",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/events",
+   "kind": "sse",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.createLease",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/leases",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.listLeaseKeys",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/leases/keys",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "observations.listObservers",
+   "contract": "observations/v1",
+   "method": "GET",
+   "path_template": "/api/observations/v1/authorized/observers",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "observations.getObservationSnapshot",
+   "contract": "observations/v1",
+   "method": "GET",
+   "path_template": "/api/observations/v1/authorized/snapshot",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "observations.streamObservationEvents",
+   "contract": "observations/v1",
+   "method": "GET",
+   "path_template": "/api/observations/v1/authorized/events",
+   "kind": "sse",
+   "body": "none"
+  },
+  {
+   "id": "public-map.getPublicNodes",
+   "contract": "public-map/v1",
+   "method": "GET",
+   "path_template": "/api/public/v1/nodes",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "public-map.getPublicEvents",
+   "contract": "public-map/v1",
+   "method": "GET",
+   "path_template": "/api/public/v1/events",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "coverage.upload",
+   "contract": "coverage (not yet published)",
+   "method": "POST",
+   "path_template": "/api/coverage/v1/observations",
+   "kind": "upload",
+   "body": "upload",
+   "provisional": true
+  }
+ ],
+ "provisional_note": "The coverage upload entry is provisional: the coverage contract has not published its route, so the path template is a placeholder that keeps the allowlist testable. It must be replaced by the published route set before the Proxy is built.",
+ "never_forwarded": [
+  {
+   "id": "session-lookup.lookupCaller",
+   "contract": "session-lookup/v1",
+   "method": "POST",
+   "path_template": "/lookup"
+  },
+  {
+   "id": "session-lookup.streamRevocations",
+   "contract": "session-lookup/v1",
+   "method": "GET",
+   "path_template": "/revocations"
+  },
+  {
+   "id": "reader-core.getHealth",
+   "contract": "reader-core/v1",
+   "method": "GET",
+   "path_template": "/reader/health"
+  },
+  {
+   "id": "reader-core.startLogin",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/login/start"
+  },
+  {
+   "id": "reader-core.pollLogin",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/login/poll"
+  },
+  {
+   "id": "reader-core.logout",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/logout"
+  },
+  {
+   "id": "reader-core.listDevices",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/devices/list"
+  },
+  {
+   "id": "reader-core.listIdentities",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/identities/list"
+  },
+  {
+   "id": "reader-core.listConversations",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/conversations/list"
+  },
+  {
+   "id": "reader-core.getConversation",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/conversations/get"
+  },
+  {
+   "id": "reader-core.markConversationRead",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/conversations/mark-read"
+  },
+  {
+   "id": "reader-core.listMessages",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/messages/list"
+  },
+  {
+   "id": "reader-core.listContacts",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/contacts/list"
+  },
+  {
+   "id": "reader-core.listChannels",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/channels/list"
+  },
+  {
+   "id": "reader-core.createSendAttempt",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/send-attempts/create"
+  },
+  {
+   "id": "reader-core.getSendAttempt",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/send-attempts/get"
+  },
+  {
+   "id": "reader-core.readEvents",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/events/read"
+  },
+  {
+   "id": "reader-core.createLease",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/leases/create"
+  },
+  {
+   "id": "reader-core.listLeaseKeys",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/leases/keys"
+  }
+ ],
+ "never_forwarded_note": "The session lookup and reader-core routes are internal calls on a deployment's private network. Their paths are listed only so the validator can prove the allowlist never matches one of them, and the cases refuse each. The deployer chooses the internal base path, so the Proxy cannot rely on this list: the allowlist is the only thing that lets a route through. Any path outside the allowlist, such as an internal management route, is refused the same way."
+}

@@ -1,0 +1,849 @@
+{
+ "contract": "mecon-broker/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "connection",
+ "cases": [
+  {
+   "id": "conn-01",
+   "title": "TLS 1.2 and 1.3 over TCP, and TLS 1.2 over secure WebSocket, are accepted",
+   "rules": [
+    "tls-minimum",
+    "wss-equivalent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.2",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "wss",
+     "tls_version": "1.2",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "wss",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-02",
+   "title": "Plain TCP and plain WebSocket are refused in the private profile",
+   "rules": [
+    "tls-required"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tcp_plain",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_required"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "ws_plain",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-03",
+   "title": "A plain connection is refused before its credential is read, so a wrong credential gets the TLS refusal",
+   "rules": [
+    "tls-required",
+    "tls-minimum"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-wrong",
+     "transport": "tcp_plain",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_required"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-wrong",
+     "transport": "tls",
+     "tls_version": "1.1",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_version"
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-04",
+   "title": "TLS 1.0 and 1.1 are refused",
+   "rules": [
+    "tls-minimum"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.0",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_version"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.1",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_version"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "wss",
+     "tls_version": "1.1",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_version"
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-05",
+   "title": "The closed test LAN profile accepts plain transports, and still refuses TLS below 1.2",
+   "rules": [
+    "plain-test-lan-only"
+   ],
+   "profile": "closed_test_lan",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tcp_plain",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "ws_plain",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.1",
+     "expect": {
+      "accepted": false,
+      "reason": "tls_version"
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-06",
+   "title": "Secure WebSocket carries the same logins, topics and ACLs as TLS over TCP",
+   "rules": [
+    "wss-equivalent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "wss",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "wss",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "payload": "{\"ev\":\"health\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "backend-a",
+       "tap"
+      ]
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/00112233445566778899aabbccddeeff/req",
+     "payload": "{\"id\":\"q1\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/0123456789abcdef0123456789abcdef/ev/health",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-07",
+   "title": "An unknown login, a wrong credential and a credential of another login are refused",
+   "rules": [
+    "auth-required"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-nobody-g1",
+     "username": "dev-nobody-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-wrong",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-08",
+   "title": "A client id other than the login name is refused",
+   "rules": [
+    "client-id-is-login"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "client_id_mismatch"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "any-name",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "client_id_mismatch"
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-09",
+   "title": "A second connection with the same login takes over and closes the first; one session remains. The order of the old connection will against the new session is not asserted",
+   "rules": [
+    "one-active-per-login"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/00112233445566778899aabbccddeeff/status",
+      "payload": "{\"online\":false}",
+      "retain": true
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/00112233445566778899aabbccddeeff/status",
+      "payload": "{\"online\":false}",
+      "retain": true
+     },
+     "expect": {
+      "accepted": true,
+      "closed": [
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "sessions",
+     "client": "dev-gwa-g1",
+     "expect": {
+      "sessions": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-10",
+   "title": "A will on the login own status topic is accepted",
+   "rules": [
+    "will-own-status"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/00112233445566778899aabbccddeeff/status",
+      "payload": "{\"online\":false}",
+      "retain": true,
+      "qos": 1
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/0123456789abcdef0123456789abcdef/status",
+      "payload": "{\"online\":false}",
+      "retain": true,
+      "qos": 0
+     },
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-11",
+   "title": "An unclean close publishes the will and a clean close does not",
+   "rules": [
+    "will-on-unclean"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/00112233445566778899aabbccddeeff/status",
+      "payload": "{\"online\":false}",
+      "retain": true
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/0123456789abcdef0123456789abcdef/status",
+      "payload": "{\"online\":false}",
+      "retain": true
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "disconnect",
+     "client": "dev-gwb-g1",
+     "clean": true,
+     "expect": {
+      "will_published": false,
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "expire",
+     "client": "dev-gwa-g1",
+     "expect": {
+      "will_published": true,
+      "inbox": {
+       "tap": [
+        "mecon/00112233445566778899aabbccddeeff/status"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-12",
+   "title": "A payload of 1600 bytes, the whole packet buffer of a device and more than any payload it sends, is delivered",
+   "rules": [
+    "payload-floor"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "bytes": 1600,
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap"
+      ]
+     }
+    },
+    {
+     "do": "publish",
+     "bytes": 1536,
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "conn-13",
+   "title": "A restart closes every connection without publishing wills and drops retained messages and subscriptions; clients must resubscribe",
+   "rules": [
+    "restart-drops-state"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "will": {
+      "topic": "mecon/00112233445566778899aabbccddeeff/status",
+      "payload": "{\"online\":false}",
+      "retain": true
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/status",
+     "payload": "{\"online\":true}",
+     "retain": true,
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap"
+      ]
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "restart",
+     "expect": {
+      "closed": [
+       "tap",
+       "dev-gwa-g1",
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true,
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "payload": "{\"ev\":\"health\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap"
+      ]
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/power",
+     "payload": "{\"ev\":\"power\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

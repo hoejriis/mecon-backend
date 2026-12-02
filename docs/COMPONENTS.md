@@ -31,14 +31,14 @@ A **cloud full peer** is a Backend: it has accounts, sessions, an application SQ
 
 ## Public routes and internal routes
 
-Through the Proxy and any public reverse proxy, by explicit allowlist only:
+Through the Proxy and any public reverse proxy, by explicit allowlist only ([`proxy/v1/routes.json`](../contracts/proxy/v1/routes.json), checked against the OpenAPI documents below):
 
 | Public route family | Contract | Notes |
 |---|---|---|
 | Reader REST and SSE, `/api/reader/v1` | [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml) | Authenticated session, CSRF and Origin checks stay at the Backend |
 | Authorized observations | [`observations/v1`](../contracts/observations/v1/openapi.yaml) | Authenticated, capability-scoped |
 | Polled anonymous public map, `/api/public/v1` | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | Polled, not SSE |
-| Coverage upload (proposed) | Not yet published | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
+| Coverage upload (proposed) | Not yet published; the Proxy allowlist holds a provisional placeholder entry | Forwarded with bounds; acknowledged upstream only after durable acceptance; never queued at the Proxy |
 | Static Reader assets | None | Served by the Backend |
 
 **Never through the Proxy:** [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml) and [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) routes, and any internal management route. They are internal, private-network calls gated by a per-deployment service token, and the allowlist is by public path, never by excluding an internal prefix.
@@ -52,7 +52,7 @@ Coverage is standard in every full Backend profile. The coverage API and ingeste
 | Interface | Between | Contract status |
 |---|---|---|
 | Reader API | Reader and a full Backend | Published draft |
-| Broker and Proxy profiles, tunnel | Backend, device, Connector and Proxy | Proposed |
+| Broker profiles and Proxy | Backend, device, Connector and Proxy | Published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md)): interface only; the tunnel wire protocol is not chosen |
 | Endpoint discovery and failover | Reader and every endpoint | Proposed |
 | Federation | Full peers | Proposed |
 | Coverage ingestion and convergence | Uploaders, Proxy and full peers | Proposed |

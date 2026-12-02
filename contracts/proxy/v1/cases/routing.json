@@ -1,0 +1,1751 @@
+{
+ "contract": "mecon-proxy/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "routing",
+ "cases": [
+  {
+   "id": "tls-01",
+   "title": "Plaintext on the public side is refused and nothing is forwarded, even for an allowlisted path",
+   "rules": [
+    "tls-public"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "scheme": "http",
+     "expect": {
+      "status": null,
+      "code": "tls_required",
+      "forwarded_to": null,
+      "answered_by": "none"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "scheme": "http",
+     "expect": {
+      "status": null,
+      "code": "tls_required",
+      "forwarded_to": null,
+      "answered_by": "none"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "tls_version": "1.1",
+     "expect": {
+      "status": null,
+      "code": "tls_required",
+      "forwarded_to": null,
+      "answered_by": "none"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "tls_version": "1.2",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-01",
+   "title": "Every allowlisted Reader REST and SSE operations is forwarded to the Deployment tunnel",
+   "rules": [
+    "route-allowlist",
+    "route-one-instance"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/health",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.getHealth",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/login",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.startLogin",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/login/x1",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.pollLogin",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/session",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.getSession",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/logout",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.logout",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/devices",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listDevices",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/identities",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listIdentities",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listConversations",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/x1",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.getConversation",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/conversations/x1/read",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.markConversationRead",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/x1/messages",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listMessages",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/contacts",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listContacts",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/channels",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listChannels",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.createSendAttempt",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/send-attempts/x1",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.getSendAttempt",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.streamEvents",
+      "answered_by": "upstream",
+      "stream": "s1"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/leases",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.createLease",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/leases/keys",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.listLeaseKeys",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 18
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-02",
+   "title": "Every allowlisted authorized observation operations is forwarded to the Deployment tunnel",
+   "rules": [
+    "route-allowlist",
+    "route-one-instance"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/observations/v1/authorized/observers",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "observations.listObservers",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/observations/v1/authorized/snapshot",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "observations.getObservationSnapshot",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/observations/v1/authorized/events",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "observations.streamObservationEvents",
+      "answered_by": "upstream",
+      "stream": "s1"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 3
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-03",
+   "title": "Every allowlisted public map operations is forwarded to the Deployment tunnel",
+   "rules": [
+    "route-allowlist",
+    "route-one-instance"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "public-map.getPublicNodes",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/events",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "public-map.getPublicEvents",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-04",
+   "title": "The coverage upload route is forwarded with its own body bound",
+   "rules": [
+    "route-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/observations",
+     "body_bytes": 200000,
+     "content_length": 200000,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "coverage.upload",
+      "answered_by": "upstream"
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-05",
+   "title": "A path outside the allowlist is refused: another version, a prefix, a sibling, a trailing slash, a system path",
+   "rules": [
+    "route-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v2/conversations",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/c1/x",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/admin",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/other",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/metrics",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/healthz",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes/x1",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/admin",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/internal/management/status",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-06",
+   "title": "Every session lookup and reader-core route, and internal paths under other prefixes, are refused and never forwarded",
+   "rules": [
+    "route-internal-refused",
+    "route-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/lookup",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/revocations",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/reader/health",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/login/start",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/login/poll",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/logout",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/devices/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/identities/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/conversations/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/conversations/get",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/conversations/mark-read",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/messages/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/contacts/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/channels/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/send-attempts/create",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/send-attempts/get",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/events/read",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/leases/create",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/leases/keys",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/internal/lookup",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/internal/reader/health",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/internal/reader/send-attempts/create",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/internal/revocations",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/internal/lookup",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/core/reader/health",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/internal/lookup",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/reader/health",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-07",
+   "title": "An allowlisted path with a method it does not list is refused with the methods it does list",
+   "rules": [
+    "route-method"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "GET"
+      ]
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/public/v1/nodes",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "GET"
+      ]
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/send-attempts",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "POST"
+      ]
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "PUT",
+     "target": "/api/coverage/v1/observations",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "POST"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-08",
+   "title": "A target that could be read two ways is refused before matching: dot segments, empty segments, encoded separators and dots in any case, backslash, NUL, fragment",
+   "rules": [
+    "route-normalization",
+    "route-internal-refused"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/../../lookup",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/./conversations",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1//conversations",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/%2e%2e/%2e%2e/lookup",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations%2f..%2flookup",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations%2F..",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations/%2E%2E",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations%5c..",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations%00",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conv\\ersations",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations#fragment",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations\u0001",
+     "expect": {
+      "status": 400,
+      "code": "bad_path",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations?cursor=a%2Fb%2e%2e",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-09",
+   "title": "An absolute-form target is refused, so a request cannot name a destination",
+   "rules": [
+    "route-absolute-form"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "http://169.254.169.254/latest/meta-data/",
+     "expect": {
+      "status": 400,
+      "code": "bad_request",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "https://site-b/api/public/v1/nodes",
+     "expect": {
+      "status": 400,
+      "code": "bad_request",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "HTTP://site-b/api/public/v1/nodes",
+     "expect": {
+      "status": 400,
+      "code": "bad_request",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0,
+       "B/b-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-10",
+   "title": "A server name that differs from the Host name is refused, and a name no Deployment bound is not found",
+   "rules": [
+    "route-host-binding"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "sni": "site-b",
+     "expect": {
+      "status": 421,
+      "code": "misdirected",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-b",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "sni": "site-a",
+     "expect": {
+      "status": 421,
+      "code": "misdirected",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-z",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "sni": "site-z",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 0,
+       "B/b-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-11",
+   "title": "Nothing a client sends selects a Deployment or an instance, and routing and identity headers are removed or rebuilt",
+   "rules": [
+    "route-no-client-routing",
+    "route-cross-tenant"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations?deployment=B&instance=b-one",
+     "headers": {
+      "x-forwarded-for": "198.51.100.7",
+      "x-forwarded-host": "site-b",
+      "x-forwarded-proto": "http",
+      "forwarded": "for=198.51.100.7;host=site-b",
+      "x-original-url": "/lookup",
+      "x-rewrite-url": "/lookup",
+      "x-mecon-deployment": "B",
+      "x-mecon-instance": "b-one",
+      "connection": "keep-alive, x-mecon-instance",
+      "te": "trailers",
+      "upgrade": "websocket",
+      "proxy-authorization": "x",
+      "keep-alive": "timeout=5",
+      "transfer-encoding": "chunked",
+      "trailer": "x"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "upstream_saw": {
+       "headers": {
+        "x-forwarded-proto": "https",
+        "x-forwarded-for": "203.0.113.9",
+        "x-forwarded-host": "site-a"
+       },
+       "headers_absent": [
+        "forwarded",
+        "x-original-url",
+        "x-rewrite-url",
+        "x-mecon-deployment",
+        "x-mecon-instance",
+        "connection",
+        "te",
+        "upgrade",
+        "proxy-authorization",
+        "keep-alive",
+        "transfer-encoding",
+        "trailer"
+       ]
+      }
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1,
+       "B/b-one": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-12",
+   "title": "Each public name reaches only the Deployment that bound it; when one Deployment loses its tunnel the other does not take its requests",
+   "rules": [
+    "route-cross-tenant",
+    "no-queue"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-b",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "B/b-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "drop",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-b",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "B/b-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1,
+       "B/b-one": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "route-13",
+   "title": "With two live instances a request goes to exactly one of them",
+   "rules": [
+    "route-one-instance"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-2",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "answered_by": "upstream",
+      "forwarded_to_any": [
+       "A/a-one",
+       "A/a-two"
+      ]
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/send-attempts",
+     "body_bytes": 100,
+     "expect": {
+      "status": 200,
+      "answered_by": "upstream",
+      "forwarded_to_any": [
+       "A/a-one",
+       "A/a-two"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_total": {
+       "A": 2
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

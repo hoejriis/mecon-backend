@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:proxy:v1:routes",
+  "title": "Proxy public route allowlist (mecon-proxy v1)",
+  "type": "object",
+  "required": ["contract", "version", "note", "path_params", "allowlist", "never_forwarded", "never_forwarded_note"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-proxy-routes"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "note": {"type": "string"},
+    "path_params": {"type": "string"},
+    "provisional_note": {"type": "string"},
+    "never_forwarded_note": {"type": "string"},
+    "allowlist": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/route"}},
+    "never_forwarded": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/never"}}
+  },
+  "$defs": {
+    "route": {
+      "type": "object",
+      "required": ["id", "contract", "method", "path_template", "kind", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z-]+\\.[A-Za-z]+$"},
+        "contract": {"type": "string"},
+        "method": {"enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+        "path_template": {"type": "string", "pattern": "^/api/[a-z-]+/v1(/[A-Za-z0-9_{}.-]+)*$"},
+        "kind": {"enum": ["rest", "sse", "upload"]},
+        "body": {"enum": ["none", "rest", "upload"]},
+        "provisional": {"const": true}
+      }
+    },
+    "never": {
+      "type": "object",
+      "required": ["id", "contract", "method", "path_template"],
+      "additionalProperties": false,
+      "properties": {"id": {"type": "string"}, "contract": {"type": "string"}, "method": {"type": "string"}, "path_template": {"type": "string", "pattern": "^/"}}
+    }
+  }
+}

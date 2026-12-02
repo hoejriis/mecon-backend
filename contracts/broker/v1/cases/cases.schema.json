@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:broker:v1:cases",
+  "title": "Broker conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-broker/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "profile", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "description": "Ids of the profile's rules this case exercises."},
+        "profile": {"enum": ["private", "closed_test_lan"]},
+        "steps": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["connect", "subscribe", "publish", "disconnect", "expire", "restart", "sessions", "backend_attach", "backend_detach", "device_connect", "device_vanish", "device_disconnect", "device_emit", "device_respond", "device_status", "advance", "broker_expire", "broker_restart", "tap_attach", "backend_send", "check"]},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

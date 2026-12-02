@@ -1040,6 +1040,113 @@
      "count_all": 0
     }
    ]
+  },
+  {
+   "id": "federation-11",
+   "title": "Two forwards of one item that differ in a non-identifying field are a conflict on a derived identifier too, and every peer keeps the same one",
+   "rules": [
+    "fed-conflict",
+    "adapter-stable-id"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a2",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "1.0w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a2",
+     "from": "a1",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "sync",
+     "to": "a1",
+     "from": "a2",
+     "credential": "cred-peer-a2",
+     "expect": {
+      "done": true
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "include": [
+      {
+       "origin": "meshmapper_forward",
+       "tx_power_w": 1.0
+      }
+     ]
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 1,
+     "include": [
+      {
+       "origin": "meshmapper_forward",
+       "tx_power_w": 1.0
+      }
+     ]
+    },
+    {
+     "do": "assert_converged",
+     "peers": [
+      "a1",
+      "a2"
+     ]
+    }
+   ]
   }
  ]
 }

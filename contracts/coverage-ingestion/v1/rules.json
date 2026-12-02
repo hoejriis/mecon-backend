@@ -67,7 +67,7 @@
   },
   {
    "id": "adapter-stable-id",
-   "text": "An item forwarded without an identifier gets one derived from its source, type, time, position, radio preset and identifying field, so a repeat of the same item is a duplicate and a different item is not."
+   "text": "An item forwarded without an identifier gets one derived from its source, type, time, position (six decimals, a tie to the even digit), radio preset text and identifying field, so a repeat of the same item is a duplicate and a different item is not."
   },
   {
    "id": "adapter-fields",
@@ -131,7 +131,7 @@
   },
   {
    "id": "fed-conflict",
-   "text": "Two peers that hold different content under one identifier keep the one with the smaller content digest, so they agree."
+   "text": "Two peers that hold different content under one identifier, native or derived, keep the one with the smaller digest of its RFC 8785 canonical form, so they agree."
   },
   {
    "id": "retention-max",
@@ -155,7 +155,7 @@
   },
   {
    "id": "read-access",
-   "text": "Raw records are read by the source's owner in full and by the owner of the source's fleet with positions rounded to three decimals (within 100 m) and no altitude or contact key. No one else reads them, an Instance Admin included."
+   "text": "Raw records are read by the source's owner in full and by the owner of the source's fleet in a coarsened view: positions rounded to three decimals (within 100 m), time cut to the hour, no altitude, contact key, observation identifier or source identifier. No one else reads them, an Instance Admin included."
   }
  ]
 }

@@ -9,7 +9,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCoverageIngestion, subset } from './validate-coverage-ingestion.mjs';
-import { adapterObservationId, mapMeshMapperItem, parseRadioFreq, repeaterId, validateNative, PARAMS } from './coverage-ingestion-reference.mjs';
+import { adapterObservationId, fixed6, stable, digest, mapMeshMapperItem, parseRadioFreq, repeaterId, validateNative, PARAMS } from './coverage-ingestion-reference.mjs';
 
 /** Runs the validator on an edited copy of the contract directory; returns its failure count and its messages. */
 const withCopy = (edit) => {
@@ -119,4 +119,29 @@ test('native and forwarded items of the same observation carry the same fields',
   const { observation_id, source_id, origin, evidence, ...rest } = fwd.record;
   assert.equal(validateNative({ observation_id: `n_${'0'.repeat(32)}`, ...rest }, { now: 1768800000 }), null);
   assert.equal(evidence, 'coverage');
+});
+
+test('coordinates in an identifier are rounded half to even on the exact value, as C and Python do', () => {
+  // Cross-checked with '%.6f' % x in Python. Ties exist only at odd multiples of 1/128.
+  const want = [[0.0078125, '0.007812'], [0.0234375, '0.023438'], [-0.0078125, '-0.007812'], [0.007812, '0.007812'], [0, '0.000000'], [-0, '0.000000'], [-1e-9, '0.000000'], [45.26974, '45.269740'], [5e-7, '0.000000'], [1.5e-6, '0.000002'], [180, '180.000000'], [-179.9999995, '-180.000000']];
+  for (const [x, text] of want) assert.equal(fixed6(x), text, String(x));
+});
+
+test('identifiers pinned from a second implementation (Python, hashlib, its own six-decimal formatting)', () => {
+  const S = 'src_aaaa000000000002';
+  const tie = adapterObservationId(S, { type: 'RX', lat: 0.0078125, lon: 0.0234375, timestamp: 1768762843, heard_repeats: '4E(5.00)' });
+  assert.equal(tie, 'a_e64f0eda8bd1dab028b64ec35036a3d1');
+  // 0.007812 and 0.023438 round to the same text, so they are the same observation
+  assert.equal(adapterObservationId(S, { type: 'RX', lat: 0.007812, lon: 0.023438, timestamp: 1768762843, heard_repeats: '4E(5.00)' }), tie);
+  assert.equal(adapterObservationId(S, { type: 'TX', lat: -0.0078125, lon: 45.26974, timestamp: 1768762843, radio_freq: '910.525,62.5,7,5', heard_repeats: '4E(12.25),77(8.50)' }), 'a_071e938017d1238a5e1ac5630c5b672d');
+  // the radio preset is the text as sent: another spelling of the same preset is another item
+  assert.notEqual(adapterObservationId(S, { type: 'TX', lat: -0.0078125, lon: 45.26974, timestamp: 1768762843, radio_freq: '910.5250,62.5,7,5', heard_repeats: '4E(12.25),77(8.50)' }), 'a_071e938017d1238a5e1ac5630c5b672d');
+});
+
+test('the canonical form is RFC 8785: its number samples, an integer-valued float written as an integer, and a pinned digest', () => {
+  for (const [x, text] of [[333333333.33333329, '333333333.3333333'], [1e30, '1e+30'], [4.5, '4.5'], [0.002, '0.002'], [1e-27, '1e-27'], [5.0, '5'], [-0, '0'], [1e21, '1e+21']]) assert.equal(stable(x), text);
+  assert.equal(stable({ b: 1, a: [2, { d: 1, c: 5.0 }] }), '{"a":[2,{"c":5,"d":1}],"b":1}');
+  // Python: keys sorted, a float that is an integer written without ".0", sha256 of that text
+  const rec = { observation_id: 'n_00000000000000000000000000000001', kind: 'rx', captured_at: 1768762843, position: { lat: 10.3, lon: 20.3 }, heard: [{ repeater_id: '4E', id_bytes: 1, snr_db: 5.0 }, { repeater_id: '77', id_bytes: 1, snr_db: 12.25 }], tx_power_w: 0.3, noise_floor_dbm: -103 };
+  assert.equal(digest(rec), 'bbfb999e86c0df414f2634514771af902569eb5a56fc98924b3b6e962aa2d3a6');
 });

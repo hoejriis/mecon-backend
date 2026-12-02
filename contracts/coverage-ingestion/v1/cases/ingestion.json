@@ -2610,7 +2610,7 @@
   },
   {
    "id": "ingest-19",
-   "title": "Raw records are read by the source owner in full and the fleet owner coarsened, and by no one else",
+   "title": "Raw records are read by the source owner in full and the fleet owner coarsened in place and time, and by no one else",
    "rules": [
     "read-access"
    ],
@@ -2622,7 +2622,7 @@
      "expect": {
       "status": 200,
       "counts": {
-       "accepted": 1
+       "accepted": 2
       }
      },
      "body": {
@@ -2646,6 +2646,22 @@
          "meters": 5,
          "reference": "msl"
         }
+       },
+       {
+        "observation_id": "n_00000000000000000000000000000045",
+        "kind": "rx",
+        "captured_at": 1768770113,
+        "position": {
+         "lat": 11.12351,
+         "lon": 21.65437
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
        }
       ]
      }
@@ -2724,10 +2740,12 @@
       "role": "user",
       "user": "u1"
      },
-     "count": 1,
+     "count": 2,
      "include": [
       {
        "observation_id": "n_00000000000000000000000000000046",
+       "source_id": "src_aaaa000000000001",
+       "captured_at": 1768762913,
        "position": {
         "lat": 11.12346,
         "lon": 21.65432
@@ -2761,10 +2779,12 @@
       "role": "fleet_owner",
       "fleet_id": "fl-a"
      },
-     "count": 2,
+     "count": 3,
      "include": [
       {
-       "observation_id": "n_00000000000000000000000000000046",
+       "kind": "rx",
+       "captured_at": 1768762800,
+       "time_precision_s": 3600,
        "position": {
         "lat": 11.123,
         "lon": 21.654,
@@ -2772,17 +2792,57 @@
        }
       },
       {
-       "observation_id": "n_00000000000000000000000000000047",
+       "kind": "rx",
+       "captured_at": 1768762800,
        "position": {
         "lat": 12.0,
         "lon": 21.0,
         "precision_m": 100
        }
+      },
+      {
+       "kind": "rx",
+       "captured_at": 1768770000,
+       "position": {
+        "lat": 11.124,
+        "lon": 21.654,
+        "precision_m": 100
+       }
+      }
+     ],
+     "exclude": [
+      {
+       "captured_at": 1768762913
+      },
+      {
+       "captured_at": 1768762914
+      },
+      {
+       "captured_at": 1768770113
+      }
+     ],
+     "order": [
+      {
+       "captured_at": 1768762800,
+       "position": {
+        "lat": 11.123
+       }
+      },
+      {
+       "captured_at": 1768762800,
+       "position": {
+        "lat": 12.0
+       }
+      },
+      {
+       "captured_at": 1768770000
       }
      ],
      "absent_keys": [
       "altitude",
-      "contact_prefix"
+      "contact_prefix",
+      "observation_id",
+      "source_id"
      ]
     },
     {
@@ -2795,8 +2855,13 @@
      "count": 1,
      "include": [
       {
-       "observation_id": "n_00000000000000000000000000000048"
+       "kind": "rx",
+       "captured_at": 1768762800
       }
+     ],
+     "absent_keys": [
+      "observation_id",
+      "source_id"
      ]
     },
     {

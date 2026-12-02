@@ -12,8 +12,8 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The made-up world the cases run in: two Deployments, four peers, their sources and credential handles. A handle names a credential the fake knows; it is not a secret. |
 | `cases/ingestion.json` | 20 cases: credentials, consent, attribution, isolation, bounds, partial acceptance, durable acknowledgment, backpressure, failover duplicates, offline replay, native item rules, retention, the contact key, credential scope, who reads, tombstone retention. |
-| `cases/adapter.json` | 9 cases: the compatibility route and the mapping of every upstream item type. |
-| `cases/federation.json` | 10 cases: pages, cursors, convergence, tombstones, source retirement, retention, conflicts. |
+| `cases/adapter.json` | 10 cases: the compatibility route and the mapping of every upstream item type. |
+| `cases/federation.json` | 11 cases: pages, cursors, convergence, tombstones, source retirement, retention, conflicts. |
 | `fixtures/native-request.json` | A native batch of four observations. |
 | `fixtures/native-response.json` | Its answer. |
 | `fixtures/native-response-partial.json` | An answer with a rejected item and a duplicate. |
@@ -25,7 +25,7 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `fixtures/federation-page-last.json` | The last page: a tombstone and a source retirement. |
 | `fixtures/error-401.json`, `error-403.json`, `error-410-cursor-expired.json`, `error-413.json`, `error-429.json` | Error bodies. |
 
-`npm test` in `contracts/` lints the document, checks every request fixture against its schema, checks that every response fixture is exactly the body its case produces, and replays all 39 cases against the fake Deployment (`coverage-ingestion-reference.mjs`). It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. `scripts/gen-coverage-ingestion-fixtures.mjs` rewrites the response fixtures from the cases; `scripts/mutation-coverage-ingestion.mjs` breaks the fake and the checks one rule at a time and requires a test to fail for each.
+`npm test` in `contracts/` lints the document, checks every request fixture against its schema, checks that every response fixture is exactly the body its case produces, and replays all 41 cases against the fake Deployment (`coverage-ingestion-reference.mjs`). It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. `scripts/gen-coverage-ingestion-fixtures.mjs` rewrites the response fixtures from the cases; `scripts/mutation-coverage-ingestion.mjs` breaks the fake and the checks one rule at a time and requires a test to fail for each.
 
 ---
 
@@ -119,11 +119,22 @@ The app's `main` branch (`8afc175739d29587b3bd6bfb5a1d7dff0a7d7577`, 2026-11-11)
 
 ### 5.2 Identifier derivation
 
-A forwarded item carries no identifier. The Backend derives one, `a_` and the first 32 hex digits of SHA-256 over these fields joined by `|`, in this order:
+A forwarded item carries no identifier. The Backend derives one, `a_` and the first 32 lower-case hex digits of SHA-256 over the UTF-8 text made by joining these eight fields with `|`, in this order:
 
-`coverage-adapter-v1`, the `source_id`, `type`, `timestamp`, `lat` and `lon` each with six decimals, `radio_freq` or nothing, and the item's identifying field: `heard_repeats` for `TX` and `RX` (upper-case), `repeater_id` and `public_key` joined by `:` for `DISC` (upper-case), `repeater_id` for `TRACE`, `held` for `DEFER`, `public_key` for `SCOPES`.
+1. the literal `coverage-adapter-v1`;
+2. the `source_id`;
+3. `type`, as sent (`TX`, `RX`, `DISC`, `TRACE`, `DEFER`, `SCOPES`);
+4. `timestamp`, as the decimal text of its integer value (no sign, no leading zeros, no exponent, no fraction: a JSON number written `1768762843.0` is `1768762843`);
+5. `lat`, six decimals, by the rule below;
+6. `lon`, six decimals, by the same rule;
+7. `radio_freq` **exactly as sent**, the string with no parsing, case change or re-spelling, or the empty string when absent (`910.525,62.5,7,5` and `910.5250,62.5,7,5` are two items);
+8. the item's identifying field: `heard_repeats` for `TX` and `RX` (upper-cased), `repeater_id` and `public_key` joined by `:` for `DISC` (both upper-cased), `repeater_id` for `TRACE` (upper-cased), `held` for `DEFER`, `public_key` for `SCOPES` (upper-cased).
 
-`contact`, `iata`, `power`, noise floor and the antenna are not in it, so a user who turns "Include Contact Key" off, or a second forward of the same item, does not make a second record. Two different receptions in the same second at the same place by different repeaters do (`adapter-stable-id`). The source is in it, so two sources never collapse into one. The test file pins one value computed by another tool.
+**Six decimals, independent of language.** A coordinate is a JSON number, read as an IEEE 754 binary64 value. Take that value's exact decimal expansion and round it to six decimals, **a tie going to the even last digit**: the result of `printf("%.6f")` in C and `'%.6f' % x` in Python. A tie can occur only when the value is an odd multiple of 1/128 (an exact decimal ending in 5 at the seventh place), and there it differs from the common `toFixed` of ECMAScript, which rounds a tie up: 0.0078125 is `0.007812` (not `0.007813`), 0.0234375 is `0.023438`, and -0.0078125 is `-0.007812`. A value that rounds to zero is `0.000000`, never `-0.000000`. The sign is written for negative values, a leading `0` for a value below one, and the integer part has no padding. The reference implements the tie with integers (`fixed6`), not with `toFixed`.
+
+Rounding is deliberate: two positions closer than half a millionth of a degree (about 0.1 m) are one place, so a second forward that differs only in the seventh decimal is a duplicate. `contact`, `iata`, `power`, noise floor and the antenna are not in the text, so a user who turns "Include Contact Key" off, or a second forward of the same item, does not make a second record. Two different receptions in the same second at the same place by different repeaters do (`adapter-stable-id`). The source is in it, so two sources never collapse into one.
+
+The test file pins three values computed by a second implementation (a few lines of Python with `hashlib` and its own `'%.6f'` formatting, not committed): the tie item, the same item at `0.007812` and `0.023438` (the same identifier), and a transmit item with a negative tie and a radio preset. Cases `adapter-03` and `adapter-10` pin them as well.
 
 ### 5.3 Mapping
 
@@ -192,7 +203,7 @@ A record is **eligible** when it has no tombstone, its source is not retired, an
 
 - Applying an event is idempotent. A record already held with the same content is a duplicate.
 - Tombstones and retirements only grow. A record that is tombstoned, or whose source is retired, is never stored again, even when a peer that has not heard of the deletion sends it, and a tombstone that arrives before the record wins (`fed-tombstone`).
-- Two records under one identifier with different content keep the one with the smaller SHA-256 of its canonical form, on every peer (`fed-conflict`). A native client that reuses an identifier for different content, or a hash collision of the derived identifier, is the only way to meet this.
+- Two records under one identifier with different content keep the one with the smaller digest, compared as lower-case hex text, on every peer (`fed-conflict`). The digest is SHA-256 over the record in its **canonical form, RFC 8785 (JCS)**: keys in UTF-16 code unit order, no white space, numbers as ECMAScript writes them (so a float with an integer value, `5.0`, is written `5`, and `4.5` stays `4.5`). The record is hashed whole, source and origin included, but not the log position or any peer-local time. A native client that reuses an identifier for different content meets this. So does a **derived identifier**, and there it is a normal event, not a fault: two forwards of one item that differ in a field the identifier leaves out (the zone code, power, antenna, noise floor, altitude, the DISC readings, the contact key of a source whose opt-in changed in between) carry one `a_` identifier and different content. The smaller digest wins on every peer, so the peers agree, but the winner is an arbitrary one of the two: it is neither the first nor the last received, and the loser's values are discarded, not merged. No reading of "which is right" is implied.
 - A peer sends an event for a record only while the record is eligible; a deleted, retired or expired record is not sent, its tombstone is.
 
 The conformance run applies the same event set in 25 random orders with repeats and requires one state. **No blind SQLite replication:** peers exchange these events and nothing else; copying or replicating a coverage database file is not a federation mechanism and nothing here permits it. Raw records converge, not only aggregates.
@@ -243,7 +254,13 @@ Policy decided by the owner on 2 December 2026, each stated as a rule. The rule 
 3. **The contact key is dropped at ingestion unless the source has opted in** (`contact-opt-in`). The opt-in is a per-source setting; an opted-in source's key is stored upper-case when well formed.
 4. **Credential creation is scoped** (`cred-scope`, ADR-008): a user for their own source, a fleet owner for the fleet, an Instance Admin for any source and alone for a global one.
 5. **A separate recorded consent per source comes before its first record is accepted** (`consent`, `consent-record`). Its contents are in section 3.
-6. **Raw records are read by the source's owner in full and by the owner of the source's fleet with positions coarsened; no one else reads them** (`read-access`). Coarsening is defined here, because nothing else defines it yet: latitude and longitude rounded to three decimals (a position within 100 m, reported as `precision_m` 100), and no altitude and no contact key. An Instance Admin has no read of raw records; an operator's access to the storage of a Deployment they host is a hosting fact, not a right this contract gives. Public output is not a read of raw records and goes only through the separate publication contract. The reading surface (its routes and its authentication) is not defined here; this is the rule any such surface must apply, and the fake applies it to the same records the ingestion cases store.
+6. **Raw records are read by the source's owner in full and by the owner of the source's fleet in a coarsened view; no one else reads them** (`read-access`). Public output is not a read of raw records and goes only through the separate publication contract. The reading surface (its routes and authentication) is not defined here; this is the rule any such surface must apply, and the fake applies it to the same records the ingestion cases store. An Instance Admin has no read of raw records; an operator's access to the storage of a Deployment they host is a hosting fact, not a right this contract gives. Nothing else defines coarsening, so it is defined here, exactly:
+   - **Position:** latitude and longitude rounded to three decimals (the true position is within 100 m, reported as `precision_m` 100).
+   - **Time:** `captured_at` truncated to the start of its UTC hour (`time_precision_s` 3600). No exact time is given.
+   - **Removed:** altitude, the contact key, the `observation_id` and the `source_id`. The fleet view shows **no identifier at all** that names the same observer or the same record twice: two records of one phone cannot be joined by an id, across hours or inside one.
+   - **Order:** by hour, then position, then kind; never by exact time, so the order does not give back what the cut took.
+   - **Kept:** kind, evidence class, the radio preset, power, antenna, noise floor, the repeaters heard and their SNR, and the discovery, trace, deferral and scope fields.
+   - **What it still reveals.** That some source of the fleet was within about 100 m of a place during a given hour, how many records there were, and their measurements. Records of one phone within one hour stay close in place and share a radio preset, power and antenna, so a reader can still guess that several nearby records of one hour belong together, and a phone that stays in a place for hours is plainly there. It does not give a route at finer than the hour, an exact time, or an id to follow a person from one hour to the next, but it is not anonymisation: a person who is the only one in a fleet's area at a given hour is still present in the view.
 7. **The compatibility route goes through the Cloud Proxy**, with `X-API-Key` passed through and never logged (section 8, `proxy/v1`).
 
 ## 11. Rules
@@ -268,7 +285,7 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `no-content` | No message content, packet, path, hop or relay field is accepted or stored. The native route rejects the item; the compatibility route ignores the field and never stores it. |
 | `native-strict` | A native item has exactly the documented fields, a well formed identifier, a position and a time. An unknown field, a bad identifier or an altitude without a reference rejects the item. |
 | `adapter-envelope` | The compatibility route takes {"data": [...]} and nothing else; an item with an unsupported type is ignored and the request still succeeds. |
-| `adapter-stable-id` | An item forwarded without an identifier gets one derived from its source, type, time, position, radio preset and identifying field, so a repeat of the same item is a duplicate and a different item is not. |
+| `adapter-stable-id` | An item forwarded without an identifier gets one derived from its source, type, time, position (six decimals, a tie to the even digit), radio preset text and identifying field, so a repeat of the same item is a duplicate and a different item is not. |
 | `adapter-fields` | Fields the mapping does not read are ignored and listed; fields it reads and does not keep (the encrypted ping tag, the ping counter, the auto mode) are dropped and listed; neither is stored. |
 | `evidence` | TX, RX, DISC and TRACE are coverage evidence. A DEFER is a deferred ping and a SCOPES is a repeater report: stored, marked, never coverage. |
 | `heard-repeats` | heard_repeats is parsed to repeaters with their short identifiers kept as prefixes with their length in bytes, an echo with no SNR kept without one, None kept as nothing heard. The short identifier is never resolved to a node. |
@@ -284,13 +301,13 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `fed-tombstone` | A deleted record is never sent again and never stored again, even when a peer that has not heard of the deletion sends it, or the tombstone arrives before the record. |
 | `fed-source-retire` | Deleting a source retires it for good on every peer: its records go, and no later record of it is accepted. |
 | `fed-retention` | A record older than the Deployment's retention is neither sent nor accepted. |
-| `fed-conflict` | Two peers that hold different content under one identifier keep the one with the smaller content digest, so they agree. |
+| `fed-conflict` | Two peers that hold different content under one identifier, native or derived, keep the one with the smaller digest of its RFC 8785 canonical form, so they agree. |
 | `retention-max` | A Deployment's retention may be shortened below 365 days and is never longer: a setting above 365 is treated as 365. |
 | `tombstone-retention` | A tombstone or source retirement is kept for the Deployment's retention plus 30 days, then forgotten; a copy of the record that old is refused as expired, so nothing comes back. |
 | `contact-opt-in` | The contact key is dropped at ingestion, on both routes, unless the source has opted in; a dropped contact key is listed in dropped_fields and never stored. |
 | `cred-scope` | A user may create an ingestion credential for their own source, a fleet owner for a source of their fleet, an Instance Admin for any source and alone for a global one. |
 | `consent-record` | A source is accepted only once a consent record for it exists: who gave it, when, the notice they saw, and that it covers storage in this Deployment only. |
-| `read-access` | Raw records are read by the source's owner in full and by the owner of the source's fleet with positions rounded to three decimals (within 100 m) and no altitude or contact key. No one else reads them, an Instance Admin included. |
+| `read-access` | Raw records are read by the source's owner in full and by the owner of the source's fleet in a coarsened view: positions rounded to three decimals (within 100 m), time cut to the hour, no altitude, contact key, observation identifier or source identifier. No one else reads them, an Instance Admin included. |
 
 ## 12. Not defined here, and not verified
 

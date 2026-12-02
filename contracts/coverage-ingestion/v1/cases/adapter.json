@@ -1436,6 +1436,105 @@
      ]
     }
    ]
+  },
+  {
+   "id": "adapter-10",
+   "title": "The identifier rounds coordinates half to even on the exact value: a tie and the value it rounds to are one observation",
+   "rules": [
+    "adapter-stable-id",
+    "dedup"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2,
+       "duplicate": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_e64f0eda8bd1dab028b64ec35036a3d1"
+       },
+       {
+        "index": 1,
+        "status": "duplicate",
+        "observation_id": "a_e64f0eda8bd1dab028b64ec35036a3d1"
+       },
+       {
+        "index": 2,
+        "status": "accepted",
+        "observation_id": "a_071e938017d1238a5e1ac5630c5b672d"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 0.0078125,
+        "lon": 0.0234375,
+        "timestamp": 1768762843,
+        "heard_repeats": "4E(5.00)"
+       },
+       {
+        "type": "RX",
+        "lat": 0.007812,
+        "lon": 0.023438,
+        "timestamp": 1768762843,
+        "heard_repeats": "4E(5.00)"
+       },
+       {
+        "type": "TX",
+        "lat": -0.0078125,
+        "lon": 45.26974,
+        "timestamp": 1768762843,
+        "radio_freq": "910.525,62.5,7,5",
+        "heard_repeats": "4E(12.25),77(8.50)"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "TX",
+        "lat": -0.0078125,
+        "lon": 45.26974,
+        "timestamp": 1768762843,
+        "radio_freq": "910.5250,62.5,7,5",
+        "heard_repeats": "4E(12.25),77(8.50)"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 3
+    }
+   ]
   }
  ]
 }

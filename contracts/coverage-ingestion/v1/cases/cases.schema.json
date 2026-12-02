@@ -265,6 +265,9 @@
     },
     "precision_m": {
      "type": "integer"
+    },
+    "order": {
+     "type": "array"
     }
    }
   }

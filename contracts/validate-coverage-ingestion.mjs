@@ -202,6 +202,7 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
           for (const inc of step.include ?? []) if (!recs.some((r) => subset(inc, r))) sfail(`no record read matches ${JSON.stringify(inc)}`);
           for (const exc of step.exclude ?? []) if (recs.some((r) => subset(exc, r))) sfail(`a record read matches ${JSON.stringify(exc)}`);
           for (const k of step.absent_keys ?? []) if (hasKeyDeep(recs, k)) sfail(`a record read carries ${k}`);
+          if (step.order && (recs.length !== step.order.length || !step.order.every((o, i) => subset(o, recs[i])))) sfail(`the records come in this order: ${JSON.stringify(recs.map((r) => [r.captured_at, r.position.lat]))}`);
         }
         else if (step.do === 'storage') peer(step.peer).storageUp = step.up;
         else if (step.do === 'overload') deployments[step.deployment].overloaded = step.on;

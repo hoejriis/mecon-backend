@@ -25,6 +25,7 @@ export const PARAMS = {
   tombstone_extra_days: 30, // a tombstone or retirement is kept for retention plus this
   coarse_decimals: 3, // a fleet owner reads positions rounded to this many decimals
   coarse_precision_m: 100, // and told the true position is within this radius
+  coarse_time_s: 3600, // and a time cut to the hour
 };
 
 const KINDS = ['tx', 'rx', 'disc', 'trace', 'defer', 'scopes'];
@@ -57,14 +58,35 @@ const snrOk = (v) => isNum(v) && v >= -60 && v <= 60;
 const rssiOk = (v) => isInt(v) && v <= 0 && v >= -200;
 const scopeName = (n) => typeof n === 'string' && (n === '*' || (Buffer.byteLength(n) >= 1 && Buffer.byteLength(n) <= PARAMS.scope_name_max_bytes && !n.startsWith('#')));
 
+/**
+ * A coordinate as the identifier sees it: the exact decimal value of the binary double, rounded to six decimals, a tie
+ * going to the even last digit (what C's and Python's "%.6f" do). A tie can only happen at an odd multiple of 1/128, so
+ * it is found exactly, with integers. Negative zero and a value that rounds to zero are "0.000000".
+ */
+export function fixed6(x) {
+  const a = Math.abs(x);
+  let n;
+  if (Number.isInteger(a * 128) && (a * 128) % 2 === 1) {
+    const m = BigInt(a * 128); // a = m / 128, so a * 10^6 = m * 7812.5
+    const lo = m * 7812n + (m - 1n) / 2n;
+    n = lo % 2n === 0n ? lo : lo + 1n;
+  } else {
+    n = BigInt(a.toFixed(6).replace('.', ''));
+  }
+  const digits = n.toString().padStart(7, '0');
+  const text = `${digits.slice(0, -6)}.${digits.slice(-6)}`;
+  return x < 0 && n !== 0n ? `-${text}` : text;
+}
+
+/** RFC 8785 (JCS): keys in UTF-16 code unit order, numbers as ECMAScript writes them (5.0 is 5), no white space. */
 export const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 export const digest = (record) => createHash('sha256').update(stable(record)).digest('hex');
 
 /** The stable identifier of an item forwarded by the third-party app, which carries no identifier of its own. */
 export function adapterObservationId(sourceId, item) {
-  const lat = Number(item.lat).toFixed(6);
-  const lon = Number(item.lon).toFixed(6);
+  const lat = fixed6(Number(item.lat));
+  const lon = fixed6(Number(item.lon));
   const type = String(item.type);
   let discriminator = '';
   if (type === 'TX' || type === 'RX') discriminator = String(item.heard_repeats ?? '').toUpperCase();
@@ -459,7 +481,7 @@ export class Peer {
 
   /**
    * The raw records a reader may see. The source's owner sees them in full; the owner of the source's fleet sees them
-   * with the position rounded and without altitude or contact key; nobody else sees any, an Instance Admin included.
+   * with the position rounded, the time cut to the hour, and without altitude, contact key or identifiers; nobody else sees any, an Instance Admin included.
    * Public output is not a read of raw records and goes only through the publication contract.
    */
   read(reader) {
@@ -470,6 +492,8 @@ export class Peer {
       if (reader.role === 'user' && reader.user === src.owner_user) out.push(rec);
       else if (reader.role === 'fleet_owner' && src.fleet_id !== undefined && reader.fleet_id === src.fleet_id) out.push(coarsen(rec, this.dep.params));
     }
+    // The fleet view is ordered by hour and place, never by the exact time: the order must not give back what the cut took.
+    if (reader.role === 'fleet_owner') out.sort((a, b) => { const ka = stable([a.captured_at, a.position.lat, a.position.lon, a.kind, a]); const kb = stable([b.captured_at, b.position.lat, b.position.lon, b.kind, b]); return ka < kb ? -1 : ka > kb ? 1 : 0; });
     return out;
   }
 
@@ -500,11 +524,14 @@ export class Deployment {
   }
 }
 
-/** The view a fleet owner gets: position rounded to 3 decimals (within 100 m), no altitude, no contact key. */
+/**
+ * The view a fleet owner gets. Position rounded to 3 decimals (within 100 m); time cut to the hour; no altitude, no
+ * contact key, and no observation or source identifier, so nothing in a record names the same observer as another.
+ */
 export function coarsen(rec, params = PARAMS) {
-  const { altitude, contact_prefix, ...rest } = rec;
+  const { altitude, contact_prefix, observation_id, source_id, captured_at, ...rest } = rec;
   const f = 10 ** params.coarse_decimals;
-  return { ...rest, position: { lat: Math.round(rec.position.lat * f) / f, lon: Math.round(rec.position.lon * f) / f, precision_m: params.coarse_precision_m } };
+  return { ...rest, captured_at: Math.floor(captured_at / params.coarse_time_s) * params.coarse_time_s, time_precision_s: params.coarse_time_s, position: { lat: Math.round(rec.position.lat * f) / f, lon: Math.round(rec.position.lon * f) / f, precision_m: params.coarse_precision_m } };
 }
 
 /** Who may create an ingestion credential for a source (ADR-008): a user for their own, a fleet owner for the fleet, an Instance Admin for global. */

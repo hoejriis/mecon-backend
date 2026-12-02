@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:handoff",
+  "title": "Handoff of a web Reader moving to another endpoint origin",
+  "description": "What the shell of the origin being left hands to the shell of the origin being entered. It carries draft texts, identities and states, never a credential, a session id or a cursor. Nothing seals it: its protection is that it travels in a window message between two windows of the app, sent to the receiver's origin and accepted only from an origin in the receiver's verified catalogue; it is never put in a URL, in storage or in a message to another origin.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "from", "to", "drafts", "attempts"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+    "from": {"type": "string", "description": "Endpoint id left. The receiver accepts it only if the catalogue it holds lists it."},
+    "to": {"type": "string", "description": "Endpoint id entered; must be the receiver's own."},
+    "drafts": {"type": "array", "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "minLength": 1}, "text": {"type": "string"}}}, "description": "Drafts, by id and text."},
+    "attempts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "required": ["state", "instance"], "additionalProperties": false,
+        "properties": {"state": {"enum": ["posting", "waiting", "ambiguous", "accepted", "rejected"]}, "instance": {"type": "string"}}
+      },
+      "description": "Attempt id to its state and the instance it is bound to. A posting attempt arrives as ambiguous; a waiting one stays waiting for its own instance; none is posted by the receiver."
+    }
+  }
+}

@@ -1,0 +1,334 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "reconcile",
+ "cases": [
+  {
+   "id": "rec-01",
+   "title": "Events resume from the cursor of the same instance when the client moves between two origins of it",
+   "rules": [
+    "rec-cursor",
+    "rec-snapshot"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ],
+    "reach": [
+     "ep-local",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "instances": {
+       "L1": {
+        "snapshots": 1
+       }
+      }
+     }
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e1"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e2"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "cursors": {
+       "L1": "e2"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "stream": {
+       "instance": "L1",
+       "resumed": "e2",
+       "resync": false
+      },
+      "cache": {
+       "from": null,
+       "state": "fresh"
+      },
+      "instances": {
+       "L1": {
+        "snapshots": 1,
+        "presented": [
+         "e2"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e3"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "cursors": {
+       "L1": "e3"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-02",
+   "title": "A cursor is never carried to another instance: the client takes a snapshot there first, and the rows it held are merged by id",
+   "rules": [
+    "rec-cursor",
+    "rec-snapshot",
+    "rec-id-scope"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e1"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "cursors": {
+       "L1": "e1"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "stream": {
+       "instance": "C1",
+       "resumed": null,
+       "resync": false
+      },
+      "instances": {
+       "C1": {
+        "snapshots": 1,
+        "presented": []
+       }
+      },
+      "cache": {
+       "from": "L1",
+       "state": "merge_by_id"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-03",
+   "title": "Where an instance does not promise ids that are stable across the Deployment, the rows held from another instance are kept apart, not merged",
+   "rules": [
+    "rec-id-scope"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ],
+    "id_scope": {
+     "C1": "instance"
+    }
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "cache": {
+       "from": null,
+       "state": "fresh"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "cache": {
+       "from": "L1",
+       "state": "unproven"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-04",
+   "title": "A cursor the instance no longer holds is answered with an expired cursor and the client resynchronises from a snapshot",
+   "rules": [
+    "rec-cursor",
+    "rec-resync"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e1"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "cursors": {
+       "L1": "e1"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e2"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e3"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e4"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e5"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e6"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e7"
+    },
+    {
+     "do": "emit",
+     "instance": "L1",
+     "event": "e8"
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "ok"
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "stream": {
+       "instance": "L1",
+       "resync": true,
+       "resumed": null
+      },
+      "instances": {
+       "L1": {
+        "snapshots": 2
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

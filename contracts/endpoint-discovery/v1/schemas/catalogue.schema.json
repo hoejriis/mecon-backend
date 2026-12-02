@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:catalogue",
+  "title": "Signed endpoint catalogue of a Deployment",
+  "description": "What GET /.well-known/mecon/endpoints/v1/catalogue returns. Signed by the Deployment's root key; the signature covers the canonical JSON of every other field.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "form", "genesis_key", "root_key", "root_chain", "version", "issued_at", "expires_at", "endpoints", "revoked_instances", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+    "form": {"enum": ["public", "full"], "description": "public: no pinned key and no address literal; given to anyone who asks. full: given with a session of the instance or an invitation."},
+    "genesis_key": {"$ref": "#/$defs/publicKey", "description": "The first root public key. deployment_id is the first 32 hex digits of the SHA-256 of its 32 raw bytes."},
+    "root_key": {"$ref": "#/$defs/publicKey", "description": "The root public key that signed this document."},
+    "root_chain": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "Links from the genesis key to the root key, each signed by the key it leaves.",
+      "items": {"type": "object", "required": ["from", "to", "signature"], "additionalProperties": false, "properties": {"from": {"$ref": "#/$defs/publicKey"}, "to": {"$ref": "#/$defs/publicKey"}, "signature": {"type": "string"}}}
+    },
+    "version": {"type": "integer", "minimum": 1, "description": "Rises with every change; a lower one is a rollback."},
+    "issued_at": {"type": "integer", "minimum": 0, "description": "Unix seconds, UTC."},
+    "expires_at": {"type": "integer", "minimum": 1, "description": "Unix seconds, UTC; at most 30 days after issued_at."},
+    "endpoints": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/endpoint"}},
+    "revoked_instances": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Instances to forget at once, with every endpoint of them."},
+    "signature": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "publicKey": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "An Ed25519 public key: 32 raw bytes as base64url without padding."},
+    "endpoint": {
+      "type": "object",
+      "required": ["id", "kind", "instance_id", "instance_key", "origin", "tls"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"},
+        "kind": {"enum": ["local", "cloud", "proxy"]},
+        "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "Stable for the life of the instance. A local endpoint and a proxy endpoint of the same Local Backend carry the same one."},
+        "instance_key": {"$ref": "#/$defs/publicKey", "description": "The public key the instance signs identity answers and grants with."},
+        "origin": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", "description": "Scheme, host and optional port only: no user information, path, query or fragment."},
+        "tls": {
+          "oneOf": [
+            {"type": "object", "required": ["mode"], "additionalProperties": false, "properties": {"mode": {"const": "public_ca"}}},
+            {"type": "object", "required": ["mode", "pins"], "additionalProperties": false, "properties": {"mode": {"const": "pinned_spki"}, "pins": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "minLength": 1}}}}
+          ]
+        },
+        "rtt_hint_ms": {"type": "integer", "minimum": 0, "description": "Optional starting value for the tie-break within a kind; the client's own measurement replaces it."}
+      }
+    }
+  }
+}

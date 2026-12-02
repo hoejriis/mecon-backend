@@ -1,0 +1,1222 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "catalogue",
+ "cases": [
+  {
+   "id": "cat-01",
+   "title": "A catalogue signed by the Deployment root key is accepted at enrolment, and the endpoints it lists are adopted",
+   "rules": [
+    "cat-signed",
+    "cat-genesis"
+   ],
+   "setup": {
+    "client": "native"
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "probing",
+      "catalogue": {
+       "version": 1,
+       "state": "valid",
+       "endpoints": [
+        "ep-cloud",
+        "ep-local",
+        "ep-proxy"
+       ],
+       "error": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-02",
+   "title": "A catalogue altered after signing is refused at enrolment",
+   "rules": [
+    "cat-signed"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-v1-tampered"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_signature"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "not_enrolled",
+      "catalogue": {
+       "version": null,
+       "state": "none"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-03",
+   "title": "A catalogue of another Deployment, or one with the right Deployment id but another genesis key, is refused at enrolment",
+   "rules": [
+    "cat-deployment",
+    "cat-genesis",
+    "neg-cross-deployment"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-foreign"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "deployment_mismatch"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-forged-id"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "genesis_mismatch"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-04",
+   "title": "An origin that is not plain https, or carries a path, is refused",
+   "rules": [
+    "cat-origin",
+    "neg-internal"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-http"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "insecure_origin"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-path"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "origin_has_path"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-05",
+   "title": "A catalogue past its limits is refused: a repeated endpoint, too long a validity, too many endpoints, an unknown kind",
+   "rules": [
+    "cat-limits"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-duplicate"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "duplicate_endpoint"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-too-long"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "validity_too_long"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-nine"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "too_many_endpoints"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-kind"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "unknown_kind"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-06",
+   "title": "A newer catalogue is adopted; an older one is refused as a rollback and the held one stays; the same version again is accepted",
+   "rules": [
+    "cat-rollback",
+    "cat-refresh"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v2"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": "rollback"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v2"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-07",
+   "title": "An endpoint dropped from the catalogue is forgotten: no probe, no session, and the session record is deleted",
+   "rules": [
+    "cat-update",
+    "cat-refresh"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": "exchange",
+       "ep-proxy": "exchange"
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v3-no-proxy"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 3
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "version": 3,
+       "endpoints": [
+        "ep-cloud",
+        "ep-local"
+       ]
+      },
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": "exchange"
+      },
+      "status": {
+       "ep-local": "up",
+       "ep-cloud": "up"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-08",
+   "title": "An instance the catalogue revokes is dropped at once; the active endpoint is not disturbed",
+   "rules": [
+    "cat-revoked",
+    "cat-refresh"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "sessions": {
+       "ep-cloud": "exchange"
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v3-revoked-cloud"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 3
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": "ep-local",
+      "state": "connected",
+      "catalogue": {
+       "endpoints": [
+        "ep-local",
+        "ep-proxy"
+       ]
+      },
+      "sessions": {
+       "ep-local": "login",
+       "ep-proxy": "exchange"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-09",
+   "title": "An endpoint of another Deployment inside a genuine catalogue is adopted and then refused by its identity, never used",
+   "control_exempt": "The endpoint really is another Deployment's, so there is no right answer it could give; the genuine endpoints beside it are the control.",
+   "rules": [
+    "neg-cross-deployment",
+    "id-proof"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-with-foreign-endpoint"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "refused": {
+       "ep-foreign": "deployment_mismatch"
+      },
+      "status": {
+       "ep-foreign": "refused"
+      },
+      "credentialed": {
+       "ep-foreign": 0
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 120,
+     "expect": {
+      "active": "ep-local",
+      "sessions": {
+       "ep-foreign": null
+      },
+      "switches": [
+       "initial:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-10",
+   "title": "A newer catalogue is learnt within one probe interval from the version an endpoint names, even when the first endpoint is down",
+   "rules": [
+    "cat-refresh",
+    "id-catalogue-version"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-cloud",
+     "catalogue": "cat-v2"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "catalogue": {
+       "version": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-11",
+   "title": "A catalogue past its expiry is stale but its endpoints are still used; a fresh one clears it",
+   "rules": [
+    "cat-expiry"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-short"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "state": "valid"
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 7300,
+     "expect": {
+      "catalogue": {
+       "state": "stale",
+       "version": 1
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "state": "stale"
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-short"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "expired"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-fresh"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "state": "valid",
+       "version": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-12",
+   "title": "A catalogue long past its expiry is dead: no endpoint is used until the client is enrolled again",
+   "rules": [
+    "cat-expiry"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-short"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "jump",
+     "s": 7800000,
+     "expect": {
+      "catalogue": {
+       "state": "dead"
+      },
+      "active": null,
+      "state": "catalogue_dead"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": null,
+      "state": "catalogue_dead"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-late"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 2
+     },
+     "control": true
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "state": "valid"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-13",
+   "title": "A root key rotation is accepted only through a chain of links, each signed by the key before it; the old key is then no longer the root",
+   "rules": [
+    "cat-rotation",
+    "cat-chain"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v4-old-root"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 4,
+      "error": null
+     },
+     "control": true
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-rot-new"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 5,
+      "error": null
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "root": "e5f_sg17XWvLx-2Qz1Pgl4RVCKloEbEHKLfYf4DMRMM"
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v4-old-root"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 5,
+      "error": "unknown_root"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-14",
+   "title": "A catalogue signed by a key with no chain from the held root is refused, and a chained one is accepted",
+   "rules": [
+    "cat-rotation",
+    "cat-signed"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-rot-unannounced"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "unknown_root"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-rot-new"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 5,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-15",
+   "title": "A client enrolled after a rotation verifies the chain from the genesis key; a broken chain is refused",
+   "rules": [
+    "cat-chain",
+    "cat-rotation"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-bad-chain"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "bad_chain"
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-rot-new"
+    },
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 5
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-16",
+   "title": "A different document under the version already held is refused, and the same one again is accepted",
+   "rules": [
+    "cat-rollback"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1-alt"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "version_conflict"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "endpoints": [
+        "ep-cloud",
+        "ep-local",
+        "ep-proxy"
+       ]
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": null
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-17",
+   "title": "A client that was offline during a revocation learns of it from the first honest endpoint it reaches, before any credential goes to the revoked one",
+   "rules": [
+    "id-catalogue-version",
+    "cat-revoked"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-cloud",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "catalogue_at": {
+     "ep-local": "cat-v3-revoked-cloud"
+    }
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "version": 3,
+       "endpoints": [
+        "ep-local",
+        "ep-proxy"
+       ]
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      },
+      "requests": {
+       "ep-cloud": 0
+      },
+      "active": "ep-local"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-18",
+   "title": "An endpoint probed earlier in the round that the catalogue then revokes gets no credential either",
+   "rules": [
+    "id-catalogue-version",
+    "cat-revoked"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "catalogue_at": {
+     "ep-cloud": "cat-v3-revoked-local"
+    }
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "version": 3,
+       "endpoints": [
+        "ep-cloud"
+       ]
+      },
+      "credentialed": {
+       "ep-local": 0,
+       "ep-proxy": 0
+      },
+      "active": "ep-cloud"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-19",
+   "title": "Re-issuing a catalogue only to extend its expiry raises the version: at the same version it is refused, at a higher one it is accepted and the validity is longer",
+   "rules": [
+    "cat-rollback",
+    "cat-expiry"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "expires_at": 2592000
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v1-ext-same"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 1,
+      "error": "version_conflict"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "expires_at": 2592000
+      }
+     }
+    },
+    {
+     "do": "serve_catalogue",
+     "endpoint": "ep-local",
+     "catalogue": "cat-v2-ext"
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     },
+     "control": true
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "expires_at": 2593000
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 2592500,
+     "expect": {
+      "catalogue": {
+       "state": "valid",
+       "version": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-20",
+   "title": "A public-form catalogue that lists a pinned key or an address literal is refused",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "catalogue_at": {
+     "ep-local": "cat-bad-public"
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "via": "ep-local",
+     "deployment": "D1",
+     "expect": {
+      "accepted": false,
+      "reason": "address_in_public_form"
+     }
+    },
+    {
+     "do": "enrol",
+     "via": "ep-cloud",
+     "deployment": "D1",
+     "expect": {
+      "accepted": true,
+      "version": 1
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "cat-21",
+   "title": "A caller with no session or invitation is given the public form; a signed-in caller or an invited one, the full form",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "expect": {
+      "form": "public",
+      "endpoints": [
+       "ep-cloud",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "signed_in": true,
+     "expect": {
+      "form": "full",
+      "endpoints": [
+       "ep-cloud",
+       "ep-lan",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    },
+    {
+     "do": "fetch_catalogue",
+     "endpoint": "ep-local",
+     "invitation": true,
+     "expect": {
+      "form": "full",
+      "endpoints": [
+       "ep-cloud",
+       "ep-lan",
+       "ep-local",
+       "ep-proxy"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-22",
+   "title": "A refresh that is given the public form never removes an entry only the full form carries",
+   "rules": [
+    "cat-forms"
+   ],
+   "setup": {
+    "client": "native",
+    "default_catalogue": "cat-v2",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    }
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "catalogue": {
+       "version": 2,
+       "endpoints": [
+        "ep-cloud",
+        "ep-lan",
+        "ep-local",
+        "ep-proxy"
+       ]
+      }
+     }
+    },
+    {
+     "do": "refresh_catalogue",
+     "expect": {
+      "version": 2,
+      "error": null
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "catalogue": {
+       "endpoints": [
+        "ep-cloud",
+        "ep-lan",
+        "ep-local",
+        "ep-proxy"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

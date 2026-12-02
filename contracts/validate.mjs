@@ -153,7 +153,9 @@ import { validateProxy } from './validate-proxy.mjs';
 import { validateBrokerDiscovery } from './validate-broker-discovery.mjs';
 // The coverage ingestion contract: its OpenAPI document, the rules, and every case replayed against the fake Deployment.
 import { validateCoverageIngestion } from './validate-coverage-ingestion.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion()]) {
+// The Reader endpoint discovery and failover contract: profile, schemas, fixtures, and every case replayed against the fake client and fake Deployment.
+import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery()]) {
   checked += r.checked;
   failures += r.failures;
 }

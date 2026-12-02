@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:identity",
+  "title": "Identity answer of an instance to a challenge",
+  "description": "What GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce> returns. Signed by the instance key the catalogue lists for the endpoint probed.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "instance_id", "host", "nonce", "authz_age_s", "id_scope", "catalogue_version", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+    "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "host": {"type": "string", "minLength": 1, "description": "The host name the request arrived for, as the instance saw it (for a Proxy endpoint, the Proxy's public name)."},
+    "nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$", "description": "The client's challenge, echoed."},
+    "authz_age_s": {"type": "integer", "minimum": 0, "description": "Seconds since the instance last converged with a peer; 0 for an instance with no peers."},
+    "catalogue_version": {"type": "integer", "minimum": 1, "description": "The version of the catalogue the instance serves. A client holding a lower one fetches the catalogue before it sends a credential to anyone."},
+    "id_scope": {"enum": ["deployment", "instance"]},
+    "signature": {"type": "string", "minLength": 1}
+  }
+}

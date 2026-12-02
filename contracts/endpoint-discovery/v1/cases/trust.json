@@ -1,0 +1,855 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "trust",
+ "cases": [
+  {
+   "id": "tr-01",
+   "title": "An endpoint that advertises a catalogue version it cannot show is refused and gets nothing",
+   "rules": [
+    "id-proof",
+    "id-catalogue-version"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "catalogue_version": 9
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "catalogue_unproven"
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-02",
+   "title": "The identity route answers 600 requests a minute per source and then 429; one source does not use up another's share",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "other",
+     "n": 700,
+     "expect": {
+      "answered": 600,
+      "throttled": 100,
+      "retry_after": 60
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 60
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "other",
+     "n": 1,
+     "expect": {
+      "answered": 1,
+      "throttled": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-03",
+   "title": "A client that is answered 429 on the identity route is not told the instance is down; it asks again after Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 600,
+     "expect": {
+      "answered": 600,
+      "throttled": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "unknown"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-04",
+   "title": "An endpoint that is up stays up when it answers 429; the next probe waits Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 600,
+     "expect": {
+      "answered": 599,
+      "throttled": 1,
+      "retry_after": 59
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local",
+      "probes": {
+       "ep-local": 2
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      },
+      "active": "ep-local",
+      "probes": {
+       "ep-local": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-05",
+   "title": "An endpoint that answers only 429 stays up for the down window and is then counted down, so a failover does not pick it",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-cloud": "up"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "throttle"
+    },
+    {
+     "do": "advance",
+     "s": 45,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 15,
+     "expect": {
+      "status": {
+       "ep-cloud": "down"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-proxy"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-06",
+   "title": "The active endpoint that answers only 429 is counted down after the window and the client fails over",
+   "rules": [
+    "id-rate",
+    "sw-failover"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "throttle"
+    },
+    {
+     "do": "advance",
+     "s": 45,
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 15,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "down"
+      },
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-07",
+   "title": "An endpoint that is down is not brought up by a 429, and comes up at the first answer after Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 50,
+     "expect": {
+      "status": {
+       "ep-local": "down"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "ok"
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 600,
+     "expect": {
+      "answered": 600,
+      "throttled": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-local": "down"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-08",
+   "title": "Every configured endpoint is proven by a challenge before any credential is sent to it",
+   "rules": [
+    "id-proof"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "status": {
+       "ep-local": "up",
+       "ep-cloud": "up",
+       "ep-proxy": "up"
+      },
+      "refused": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-09",
+   "title": "An endpoint that signs with a key the catalogue does not list is refused",
+   "rules": [
+    "id-proof",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "key": "key-rogue"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "bad_signature"
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-10",
+   "title": "An endpoint that answers as another instance is refused",
+   "rules": [
+    "id-proof",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "instance": "C9"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "instance_mismatch"
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-11",
+   "title": "An endpoint that answers as another Deployment is refused",
+   "rules": [
+    "id-proof",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "deployment": "D2"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "deployment_mismatch"
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-12",
+   "title": "An endpoint that relays the genuine answer of another endpoint is refused: the signed host is not the origin probed",
+   "rules": [
+    "id-proof",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-proxy",
+     "as": {
+      "relay_of": "ep-local"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-proxy": "refused"
+      },
+      "refused": {
+       "ep-proxy": "host_mismatch"
+      },
+      "credentialed": {
+       "ep-proxy": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-proxy"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-proxy": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-13",
+   "title": "An endpoint that repeats an earlier answer is refused: the signed nonce is not the challenge",
+   "rules": [
+    "id-proof",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      }
+     }
+    },
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "replay": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "nonce_mismatch"
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-14",
+   "title": "A native client pins a local endpoint by public key; a changed key is refused and nothing is sent",
+   "rules": [
+    "tls-pin",
+    "id-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "swap_pin",
+     "endpoint": "ep-lan",
+     "spki": "pin-other"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-lan": "refused",
+       "ep-local": "up"
+      },
+      "refused": {
+       "ep-lan": "pin_mismatch"
+      },
+      "credentialed": {
+       "ep-lan": 0
+      }
+     }
+    },
+    {
+     "do": "swap_pin",
+     "endpoint": "ep-lan",
+     "spki": "pin-lan"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-lan": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-15",
+   "title": "A web client cannot pin: a pinned endpoint is unsupported, not down, and the others work",
+   "rules": [
+    "tls-web"
+   ],
+   "setup": {
+    "client": "web",
+    "enrolled": {
+     "via": "ep-cloud",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-cloud"
+    ],
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-lan": "unsupported",
+       "ep-cloud": "up",
+       "ep-proxy": "up"
+      },
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 120,
+     "expect": {
+      "status": {
+       "ep-lan": "unsupported"
+      },
+      "active": "ep-cloud",
+      "switches": [
+       "initial:ep-cloud"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,366 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "selection",
+ "cases": [
+  {
+   "id": "sel-01",
+   "title": "The order is the local endpoint, then the cloud, then the local one through the Proxy, among those that are up and signed in",
+   "rules": [
+    "sel-order",
+    "sel-eligible"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "switches": [
+       "initial:ep-cloud"
+      ]
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "switches": [
+       "initial:ep-cloud",
+       "failover:ep-proxy"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-02",
+   "title": "Only an endpoint with a session is chosen while one has; the others get one by exchange and are returned to after the hold-down",
+   "rules": [
+    "sel-session",
+    "sw-failback"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-cloud",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-cloud"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "sessions": {
+       "ep-local": "exchange",
+       "ep-proxy": "exchange"
+      },
+      "switches": [
+       "initial:ep-cloud"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 70,
+     "expect": {
+      "active": "ep-local",
+      "switches": [
+       "initial:ep-cloud",
+       "failback:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-03",
+   "title": "An endpoint that answers too few probes is demoted below a healthy one of lower preference, and returned to when it recovers",
+   "rules": [
+    "sel-measured"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "lossy",
+     "target": "ep-local",
+     "pattern": "ssf"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "degraded": []
+     }
+    },
+    {
+     "do": "advance",
+     "s": 140,
+     "expect": {
+      "active": "ep-cloud",
+      "degraded": [
+       "ep-local"
+      ],
+      "status": {
+       "ep-local": "up"
+      },
+      "switches": [
+       "initial:ep-local",
+       "failback:ep-cloud"
+      ]
+     }
+    },
+    {
+     "do": "lossy",
+     "target": "ep-local",
+     "pattern": null
+    },
+    {
+     "do": "advance_until",
+     "active": "ep-local",
+     "max_s": 3000,
+     "expect": {
+      "degraded": [],
+      "status": {
+       "ep-local": "up"
+      },
+      "switches": [
+       "initial:ep-local",
+       "failback:ep-cloud",
+       "failback:ep-local"
+      ]
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "sel-04",
+   "title": "The client stays on an endpoint when another of the same kind becomes available, and prefers the one with the lower measured round trip",
+   "rules": [
+    "sel-stay",
+    "sel-order"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-lan",
+     "ep-cloud",
+     "ep-proxy"
+    ],
+    "default_catalogue": "cat-v2"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-lan",
+      "switches": [
+       "initial:ep-lan"
+      ]
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-lan",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "switches": [
+       "initial:ep-lan",
+       "failover:ep-local"
+      ]
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-lan",
+     "mode": "ok"
+    },
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": "ep-local",
+      "switches": [
+       "initial:ep-lan",
+       "failover:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-05",
+   "title": "Within a kind the endpoint with the lower round trip hint is chosen, though its id sorts later",
+   "rules": [
+    "sel-order"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-lan",
+     "ep-cloud",
+     "ep-proxy"
+    ],
+    "default_catalogue": "cat-v2-rtt"
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "switches": [
+       "initial:ep-local"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-06",
+   "title": "With no endpoint reachable the client says so, keeps its drafts, probes less often, and returns at once when one answers",
+   "rules": [
+    "sel-none",
+    "part-client"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "draft",
+     "id": "d1"
+    },
+    {
+     "do": "roam",
+     "reach": []
+    },
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": null,
+      "state": "no_endpoint",
+      "status": {
+       "ep-local": "down",
+       "ep-cloud": "down",
+       "ep-proxy": "down"
+      },
+      "probes": {
+       "ep-local": 11,
+       "ep-cloud": 11,
+       "ep-proxy": 11
+      },
+      "drafts": [
+       "d1"
+      ]
+     }
+    },
+    {
+     "do": "send",
+     "attempt": "a1",
+     "draft": "d1",
+     "expect": {
+      "posted": false,
+      "reason": "no_endpoint"
+     }
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-local",
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "state": "connected",
+      "switches": [
+       "initial:ep-local",
+       "recover:ep-local"
+      ],
+      "drafts": [
+       "d1"
+      ],
+      "attempts": {}
+     }
+    }
+   ]
+  }
+ ]
+}

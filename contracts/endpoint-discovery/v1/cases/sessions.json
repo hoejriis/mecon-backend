@@ -1,0 +1,750 @@
+{
+ "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "sessions",
+ "cases": [
+  {
+   "id": "ses-01",
+   "title": "A native client keeps a session for every endpoint it may fail over to, each obtained by an exchange from the active one",
+   "rules": [
+    "ses-exchange",
+    "ses-per-endpoint"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "state": "connected",
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": "exchange",
+       "ep-proxy": "exchange"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-02",
+   "title": "A session id is sent only to the endpoint that issued it",
+   "rules": [
+    "ses-per-endpoint",
+    "neg-cookie"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 20
+    },
+    {
+     "do": "check",
+     "expect": {
+      "sids_seen": {
+       "ep-cloud": [
+        "C1-s1"
+       ],
+       "ep-local": [
+        "L1-s1"
+       ],
+       "ep-proxy": [
+        "L1-s2"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-03",
+   "title": "A grant is refused when it is for another audience, expired, replayed, from an unknown or foreign instance, or forged; a good one is accepted",
+   "rules": [
+    "ses-exchange-refusals"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "reach": [
+     "ep-local",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-cloud": null
+      }
+     }
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-local",
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "L1",
+      "user": "u1",
+      "jti": "g1"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "wrong_audience"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1",
+      "ttl_s": -1
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "grant_expired"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "Z9",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1",
+      "key": "key-z9"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "unknown_issuer"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "X2",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "foreign_deployment"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1",
+      "key": "key-rogue"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "bad_signature"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1"
+     },
+     "expect": {
+      "accepted": true
+     },
+     "control": true
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g1"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "grant_replayed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-04",
+   "title": "A grant for a user disabled at the target is refused there, and only there",
+   "rules": [
+    "ses-exchange-refusals",
+    "ses-revocation"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "reach": [
+     "ep-local",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "roam",
+     "reach": [
+      "ep-local",
+      "ep-cloud",
+      "ep-proxy"
+     ]
+    },
+    {
+     "do": "disable_user",
+     "instance": "C1",
+     "user": "u1"
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g2"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "user_not_authorized"
+     }
+    },
+    {
+     "do": "converge"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "sessions": {
+       "ep-local": "login"
+      }
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-proxy",
+     "grant": {
+      "from": "L1",
+      "aud": "L1",
+      "user": "u1",
+      "jti": "g3"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "user_not_authorized"
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u2",
+      "jti": "g4"
+     },
+     "expect": {
+      "accepted": true
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "ses-05",
+   "title": "A user disabled at one instance loses the session there at the next probe, and the exchange there is refused; the other endpoints keep theirs",
+   "rules": [
+    "ses-revocation"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-cloud": "exchange"
+      }
+     }
+    },
+    {
+     "do": "disable_user",
+     "instance": "C1",
+     "user": "u1"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "active": "ep-local",
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": null,
+       "ep-proxy": "exchange"
+      },
+      "exchange_errors": [
+       "ep-cloud:user_not_authorized"
+      ]
+     }
+    },
+    {
+     "do": "converge"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "sessions": {
+       "ep-cloud": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-06",
+   "title": "Signing out revokes the session at every reachable endpoint and queues the rest, retried when they answer",
+   "rules": [
+    "ses-revocation"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-cloud": "exchange",
+       "ep-proxy": "exchange"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "blackhole"
+    },
+    {
+     "do": "logout",
+     "expect": {
+      "revoked": [
+       "ep-local",
+       "ep-proxy"
+      ],
+      "pending": [
+       "ep-cloud"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "needs_signin",
+      "sessions": {
+       "ep-local": null,
+       "ep-cloud": null,
+       "ep-proxy": null
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "ok"
+    },
+    {
+     "do": "advance",
+     "s": 20,
+     "expect": {
+      "pending_revoke": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-07",
+   "title": "A peer cut off from the others longer than the staleness limit refuses to issue or accept exchanges and to send from an exchanged session; its own sign-in still works",
+   "rules": [
+    "ses-stale"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-cloud": "exchange"
+      }
+     }
+    },
+    {
+     "do": "partition"
+    },
+    {
+     "do": "jump",
+     "s": 3700,
+     "expect": {
+      "state": "connected"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2
+    },
+    {
+     "do": "login",
+     "endpoint": "ep-local",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g9"
+     },
+     "expect": {
+      "accepted": false,
+      "refused": "authorization_stale"
+     }
+    },
+    {
+     "do": "heal"
+    },
+    {
+     "do": "exchange",
+     "endpoint": "ep-cloud",
+     "grant": {
+      "from": "L1",
+      "aud": "C1",
+      "user": "u1",
+      "jti": "g10"
+     },
+     "expect": {
+      "accepted": true
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "ses-08",
+   "title": "An exchanged session ends within twelve hours and is exchanged again from the active endpoint",
+   "rules": [
+    "ses-lifetime"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "sessions": {
+       "ep-cloud": "exchange"
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 43300,
+     "expect": {
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": null
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "sessions": {
+       "ep-local": "login",
+       "ep-cloud": "exchange"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-09",
+   "title": "A web client holds a session per origin it signed in at; it does not exchange silently, and an origin with none needs a sign-in",
+   "rules": [
+    "ses-reauth",
+    "web-navigate"
+   ],
+   "setup": {
+    "client": "web",
+    "enrolled": {
+     "via": "ep-cloud",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-cloud"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud",
+      "sessions": {
+       "ep-cloud": "login",
+       "ep-local": null,
+       "ep-proxy": null
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "state": "needs_signin",
+      "sessions": {
+       "ep-proxy": null
+      }
+     }
+    },
+    {
+     "do": "login",
+     "endpoint": "ep-proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "state": "connected",
+      "sessions": {
+       "ep-proxy": "login"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-10",
+   "title": "With no session at the endpoint left, the client asks for a sign-in; it keeps the drafts and sends nothing",
+   "rules": [
+    "ses-reauth",
+    "cmd-draft"
+   ],
+   "setup": {
+    "client": "web",
+    "enrolled": {
+     "via": "ep-cloud",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-cloud"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-cloud"
+     }
+    },
+    {
+     "do": "draft",
+     "id": "d1"
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "state": "needs_signin"
+     }
+    },
+    {
+     "do": "send",
+     "attempt": "a1",
+     "draft": "d1",
+     "expect": {
+      "posted": false,
+      "reason": "needs_signin"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "drafts": [
+       "d1"
+      ],
+      "attempts": {},
+      "instances": {
+       "L1": {
+        "posts": {}
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ses-11",
+   "title": "An instance that loses its sessions in a restart is signed in again by an exchange from another endpoint",
+   "rules": [
+    "ses-exchange",
+    "ses-per-endpoint"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "instance",
+     "instance": "C1",
+     "state": "down"
+    },
+    {
+     "do": "instance",
+     "instance": "C1",
+     "state": "up",
+     "lose_sessions": true
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "sessions": {
+       "ep-cloud": "exchange"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

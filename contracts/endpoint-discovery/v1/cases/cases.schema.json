@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:cases",
+  "title": "Endpoint discovery and failover conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-endpoint-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "setup", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "control_exempt": {"type": "string", "minLength": 10, "description": "Why the case has a refusal and no control step."},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "description": "Ids of the profile's rules this case exercises."},
+        "setup": {
+          "type": "object",
+          "required": ["client"],
+          "additionalProperties": false,
+          "properties": {
+            "client": {"enum": ["native", "web"]},
+            "user": {"type": "string"},
+            "reach": {"type": "array", "items": {"type": "string"}, "description": "Endpoints the client's network reaches; all of them when absent."},
+            "enrolled": {"type": "object", "required": ["via", "deployment"], "additionalProperties": false, "properties": {"via": {"type": "string"}, "deployment": {"type": "string"}}},
+            "login": {"type": "array", "items": {"type": "string"}, "description": "Endpoints the user has signed in at before the first step."},
+            "catalogue_at": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Which catalogue an endpoint serves, by name in the world."},
+            "default_catalogue": {"type": "string"},
+            "id_scope": {"type": "object", "additionalProperties": {"enum": ["deployment", "instance"]}}
+          }
+        },
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["enrol", "fetch_catalogue", "identity_requests", "advance", "advance_until", "jump", "net", "instance", "roam", "lossy", "serve_identity", "clear_identity", "serve_catalogue", "refresh_catalogue", "swap_pin", "login", "exchange", "disable_user", "converge", "partition", "heal", "logout", "draft", "send", "resolve", "recheck", "new_attempt", "emit", "restart_client", "request", "check"]},
+        "control": {"type": "boolean", "description": "A step that shows the thing refused earlier in the case accepted once it is right."},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

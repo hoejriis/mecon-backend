@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:endpoint-discovery:v1:grant",
+  "title": "Session exchange grant and its two operations",
+  "type": "object",
+  "required": ["grant", "grant_request", "exchange_request"],
+  "description": "The three bodies of the exchange. A grant is returned by POST /api/endpoints/v1/grants and presented in the body of POST /api/endpoints/v1/exchange.",
+  "additionalProperties": false,
+  "properties": {
+    "grant": {"$ref": "#/$defs/grant"},
+    "grant_request": {
+      "type": "object", "required": ["audience_instance_id"], "additionalProperties": false,
+      "properties": {"audience_instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}}
+    },
+    "exchange_request": {
+      "type": "object", "required": ["grant"], "additionalProperties": false,
+      "properties": {"grant": {"$ref": "#/$defs/grant"}}
+    }
+  },
+  "$defs": {
+    "grant": {
+      "type": "object",
+      "required": ["iss", "aud", "user", "jti", "exp", "session_exp", "deployment_id", "signature"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The instance that signed it."},
+        "aud": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The only instance that may accept it; it may be the issuer itself, for another origin of the same instance."},
+        "user": {"type": "string", "minLength": 1, "maxLength": 128},
+        "jti": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Unique per issuer; accepted once."},
+        "exp": {"type": "integer", "description": "Unix seconds; at most 60 seconds after issue."},
+        "session_exp": {"type": "integer", "description": "When the session it came from ends; the exchanged session never outlives it."},
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "signature": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

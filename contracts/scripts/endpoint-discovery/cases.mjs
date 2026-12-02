@@ -218,6 +218,40 @@ add('commands', 'cmd', [
     inst('L1', 'down'),
     adv(1, { active: null, state: 'no_endpoint', attempts: { a1: { state: 'ambiguous', instance: 'L1' } } }),
   ]),
+  T('A throttled send (429) keeps its attempt: it waits Retry-After and is posted again to the same instance, which acts once', ['cmd-waiting', 'cmd-identity'], all(), [
+    adv(2),
+    { do: 'draft', id: 'd1' },
+    { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['throttled', 'ok'], expect: { posted: true, state: 'waiting', wait: 'throttled', retry_after: 10 } },
+    adv(9, { attempts: { a1: { state: 'waiting', wait: 'throttled' } }, drafts: ['d1'] }),
+    adv(2, { attempts: { a1: { state: 'accepted', instance: 'L1' } }, instances: { L1: { posts: { a1: 2 }, executions: { a1: 1 } } } }),
+  ]),
+  T('A send answered 401 keeps its attempt: the session is dropped, the client asks for a sign-in, and the same attempt is posted again to the same instance once there is one', ['cmd-waiting', 'ses-reauth'], web('ep-cloud'), [
+    adv(2, { active: 'ep-cloud' }),
+    { do: 'draft', id: 'd1' },
+    { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['unauth', 'ok'], expect: { posted: true, state: 'waiting', wait: 'unauthenticated' } },
+    chk({ state: 'needs_signin', sessions: { 'ep-cloud': null }, drafts: ['d1'], attempts: { a1: { state: 'waiting' } } }),
+    adv(20, { attempts: { a1: { state: 'waiting' } }, instances: { C1: { posts: { a1: 1 } } } }),
+    { do: 'login', endpoint: 'ep-cloud', expect: { accepted: true } },
+    adv(2, { attempts: { a1: { state: 'accepted', instance: 'C1' } }, instances: { C1: { posts: { a1: 2 }, executions: { a1: 1 } } } }),
+  ]),
+  T('A waiting attempt is never posted to another instance, however long it waits', ['cmd-waiting', 'cmd-bound'], all(), [
+    adv(2),
+    { do: 'draft', id: 'd1' },
+    { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['throttled', 'ok'], expect: { state: 'waiting' } },
+    inst('L1', 'down'),
+    adv(60, { active: 'ep-cloud', attempts: { a1: { state: 'waiting', instance: 'L1' } }, instances: { C1: { posts: {} }, L1: { posts: { a1: 1 } } } }),
+  ]),
+  T('Only 400, 403, 404, 409 and 422 end an attempt as rejected; any other status, a 4xx the list does not name included, is ambiguous', ['cmd-definite'], all(), [
+    adv(2),
+    { do: 'draft', id: 'd1' },
+    { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['reject_422'], expect: { state: 'rejected', code: 'status_422' } },
+    { do: 'send', attempt: 'a2', draft: 'd1', outcomes: ['reject_409'], expect: { state: 'rejected', code: 'status_409' } },
+    { do: 'send', attempt: 'a3', draft: 'd1', outcomes: ['reject_400'], expect: { state: 'rejected', code: 'status_400' } },
+    { do: 'send', attempt: 'a4', draft: 'd1', outcomes: ['reject_404'], expect: { state: 'rejected', code: 'status_404' } },
+    { do: 'send', attempt: 'a5', draft: 'd1', outcomes: ['reject_418'], expect: { state: 'ambiguous' } },
+    { do: 'send', attempt: 'a6', draft: 'd1', outcomes: ['reject_500'], expect: { state: 'ambiguous' } },
+    adv(1, { drafts: ['d1'] }),
+  ]),
   T('The user may check an ambiguous send at the instance it went to: the same attempt is posted again there, by the user, and nowhere else', ['cmd-recheck', 'cmd-bound'], all(), [
     adv(2),
     { do: 'draft', id: 'd1' },
@@ -250,12 +284,12 @@ add('commands', 'cmd', [
     { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['ok'], expect: { posted: true, state: 'rejected', code: 'authorization_stale' } },
     chk({ drafts: ['d1'], instances: { C1: { executions: {} } } }),
   ]),
-  T('A web client moves to the next origin with its drafts and attempt records, and an ambiguous send stays ambiguous there', ['web-navigate', 'cmd-draft', 'cmd-bound'], web('ep-cloud', { login: ['ep-cloud', 'ep-proxy'] }), [
+  T('A web client moves to the next origin with its drafts and attempt records, and an ambiguous send stays ambiguous there', ['web-navigate', 'web-handoff', 'cmd-draft', 'cmd-bound'], web('ep-cloud', { login: ['ep-cloud', 'ep-proxy'] }), [
     adv(2, { active: 'ep-cloud', shell: 'https://cloud.example.org', notice: null }),
     { do: 'draft', id: 'd1' },
     { do: 'send', attempt: 'a1', draft: 'd1', outcomes: ['lost_response'], expect: { state: 'ambiguous' } },
     inst('C1', 'down'),
-    adv(30, { active: 'ep-proxy', shell: 'https://proxy.example.org', notice: 'endpoint_changed:ep-proxy', navigations: ['ep-cloud>ep-proxy'], handoff: { from: 'ep-cloud', to: 'ep-proxy', drafts: ['d1'], attempts: { a1: { state: 'ambiguous', instance: 'C1' } } }, instances: { L1: { posts: {} } } }),
+    adv(30, { active: 'ep-proxy', shell: 'https://proxy.example.org', notice: 'endpoint_changed:ep-proxy', navigations: ['ep-cloud>ep-proxy'], handoff: { from: 'ep-cloud', to: 'ep-proxy', drafts: [{ id: 'd1', text: 'text' }], attempts: { a1: { state: 'ambiguous', instance: 'C1' } } }, instances: { L1: { posts: {} } } }),
   ]),
 ]);
 

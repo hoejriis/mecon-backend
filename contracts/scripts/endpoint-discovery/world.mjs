@@ -1,6 +1,6 @@
 // Generates fixtures/world.json: the made-up world, with the signed catalogues it can serve. Run by gen-endpoint-discovery.mjs.
 import { emit } from './common.mjs';
-import { deploymentIdOf, isPrivateEntry } from '../../endpoint-discovery-reference.mjs';
+import { deploymentIdOf, isPrivateEntry, pub } from '../../endpoint-discovery-reference.mjs';
 const ent = (id, kind, inst, key, origin, tls = { mode: 'public_ca' }) => ({ id, kind, instance_id: inst, instance_key: key, origin, tls });
 const E = {
   local: ent('ep-local', 'local', 'L1', 'key-l1', 'https://local.example.org'),
@@ -10,7 +10,7 @@ const E = {
   foreign: ent('ep-foreign', 'cloud', 'X2', 'key-x2', 'https://other.example.org'),
 };
 const body = (version, eps, extra = {}) => ({
-  contract: 'mecon-endpoint-discovery/1.0.0-draft.1', deployment_id: deploymentIdOf('key-d1-root'), genesis_key_id: 'key-d1-root', root_key_id: 'key-d1-root',
+  contract: 'mecon-endpoint-discovery/1.0.0-draft.1', deployment_id: deploymentIdOf(pub('key-d1-root')), genesis_label: 'key-d1-root', root_label: 'key-d1-root',
   form: eps.some(isPrivateEntry) ? 'full' : 'public', version, issued_at: 0, expires_at: 2592000, endpoints: eps, revoked_instances: [], ...extra,
 });
 const cats = {
@@ -19,24 +19,25 @@ const cats = {
   'cat-v3-no-proxy': { signed_by: 'key-d1-root', body: body(3, [E.local, E.cloud]) },
   'cat-v3-revoked-cloud': { signed_by: 'key-d1-root', body: body(3, [E.local, E.cloud, E.proxy], { revoked_instances: ['C1'] }) },
   'cat-v1-tampered': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud, E.proxy]), tamper_after: { version: 9 } },
-  'cat-foreign': { signed_by: 'key-d2-root', body: { ...body(1, [E.foreign]), genesis_key_id: 'key-d2-root', root_key_id: 'key-d2-root', deployment_id: deploymentIdOf('key-d2-root') } },
-  'cat-forged-id': { signed_by: 'key-d2-root', body: { ...body(1, [E.local]), genesis_key_id: 'key-d2-root', root_key_id: 'key-d2-root' } },
+  'cat-foreign': { signed_by: 'key-d2-root', body: { ...body(1, [E.foreign]), genesis_label: 'key-d2-root', root_label: 'key-d2-root', deployment_id: deploymentIdOf(pub('key-d2-root')) } },
+  'cat-forged-id': { signed_by: 'key-d2-root', body: { ...body(1, [E.local]), genesis_label: 'key-d2-root', root_label: 'key-d2-root' } },
   'cat-http': { signed_by: 'key-d1-root', body: body(1, [{ ...E.local, origin: 'http://local.example.org' }, E.cloud]) },
   'cat-path': { signed_by: 'key-d1-root', body: body(1, [{ ...E.local, origin: 'https://local.example.org/api/session-lookup/v1' }, E.cloud]) },
   'cat-duplicate': { signed_by: 'key-d1-root', body: body(1, [E.local, E.local]) },
   'cat-too-long': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud], { expires_at: 99999999 }) },
   'cat-with-foreign-endpoint': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy, E.foreign]) },
-  'cat-rot-new': { signed_by: 'key-d1-n1', chain: [['key-d1-root', 'key-d1-n1']], body: body(4, [E.local, E.cloud, E.proxy], { root_key_id: 'key-d1-n1' }) },
-  'cat-rot-unannounced': { signed_by: 'key-d1-x', body: body(4, [E.local, E.cloud, E.proxy], { root_key_id: 'key-d1-x' }) },
+  'cat-rot-new': { signed_by: 'key-d1-n1', chain: [['key-d1-root', 'key-d1-n1']], body: body(5, [E.local, E.cloud, E.proxy], { root_label: 'key-d1-n1' }) },
+  'cat-rot-unannounced': { signed_by: 'key-d1-x', body: body(4, [E.local, E.cloud, E.proxy], { root_label: 'key-d1-x' }) },
   'cat-v4-old-root': { signed_by: 'key-d1-root', body: body(4, [E.local, E.cloud, E.proxy]) },
   'cat-short': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud, E.proxy], { expires_at: 7200 }) },
   'cat-nine': { signed_by: 'key-d1-root', body: body(1, Array.from({ length: 9 }, (_, i) => ent('ep-x' + i, 'cloud', 'C1', 'key-c1', 'https://x' + i + '.example.org'))) },
   'cat-kind': { signed_by: 'key-d1-root', body: body(1, [{ ...E.local, kind: 'satellite' }]) },
   'cat-late': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy], { issued_at: 7900000, expires_at: 10000000 }) },
-  'cat-bad-chain': { signed_by: 'key-d1-n1', chain: [['key-d1-root', 'key-d1-n1']], body: body(4, [E.local, E.cloud], { root_key_id: 'key-d1-n1' }), tamper_after: { root_chain: [{ from: 'key-d1-root', to: 'key-d1-n1', signature: 'sig:forged' }] } },
+  'cat-bad-chain': { signed_by: 'key-d1-n1', chain: [['key-d1-root', 'key-d1-n1']], body: body(5, [E.local, E.cloud], { root_label: 'key-d1-n1' }), tamper_after: { root_chain: [{ from: 'key-d1-root', to: 'key-d1-n1', signature: 'sig:forged' }] } },
   'cat-v2-rtt': { signed_by: 'key-d1-root', body: body(2, [{ ...E.local, rtt_hint_ms: 5 }, E.cloud, E.proxy, { ...E.lan, rtt_hint_ms: 30 }]) },
   'cat-bad-public': { signed_by: 'key-d1-root', body: body(2, [E.local, E.lan], { form: 'public' }) },
   'cat-v3-revoked-local': { signed_by: 'key-d1-root', body: body(3, [E.cloud], { form: 'public', revoked_instances: ['L1'] }) },
+  'cat-v1-alt': { signed_by: 'key-d1-root', body: body(1, [E.local, E.cloud]) },
   'cat-fresh': { signed_by: 'key-d1-root', body: body(2, [E.local, E.cloud, E.proxy], { issued_at: 10000, expires_at: 2600000 }) },
 };
 const world = {

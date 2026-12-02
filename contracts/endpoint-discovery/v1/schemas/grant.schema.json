@@ -29,7 +29,7 @@
         "jti": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Unique per issuer; accepted once."},
         "exp": {"type": "integer", "description": "Unix seconds; at most 60 seconds after issue."},
         "session_exp": {"type": "integer", "description": "When the session it came from ends; the exchanged session never outlives it."},
-        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{16}$"},
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
         "signature": {"type": "string", "minLength": 1}
       }
     }

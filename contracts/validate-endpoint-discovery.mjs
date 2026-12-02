@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, CONTRACT_VERSION, sign, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
+import { FakeWorld, FakeClient, PARAMS, ROUTES, KIND_RANK, WEB_KINDS, DEFINITE_REFUSALS, CONTRACT_VERSION, sign, pub, signCatalogue, deploymentIdOf } from './endpoint-discovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
 
 const ACTION_ONLY = new Set(['advance', 'jump', 'advance_until', 'swap_pin', 'net', 'instance', 'roam', 'lossy', 'serve_identity', 'clear_identity', 'serve_catalogue', 'disable_user', 'converge', 'partition', 'heal', 'draft', 'emit', 'restart_client', 'login_silent']);
@@ -55,6 +55,12 @@ export function replayCase(c, spec) {
       case 'serve_identity': world.endpoints[st.endpoint].identity = st.as; r = {}; break;
       case 'clear_identity': world.endpoints[st.endpoint].identity = null; r = {}; break;
       case 'serve_catalogue': world.endpoints[st.endpoint].catalogue = st.catalogue; r = {}; break;
+      case 'identity_requests': {
+        let answered = 0; let throttled = 0; let retry = 0;
+        for (let k = 0; k < st.n; k++) { const x = world.identity(st.endpoint, `n${k}`, client.reach, st.source); if (x.err === 'throttled') { throttled++; retry = x.retry_after; } else if (!x.err) answered++; }
+        r = { answered, throttled, ...(throttled ? { retry_after: retry } : {}) };
+        break;
+      }
       case 'fetch_catalogue': {
         const sid = st.signed_in ? client.persist.sessions[st.endpoint]?.sid : undefined;
         const d = world.serve(st.endpoint, client.reach, { op: 'catalogue', sid, invitation: st.invitation }).doc;
@@ -127,6 +133,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
   if (JSON.stringify(profile.parameters) !== JSON.stringify(PARAMS)) fail('profile.json parameters differ from the reference parameters');
   if (JSON.stringify(profile.client_routes) !== JSON.stringify(ROUTES)) fail('profile.json client_routes differ from the reference routes');
+  if (JSON.stringify(profile.definite_refusals) !== JSON.stringify(DEFINITE_REFUSALS)) fail('profile.json definite_refusals differ from the reference');
   if (JSON.stringify(profile.web_preference) !== JSON.stringify(WEB_KINDS)) fail('profile.json web_preference differs from the reference');
   if (JSON.stringify(profile.preference) !== JSON.stringify(Object.keys(KIND_RANK))) fail('profile.json preference differs from the reference order');
   for (const r of profile.routes) if (!profile.client_routes.some((p) => r.path.startsWith(p))) fail(`route ${r.id} is outside client_routes`);
@@ -156,7 +163,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const golden = signCatalogue(world.catalogues['cat-v1']);
   if (JSON.stringify(golden) !== JSON.stringify(examples.catalogue)) fail('fixtures/examples.json: the catalogue is not what the reference signs for the world');
   for (const [name, c] of Object.entries(world.catalogues)) {
-    if (c.body.deployment_id !== deploymentIdOf(c.body.genesis_key_id)) {
+    if (c.body.deployment_id !== deploymentIdOf(pub(c.body.genesis_label))) {
       if (name !== 'cat-forged-id') fail(`fixtures/world.json: catalogue ${name} has a deployment id that is not its genesis key's`);
     }
     for (const e of c.body.endpoints) if (e.origin.startsWith('https://') && !world.endpoints[e.id] && !/^ep-x\d$/.test(e.id)) fail(`fixtures/world.json: catalogue ${name} lists ${e.id}, which is not in the world`);
@@ -183,7 +190,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));
   const cited = new Set();
   const seenIds = new Set();
-  const asserted = { catalogue: new Set(), identity: new Set(), grant: new Set(), route: new Set(), kinds: new Set(), states: new Set(), attempts: new Set() };
+  const asserted = { waits: new Set(), catalogue: new Set(), identity: new Set(), grant: new Set(), route: new Set(), kinds: new Set(), states: new Set(), attempts: new Set() };
   let caseCount = 0;
   for (const f of caseFiles) {
     const doc = readJson(`cases/${f}`);
@@ -212,7 +219,8 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
         for (const sw of e.switches ?? []) asserted.kinds.add(sw.split(':')[0]);
         if (typeof e.state === 'string') { asserted.states.add(e.state); if (profile.attempt_states.includes(e.state)) asserted.attempts.add(e.state); }
         if (e.catalogue?.state) asserted.states.add(e.catalogue.state);
-        for (const a of Object.values(e.attempts ?? {})) if (a.state) asserted.attempts.add(a.state);
+        for (const a of Object.values(e.attempts ?? {})) { if (a.state) asserted.attempts.add(a.state); if (a.wait) asserted.waits.add(a.wait); }
+        if (s.do === 'send' && e.wait) asserted.waits.add(e.wait);
         if (s.control && !/"accepted":true|"up"|"error":null|"rechecked":true|"sent":true/.test(JSON.stringify(e))) fail(`${c.id} step ${i + 1}: a control step must assert an acceptance`);
       });
       // A refusal proves nothing unless the same thing is shown accepted when it is right: a control step, before or after.
@@ -231,6 +239,7 @@ export function validateEndpointDiscovery(dir = 'endpoint-discovery/v1') {
   for (const r of profile.route_refusals) if (!asserted.route.has(r)) fail(`no case asserts the route refusal ${r}`);
   for (const k of profile.switch_kinds) if (!asserted.kinds.has(k)) fail(`no case asserts a switch of kind ${k}`);
   for (const k of profile.client_states) if (!asserted.states.has(k)) fail(`no case asserts the client state ${k}`);
+  for (const k of profile.wait_reasons) if (!asserted.waits.has(k)) fail(`no case asserts the wait reason ${k}`);
   for (const k of profile.attempt_states) if (!asserted.attempts.has(k)) fail(`no case asserts the attempt state ${k}`);
   for (const s of profile.catalogue.states) if (s !== 'none' && !asserted.states.has(s)) fail(`no case asserts the catalogue state ${s}`);
   ok(`every rule is cited and every refusal reason, switch kind and state is asserted (${caseCount} cases)`);

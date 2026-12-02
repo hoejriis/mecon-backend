@@ -3,7 +3,7 @@
   "$id": "urn:mecon:endpoint-discovery:v1:profile",
   "title": "Endpoint discovery and failover profile",
   "type": "object",
-  "required": ["contract", "version", "status", "builds_on", "endpoint_kinds", "preference", "web_preference", "parameters", "catalogue", "identity", "tls", "routes", "client_routes", "route_refusals", "grant_refusals", "endpoint_statuses", "client_states", "switch_kinds", "attempt_states", "browser_constraints", "rules", "decisions", "unchanged", "reader_changes", "needs_from_other_contracts", "not_established"],
+  "required": ["contract", "version", "status", "builds_on", "endpoint_kinds", "preference", "web_preference", "parameters", "catalogue", "identity", "tls", "routes", "client_routes", "route_refusals", "grant_refusals", "endpoint_statuses", "client_states", "switch_kinds", "attempt_states", "definite_refusals", "wait_reasons", "browser_constraints", "rules", "decisions", "unchanged", "reader_changes", "needs_from_other_contracts", "not_established"],
   "additionalProperties": false,
   "properties": {
     "contract": {"const": "mecon-endpoint-discovery"},
@@ -25,6 +25,8 @@
     "client_states": {"type": "array", "items": {"type": "string"}},
     "switch_kinds": {"type": "array", "items": {"type": "string"}},
     "attempt_states": {"type": "array", "items": {"type": "string"}},
+    "definite_refusals": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 400, "maximum": 499}},
+    "wait_reasons": {"type": "array", "items": {"type": "string"}},
     "browser_constraints": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "constraint", "effect"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^bc-[a-z-]+$"}, "constraint": {"type": "string"}, "effect": {"type": "string"}}}},
     "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "text": {"type": "string", "minLength": 10}, "unverified": {"type": "boolean"}}}},
     "decisions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "by", "decision", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^dc-[a-z-]+$"}, "by": {"type": "string", "minLength": 3}, "decision": {"type": "string", "minLength": 20}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},

@@ -1,9 +1,9 @@
 // Generates fixtures/examples.json: golden documents signed by the reference, and documents each schema must refuse. Run by gen-endpoint-discovery.mjs.
 import { emit, readJson } from './common.mjs';
-import { signCatalogue, sign, deploymentIdOf, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
+import { signCatalogue, sign, deploymentIdOf, pub, CONTRACT_VERSION } from '../../endpoint-discovery-reference.mjs';
 const w = readJson('fixtures/world.json');
-const dep = deploymentIdOf('key-d1-root');
-const idBody = { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, instance_id: 'L1', host: 'local.example.org', nonce: 'n1-ep-local', authz_age_s: 0, id_scope: 'deployment' };
+const dep = deploymentIdOf(pub('key-d1-root'));
+const idBody = { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, instance_id: 'L1', host: 'local.example.org', nonce: 'n1-ep-local', authz_age_s: 0, id_scope: 'deployment', catalogue_version: 1 };
 const gBody = { iss: 'L1', aud: 'C1', user: 'u1', jti: 'L1-j1', exp: 60, session_exp: 604800, deployment_id: dep };
 const grant = { ...gBody, signature: sign('key-l1', gBody) };
 const cat = signCatalogue(w.catalogues['cat-v1']);
@@ -12,7 +12,7 @@ const ex = {
   catalogue: cat,
   identity: { ...idBody, signature: sign('key-l1', idBody) },
   grant_documents: { grant, grant_request: { audience_instance_id: 'C1' }, exchange_request: { grant } },
-  handoff: { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, from: 'ep-local', to: 'ep-cloud', drafts: ['d1'], attempts: { a1: { state: 'ambiguous', instance: 'L1' } } },
+  handoff: { contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`, deployment_id: dep, from: 'ep-local', to: 'ep-cloud', drafts: [{ id: 'd1', text: 'a draft' }], attempts: { a1: { state: 'ambiguous', instance: 'L1' } } },
   invalid: {
     catalogue_http_origin: { ...cat, endpoints: [{ ...cat.endpoints[0], origin: 'http://local.example.org' }] },
     catalogue_origin_with_path: { ...cat, endpoints: [{ ...cat.endpoints[0], origin: 'https://local.example.org/api/session-lookup/v1' }] },

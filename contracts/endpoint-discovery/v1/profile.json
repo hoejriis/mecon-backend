@@ -48,11 +48,12 @@
   "exchanged_session_max_s": 43200,
   "session_refresh_before_s": 3600,
   "stale_authz_s": 3600,
-  "catalogue_refresh_s": 3600,
   "catalogue_max_validity_s": 2592000,
   "catalogue_grace_s": 7776000,
   "max_endpoints": 8,
   "send_timeout_s": 20,
+  "identity_rate_per_min": 60,
+  "throttle_retry_after_s": 10,
   "exchange_retry_s": 60,
   "repost_delays_s": [
    2,
@@ -62,8 +63,9 @@
  },
  "catalogue": {
   "route": "GET /.well-known/mecon/endpoints/v1/catalogue",
-  "algorithm": "Ed25519 over the canonical JSON of the document without its signature field; the reference uses a stand-in with the same interface",
-  "deployment_id": "dep_ followed by 16 hex digits: the first 16 hex digits of the SHA-256 of the genesis key id, so a Deployment id proves its first root key",
+  "algorithm": "Ed25519 over the RFC 8785 (JCS) canonical form of the document without its signature field; the reference uses a stand-in with the same interface",
+  "key_encoding": "A public key is the 32 raw bytes of an Ed25519 public key, written as base64url without padding (43 characters).",
+  "deployment_id": "dep_ followed by 32 hex digits (128 bits): the first 32 hex digits of the SHA-256 of the 32 raw bytes of the genesis public key (the base64url text decoded, not the text), so a Deployment id proves its first root key and a key id that merely carries the same name proves nothing",
   "max_endpoints": 8,
   "max_validity_s": 2592000,
   "timestamps": "Unix seconds, UTC. The conformance cases start the clock at zero.",
@@ -81,7 +83,8 @@
    "too_many_endpoints",
    "validity_too_long",
    "unknown_kind",
-   "address_in_public_form"
+   "address_in_public_form",
+   "version_conflict"
   ],
   "states": [
    "none",
@@ -92,14 +95,16 @@
  },
  "identity": {
   "route": "GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>",
-  "answer": "A document naming the Deployment id, the instance id, the host name the instance was asked on, the challenge nonce, the instance's authorization age in seconds and its id scope, signed by the instance key the catalogue lists for that endpoint.",
+  "answer": "A document naming the Deployment id, the instance id, the host name the instance was asked on, the challenge nonce, the instance's authorization age in seconds, its id scope and the version of the catalogue it serves, signed by the instance key the catalogue lists for that endpoint.",
+  "rate_limit": "At most 60 answers per minute per source address; the next request is answered 429 with Retry-After. A client treats a 429 as no answer, neither a failure nor a proof, and probes again after Retry-After.",
   "refusals": [
    "deployment_mismatch",
    "instance_mismatch",
    "host_mismatch",
    "nonce_mismatch",
    "bad_signature",
-   "pin_mismatch"
+   "pin_mismatch",
+   "catalogue_unproven"
   ],
   "id_scopes": [
    "deployment",
@@ -191,9 +196,21 @@
  ],
  "attempt_states": [
   "posting",
+  "waiting",
   "ambiguous",
   "accepted",
   "rejected"
+ ],
+ "definite_refusals": [
+  400,
+  403,
+  404,
+  409,
+  422
+ ],
+ "wait_reasons": [
+  "throttled",
+  "unauthenticated"
  ],
  "browser_constraints": [
   {
@@ -249,7 +266,7 @@
   },
   {
    "id": "cat-genesis",
-   "text": "At enrolment the client holds only a Deployment id from the invitation. The catalogue must name that id, and the id must be the hash of the catalogue's genesis key; the root chain must lead from the genesis key to the root key that signed the document."
+   "text": "At enrolment the client holds only a Deployment id from the invitation (dep_ and 32 hex digits). The catalogue must name that id, and the id must be the first 32 hex digits of the SHA-256 of the raw bytes of the catalogue's genesis public key; a document that carries the right id but another key, whatever that key is called, is refused. The root chain must lead from the genesis key to the root key that signed the document."
   },
   {
    "id": "cat-chain",
@@ -261,11 +278,11 @@
   },
   {
    "id": "cat-rollback",
-   "text": "A catalogue with a version lower than the one accepted is refused and the held one stays. The same version is accepted again."
+   "text": "A catalogue with a version lower than the one accepted is refused and the held one stays. The same version is accepted again only if its canonical form (RFC 8785, without the signature) is identical to the held one of the same form; a different document under the same version is refused as a version conflict and the held one stays."
   },
   {
    "id": "cat-refresh",
-   "text": "The client fetches the catalogue from an endpoint that is up every hour and when the user asks, and verifies it as above."
+   "text": "The client learns of a newer catalogue from the catalogue version in an identity answer (at once, see id-catalogue-version) and fetches it when the user asks; it verifies it as above. There is no timer: a catalogue that changes changes its version."
   },
   {
    "id": "cat-update",
@@ -298,6 +315,14 @@
   {
    "id": "id-proof",
    "text": "Before a credential is sent to an endpoint, the client sends a fresh challenge and requires an identity answer signed by the instance key the catalogue lists for that endpoint, naming the pinned Deployment, that instance, the host probed and the challenge. A credential is never sent to an endpoint that has not passed."
+  },
+  {
+   "id": "id-catalogue-version",
+   "text": "An identity answer names the version of the catalogue the instance serves. A client that sees a version higher than the one it holds fetches the catalogue from that endpoint at once, before any credential is sent to any endpoint in that round, and applies it. If the endpoint cannot show a valid catalogue of at least that version, the endpoint is refused and gets nothing. So a client that was offline during a revocation learns of it on its first contact with any honest endpoint, and a revoked endpoint that claims an old version is still dropped by the catalogue the honest one serves."
+  },
+  {
+   "id": "id-rate",
+   "text": "The identity route answers at most 60 requests a minute per source address and then 429 with Retry-After. A client treats a 429 as no answer, not as a failure of the instance and not as a proof, and probes again after Retry-After. The Proxy must pass the source address on, or apply the limit itself."
   },
   {
    "id": "id-refusals",
@@ -385,7 +410,7 @@
   },
   {
    "id": "ses-lifetime",
-   "text": "An exchanged session ends at the end of the session it came from or twelve hours after the exchange, whichever is first; the client exchanges again from the active endpoint."
+   "text": "An exchanged session ends at the end of the session it came from or twelve hours after the exchange, whichever is first; the client exchanges again from the active endpoint. A session got by exchange from an exchanged session inherits the end of the first one: a chain of exchanges never outlives the sign-in it started from."
   },
   {
    "id": "ses-reauth",
@@ -397,7 +422,7 @@
   },
   {
    "id": "ses-stale",
-   "text": "An instance with peers that has not converged with any of them for more than 3600 seconds refuses to issue or accept a grant and refuses a send from an exchanged session with 403 authorization_stale; it still serves its own sign-ins."
+   "text": "An instance with peers that has not converged with at least one of them for more than 3600 seconds (so only an instance cut off from every peer is stale; one that still converges with some peer is not, and a user disabled at a peer it cannot reach is learnt only when it converges with that peer) refuses to issue or accept a grant and refuses a send from an exchanged session with 403 authorization_stale; it still serves its own sign-ins."
   },
   {
    "id": "rec-cursor",
@@ -441,7 +466,15 @@
   },
   {
    "id": "cmd-definite",
-   "text": "Only a definite refusal (a 4xx answer) ends an attempt as rejected. A stale-authorization refusal is one."
+   "text": "An attempt ends as rejected only on a status the Reader API documents for POST /send-attempts as a definite refusal: 400, 403 (including authorization_stale and sending_disabled), 404, 409 or 422. The attempt was not created; a new send is a new attempt by the user. Any other status, a 4xx the list does not name included, is ambiguous."
+  },
+  {
+   "id": "cmd-waiting",
+   "text": "A 429 keeps the attempt: it is not created, waits Retry-After seconds and is then posted again, as the same attempt, to the same instance. A 401 keeps the attempt too: the session record for that endpoint is dropped, the client asks for a sign-in or exchanges, and the same attempt is posted again to the same instance once a session exists. Neither is ever posted to another instance and neither discards the draft."
+  },
+  {
+   "id": "web-handoff",
+   "text": "A web client hands over to the next origin in a window message between two windows of its own app: the sender targets the receiver's origin and the receiver checks the sender's origin against its verified catalogue, both ways. The handoff carries draft ids and texts and attempt states, never a credential, a session id or a cursor, and it is never put in a URL, in storage or in a message to any other origin. Nothing seals it: its protection is the origin check, which covers a page of another origin and a script that is not in either app; it does not cover a script running inside either of the two origins, which could read the same data anyway."
   },
   {
    "id": "cmd-draft",
@@ -476,14 +509,14 @@
   "api/eventStream.ts: the last event id is held in memory and for one connection only; it must be kept per instance, persisted, and dropped on a change of instance.",
   "messaging/sendFlow.ts: an attempt records the instance it was posted to; the automatic repost stays on that instance and stops at a switch; an ambiguous attempt offers a check-outcome action; the interface names the instance an ambiguous attempt is bound to.",
   "offline/cache.ts: rows carry the instance they came from; the existing unproven mark is used for rows from an instance that does not promise stable ids. The cache stays per origin.",
-  "A handoff exporter and importer (web), and priming of each endpoint origin's shell and service worker at enrolment. The service worker already leaves /api/ alone and must leave the well-known routes alone too.",
+  "A send flow that keeps an attempt waiting on 429 (Retry-After) and on 401 (until a session exists) and posts it again to the same instance only, instead of ending it. A handoff exporter and importer (web), and priming of each endpoint origin's shell and service worker at enrolment. The service worker already leaves /api/ alone and must leave the well-known routes alone too.",
   "A sign-out that fans out to every endpoint holding a session, with a retry queue.",
   "The native client, when it exists, adds the exchange client, per-endpoint cookie jars, pinned public keys and in-process switching; the web Reader does none of those."
  ],
  "needs_from_other_contracts": [
   {
    "contract": "proxy/v1",
-   "need": "Allowlist the four routes of this profile, forward the Host and Origin it received unchanged and the CORS answers of the catalogue and identity routes untouched, and never cache the identity answer. The Proxy contract is not changed by this one."
+   "need": "Pass the client's source address on to the instance (or apply the identity route's per-source limit itself), because the instance counts 60 requests a minute per source. Allowlist the four routes of this profile, forward the Host and Origin it received unchanged and the CORS answers of the catalogue and identity routes untouched, and never cache the identity answer. The Proxy contract is not changed by this one."
   },
   {
    "contract": "reader-api/v1",
@@ -533,7 +566,7 @@
   {
    "id": "dc-stale-limit",
    "by": "the contract's author",
-   "decision": "An instance with peers that has not converged with any of them for more than 3600 seconds stops issuing and accepting grants, and refuses sends from exchanged sessions with 403 authorization_stale; its own sign-ins are unaffected. The limit is a parameter of this contract: changing it is a new version.",
+   "decision": "An instance with peers that has not converged with at least one of them for more than 3600 seconds stops issuing and accepting grants, and refuses sends from exchanged sessions with 403 authorization_stale; its own sign-ins are unaffected. The limit is a parameter of this contract: changing it is a new version.",
    "rules": [
     "ses-stale"
    ]
@@ -567,7 +600,7 @@
  ],
  "not_established": [
   "No implementation of any part exists; the cases run against a fake client and fake Backends only.",
-  "The signature is a stand-in with the interface of Ed25519; no real key, encoding or canonicalisation is specified or tested.",
+  "The signature is a stand-in with the interface of Ed25519; no real key or signature is produced or tested. Canonical form is RFC 8785 as in the coverage contract; the reference's sorted-key JSON agrees with it only for documents of objects, arrays, strings and integers, which these are.",
   "The behaviour of browsers for Private Network Access, an installed app navigating to another origin, a handoff over a window message and a hidden frame is described, not tested.",
   "Whether the tunnel of the Proxy preserves the Host the instance signs is not established; the Proxy contract does not say.",
   "The measured availability, round trip and probe cost of real endpoints are unknown; the numbers are reference values.",

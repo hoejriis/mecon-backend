@@ -10,7 +10,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateEndpointDiscovery, replayCase } from './validate-endpoint-discovery.mjs';
-import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
+import { checkCatalogue, routeAllowed, sign, verifySig, deploymentIdOf, signCatalogue, digestOf, sha, pub, DEFINITE_REFUSALS, hostOf, isPrivateEntry, WEB_KINDS, FakeWorld, FakeClient, PARAMS } from './endpoint-discovery-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -38,25 +38,32 @@ const withCopy = (edit) => {
 const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages}`); };
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const world = JSON.parse(readFileSync('endpoint-discovery/v1/fixtures/world.json', 'utf8'));
-const DEP = deploymentIdOf('key-d1-root');
+const DEP = deploymentIdOf(pub('key-d1-root'));
 const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
-const pinned = { deployment_id: DEP, root_key_id: 'key-d1-root', version: 2 };
+const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 72 cases', () => {
+test('the endpoint discovery contract validates, with 82 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 72);
+  assert.equal(r.cases, 82);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
   const s = sign('k1', { a: 1, b: [2] });
-  assert.equal(verifySig('k1', { b: [2], a: 1 }, s), true);
-  assert.equal(verifySig('k2', { a: 1, b: [2] }, s), false);
-  assert.equal(verifySig('k1', { a: 2, b: [2] }, s), false);
-  assert.equal(verifySig('k1', { a: 1, b: [2] }, undefined), false);
-  assert.match(DEP, /^dep_[0-9a-f]{16}$/);
-  assert.notEqual(deploymentIdOf('key-d1-root'), deploymentIdOf('key-d2-root'));
+  assert.equal(verifySig(pub('k1'), { b: [2], a: 1 }, s), true);
+  assert.equal(verifySig(pub('k2'), { a: 1, b: [2] }, s), false);
+  assert.equal(verifySig(pub('k1'), { a: 2, b: [2] }, s), false);
+  assert.equal(verifySig(pub('k1'), { a: 1, b: [2] }, undefined), false);
+  assert.match(pub('k1'), /^[A-Za-z0-9_-]{43}$/, 'a public key is 32 bytes as base64url without padding');
+  assert.match(DEP, /^dep_[0-9a-f]{32}$/, 'a Deployment id is 128 bits');
+  assert.notEqual(deploymentIdOf(pub('key-d1-root')), deploymentIdOf(pub('key-d2-root')));
+  // The id is the SHA-256 of the raw key bytes (the base64url text decoded), not of the text.
+  const raw = Buffer.alloc(32, 1);
+  assert.equal(deploymentIdOf(raw.toString('base64url')), 'dep_72cd6e8422c407fb6d098690f1130b7d');
+  assert.notEqual(deploymentIdOf(raw.toString('base64url')), `dep_${sha(raw.toString('base64url')).slice(0, 32)}`);
+  assert.equal(sha('abc').length, 64);
+  assert.equal(digestOf({ b: 1, a: 2, signature: 'x' }), digestOf({ a: 2, b: 1 }), 'the digest is of the canonical form without the signature');
   assert.equal(hostOf('https://192.168.1.20:8443'), '192.168.1.20');
   assert.equal(hostOf('https://local.example.org'), 'local.example.org');
 });
@@ -92,8 +99,8 @@ test('the catalogue check: an enrolled client, rollback, rotation by chain, expi
   assert.equal(checkCatalogue(cat('cat-v1-tampered'), ctx({ pinned: { ...pinned, version: 1 } })).reason, 'bad_signature');
   assert.deepEqual(checkCatalogue(cat('cat-rot-new'), ctx()), { ok: true });
   assert.equal(checkCatalogue(cat('cat-rot-unannounced'), ctx()).reason, 'unknown_root');
-  assert.equal(checkCatalogue(cat('cat-v4-old-root'), ctx({ pinned: { ...pinned, root_key_id: 'key-d1-n1' } })).reason, 'unknown_root');
-  const broken = { ...cat('cat-rot-new'), root_chain: [{ from: 'key-d1-root', to: 'key-d1-n1', signature: 'sig:forged' }] };
+  assert.equal(checkCatalogue(cat('cat-v4-old-root'), ctx({ pinned: { ...pinned, root_key: pub('key-d1-n1') } })).reason, 'unknown_root');
+  const broken = { ...cat('cat-rot-new'), root_chain: [{ from: pub('key-d1-root'), to: pub('key-d1-n1'), signature: 'sig:forged' }] };
   assert.equal(checkCatalogue(broken, ctx()).reason, 'bad_chain');
   const skipped = signCatalogue({ ...world.catalogues['cat-rot-new'], chain: [['key-d1-root', 'key-d1-other']] });
   assert.equal(checkCatalogue(skipped, ctx()).reason, 'bad_chain', 'a chain that does not end at the signing key');
@@ -160,7 +167,7 @@ test('the validator refuses a refusal with no control step, a control that asser
   refuses((r, w) => { const f = r('cases/catalogue.json'); findCase(f, 'cat-02').steps.find((s) => s.control).expect = { accepted: false, reason: 'x' }; w('cases/catalogue.json', f); }, /control step must assert an acceptance/, 'a control that asserts a refusal');
   refuses((r, w) => { const f = r('cases/catalogue.json'); findCase(f, 'cat-09').control_exempt = 'short'; w('cases/catalogue.json', f); }, /control_exempt|must NOT have fewer/, 'a one-word exemption');
   refuses((r, w) => { const f = r('cases/catalogue.json'); delete findCase(f, 'cat-09').control_exempt; w('cases/catalogue.json', f); }, /no control step/, 'a refusal with an exemption removed');
-  refuses((r, w) => { const f = r('cases/trust.json'); const c = findCase(f, 'tr-02'); delete c.steps[1].expect.credentialed; w('cases/trust.json', f); }, /must also assert credentialed/, 'a refusal that does not assert no credential left');
+  refuses((r, w) => { const f = r('cases/trust.json'); const c = f.cases.find((x) => /signs with a key/.test(x.title)); delete c.steps[1].expect.credentialed; w('cases/trust.json', f); }, /must also assert credentialed/, 'a refusal that does not assert no credential left');
 });
 
 test('the validator refuses a host name or an address that is not reserved, an issue number and a token', () => {
@@ -200,7 +207,7 @@ test('the validator refuses a world, an example or a case that the schemas must 
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.catalogue.version = 5; w('fixtures/examples.json', x); }, /not what the reference signs/, 'a golden catalogue that is not the reference signature');
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.handoff_with_a_credential = x.handoff; w('fixtures/examples.json', x); }, /should be refused/, 'a handoff with a credential accepted');
   refuses((r, w) => { const x = r('fixtures/examples.json'); x.invalid.identity_bad_scope = x.identity; w('fixtures/examples.json', x); }, /should be refused/, 'an identity answer with a bad scope accepted');
-  refuses((r, w) => { const x = r('fixtures/world.json'); x.catalogues['cat-v1'].body.deployment_id = 'dep_0000000000000000'; w('fixtures/world.json', x); }, /not its genesis key's/, 'a deployment id that is not the genesis key hash');
+  refuses((r, w) => { const x = r('fixtures/world.json'); x.catalogues['cat-v1'].body.deployment_id = `dep_${'0'.repeat(32)}`; w('fixtures/world.json', x); }, /not its genesis key's/, 'a deployment id that is not the genesis key hash');
   refuses((r, w) => { const x = r('fixtures/world.json'); x.catalogues['cat-v1'].body.endpoints[0].id = 'ep-missing'; w('fixtures/world.json', x); }, /not in the world/, 'a catalogue endpoint the world lacks');
   refuses((r, w) => { const x = r('fixtures/world.json'); x.endpoints['ep-local'].instance = 'Z9'; w('fixtures/world.json', x); }, /unknown instance/, 'an endpoint on an unknown instance');
   refuses((r, w) => { const x = r('fixtures/world.json'); x.synthetic = false; w('fixtures/world.json', x); }, /contract or synthetic flag/, 'a world not marked synthetic');
@@ -213,8 +220,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 72);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 72);
+  assert.equal(cases.length, 82);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 82);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -336,7 +343,8 @@ test('the client: a 401 on a send or on the stream drops the session and asks fo
   c.draft('d1', 'x');
   w.instances.L1.sessions.clear();
   const r = c.send('a1', 'd1', ['ok']);
-  assert.equal(r.state, 'ambiguous');
+  assert.equal(r.state, 'waiting', 'a 401 keeps the attempt');
+  assert.equal(r.wait, 'unauthenticated');
   assert.equal(c.persist.sessions['ep-local'], undefined);
   const { c: d, w: w2 } = mk({ login: ['ep-local'] });
   d.advance(2);
@@ -442,7 +450,7 @@ test('the validator reports a case whose replay crashes, and a refusal whose con
 });
 
 test('the catalogue check: every link of a chain must start where the last ended and the chain must end at the signing key', () => {
-  const chained = (chain, root) => signCatalogue({ ...world.catalogues['cat-rot-new'], signed_by: root, chain, body: { ...world.catalogues['cat-rot-new'].body, root_key_id: root } });
+  const chained = (chain, root) => signCatalogue({ ...world.catalogues['cat-rot-new'], signed_by: root, chain, body: { ...world.catalogues['cat-rot-new'].body, root_label: root } });
   const ok = chained([['key-d1-root', 'key-d1-n1']], 'key-d1-n1');
   assert.deepEqual(checkCatalogue(ok, enrolCtx), { ok: true });
   assert.equal(checkCatalogue(chained([['key-d1-other', 'key-d1-n1']], 'key-d1-n1'), enrolCtx).reason, 'bad_chain', 'a link that does not start at the genesis key');
@@ -509,4 +517,104 @@ test('the client: a signed-in refresh is given the full form and so learns an ad
   anonymous.w.endpoints['ep-local'].catalogue = 'cat-v2';
   assert.equal(anonymous.c.forceRefresh().version, 2);
   assert.equal('ep-lan' in anonymous.c.eps, false, 'the public form did not');
+});
+
+test('the sends: only 400, 403, 404, 409 and 422 are definite; 401 and 429 are not among them', () => {
+  assert.deepEqual(DEFINITE_REFUSALS, [400, 403, 404, 409, 422]);
+  assert.equal(DEFINITE_REFUSALS.includes(401), false);
+  assert.equal(DEFINITE_REFUSALS.includes(429), false);
+});
+
+test('the identity route: sixty answers a minute per source and endpoint, then 429 with the time left, to the second', () => {
+  const { w } = mk();
+  const all = Object.keys(w.endpoints);
+  const ask = (ep, source) => w.identity(ep, 'n1', all, source);
+  for (let k = 0; k < 60; k++) assert.equal(ask('ep-local', 'a').err, undefined);
+  const over = ask('ep-local', 'a');
+  assert.deepEqual([over.err, over.retry_after], ['throttled', 60]);
+  assert.equal(ask('ep-local', 'b').err, undefined, 'another source has its own share');
+  assert.equal(ask('ep-cloud', 'a').err, undefined, 'and another endpoint its own');
+  w.now = 59;
+  assert.deepEqual([ask('ep-local', 'a').err, ask('ep-local', 'a').retry_after], ['throttled', 1]);
+  w.now = 60;
+  assert.equal(ask('ep-local', 'a').err, undefined, 'the share is back at the sixtieth second');
+  assert.equal(w.identity('ep-local', 'n1', all, 'a').catalogue_version, undefined);
+  assert.equal(w.identity('ep-cloud', 'n2', all, 'z').body.catalogue_version, 1, 'the answer names the catalogue version served');
+});
+
+test('the client: a 429 on the identity route is no failure and no proof, and the next probe waits Retry-After', () => {
+  const { c, w } = mk({ login: ['ep-local'] });
+  const real = w.identity.bind(w);
+  w.identity = (ep, ...rest) => (ep === 'ep-local' ? { err: 'throttled', retry_after: 30 } : real(ep, ...rest));
+  c.advance(1);
+  const e = c.eps['ep-local'];
+  assert.deepEqual([e.status, e.fails, e.next], ['unknown', 0, 31]);
+  assert.equal(c.view().refused['ep-local'], undefined);
+});
+
+test('the catalogue check: one version, one document per form; an equal version is accepted only if it is the same document', () => {
+  const held = cat('cat-v1');
+  const ctx = (extra = {}) => ({ pinned: { ...pinned, version: 1, digests: { [held.form]: digestOf(held) } }, now: 100, ...extra });
+  assert.deepEqual(checkCatalogue(held, ctx()), { ok: true });
+  assert.equal(checkCatalogue(cat('cat-v1-alt'), ctx()).reason, 'version_conflict');
+  assert.deepEqual(checkCatalogue(cat('cat-v2'), ctx()), { ok: true }, 'a higher version is no conflict');
+  const otherForm = { ...held, form: 'full', endpoints: held.endpoints };
+  assert.deepEqual(checkCatalogue(signCatalogue({ ...world.catalogues['cat-v1'], body: { ...world.catalogues['cat-v1'].body, form: 'full' } }), ctx()), { ok: true }, 'a document of the other form is compared with that form only');
+  void otherForm;
+  assert.deepEqual(checkCatalogue(cat('cat-v1-alt'), ctx({ pinned: { ...pinned, version: 1 } })), { ok: true }, 'with no digest held for the version there is nothing to compare');
+});
+
+test('the client: an endpoint that names a newer catalogue is asked for it at once, and one that cannot show it is refused', () => {
+  const { c, w } = mk({ enrolled: { via: 'ep-cloud', deployment: 'D1' }, login: ['ep-local'] });
+  w.endpoints['ep-local'].catalogue = 'cat-v3-revoked-cloud';
+  c.advance(1);
+  assert.equal(c.cat.version, 3);
+  assert.equal(c.view().credentialed['ep-cloud'], 0);
+  assert.equal('ep-cloud' in c.eps, false);
+  const liar = mk({ login: ['ep-local'] });
+  liar.w.endpoints['ep-cloud'].identity = { catalogue_version: 7 };
+  liar.c.advance(1);
+  assert.equal(liar.c.view().refused['ep-cloud'], 'catalogue_unproven');
+  assert.equal(liar.c.cat.version, 1);
+});
+
+test('the client: a 429 waits Retry-After then posts the same attempt; a 401 waits for a session; neither goes to another instance', () => {
+  const { c } = mk({ login: ['ep-local', 'ep-cloud', 'ep-proxy'] });
+  c.advance(2);
+  c.draft('d1', 'x');
+  const r = c.send('a1', 'd1', ['throttled', 'ok']);
+  assert.deepEqual([r.state, r.wait, r.retry_after], ['waiting', 'throttled', 10]);
+  c.advance(9);
+  assert.equal(c.persist.attempts.a1.state, 'waiting', 'not before Retry-After');
+  c.advance(1);
+  assert.equal(c.persist.attempts.a1.state, 'accepted', 'at Retry-After');
+  const u = c.send('a2', 'd1', ['unauth', 'ok']);
+  assert.deepEqual([u.state, u.wait], ['waiting', 'unauthenticated']);
+  assert.equal(c.persist.sessions['ep-local'], undefined, 'the session record is dropped');
+  assert.equal(c.persist.drafts.d1.text, 'x', 'the draft stays');
+});
+
+test('the client: a manual refresh asks an endpoint that is up; an accepted version keeps its digest, per form; equal versions cost no request', () => {
+  const { c, w } = mk({ login: ['ep-local'] });
+  c.eps['ep-local'].status = 'down';
+  c.eps['ep-cloud'].status = 'up';
+  w.endpoints['ep-cloud'].catalogue = 'cat-v2';
+  w.endpoints['ep-local'].catalogue = 'cat-v2';
+  assert.equal(c.forceRefresh().version, 2, 'the endpoint that is up is asked, not the first one');
+  w.endpoints['ep-cloud'].catalogue = 'cat-v2-rtt';
+  assert.equal(c.forceRefresh().error, 'version_conflict', 'a second document of the same version and form is refused');
+  w.endpoints['ep-cloud'].catalogue = 'cat-v2';
+  assert.equal(c.forceRefresh().error, null);
+  const other = mk({ login: ['ep-local'] });
+  other.c.eps['ep-local'].status = 'up';
+  other.w.endpoints['ep-local'].catalogue = 'cat-v2';
+  assert.equal(other.c.forceRefresh().version, 2, 'the signed-in refresh is given the full form');
+  other.c.persist.sessions = {};
+  assert.equal(other.c.forceRefresh().error, null, 'the public form of the same version is another form, not a conflict');
+  const calm = mk({ login: ['ep-local', 'ep-cloud', 'ep-proxy'] });
+  let fetched = 0;
+  const serve = calm.w.serve.bind(calm.w);
+  calm.w.serve = (ep, from, req) => { if (req.op === 'catalogue') fetched++; return serve(ep, from, req); };
+  calm.c.advance(60);
+  assert.equal(fetched, 0, 'an endpoint that names the version already held is not asked for it');
 });

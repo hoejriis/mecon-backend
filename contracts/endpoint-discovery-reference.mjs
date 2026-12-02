@@ -2,15 +2,20 @@
 // FakeWorld stands for the Backends of one or two Deployments, the Proxy path to one of them and the network between
 // them and the client; FakeClient is the selector a Reader implements: it verifies a signed catalogue, proves each
 // endpoint's identity by challenge, monitors the configured endpoints, chooses one, holds a session per endpoint,
-// switches with hysteresis, reconciles events and handles sends. The signature scheme is a stand-in for Ed25519:
-// sign(key, payload) is a hash of both, and a verifier recomputes it. Time is whole seconds, one tick per second, and
-// there is no jitter. Nothing here talks to a network.
+// switches with hysteresis, reconciles events and handles sends. The signature scheme is a stand-in for Ed25519: a key
+// pair is named by a label, its public key is 32 bytes derived from the label (written as base64url, as a document
+// carries it), a signature is a hash of the public key and the payload, and a verifier recomputes it from the public
+// key alone. Canonical form is RFC 8785 (JCS): for the documents here (objects, arrays, strings, integers) sorting
+// keys and JSON.stringify give exactly it. Time is whole seconds, one tick per second, and there is no jitter.
+// Nothing here talks to a network.
 import { createHash } from 'node:crypto';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 export const KIND_RANK = { local: 0, cloud: 1, proxy: 2 };
 /** The kinds a web client may use: a browser page reaches a Local Backend only through the Proxy. */
 export const WEB_KINDS = ['cloud', 'proxy'];
+/** The statuses of a send that are definite refusals: the attempt was not created and ends. 401 and 429 are not among them: they keep the attempt. Any other status is ambiguous. */
+export const DEFINITE_REFUSALS = [400, 403, 404, 409, 422];
 export const PARAMS = {
   probe_interval_s: 15,
   probe_backoff_max_s: 60,
@@ -27,11 +32,12 @@ export const PARAMS = {
   exchanged_session_max_s: 43200,
   session_refresh_before_s: 3600,
   stale_authz_s: 3600,
-  catalogue_refresh_s: 3600,
   catalogue_max_validity_s: 2592000,
   catalogue_grace_s: 7776000,
   max_endpoints: 8,
   send_timeout_s: 20,
+  identity_rate_per_min: 60,
+  throttle_retry_after_s: 10,
   exchange_retry_s: 60,
   repost_delays_s: [2, 4],
   event_retain: 5,
@@ -40,16 +46,26 @@ export const PARAMS = {
 const sortKeys = (o) => (Array.isArray(o) ? o.map(sortKeys) : o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])])) : o);
 export const canon = (o) => JSON.stringify(sortKeys(o));
 export const sha = (s) => createHash('sha256').update(s).digest('hex');
-export const sign = (keyId, payload) => `sig:${keyId}:${sha(keyId + canon(payload)).slice(0, 32)}`;
-export const verifySig = (keyId, payload, sig) => typeof sig === 'string' && sig === sign(keyId, payload);
-export const deploymentIdOf = (genesisKeyId) => `dep_${sha(genesisKeyId).slice(0, 16)}`;
+/** The public key of a key pair named by a label: 32 bytes, base64url without padding. */
+export const pub = (label) => Buffer.from(sha(`public-key:${label}`), 'hex').toString('base64url');
+export const sign = (label, payload) => `sig:${sha(pub(label) + canon(payload)).slice(0, 32)}`;
+export const verifySig = (publicKey, payload, sig) => typeof sig === 'string' && sig === `sig:${sha(publicKey + canon(payload)).slice(0, 32)}`;
+/** The Deployment id: dep_ and the first 32 hex digits (128 bits) of the SHA-256 of the genesis public key's 32 raw bytes. */
+export const deploymentIdOf = (genesisPublicKey) => `dep_${createHash('sha256').update(Buffer.from(genesisPublicKey, 'base64url')).digest('hex').slice(0, 32)}`;
+export const digestOf = (doc) => sha(canon(strip(doc)));
 export const hostOf = (origin) => origin.replace(/^https:\/\//, '').replace(/:\d+$/, '');
 const strip = (doc) => { const { signature, ...rest } = doc; return rest; };
 
 /** Signs a catalogue body (and the links of its root chain) the way a Deployment's root key does. */
 export function signCatalogue(spec) {
   const body = JSON.parse(JSON.stringify(spec.body));
-  body.root_chain = (spec.chain ?? []).map(([from, to]) => ({ from, to, signature: sign(from, { from, to }) }));
+  // The spec names keys by label; the document carries their public keys.
+  body.genesis_key = pub(body.genesis_label);
+  body.root_key = pub(body.root_label);
+  delete body.genesis_label;
+  delete body.root_label;
+  for (const e of body.endpoints) e.instance_key = pub(e.instance_key);
+  body.root_chain = (spec.chain ?? []).map(([from, to]) => ({ from: pub(from), to: pub(to), signature: sign(from, { from: pub(from), to: pub(to) }) }));
   const doc = { ...body, signature: sign(spec.signed_by, body) };
   return { ...doc, ...(spec.tamper_after ?? {}) };
 }
@@ -73,30 +89,31 @@ export function checkCatalogue(doc, ctx) {
   if (doc.expires_at - doc.issued_at > p.catalogue_max_validity_s) return { ok: false, reason: 'validity_too_long' };
   if (!pinned) {
     if (doc.deployment_id !== invitation.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
-    if (deploymentIdOf(doc.genesis_key_id) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
-    let at = doc.genesis_key_id;
+    if (deploymentIdOf(doc.genesis_key) !== doc.deployment_id) return { ok: false, reason: 'genesis_mismatch' };
+    let at = doc.genesis_key;
     for (const l of doc.root_chain ?? []) {
       if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return { ok: false, reason: 'bad_chain' };
       at = l.to;
     }
-    if (at !== doc.root_key_id) return { ok: false, reason: 'bad_chain' };
-    if (!verifySig(doc.root_key_id, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };
+    if (at !== doc.root_key) return { ok: false, reason: 'bad_chain' };
+    if (!verifySig(doc.root_key, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };
   } else {
     if (doc.deployment_id !== pinned.deployment_id) return { ok: false, reason: 'deployment_mismatch' };
-    if (doc.root_key_id !== pinned.root_key_id) {
+    if (doc.root_key !== pinned.root_key) {
       // A new root is accepted only through links, each signed by the key before it, from the root the client holds.
       const links = doc.root_chain ?? [];
-      const from = links.findIndex((l) => l.from === pinned.root_key_id);
+      const from = links.findIndex((l) => l.from === pinned.root_key);
       if (from < 0) return { ok: false, reason: 'unknown_root' };
-      let at = pinned.root_key_id;
+      let at = pinned.root_key;
       for (const l of links.slice(from)) {
         if (l.from !== at || !verifySig(l.from, { from: l.from, to: l.to }, l.signature)) return { ok: false, reason: 'bad_chain' };
         at = l.to;
       }
-      if (at !== doc.root_key_id) return { ok: false, reason: 'bad_chain' };
+      if (at !== doc.root_key) return { ok: false, reason: 'bad_chain' };
     }
-    if (!verifySig(doc.root_key_id, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };
+    if (!verifySig(doc.root_key, strip(doc), doc.signature)) return { ok: false, reason: 'bad_signature' };
     if (doc.version < pinned.version) return { ok: false, reason: 'rollback' };
+    if (doc.version === pinned.version && pinned.digests?.[doc.form] !== undefined && pinned.digests[doc.form] !== digestOf(doc)) return { ok: false, reason: 'version_conflict' };
   }
   if (now >= doc.expires_at) return { ok: false, reason: 'expired' };
   return { ok: true };
@@ -148,10 +165,15 @@ export class FakeWorld {
   }
 
   /** The identity answer of an endpoint to a challenge. */
-  identity(epId, nonce, from) {
+  identity(epId, nonce, from, caller = 'client') {
     this.endpoints[epId].identityRequests += 1;
     const r = this.path(epId, from, true);
     if (r.err) return r;
+    // A per-source limit on this public, unauthenticated route: answers up to the limit in a minute, then 429 with Retry-After.
+    const log = ((this.rate ??= {})[`${epId}/${caller}`] ??= []);
+    while (log.length && log[0] <= this.now - 60) log.shift();
+    if (log.length >= PARAMS.identity_rate_per_min) return { err: 'throttled', retry_after: log[0] + 60 - this.now };
+    log.push(this.now);
     const { ep, inst } = r;
     if (ep.identity?.replay) return { body: this.lastIdentity[epId] ?? ep.identity.replay };
     let source = { instance: inst, host: hostOf(ep.origin), key: inst.key, deployment: inst.deployment };
@@ -163,14 +185,14 @@ export class FakeWorld {
     const body = {
       contract: `mecon-endpoint-discovery/${CONTRACT_VERSION}`,
       deployment_id: this.deploymentIdOf(source.deployment), instance_id: source.instance.name, host: source.host, nonce,
-      authz_age_s: this.authzAge(inst), id_scope: inst.id_scope,
+      authz_age_s: this.authzAge(inst), id_scope: inst.id_scope, catalogue_version: as?.catalogue_version ?? this.catalogues[ep.catalogue].version,
     };
     const doc = { ...body, signature: sign(source.key, body) };
     this.lastIdentity[epId] = doc;
     return { body: doc };
   }
 
-  deploymentIdOf(d) { return deploymentIdOf(this.spec.deployments[d].genesis_key); }
+  deploymentIdOf(d) { return deploymentIdOf(pub(this.spec.deployments[d].genesis_key)); }
 
   /** Pinned-key TLS check input for native clients: the key the endpoint presents. */
   presentedPin(epId) { return this.endpoints[epId].spki; }
@@ -202,9 +224,12 @@ export class FakeWorld {
       const o = req.outcome;
       if (o !== 'lost_request') inst.posts[req.attempt] = (inst.posts[req.attempt] ?? 0) + 1;
       if (o === 'lost_request') return { status: 0, err: 'timeout' };
-      if (o !== 'reject_403') inst.executions[req.attempt] = 1;
+      if (o === 'throttled') return { status: 429, code: 'throttled', retry_after: PARAMS.throttle_retry_after_s };
+      if (o === 'unauth') return { status: 401, code: 'unauthenticated' };
+      const refusal = /^reject_(\d{3})$/.exec(o);
+      if (refusal) return { status: Number(refusal[1]), code: refusal[1] === '403' ? 'forbidden' : `status_${refusal[1]}` };
+      inst.executions[req.attempt] = 1;
       if (o === 'lost_response' || o === 'pending') return { status: 0, err: 'timeout', delivered: true, pending: o === 'pending' };
-      if (o === 'reject_403') return { status: 403, code: 'forbidden' };
       return { status: 201 };
     }
     if (req.op === 'stream') {
@@ -224,7 +249,7 @@ export class FakeWorld {
     const issuer = this.instances[g?.iss];
     if (!issuer) return { status: 403, code: 'unknown_issuer' };
     if (issuer.deployment !== inst.deployment || g.deployment_id !== this.deploymentIdOf(inst.deployment)) return { status: 403, code: 'foreign_deployment' };
-    if (!verifySig(issuer.key, strip(g), g.signature)) return { status: 403, code: 'bad_signature' };
+    if (!verifySig(pub(issuer.key), strip(g), g.signature)) return { status: 403, code: 'bad_signature' };
     if (g.aud !== inst.name) return { status: 403, code: 'wrong_audience' };
     if (this.now >= g.exp) return { status: 403, code: 'grant_expired' };
     if (inst.jtis.has(g.jti)) return { status: 403, code: 'grant_replayed' };
@@ -288,7 +313,6 @@ export class FakeClient {
     this.cache = { from: null, state: 'fresh' };
     this.cacheInstance = null;
     this.stream = { instance: null, resync: false, resumed: null };
-    this.nextCatalogueAt = this.world.now + this.p.catalogue_refresh_s;
     this.picked = false;
     this.hadNone = false;
     if (this.persist.catalogue) this.adopt(this.persist.catalogue);
@@ -305,7 +329,7 @@ export class FakeClient {
     if (!r.doc) return { accepted: false, reason: 'unreachable' };
     const c = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: this.world.deploymentIdOf(deployment) }, now: this.now });
     if (!c.ok) return { accepted: false, reason: c.reason };
-    this.persist.pinned = { deployment_id: r.doc.deployment_id, root_key_id: r.doc.root_key_id, version: r.doc.version };
+    this.persist.pinned = { deployment_id: r.doc.deployment_id, root_key: r.doc.root_key, version: r.doc.version, digests: { [r.doc.form]: digestOf(r.doc) } };
     this.state = 'probing';
     this.persist.catalogue = r.doc;
     this.adopt(r.doc);
@@ -333,16 +357,20 @@ export class FakeClient {
   }
 
   refreshCatalogue() {
-    this.nextCatalogueAt = this.now + this.p.catalogue_refresh_s;
     const src = Object.values(this.eps).find((e) => e.status === 'up');
-    if (!src) return;
+    if (src) this.fetchCatalogue(src);
+  }
+
+  /** Fetches the catalogue from one endpoint, checks it, and adopts it. */
+  fetchCatalogue(src) {
     const r = this.world.serve(src.id, this.reach, { op: 'catalogue', sid: this.persist.sessions[src.id]?.sid });
     if (!r.doc) return;
     const c = checkCatalogue(r.doc, { pinned: this.persist.pinned, now: this.now });
     if (!c.ok) { this.errors.catalogue = c.reason; return; }
     delete this.errors.catalogue;
     const pin = this.persist.pinned;
-    pin.root_key_id = r.doc.root_key_id;
+    pin.root_key = r.doc.root_key;
+    pin.digests = r.doc.version === pin.version ? { ...pin.digests, [r.doc.form]: digestOf(r.doc) } : { [r.doc.form]: digestOf(r.doc) };
     pin.version = r.doc.version;
     this.persist.catalogue = r.doc;
     this.adopt(r.doc);
@@ -362,16 +390,22 @@ export class FakeClient {
     const w = this.world;
     const nonce = `n${w.now}-${e.id}`;
     const r = w.identity(e.id, nonce, this.reach);
+    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }
     if (r.err) return this.probeFailed(e);
     if (e.tls?.mode === 'pinned_spki' && !e.tls.pins.includes(w.presentedPin(e.id))) return this.refuse(e, 'pin_mismatch');
     const v = this.verifyIdentity(e, r.body, nonce);
     if (!v.ok) return this.refuse(e, v.reason);
     delete this.refused[e.id];
+    // An endpoint that advertises a newer catalogue than the one held is asked for it before any credential goes anywhere.
+    if (r.body.catalogue_version > this.cat.version) {
+      this.fetchCatalogue(e);
+      if (this.cat.version < r.body.catalogue_version) return this.refuse(e, 'catalogue_unproven');
+    }
     e.window.push(1); if (e.window.length > this.p.window) e.window.shift();
     e.fails = 0; e.oks += 1;
     e.authz_age_s = r.body.authz_age_s; e.id_scope = r.body.id_scope;
     if (e.status !== 'up') { e.status = 'up'; e.upSince = this.now; e.oks = 1; }
-    if (e.id !== this.active && this.hasSession(e)) this.validateSession(e);
+    this.probedUp.push(e);
   }
 
   /** A session held for an endpoint that is not the active one is checked as the endpoint is probed, so a lost or revoked one is found before it is needed. */
@@ -434,7 +468,7 @@ export class FakeClient {
     if (this.kind === 'web' && prev && prev !== e.id) {
       this.navigations.push(`${prev}>${e.id}`);
       this.notice = `endpoint_changed:${e.id}`;
-      this.handoff = { from: prev, to: e.id, drafts: Object.keys(this.persist.drafts), attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance }])) };
+      this.handoff = { from: prev, to: e.id, drafts: Object.entries(this.persist.drafts).map(([id, d]) => ({ id, text: d.text })), attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance }])) };
     }
     if (this.cacheInstance && this.cacheInstance !== e.instance) this.cache = { from: this.cacheInstance, state: e.id_scope === 'deployment' ? 'merge_by_id' : 'unproven' };
     this.cacheInstance = e.instance;
@@ -535,7 +569,9 @@ export class FakeClient {
     const anyUp = Object.values(this.eps).some((e) => e.status === 'up');
     const interval = anyUp ? this.p.probe_interval_s : Math.min(this.p.probe_backoff_max_s, this.p.probe_interval_s * 2 ** (this.allDownRounds ?? 0));
     let ran = false;
+    this.probedUp = [];
     for (const e of Object.values(this.eps)) {
+      if (this.eps[e.id] !== e) continue;
       if (this.unsupported(e)) { e.status = 'unsupported'; continue; }
       if (this.now < e.next) continue;
       e.next = this.now + interval;
@@ -544,13 +580,14 @@ export class FakeClient {
       this.probe(e);
     }
     if (ran) this.allDownRounds = Object.values(this.eps).some((e) => e.status === 'up') ? 0 : (this.allDownRounds ?? 0) + 1;
+    // A session held for an endpoint that is not the active one is checked after every probe of the round, so a catalogue learnt in the round has been applied first.
+    for (const e of this.probedUp) if (e.id !== this.active && this.hasSession(e)) this.validateSession(e);
     if (this.active) this.watchActive();
     if (this.active && this.now - this.activeSince >= this.p.stable_reset_s) this.unstable[this.active] = 0;
     this.decide();
     this.standingSet();
     if (this.active && this.state === 'connected') this.pollStream(this.eps[this.active]);
     this.attemptTimers();
-    if (this.now >= this.nextCatalogueAt) this.refreshCatalogue();
     this.retryRevokes();
   }
 
@@ -585,7 +622,6 @@ export class FakeClient {
     for (const e of Object.values(this.eps)) { e.next = this.now; e.window = []; }
     this.maintain();
     if (this.active && !this.hasSession(this.eps[this.active])) this.state = 'needs_signin';
-    this.nextCatalogueAt = this.now + this.p.catalogue_refresh_s;
   }
 
   roam(reach) {
@@ -617,8 +653,14 @@ export class FakeClient {
     const outcome = at.outcomes.shift() ?? 'lost_request';
     const r = this.world.serve(e.id, this.reach, { op: 'send', sid: this.persist.sessions[e.id]?.sid, attempt: id, outcome });
     if (r.status === 201) { at.state = 'accepted'; return { posted: true, state: 'accepted' }; }
-    if (r.status === 401) { at.state = 'ambiguous'; delete this.persist.sessions[e.id]; return { posted: true, state: 'ambiguous' }; }
-    if (r.status >= 400) { at.state = 'rejected'; at.code = r.code; return { posted: true, state: 'rejected', code: r.code }; }
+    if (r.status === 429) { at.state = 'waiting'; at.wait = 'throttled'; at.retryAt = this.now + r.retry_after; return { posted: true, state: 'waiting', wait: 'throttled', retry_after: r.retry_after }; }
+    if (r.status === 401) {
+      delete this.persist.sessions[e.id];
+      if (this.active === e.id) this.state = 'needs_signin';
+      at.state = 'waiting'; at.wait = 'unauthenticated';
+      return { posted: true, state: 'waiting', wait: 'unauthenticated' };
+    }
+    if (DEFINITE_REFUSALS.includes(r.status)) { at.state = 'rejected'; at.code = r.code; return { posted: true, state: 'rejected', code: r.code }; }
     if (r.pending) { at.state = 'posting'; at.deadline = this.now + this.p.send_timeout_s; return { posted: true, state: 'posting' }; }
     at.state = 'ambiguous'; at.nextRepost = at.reposts.length ? this.now + at.reposts.shift() : null;
     return { posted: true, state: 'ambiguous' };
@@ -634,6 +676,12 @@ export class FakeClient {
   attemptTimers() {
     for (const [id, at] of Object.entries(this.persist.attempts)) {
       if (at.state === 'posting' && at.deadline && this.now >= at.deadline) { at.state = 'ambiguous'; at.nextRepost = at.reposts.length ? this.now + at.reposts.shift() : null; }
+      if (at.state === 'waiting') {
+        // A throttled attempt waits out Retry-After and an unauthenticated one waits for a session; both go to the same instance only.
+        const e = this.eps[this.active ?? ''];
+        const ready = at.wait === 'unauthenticated' || this.now >= at.retryAt;
+        if (e && ready && e.instance === at.instance && this.state === 'connected') { at.endpoint = e.id; this.post(id); }
+      }
       if (at.state === 'ambiguous' && at.nextRepost && this.now >= at.nextRepost) {
         const e = this.eps[this.active ?? ''];
         if (e && e.instance === at.instance && this.state === 'connected') { at.endpoint = e.id; this.post(id); }
@@ -697,12 +745,12 @@ export class FakeClient {
       switches: [...this.log],
       hold_down_s: Object.fromEntries(Object.values(this.eps).map((e) => [e.id, this.holdFor(e)])),
       sessions: Object.fromEntries(Object.values(this.eps).map((e) => [e.id, this.hasSession(e) ? this.persist.sessions[e.id].via : null])),
-      catalogue: { version: this.cat?.version ?? null, root: this.persist.pinned?.root_key_id ?? null, state: this.catalogueState(), endpoints: Object.keys(this.eps).sort(), error: this.errors.catalogue ?? null },
+      catalogue: { version: this.cat?.version ?? null, root: this.persist.pinned?.root_key ?? null, state: this.catalogueState(), endpoints: Object.keys(this.eps).sort(), error: this.errors.catalogue ?? null },
       cursors: { ...this.persist.cursors },
       stream: { ...this.stream },
       cache: { ...this.cache },
       drafts: Object.keys(this.persist.drafts).sort(),
-      attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance, ...(a.replaces ? { replaces: a.replaces } : {}), ...(a.code ? { code: a.code } : {}) }])),
+      attempts: Object.fromEntries(Object.entries(this.persist.attempts).map(([k, a]) => [k, { state: a.state, instance: a.instance, ...(a.replaces ? { replaces: a.replaces } : {}), ...(a.code ? { code: a.code } : {}), ...(a.wait ? { wait: a.wait } : {}) }])),
       instances: insts,
       sids_seen: Object.fromEntries(Object.values(w.endpoints).map((e) => [e.id, [...new Set(e.sidsSeen)]])),
       credentialed: Object.fromEntries(Object.values(w.endpoints).map((e) => [e.id, e.credentialed])),

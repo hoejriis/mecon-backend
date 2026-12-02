@@ -1,3 +1,5 @@
+import { pub } from '../../endpoint-discovery-reference.mjs';
+const ROOT_N1 = pub('key-d1-n1');
 // The cases of the endpoint discovery contract, first half: catalogue, trust, sessions. Imported by cases.mjs.
 const ALL = ['ep-local', 'ep-cloud', 'ep-proxy'];
 const nat = (extra = {}) => ({ client: 'native', enrolled: { via: 'ep-local', deployment: 'D1' }, login: ['ep-local'], ...extra });
@@ -26,7 +28,7 @@ add('catalogue', 'cat', [
     chk({ state: 'not_enrolled', catalogue: { version: null, state: 'none' } }),
     ctl(enrol('ep-cloud', { accepted: true, version: 1 })),
   ]),
-  T('A catalogue of another Deployment, or one that forges the Deployment id, is refused at enrolment', ['cat-deployment', 'cat-genesis', 'neg-cross-deployment'], bare({ catalogue_at: { 'ep-local': 'cat-foreign' } }), [
+  T('A catalogue of another Deployment, or one with the right Deployment id but another genesis key, is refused at enrolment', ['cat-deployment', 'cat-genesis', 'neg-cross-deployment'], bare({ catalogue_at: { 'ep-local': 'cat-foreign' } }), [
     enrol('ep-local', { accepted: false, reason: 'deployment_mismatch' }),
     serveCat('ep-local', 'cat-forged-id'),
     enrol('ep-local', { accepted: false, reason: 'genesis_mismatch' }),
@@ -73,11 +75,11 @@ add('catalogue', 'cat', [
     adv(2, { active: 'ep-local', refused: { 'ep-foreign': 'deployment_mismatch' }, status: { 'ep-foreign': 'refused' }, credentialed: { 'ep-foreign': 0 } }),
     adv(120, { active: 'ep-local', sessions: { 'ep-foreign': null }, switches: ['initial:ep-local'] }),
   ], 'The endpoint really is another Deployment\'s, so there is no right answer it could give; the genuine endpoints beside it are the control.'),
-  T('The catalogue is fetched again every hour, from an endpoint that is up', ['cat-refresh'], nat(), [
+  T('A newer catalogue is learnt within one probe interval from the version an endpoint names, even when the first endpoint is down', ['cat-refresh', 'id-catalogue-version'], nat(), [
     adv(2),
     down('ep-local'),
     serveCat('ep-cloud', 'cat-v2'),
-    adv(3600, { catalogue: { version: 2 }, active: 'ep-cloud' }),
+    adv(16, { catalogue: { version: 2 } }),
   ]),
   T('A catalogue past its expiry is stale but its endpoints are still used; a fresh one clears it', ['cat-expiry'], nat({ default_catalogue: 'cat-short' }), [
     adv(2, { catalogue: { state: 'valid' } }),
@@ -102,22 +104,36 @@ add('catalogue', 'cat', [
     serveCat('ep-local', 'cat-v4-old-root'),
     ctl({ do: 'refresh_catalogue', expect: { version: 4, error: null } }),
     serveCat('ep-local', 'cat-rot-new'),
-    { do: 'refresh_catalogue', expect: { version: 4, error: null } },
-    chk({ catalogue: { root: 'key-d1-n1' } }),
+    { do: 'refresh_catalogue', expect: { version: 5, error: null } },
+    chk({ catalogue: { root: ROOT_N1 } }),
     serveCat('ep-local', 'cat-v4-old-root'),
-    { do: 'refresh_catalogue', expect: { version: 4, error: 'unknown_root' } },
+    { do: 'refresh_catalogue', expect: { version: 5, error: 'unknown_root' } },
   ]),
   T('A catalogue signed by a key with no chain from the held root is refused, and a chained one is accepted', ['cat-rotation', 'cat-signed'], nat(), [
     adv(2),
     serveCat('ep-local', 'cat-rot-unannounced'),
     { do: 'refresh_catalogue', expect: { version: 1, error: 'unknown_root' } },
     serveCat('ep-local', 'cat-rot-new'),
-    ctl({ do: 'refresh_catalogue', expect: { version: 4, error: null } }),
+    ctl({ do: 'refresh_catalogue', expect: { version: 5, error: null } }),
   ]),
   T('A client enrolled after a rotation verifies the chain from the genesis key; a broken chain is refused', ['cat-chain', 'cat-rotation'], bare({ catalogue_at: { 'ep-local': 'cat-bad-chain' } }), [
     enrol('ep-local', { accepted: false, reason: 'bad_chain' }),
     serveCat('ep-local', 'cat-rot-new'),
-    ctl(enrol('ep-local', { accepted: true, version: 4 })),
+    ctl(enrol('ep-local', { accepted: true, version: 5 })),
+  ]),
+  T('A different document under the version already held is refused, and the same one again is accepted', ['cat-rollback'], nat(), [
+    adv(2),
+    serveCat('ep-local', 'cat-v1-alt'),
+    { do: 'refresh_catalogue', expect: { version: 1, error: 'version_conflict' } },
+    chk({ catalogue: { endpoints: ['ep-cloud', 'ep-local', 'ep-proxy'] } }),
+    serveCat('ep-local', 'cat-v1'),
+    ctl({ do: 'refresh_catalogue', expect: { version: 1, error: null } }),
+  ]),
+  T('A client that was offline during a revocation learns of it from the first honest endpoint it reaches, before any credential goes to the revoked one', ['id-catalogue-version', 'cat-revoked'], nat({ enrolled: { via: 'ep-cloud', deployment: 'D1' }, catalogue_at: { 'ep-local': 'cat-v3-revoked-cloud' } }), [
+    adv(2, { catalogue: { version: 3, endpoints: ['ep-local', 'ep-proxy'] }, credentialed: { 'ep-cloud': 0 }, requests: { 'ep-cloud': 0 }, active: 'ep-local' }),
+  ]),
+  T('An endpoint probed earlier in the round that the catalogue then revokes gets no credential either', ['id-catalogue-version', 'cat-revoked'], nat({ catalogue_at: { 'ep-cloud': 'cat-v3-revoked-local' } }), [
+    adv(2, { catalogue: { version: 3, endpoints: ['ep-cloud'] }, credentialed: { 'ep-local': 0, 'ep-proxy': 0 }, active: 'ep-cloud' }),
   ]),
   T('A public-form catalogue that lists a pinned key or an address literal is refused', ['cat-forms'], bare({ catalogue_at: { 'ep-local': 'cat-bad-public' } }), [
     enrol('ep-local', { accepted: false, reason: 'address_in_public_form' }),
@@ -145,6 +161,18 @@ const rogueCase = (title, as, reason, rule, ep = 'ep-cloud', first = false) => T
   ctl(adv(16, { status: { [ep]: 'up' }, refused: {} })),
 ]);
 add('trust', 'tr', [
+  rogueCase('An endpoint that advertises a catalogue version it cannot show is refused and gets nothing', { catalogue_version: 9 }, 'catalogue_unproven', 'id-catalogue-version'),
+  T('The identity route answers 60 requests a minute per source and then 429; one source does not use up another\'s share', ['id-rate'], nat(), [
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'other', n: 70, expect: { answered: 60, throttled: 10, retry_after: 60 } },
+    adv(2, { status: { 'ep-local': 'up' } }),
+    { do: 'jump', s: 60 },
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'other', n: 1, expect: { answered: 1, throttled: 0 } },
+  ]),
+  T('A client that is answered 429 on the identity route is not told the instance is down; it asks again after Retry-After', ['id-rate'], nat(), [
+    { do: 'identity_requests', endpoint: 'ep-local', source: 'client', n: 60, expect: { answered: 60, throttled: 0 } },
+    adv(2, { status: { 'ep-local': 'unknown' } }),
+    adv(60, { status: { 'ep-local': 'up' } }),
+  ]),
   T('Every configured endpoint is proven by a challenge before any credential is sent to it', ['id-proof'], nat(), [
     adv(1, { status: { 'ep-local': 'up', 'ep-cloud': 'up', 'ep-proxy': 'up' }, refused: {} }),
   ]),

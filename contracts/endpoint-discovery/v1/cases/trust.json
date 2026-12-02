@@ -5,6 +5,164 @@
  "cases": [
   {
    "id": "tr-01",
+   "title": "An endpoint that advertises a catalogue version it cannot show is refused and gets nothing",
+   "rules": [
+    "id-proof",
+    "id-catalogue-version"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ],
+    "default_catalogue": "cat-v1"
+   },
+   "steps": [
+    {
+     "do": "serve_identity",
+     "endpoint": "ep-cloud",
+     "as": {
+      "catalogue_version": 9
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-cloud": "refused"
+      },
+      "refused": {
+       "ep-cloud": "catalogue_unproven"
+      },
+      "credentialed": {
+       "ep-cloud": 0
+      }
+     }
+    },
+    {
+     "do": "clear_identity",
+     "endpoint": "ep-cloud"
+    },
+    {
+     "do": "advance",
+     "s": 16,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      },
+      "refused": {}
+     },
+     "control": true
+    }
+   ]
+  },
+  {
+   "id": "tr-02",
+   "title": "The identity route answers 60 requests a minute per source and then 429; one source does not use up another's share",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "other",
+     "n": 70,
+     "expect": {
+      "answered": 60,
+      "throttled": 10,
+      "retry_after": 60
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "jump",
+     "s": 60
+    },
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "other",
+     "n": 1,
+     "expect": {
+      "answered": 1,
+      "throttled": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-03",
+   "title": "A client that is answered 429 on the identity route is not told the instance is down; it asks again after Retry-After",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local"
+    ]
+   },
+   "steps": [
+    {
+     "do": "identity_requests",
+     "endpoint": "ep-local",
+     "source": "client",
+     "n": 60,
+     "expect": {
+      "answered": 60,
+      "throttled": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "status": {
+       "ep-local": "unknown"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-04",
    "title": "Every configured endpoint is proven by a challenge before any credential is sent to it",
    "rules": [
     "id-proof"
@@ -35,7 +193,7 @@
    ]
   },
   {
-   "id": "tr-02",
+   "id": "tr-05",
    "title": "An endpoint that signs with a key the catalogue does not list is refused",
    "rules": [
     "id-proof",
@@ -93,7 +251,7 @@
    ]
   },
   {
-   "id": "tr-03",
+   "id": "tr-06",
    "title": "An endpoint that answers as another instance is refused",
    "rules": [
     "id-proof",
@@ -151,7 +309,7 @@
    ]
   },
   {
-   "id": "tr-04",
+   "id": "tr-07",
    "title": "An endpoint that answers as another Deployment is refused",
    "rules": [
     "id-proof",
@@ -209,7 +367,7 @@
    ]
   },
   {
-   "id": "tr-05",
+   "id": "tr-08",
    "title": "An endpoint that relays the genuine answer of another endpoint is refused: the signed host is not the origin probed",
    "rules": [
     "id-proof",
@@ -267,7 +425,7 @@
    ]
   },
   {
-   "id": "tr-06",
+   "id": "tr-09",
    "title": "An endpoint that repeats an earlier answer is refused: the signed nonce is not the challenge",
    "rules": [
     "id-proof",
@@ -331,7 +489,7 @@
    ]
   },
   {
-   "id": "tr-07",
+   "id": "tr-10",
    "title": "A native client pins a local endpoint by public key; a changed key is refused and nothing is sent",
    "rules": [
     "tls-pin",
@@ -389,7 +547,7 @@
    ]
   },
   {
-   "id": "tr-08",
+   "id": "tr-11",
    "title": "A web client cannot pin: a pinned endpoint is unsupported, not down, and the others work",
    "rules": [
     "tls-web"

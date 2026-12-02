@@ -85,7 +85,18 @@
     "no_tofu": "no acceptance on first sight, no pinning of what was seen, no accept-anyway, no unverified TLS and no plain fallback",
     "to_verify": "that the TLS stack accepts a bundle of two anchors, verifies a provisioned name different from the connect address (and sends it as the server name), and rejects a self-signed certificate that is not an anchor: third-party software, not verified here, and in particular that a certificate which is itself an anchor is accepted or refused when presented as the broker's own, and that the stack never falls back to the common name when a subject alternative name is present",
     "issuance": "The home broker certificate always carries a subject alternative name equal to the provisioned broker name. A client relies on it and never on the common name.",
-    "management_update": "a signed update from the Deployment's management authority, with a counter higher than the last accepted; it adds, removes or replaces anchors; the signature authorises it, not the connection that delivers it"
+    "management_update": "a signed update from the Deployment's management authority, with a counter higher than the last accepted; it adds, removes or replaces anchors; the signature authorises it, not the connection that delivers it",
+    "accepted_risks": [
+      {
+        "id": "expired-certificate-without-a-clock",
+        "risk": "A client whose clock was never set accepts an expired home-broker certificate. With a leaked old broker key, that is an impersonation path on the LAN: whoever holds the old key and the old certificate can present them to such a client.",
+        "decision": "Accepted by the project owner on 2 December 2026: \"Accept, with mitigations\".",
+        "mitigations": [
+          "short home certificate authority lifetimes",
+          "rotate the certificate authority whenever a broker box is retired or lost"
+        ]
+      }
+    ]
   },
   "choice": {
     "order": [
@@ -152,7 +163,7 @@
       "topic": "Browse",
       "exists": "DNS-SD browse of _secure-mqtt._tcp (plus _mqtt._tcp, recorded and never contacted) with TXT site (1 to 23 characters) matched to the profile's site; up to 6 candidates; browses while not on the best profile, at link-up and then every 60 s, abandoned after 10 s. Verified only in the simulator, never run on a real ESP32.",
       "different": "The contract carries the 16 hex digit Deployment id in site and checks an optional v=1 when present; the firmware matches any site string.",
-      "missing": "The IPv4 private, IPv6 unique-local and link-local address filter.",
+      "missing": "The address filter. The firmware's candidate address comes from the A record, so it is IPv4 only and IPv6 is out of scope for it: the filter it needs is IPv4 private and link-local. (The contract rule accepts only IPv4 private; the difference over 169.254.0.0/16 is an open item.)",
       "p4_work": true
     },
     {
@@ -164,10 +175,18 @@
       "p4_work": true
     },
     {
+      "id": "fw-refused-cooldown",
+      "topic": "Refused candidate cool-down",
+      "exists": "A refused candidate cools down on its own, per profile, address and port.",
+      "different": "none",
+      "missing": "Keep a refused (profile, address, port)'s cool-down across its absence, bounded. Today the cool-down is forgotten when the candidate misses one browse (its slot is freed in browseDone, and the cool-down with it), so a rogue answering in alternate browses is retried with no escalation, and if it ranks higher each retry is a break-before-make interruption, about one per hold-down.",
+      "p4_work": true
+    },
+    {
       "id": "fw-lan-profile",
       "topic": "LAN profile and trust set",
       "exists": "Discovery profiles: one anchor (one DER certificate of at most 1,440 bytes) per profile, six profiles, per-profile user and password.",
-      "different": "The contract's trust set is the set of discovery profiles of one site, one anchor each; rotation uses two profiles of the same site, ordered by the selector; full means six profiles.",
+      "different": "The contract's trust set is the set of discovery profiles of one site, one anchor each; rotation uses two profiles of the same site, ordered by the selector; full means six profiles. Cool-downs after a certificate refusal are per profile and candidate, so a higher-ordered profile that still holds the old anchor is retried after each certificate cool-down (5 minutes doubling to 1 hour), and each retry is a break-before-make interruption until it is replaced or removed. Guidance: order the new-anchor profile higher, or retire the old one promptly.",
       "missing": "none",
       "p4_work": false
     },
@@ -182,9 +201,9 @@
     {
       "id": "fw-anchor-update",
       "topic": "Anchor update",
-      "exists": "mqtt.profile.anchor: a whole CA, or ca_begin, ca_add and ca_end, or a fingerprint; signed on an enrolled device; only the cable may change the profile in use.",
+      "exists": "mqtt.profile.anchor: a whole CA, or ca_begin, ca_add and ca_end, or a fingerprint; signed on an enrolled device; any caller but the cable is refused (in-use) for the profile its own session runs on, so a broker session cannot change the profile it is connected through.",
       "different": "The contract's atomic replace is the overwrite of the anchor of a profile that is not in use.",
-      "missing": "Never zero profiles for the site (a clear is allowed today); a read of the anchor identity (SHA-256). To confirm: whether the signed envelope's replay protection gives replayed_update.",
+      "missing": "Never zero profiles for the site (a clear is allowed today); a read of the anchor identity (SHA-256). To confirm: whether the signed envelope's replay protection gives replayed_update. To confirm: the replay counter persists across reboots. A signed \"leave this profile\" so that a compromised in-use home CA can be withdrawn without the cable.",
       "p4_work": true
     },
     {
@@ -238,7 +257,7 @@
     {
       "id": "fw-flood",
       "topic": "Candidate flood",
-      "exists": "Keeps the first 6 candidates per browse; a candidate whose certificate is refused cools down on its own.",
+      "exists": "Candidate slots are keyed per (profile, address, port), so a two-profile site uses two slots per responder: at most 3 responders with 6 slots. When the slots are full a new answer replaces only a slot not yet visible, never a visible one or the one in use. A candidate whose certificate is refused cools down on its own.",
       "different": "none",
       "missing": "none",
       "p4_work": false
@@ -279,7 +298,7 @@
     },
     {
       "id": "disc-local-address",
-      "text": "A candidate's address must be IPv4 private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), IPv6 unique local (fc00::/7) or IPv6 link-local (fe80::/10). Loopback, unspecified, multicast, IPv4 link-local, carrier-grade NAT (100.64.0.0/10) and every other address are ignored, so no advertisement redirects a client to the Internet. Whether to accept 100.64.0.0/10 is an open item."
+      "text": "A candidate's address must be IPv4 private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), IPv6 unique local (fc00::/7) or IPv6 link-local (fe80::/10). Loopback, unspecified, multicast, IPv4 link-local, carrier-grade NAT (100.64.0.0/10) and every other address are ignored, so no advertisement redirects a client to the Internet. Whether to accept 100.64.0.0/10 is an open item. A client that learns an address only from an IPv4 A record, as the firmware does, applies the IPv4 ranges."
     },
     {
       "id": "disc-name-not-trusted",
@@ -291,7 +310,7 @@
     },
     {
       "id": "disc-bounded",
-      "text": "A client keeps at most max_candidates candidates (6); further advertisements are ignored. A candidate whose certificate is refused cools down on its own. A flood therefore costs the client the LAN preference at worst and never its Internet brokers."
+      "text": "A client keeps a bounded number of candidate slots (6, the firmware's limit), keyed per profile, address and port, so a site with two profiles uses two slots per responder. When the slots are full, a new answer may replace only a slot not yet visible (seen only in the browse in progress), never a visible one or the one in use. A flood therefore cannot displace an established candidate or the one in use; it can keep a new one out. A candidate whose certificate is refused cools down on its own, and a flood never costs the client its Internet brokers. The reference counts candidates and ignores new ones beyond the limit."
     },
     {
       "id": "disc-no-grant",
@@ -303,7 +322,7 @@
     },
     {
       "id": "trust-update-authorised",
-      "text": "An anchor update is applied only with a valid signature of the Deployment's management authority (bad_signature otherwise) and a counter higher than the last one accepted (replayed_update otherwise). A refused update leaves the anchors and the counter as they were. Whether the firmware's signed envelope already gives the replay protection is to confirm."
+      "text": "An anchor update is applied only with a valid signature of the Deployment's management authority (bad_signature otherwise) and a counter higher than the last one accepted (replayed_update otherwise). The counter persists across reboots, or a reboot would let an old update be replayed. A refused update leaves the anchors and the counter as they were. Whether the firmware's signed envelope already gives the replay protection, and whether its counter persists across reboots, is to confirm; no case asserts the reboot."
     },
     {
       "id": "trust-replace",
@@ -311,7 +330,7 @@
     },
     {
       "id": "trust-in-use",
-      "text": "An update never changes the discovery profile the client is using (the firmware lets only the cable do that): such an update is refused (profile_in_use). A rotation therefore changes profiles that are not in use, and the client moves to the new profile on its next connection."
+      "text": "An update never changes the discovery profile the client's own session runs on: any caller but the cable is refused (profile_in_use). This is the firmware's current behaviour and a limit of this contract: a compromised in-use home certificate authority cannot be withdrawn remotely while the client is connected through it. A signed \"leave this profile\" is an open item. A rotation therefore changes profiles that are not in use, and the client moves to the new profile on its next connection."
     },
     {
       "id": "trust-no-tofu",
@@ -327,7 +346,7 @@
     },
     {
       "id": "trust-validity",
-      "text": "A certificate outside its validity period is refused (expired). A client whose clock was never set skips only the date check: the chain, the signatures and the name are still checked."
+      "text": "A certificate outside its validity period is refused (expired). A client whose clock was never set skips only the date check: the chain, the signatures and the name are still checked. This is an accepted risk, see trust.accepted_risks."
     },
     {
       "id": "trust-fail-closed",
@@ -343,11 +362,11 @@
     },
     {
       "id": "trust-rotation-overlap",
-      "text": "A rotation holds the old and the new anchor as two discovery profiles of the same site, one anchor each, which the selector orders: the new profile is added first, the broker certificate then moves to it, and the old profile is removed last."
+      "text": "A rotation holds the old and the new anchor as two discovery profiles of the same site, one anchor each, which the selector orders: the new profile is added first, the broker certificate then moves to it, and the old profile is removed last. Guidance: order the new-anchor profile higher, or retire the old one promptly, because a higher-ordered profile that still holds the old anchor is retried after each certificate cool-down and each retry may be an interruption."
     },
     {
       "id": "trust-rotation-no-lockout",
-      "text": "A client that has not yet received the new anchor refuses the LAN broker and keeps using its primary or secondary. The anchor reaches it over that broker, after which the LAN broker is accepted again. No client's reachability or management depends on its LAN anchors."
+      "text": "For a client with at least one Internet broker: one that has not yet received the new anchor refuses the LAN broker, keeps using its primary or secondary, receives the anchor there, and then accepts the LAN broker again. A Local Only site, which has no Internet broker, has no such fallback: it rotates over the cable, or with the two-profile overlap done strictly in order (new profile added over the LAN session, certificate moved, old profile removed last), and a certificate moved before the new profile is added leaves the client with no broker until the cable or the certificate is put back."
     },
     {
       "id": "trust-last-anchor",
@@ -448,7 +467,10 @@
     "To verify, and asserted by no case: multicast DNS behaviour of any library, the TLS stack points listed under trust.to_verify, the client-side time to notice a dropped link, and that no extra publish happens in the firmware on a switch.",
     "Whether 100.64.0.0/10 (carrier-grade NAT) is an acceptable address for a LAN candidate.",
     "How the Internet brokers' own anchors rotate without depending on the LAN broker.",
-    "Candidates under a flood: the firmware keeps the first 6 per browse and a candidate whose certificate is refused cools down on its own, which satisfies that a flood never costs a client its Internet brokers. Whether a legitimate candidate arriving after six others is kept out is not decided.",
-    "The values of the failback growth bounds for a client other than the reference: the rule is bounds and growth, and the firmware's and the Connector's own timers conform."
+    "The values of the failback growth bounds for a client other than the reference: the rule is bounds and growth, and the firmware's and the Connector's own timers conform.",
+    "Candidates under a flood: the rule is that a flood cannot displace an established candidate or the one in use and can keep a new one out. Whether that is acceptable for a site that gains a second broker during a flood is not decided.",
+    "A signed \"leave this profile\" so that a client fails over first and the in-use profile can then be changed, to withdraw a compromised home certificate authority remotely. Today only the cable can.",
+    "Whether the address filter accepts IPv4 link-local (169.254.0.0/16): the firmware owner's filter includes it, the contract rule does not.",
+    "A bound for how long a refused candidate's cool-down is kept across its absence."
   ]
 }

@@ -37,10 +37,10 @@ const withCopy = (edit) => {
 const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages}`); };
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 
-test('the discovery contract validates, with 41 cases', () => {
+test('the discovery contract validates, with 43 cases', () => {
   const r = quiet(() => validateBrokerDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 41);
+  assert.equal(r.cases, 43);
 });
 
 test('only link-local and private addresses are local', () => {

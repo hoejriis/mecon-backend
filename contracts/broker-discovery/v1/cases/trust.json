@@ -1226,6 +1226,203 @@
      }
     }
    ]
+  },
+  {
+   "id": "trust-14",
+   "title": "A Local Only site (no Internet broker) rotates in order over its LAN session: the new profile is added, the certificate moved, the old profile removed last",
+   "rules": [
+    "trust-rotation-no-lockout",
+    "trust-rotation-overlap"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": []
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "lan_profile": "ca-home"
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-home-2"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home-2"
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "active": null
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "lan_profile": "ca-home-2",
+      "rejected": {}
+     }
+    },
+    {
+     "do": "provision_trust",
+     "remove": [
+      "ca-home"
+     ],
+     "counter": 2,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "lan_anchors": [
+       "ca-home-2"
+      ],
+      "active": "lan:192.168.1.10:8883"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trust-15",
+   "title": "A Local Only site whose certificate moves before the new profile is added has no fallback: it is left with no broker, and the update cannot be delivered, until the certificate is put back or the cable is used",
+   "rules": [
+    "trust-rotation-no-lockout",
+    "trust-fail-closed"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": []
+   },
+   "steps": [
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home-2"
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 200,
+     "expect": {
+      "active": null,
+      "client_session": null,
+      "rejected": {
+       "lan:192.168.1.10:8883": "untrusted_issuer"
+      },
+      "credentials_leaked": 0
+     }
+    },
+    {
+     "do": "provision_trust",
+     "add": [
+      "ca-home-2"
+     ],
+     "counter": 1,
+     "expect": {
+      "accepted": false,
+      "reason": "no_management_path"
+     }
+    },
+    {
+     "do": "swap_cert",
+     "target": "192.168.1.10",
+     "cert": "cert-home"
+    },
+    {
+     "do": "advance",
+     "s": 400,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "rejected": {}
+     }
+    }
+   ]
   }
  ]
 }

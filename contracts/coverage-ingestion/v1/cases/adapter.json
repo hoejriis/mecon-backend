@@ -1,0 +1,1540 @@
+{
+ "contract": "mecon-coverage-ingestion/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "adapter",
+ "cases": [
+  {
+   "id": "adapter-01",
+   "title": "The mixed batch an unmodified app forwards is stored with the evidence class of each type, and sent again it is all duplicate",
+   "rules": [
+    "adapter-envelope",
+    "evidence",
+    "adapter-fields",
+    "attribution-fields",
+    "contact-opt-in",
+    "heard-repeats",
+    "discovery",
+    "scopes",
+    "altitude",
+    "measurements",
+    "adapter-stable-id",
+    "attribution"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "durable": true,
+      "counts": {
+       "accepted": 7
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_14f6af2be299c5669e190f5321e239eb",
+        "dropped_fields": [
+         "contact",
+         "ping_counter",
+         "wire_tag"
+        ]
+       },
+       {
+        "index": 1,
+        "status": "accepted",
+        "observation_id": "a_337459ba3b0c6c70d6886464b0e371f9",
+        "dropped_fields": [
+         "contact"
+        ]
+       },
+       {
+        "index": 2,
+        "status": "accepted",
+        "observation_id": "a_c22f42ef75605d4af4502c60a8c6a542",
+        "dropped_fields": [
+         "contact"
+        ]
+       },
+       {
+        "index": 3,
+        "status": "accepted",
+        "observation_id": "a_9095d2c16f6ef558c10bf9e440969363",
+        "dropped_fields": [
+         "contact"
+        ]
+       },
+       {
+        "index": 4,
+        "status": "accepted",
+        "observation_id": "a_02ea65b4eca0bedfbe66ea580be40f3f",
+        "dropped_fields": [
+         "contact"
+        ]
+       },
+       {
+        "index": 5,
+        "status": "accepted",
+        "observation_id": "a_260ffa78b1e10a4fd2cf95b9b11bd1ae",
+        "dropped_fields": [
+         "contact"
+        ]
+       },
+       {
+        "index": 6,
+        "status": "accepted",
+        "observation_id": "a_6d3cd39af694ddb33c904aa77e163821",
+        "dropped_fields": [
+         "contact"
+        ]
+       }
+      ],
+      "body_fixture": "adapter-response-mixed.json"
+     },
+     "from_fixture": "adapter-request-mixed.json"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 7,
+     "sources": [
+      "src_aaaa000000000002"
+     ],
+     "absent_keys": [
+      "wire_tag",
+      "ping_counter",
+      "auto_mode",
+      "heard_repeats",
+      "contact",
+      "contact_prefix"
+     ],
+     "include": [
+      {
+       "kind": "tx",
+       "evidence": "coverage",
+       "origin": "meshmapper_forward",
+       "captured_at": 1768762843,
+       "position": {
+        "lat": 10.12345,
+        "lon": 20.12345
+       },
+       "radio": {
+        "frequency_mhz": 910.525,
+        "bandwidth_khz": 62.5,
+        "spreading_factor": 7,
+        "coding_rate": 5
+       },
+       "altitude": {
+        "meters": 84,
+        "reference": "msl",
+        "accuracy_m": 6
+       },
+       "noise_floor_dbm": -103,
+       "tx_power_w": 0.3,
+       "external_antenna": false,
+       "zone_code": "ZZA",
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1,
+         "snr_db": 12.25
+        },
+        {
+         "repeater_id": "77",
+         "id_bytes": 1,
+         "snr_db": 8.5
+        }
+       ]
+      },
+      {
+       "kind": "rx",
+       "evidence": "coverage",
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1,
+         "snr_db": 12
+        }
+       ]
+      },
+      {
+       "kind": "disc",
+       "evidence": "coverage",
+       "node": {
+        "repeater_id": "5E7A5E",
+        "id_bytes": 3,
+        "node_type": "REPEATER",
+        "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A",
+        "local_snr_db": 11.75,
+        "local_rssi_dbm": -85,
+        "remote_snr_db": 9.5
+       }
+      },
+      {
+       "kind": "disc",
+       "evidence": "coverage",
+       "none_heard": true
+      },
+      {
+       "kind": "trace",
+       "evidence": "coverage",
+       "node": {
+        "repeater_id": "4E2F",
+        "id_bytes": 2,
+        "local_snr_db": 10.5,
+        "local_rssi_dbm": -88,
+        "remote_snr_db": 8.25
+       }
+      },
+      {
+       "kind": "defer",
+       "evidence": "deferred",
+       "held": "tx"
+      },
+      {
+       "kind": "scopes",
+       "evidence": "repeater_report",
+       "scopes": {
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "names": [
+         "ROOM1",
+         "*"
+        ]
+       }
+      }
+     ],
+     "exclude": [
+      {
+       "kind": "defer",
+       "evidence": "coverage"
+      },
+      {
+       "kind": "scopes",
+       "evidence": "coverage"
+      }
+     ]
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 0,
+       "duplicate": 7
+      }
+     },
+     "from_fixture": "adapter-request-mixed.json"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 7,
+     "count_all": 7
+    }
+   ]
+  },
+  {
+   "id": "adapter-02",
+   "title": "An unsupported type is ignored, a bad item rejected, an unreferenced altitude dropped, and the request still succeeds",
+   "rules": [
+    "adapter-envelope",
+    "partial-acceptance",
+    "adapter-fields",
+    "altitude",
+    "heard-repeats"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "durable": true,
+      "counts": {
+       "accepted": 2,
+       "rejected": 1,
+       "ignored": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "ignored",
+        "reason": "unsupported_type"
+       },
+       {
+        "index": 1,
+        "status": "rejected",
+        "reason": "bad_position",
+        "retryable": false
+       },
+       {
+        "index": 2,
+        "status": "accepted",
+        "observation_id": "a_d6a5b31222a4cdf096c3de8197009718",
+        "ignored_fields": [
+         "new_upstream_field"
+        ],
+        "dropped_fields": [
+         "altitude",
+         "auto_mode"
+        ]
+       },
+       {
+        "index": 3,
+        "status": "accepted",
+        "observation_id": "a_7041c57da184a41839c87fc337ce75a4"
+       }
+      ],
+      "body_fixture": "adapter-response-edge.json"
+     },
+     "from_fixture": "adapter-request-edge.json"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "absent_keys": [
+      "altitude",
+      "new_upstream_field",
+      "auto_mode",
+      "FUTURE_TYPE"
+     ],
+     "include": [
+      {
+       "kind": "tx",
+       "heard": []
+      },
+      {
+       "kind": "rx",
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-03",
+   "title": "The identifier is stable for a repeat and changes with what identifies the item, not with attribution",
+   "rules": [
+    "adapter-stable-id",
+    "dedup"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_941473070c905631db742cd3b0c6adfe"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "duplicate": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "duplicate",
+        "observation_id": "a_941473070c905631db742cd3b0c6adfe"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "1.0w",
+        "contact": "FFFFFFFF",
+        "iata": "ZZB"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_f88356a87df2d2ca0bd44b1a54a132fe"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "77(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_f68fb8893e3ea796d0d41d1b8cfceea5"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762844,
+        "external_antenna": false,
+        "power": "0.3w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 3,
+     "ids": [
+      "a_941473070c905631db742cd3b0c6adfe",
+      "a_f68fb8893e3ea796d0d41d1b8cfceea5",
+      "a_f88356a87df2d2ca0bd44b1a54a132fe"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-04",
+   "title": "Every item fault the mapping can find is rejected alone with its reason, in one batch that otherwise succeeds",
+   "rules": [
+    "partial-acceptance",
+    "measurements",
+    "altitude",
+    "heard-repeats",
+    "discovery",
+    "scopes",
+    "offline-replay",
+    "adapter-envelope"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "rejected": 24,
+       "accepted": 0
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "rejected",
+        "reason": "bad_position",
+        "retryable": false
+       },
+       {
+        "index": 1,
+        "status": "rejected",
+        "reason": "bad_position",
+        "retryable": false
+       },
+       {
+        "index": 2,
+        "status": "rejected",
+        "reason": "bad_time",
+        "retryable": false
+       },
+       {
+        "index": 3,
+        "status": "rejected",
+        "reason": "time_in_future",
+        "retryable": false
+       },
+       {
+        "index": 4,
+        "status": "rejected",
+        "reason": "bad_radio_preset",
+        "retryable": false
+       },
+       {
+        "index": 5,
+        "status": "rejected",
+        "reason": "bad_external_antenna",
+        "retryable": false
+       },
+       {
+        "index": 6,
+        "status": "rejected",
+        "reason": "bad_noise_floor",
+        "retryable": false
+       },
+       {
+        "index": 7,
+        "status": "rejected",
+        "reason": "bad_power",
+        "retryable": false
+       },
+       {
+        "index": 8,
+        "status": "rejected",
+        "reason": "bad_altitude",
+        "retryable": false
+       },
+       {
+        "index": 9,
+        "status": "rejected",
+        "reason": "bad_heard_repeats",
+        "retryable": false
+       },
+       {
+        "index": 10,
+        "status": "rejected",
+        "reason": "bad_heard_repeats",
+        "retryable": false
+       },
+       {
+        "index": 11,
+        "status": "rejected",
+        "reason": "bad_heard_repeats",
+        "retryable": false
+       },
+       {
+        "index": 12,
+        "status": "rejected",
+        "reason": "bad_snr",
+        "retryable": false
+       },
+       {
+        "index": 13,
+        "status": "rejected",
+        "reason": "bad_repeater_id",
+        "retryable": false
+       },
+       {
+        "index": 14,
+        "status": "rejected",
+        "reason": "bad_repeater_id",
+        "retryable": false
+       },
+       {
+        "index": 15,
+        "status": "rejected",
+        "reason": "bad_node_type",
+        "retryable": false
+       },
+       {
+        "index": 16,
+        "status": "rejected",
+        "reason": "bad_public_key",
+        "retryable": false
+       },
+       {
+        "index": 17,
+        "status": "rejected",
+        "reason": "repeater_id_key_mismatch",
+        "retryable": false
+       },
+       {
+        "index": 18,
+        "status": "rejected",
+        "reason": "bad_measurement",
+        "retryable": false
+       },
+       {
+        "index": 19,
+        "status": "rejected",
+        "reason": "bad_held",
+        "retryable": false
+       },
+       {
+        "index": 20,
+        "status": "rejected",
+        "reason": "bad_scopes",
+        "retryable": false
+       },
+       {
+        "index": 21,
+        "status": "rejected",
+        "reason": "bad_scopes",
+        "retryable": false
+       },
+       {
+        "index": 22,
+        "status": "rejected",
+        "reason": "bad_scopes",
+        "retryable": false
+       },
+       {
+        "index": 23,
+        "status": "rejected",
+        "reason": "bad_public_key",
+        "retryable": false
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 91,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 0,
+        "lon": 0,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1000,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768800301,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w",
+        "radio_freq": "1,2"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": "yes",
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": 5,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "big"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w",
+        "altitude": 99999,
+        "altitude_ref": "msl"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "None",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "TX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00),77(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(99)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "TRACE",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "XYZ"
+       },
+       {
+        "type": "TRACE",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "ABC"
+       },
+       {
+        "type": "DISC",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "5E7A",
+        "node_type": "SIREN",
+        "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A"
+       },
+       {
+        "type": "DISC",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "5E7A",
+        "node_type": "ROOM",
+        "public_key": "5E7A"
+       },
+       {
+        "type": "DISC",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "FFFF",
+        "node_type": "ROOM",
+        "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A"
+       },
+       {
+        "type": "DISC",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "repeater_id": "5E7A",
+        "node_type": "ROOM",
+        "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A",
+        "local_snr": 99,
+        "local_rssi": -90,
+        "remote_snr": 1
+       },
+       {
+        "type": "DEFER",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "held": "x"
+       },
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "scopes": [
+         "#room"
+        ]
+       },
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "scopes": [
+         "n0",
+         "n1",
+         "n2",
+         "n3",
+         "n4",
+         "n5",
+         "n6",
+         "n7",
+         "n8",
+         "n9",
+         "n10",
+         "n11",
+         "n12",
+         "n13",
+         "n14",
+         "n15",
+         "n16",
+         "n17",
+         "n18",
+         "n19",
+         "n20",
+         "n21",
+         "n22",
+         "n23",
+         "n24",
+         "n25",
+         "n26",
+         "n27",
+         "n28",
+         "n29",
+         "n30",
+         "n31",
+         "n32",
+         "n33"
+        ]
+       },
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "scopes": [
+         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+       },
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762843,
+        "public_key": "zz",
+        "scopes": []
+       }
+      ]
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "rejected": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "rejected",
+        "reason": "not_an_object"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       "x"
+      ]
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count_all": 0
+    }
+   ]
+  },
+  {
+   "id": "adapter-05",
+   "title": "Short identifiers are kept as prefixes with their length, never merged or resolved; an echo with no SNR stays without one",
+   "rules": [
+    "heard-repeats"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 4
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "TX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(12.25),4e(3.00),AB12(null),AB12CD(-4.5),AB12CD34(1.00)",
+        "timestamp": 1768762853,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4e(7.5)",
+        "timestamp": 1768762854,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "TX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "None",
+        "timestamp": 1768762855,
+        "external_antenna": false,
+        "power": "0.3w"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(null)",
+        "timestamp": 1768762856,
+        "external_antenna": false,
+        "power": "0.3w"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 4,
+     "include": [
+      {
+       "kind": "tx",
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1,
+         "snr_db": 12.25
+        },
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1,
+         "snr_db": 3
+        },
+        {
+         "repeater_id": "AB12",
+         "id_bytes": 2
+        },
+        {
+         "repeater_id": "AB12CD",
+         "id_bytes": 3,
+         "snr_db": -4.5
+        },
+        {
+         "repeater_id": "AB12CD34",
+         "id_bytes": 4,
+         "snr_db": 1
+        }
+       ]
+      },
+      {
+       "kind": "rx",
+       "captured_at": 1768762854,
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1,
+         "snr_db": 7.5
+        }
+       ]
+      },
+      {
+       "kind": "tx",
+       "captured_at": 1768762855,
+       "heard": []
+      },
+      {
+       "kind": "rx",
+       "captured_at": 1768762856,
+       "heard": [
+        {
+         "repeater_id": "4E",
+         "id_bytes": 1
+        }
+       ]
+      }
+     ],
+     "absent_keys": [
+      "public_key"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-06",
+   "title": "An altitude is kept only with its reference; null measurements are absent; an RSSI of 0 is not a reading",
+   "rules": [
+    "altitude",
+    "measurements",
+    "discovery"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 4
+      },
+      "results": [
+       {
+        "index": 1,
+        "dropped_fields": [
+         "altitude"
+        ]
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762863,
+        "external_antenna": false,
+        "power": "0.3w",
+        "altitude": 10,
+        "altitude_ref": "ellipsoid",
+        "altitude_acc": 3
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762864,
+        "external_antenna": false,
+        "power": "0.3w",
+        "altitude": 10
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": null,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762865,
+        "external_antenna": false,
+        "power": null
+       },
+       {
+        "type": "DISC",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762866,
+        "repeater_id": "5E7A",
+        "node_type": "ROOM",
+        "public_key": "5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A5E7A",
+        "local_snr": 0,
+        "local_rssi": 0,
+        "remote_snr": 0
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 4,
+     "include": [
+      {
+       "captured_at": 1768762863,
+       "altitude": {
+        "meters": 10,
+        "reference": "ellipsoid",
+        "accuracy_m": 3
+       }
+      },
+      {
+       "kind": "disc",
+       "node": {
+        "local_snr_db": 0,
+        "remote_snr_db": 0
+       }
+      }
+     ],
+     "exclude": [
+      {
+       "captured_at": 1768762864,
+       "altitude": {
+        "meters": 10
+       }
+      }
+     ]
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 4,
+     "include": [
+      {
+       "captured_at": 1768762865
+      }
+     ],
+     "absent_keys": [
+      "local_rssi_dbm",
+      "altitude_ref"
+     ],
+     "exclude": [
+      {
+       "captured_at": 1768762865,
+       "noise_floor_dbm": 0
+      },
+      {
+       "captured_at": 1768762865,
+       "tx_power_w": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-07",
+   "title": "A field that looks like content is ignored and never stored, and the request still succeeds",
+   "rules": [
+    "no-content",
+    "adapter-fields"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "ignored_fields": [
+         "message",
+         "payload",
+         "route",
+         "text"
+        ]
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762843,
+        "external_antenna": false,
+        "power": "0.3w",
+        "text": "hello",
+        "message": "m",
+        "payload": "AAAA",
+        "route": "4E>77"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "absent_keys": [
+      "text",
+      "message",
+      "payload",
+      "route"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-08",
+   "title": "A contact key or zone code that is not well formed is dropped; one that is well formed is kept upper-case",
+   "rules": [
+    "attribution-fields",
+    "contact-opt-in"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-optin",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762873,
+        "external_antenna": false,
+        "power": "0.3w",
+        "contact": "zz",
+        "iata": "!!"
+       },
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762874,
+        "external_antenna": false,
+        "power": "0.3w",
+        "contact": "0a1b2c3d",
+        "iata": "zza"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "include": [
+      {
+       "captured_at": 1768762874,
+       "contact_prefix": "0A1B2C3D",
+       "zone_code": "ZZA"
+      }
+     ]
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "exclude": [
+      {
+       "captured_at": 1768762873,
+       "contact_prefix": "ZZ"
+      }
+     ],
+     "absent_keys": [
+      "source_contact",
+      "zone_code_"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-09",
+   "title": "A scope answer keeps up to 33 names of up to 30 bytes as sent",
+   "rules": [
+    "scopes"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762883,
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "scopes": [
+         "n0",
+         "n1",
+         "n2",
+         "n3",
+         "n4",
+         "n5",
+         "n6",
+         "n7",
+         "n8",
+         "n9",
+         "n10",
+         "n11",
+         "n12",
+         "n13",
+         "n14",
+         "n15",
+         "n16",
+         "n17",
+         "n18",
+         "n19",
+         "n20",
+         "n21",
+         "n22",
+         "n23",
+         "n24",
+         "n25",
+         "n26",
+         "n27",
+         "n28",
+         "n29",
+         "n30",
+         "n31",
+         "n32"
+        ]
+       },
+       {
+        "type": "SCOPES",
+        "lat": 11.5,
+        "lon": 21.5,
+        "timestamp": 1768762884,
+        "public_key": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+        "scopes": [
+         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "*"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "include": [
+      {
+       "kind": "scopes",
+       "captured_at": 1768762884,
+       "scopes": {
+        "public_key": "C0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DEC0DE",
+        "names": [
+         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+         "*"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "adapter-10",
+   "title": "The identifier rounds coordinates half to even on the exact value: a tie and the value it rounds to are one observation",
+   "rules": [
+    "adapter-stable-id",
+    "dedup"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2,
+       "duplicate": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "observation_id": "a_e64f0eda8bd1dab028b64ec35036a3d1"
+       },
+       {
+        "index": 1,
+        "status": "duplicate",
+        "observation_id": "a_e64f0eda8bd1dab028b64ec35036a3d1"
+       },
+       {
+        "index": 2,
+        "status": "accepted",
+        "observation_id": "a_071e938017d1238a5e1ac5630c5b672d"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 0.0078125,
+        "lon": 0.0234375,
+        "timestamp": 1768762843,
+        "heard_repeats": "4E(5.00)"
+       },
+       {
+        "type": "RX",
+        "lat": 0.007812,
+        "lon": 0.023438,
+        "timestamp": 1768762843,
+        "heard_repeats": "4E(5.00)"
+       },
+       {
+        "type": "TX",
+        "lat": -0.0078125,
+        "lon": 45.26974,
+        "timestamp": 1768762843,
+        "radio_freq": "910.525,62.5,7,5",
+        "heard_repeats": "4E(12.25),77(8.50)"
+       }
+      ]
+     }
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted"
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "TX",
+        "lat": -0.0078125,
+        "lon": 45.26974,
+        "timestamp": 1768762843,
+        "radio_freq": "910.5250,62.5,7,5",
+        "heard_repeats": "4E(12.25),77(8.50)"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 3
+    }
+   ]
+  }
+ ]
+}

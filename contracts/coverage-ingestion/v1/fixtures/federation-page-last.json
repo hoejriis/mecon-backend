@@ -1,0 +1,16 @@
+{
+  "events": [
+    {
+      "log_seq": 5,
+      "type": "tombstone",
+      "observation_id": "n_00000000000000000000000000000002"
+    },
+    {
+      "log_seq": 6,
+      "type": "source_retired",
+      "source_id": "src_aaaa000000000009"
+    }
+  ],
+  "next_cursor": "c1.6",
+  "has_more": false
+}

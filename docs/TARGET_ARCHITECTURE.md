@@ -202,7 +202,7 @@ flowchart LR
   CN["USB Connector"] --> BRK
   PX["Proxy route allowlist (draft contract, not built)"] --> RA
   PX --> PM["public map"]
-  PX --> COV["coverage upload (proposed)"]
+  PX --> COV["coverage upload"]
   COV --> CORE
 ```
 
@@ -210,7 +210,7 @@ Boxes marked proposed have no published contract yet; boxes marked draft contrac
 
 ### Public and internal routes
 
-Through the Proxy: the Reader REST and SSE API, the polled anonymous public map feed, the coverage upload route (proposed) and static Reader assets, each by an explicit allowlist. **Never** through the Proxy or any public reverse proxy: the session-lookup and reader-core routes and any internal management route. Those stay on a private network behind a per-deployment service token.
+Through the Proxy: the Reader REST and SSE API, the polled anonymous public map feed, the coverage upload routes ([`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md), draft) and static Reader assets, each by an explicit allowlist. **Never** through the Proxy or any public reverse proxy: the session-lookup and reader-core routes and any internal management route. Those stay on a private network behind a per-deployment service token.
 
 ### Data custody
 

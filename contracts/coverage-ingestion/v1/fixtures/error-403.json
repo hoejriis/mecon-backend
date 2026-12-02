@@ -1,0 +1,6 @@
+{
+  "code": "consent_withdrawn",
+  "message": "The source withdrew consent; nothing was stored.",
+  "request_id": "req_0001",
+  "retryable": false
+}

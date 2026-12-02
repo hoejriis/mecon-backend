@@ -6,7 +6,7 @@
   "reader_api": "mecon-reader-api/1.0.0-draft.11",
   "session_lookup": "mecon-session-lookup/1.0.0-draft.3",
   "reader_core": "mecon-reader-core/1.0.0-draft.3",
-  "proxy": "mecon-proxy/1.0.0-draft.1",
+  "proxy": "mecon-proxy/1.0.0-draft.2",
   "deployments": "the four deployment profiles of the Deployments document"
  },
  "endpoint_kinds": [

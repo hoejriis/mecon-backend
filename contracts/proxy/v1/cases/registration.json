@@ -1,5 +1,5 @@
 {
- "contract": "mecon-proxy/1.0.0-draft.1",
+ "contract": "mecon-proxy/1.0.0-draft.2",
  "synthetic": true,
  "group": "registration",
  "cases": [
@@ -21,7 +21,7 @@
      ],
      "expect": {
       "accepted": true,
-      "version": "1.0.0-draft.1",
+      "version": "1.0.0-draft.2",
       "limits": {
        "max_rest_body_bytes": 16384
       }
@@ -452,11 +452,11 @@
      ],
      "versions": [
       "0.9.0",
-      "1.0.0-draft.1"
+      "1.0.0-draft.2"
      ],
      "expect": {
       "accepted": true,
-      "version": "1.0.0-draft.1"
+      "version": "1.0.0-draft.2"
      }
     }
    ]

@@ -916,6 +916,15 @@
      }
     },
     {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "state": {
+       "dev2": "offline"
+      }
+     }
+    },
+    {
      "do": "backend_send",
      "backend": "backend-a",
      "device": "dev2",
@@ -1300,9 +1309,11 @@
   },
   {
    "id": "attach-13",
-   "title": "A retained online status handed over when the Backend subscribes is not a fresh sighting, however old: the device is not counted online, and no request is sent to it, until a live status arrives; a retained offline counts at once",
+   "title": "A retained online status handed over when the Backend subscribes is not a fresh sighting, however old: the device shows unknown, not online and not offline, and no request is sent, until a live status arrives",
    "rules": [
-    "retained-not-fresh"
+    "retained-not-fresh",
+    "presence-unknown",
+    "command-none-online"
    ],
    "profile": "private",
    "steps": [
@@ -1343,6 +1354,9 @@
         "cloud": false
        }
       },
+      "state": {
+       "dev1": "unknown"
+      },
       "online": {
        "dev1": false
       },
@@ -1358,7 +1372,7 @@
      "request_id": "q5",
      "expect": {
       "published": false,
-      "reason": "no_online_broker"
+      "reason": "presence_unknown"
      }
     },
     {
@@ -1378,6 +1392,9 @@
        "dev1": {
         "cloud": true
        }
+      },
+      "state": {
+       "dev1": "online"
       },
       "online": {
        "dev1": true
@@ -1421,6 +1438,9 @@
         "cloud": false
        }
       },
+      "state": {
+       "dev1": "unknown"
+      },
       "online": {
        "dev1": false
       }
@@ -1439,8 +1459,8 @@
      "do": "check",
      "backend": "backend-a",
      "expect": {
-      "online": {
-       "dev1": true
+      "state": {
+       "dev1": "online"
       }
      }
     }
@@ -1514,6 +1534,177 @@
        "dev2": {
         "cloud": false
        }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-15",
+   "title": "Unknown lasts at most 2 x 300 s from the Backend receipt of the retained copy and then becomes offline; a retained offline is offline at once; a request is refused in unknown and in offline, each with its own reason, and is published only when the device is online",
+   "rules": [
+    "presence-unknown",
+    "command-none-online",
+    "retained-not-fresh"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev2",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev2",
+     "clean": true
+    },
+    {
+     "do": "advance",
+     "s": 10,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "state": {
+       "dev1": "unknown",
+       "dev2": "offline"
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true
+       },
+       "dev2": {
+        "cloud": false
+       }
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q6",
+     "expect": {
+      "published": false,
+      "reason": "presence_unknown"
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev2",
+     "request_id": "q7",
+     "expect": {
+      "published": false,
+      "reason": "no_online_broker"
+     }
+    },
+    {
+     "do": "advance",
+     "s": 600,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "state": {
+       "dev1": "unknown"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "state": {
+       "dev1": "offline"
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q8",
+     "expect": {
+      "published": false,
+      "reason": "no_online_broker"
+     }
+    },
+    {
+     "do": "device_status",
+     "device": "dev1",
+     "expect": {
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "state": {
+       "dev1": "online"
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q9",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "commands": {
+       "q9": [
+        "cloud"
+       ]
+      },
+      "published_on": {
+       "cloud": 1,
+       "proxy": 0
       }
      }
     }

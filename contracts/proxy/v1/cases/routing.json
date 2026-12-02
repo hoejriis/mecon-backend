@@ -29,10 +29,10 @@
      "target": "/api/reader/v1/conversations",
      "scheme": "http",
      "expect": {
-      "status": 403,
+      "status": null,
       "code": "tls_required",
       "forwarded_to": null,
-      "answered_by": "proxy"
+      "answered_by": "none"
      }
     },
     {
@@ -42,17 +42,42 @@
      "target": "/api/public/v1/nodes",
      "scheme": "http",
      "expect": {
-      "status": 403,
+      "status": null,
       "code": "tls_required",
       "forwarded_to": null,
-      "answered_by": "proxy"
+      "answered_by": "none"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "tls_version": "1.1",
+     "expect": {
+      "status": null,
+      "code": "tls_required",
+      "forwarded_to": null,
+      "answered_by": "none"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/public/v1/nodes",
+     "tls_version": "1.2",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
      }
     },
     {
      "do": "check",
      "expect": {
       "upstream_received": {
-       "A/a-one": 0
+       "A/a-one": 1
       }
      }
     }

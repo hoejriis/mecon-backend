@@ -58,7 +58,7 @@ export class FakeProxy {
 
   register({ credential, deployment_id: deployment, instance_id: instance, names = [], versions = [SUPPORTED_VERSIONS[0]], tls_version: tls = '1.3', source = 'src-1' }) {
     const refuse = (code) => {
-      const status = this.contract.refusals[code].status;
+      const status = this.contract.refusals[code]?.status ?? null;
       if (code !== 'rate_limited') this.failures.push({ source, at: this.now });
       this.record('register_refused', { reason: code, status });
       return { accepted: false, code, status };
@@ -124,14 +124,17 @@ export class FakeProxy {
     return { status, code, answered_by: 'proxy', forwarded_to: null, ...extra };
   }
 
-  request({ public_name: name, sni = name, scheme = 'https', method, target, headers = {}, body_bytes = 0, content_length, chunked = false, client = '203.0.113.9' }) {
+  request({ public_name: name, sni = name, scheme = 'https', tls_version: tls = '1.3', method, target, headers = {}, body_bytes = 0, content_length, chunked = false, client = '203.0.113.9' }) {
     const h = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+    if (scheme !== 'https' || TLS_ORDER.indexOf(tls) < TLS_ORDER.indexOf('1.2')) {
+      this.record('request_refused', { status: null, reason: 'tls_required' });
+      return { status: null, code: 'tls_required', answered_by: 'none', forwarded_to: null };
+    }
     const refuse = (code, extra = {}) => {
       const r = this.respond(this.contract.refusals[code].status, code, extra);
       this.record('request_refused', { route_id: extra.route_id ?? null, status: r.status, reason: code });
       return r;
     };
-    if (scheme !== 'https') return refuse('tls_required');
     const problem = targetProblem(target);
     if (problem) return refuse(problem);
     const headerBytes = Object.entries(headers).reduce((n, [k, v]) => n + k.length + String(v).length + 4, 0);

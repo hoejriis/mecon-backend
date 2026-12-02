@@ -36,16 +36,16 @@ const withCopy = (src, edit, run) => {
   } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
 };
 
-test('the broker contract validates, with 35 cases', () => {
+test('the broker contract validates, with 36 cases', () => {
   const r = quiet(() => validateBroker());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 35);
+  assert.equal(r.cases, 36);
 });
 
-test('the Proxy contract validates, with 39 cases', () => {
+test('the Proxy contract validates, with 40 cases', () => {
   const r = quiet(() => validateProxy());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 39);
+  assert.equal(r.cases, 40);
 });
 
 test('topic matching and ACL coverage follow MQTT', () => {
@@ -118,10 +118,12 @@ test('the broker check refuses an unexercised rule, an unshown ACL entry, and a 
   const cut = (edit) => withCopy('broker/v1', edit, validateBroker);
   const refuses = (edit, re, why) => { const r = cut(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages}`); };
   assert.equal(cut(() => {}).failures, 0, 'an untouched copy passes');
-  refuses((rd, wr) => { const f = rd('cases/connection.json'); f.cases = f.cases.filter((c) => c.id !== 'conn-10'); wr('cases/connection.json', f); }, /no case exercises the rule will-acl/, 'a rule no case cites');
+  refuses((rd, wr) => { const f = rd('cases/connection.json'); f.cases = f.cases.filter((c) => c.id !== 'conn-10'); wr('cases/connection.json', f); }, /no case exercises the rule will-own-status/, 'a rule no case cites');
   refuses((rd, wr) => { const p = rd('profile.json'); p.roles.device.publish.push('mecon/<device_id>/extra'); wr('profile.json', p); }, /no case shows the device publish entry/, 'an ACL entry no case shows allowed');
   refuses((rd, wr) => { const f = rd('cases/acl.json'); f.cases[0].rules = ['no-such-rule']; wr('cases/acl.json', f); }, /cites a rule that does not exist/, 'a rule that does not exist');
   refuses((rd, wr) => { const f = rd('cases/acl.json'); f.cases[1].steps = f.cases[1].steps.map(({ expect, ...st }) => st); wr('cases/acl.json', f); }, /asserts nothing/, 'steps with no expectation');
+  refuses((rd, wr) => { const f = rd('cases/acl.json'); f.cases[0].rules.push('will-acl'); wr('cases/acl.json', f); }, /marked to verify against a running broker and must have no case/, 'a case citing a rule marked to verify')
+  refuses((rd, wr) => { const p = rd('profile.json'); p.rules.find((r) => r.id === 'acl-device-publish').unverified = true; wr('profile.json', p); }, /must have no case/, 'a verified rule marked to verify while cases cite it')
   refuses((rd, wr) => { const f = rd('cases/acl.json'); f.cases[0].steps[10].expect.inbox['backend-a'] = []; wr('cases/acl.json', f); }, /inbox of backend-a expected/, 'a wrong inbox');
 });
 
@@ -152,6 +154,10 @@ test('the Proxy check refuses an allowlist that differs from its OpenAPI documen
   refuses((rd, wr) => { const f = rd('cases/forwarding.json'); const c = f.cases.find((x) => x.id === 'limit-01'); for (const st of c.steps) if (st.body_bytes === 262145) { st.body_bytes = 300000; st.content_length = 300000; } wr('cases/forwarding.json', f); }, /one byte over the bound 262144/, 'a body-limit case with no body one byte over');
   refuses((rd, wr) => { const f = rd('cases/routing.json'); const c = f.cases.find((x) => x.id === 'route-06'); c.steps = c.steps.filter((s) => s.do !== 'check'); wr('cases/routing.json', f); }, /never checks|needs a check that nothing reached/, 'an internal-route case that never checks the Backend saw nothing');
   refuses((rd, wr) => { const f = rd('cases/routing.json'); const c = f.cases.find((x) => x.id === 'route-06'); c.steps = c.steps.filter((s) => !(s.do === 'request' && s.target === '/lookup')); wr('cases/routing.json', f); }, /no case refuses the internal route session-lookup/, 'an internal route no case refuses');
+  refuses((rd, wr) => {
+    for (const [f, k] of [['contract.json', 'version'], ['routes.json', 'version']]) { const o = rd(f); o[k] = '1.0.0'; wr(f, o); }
+  }, /provisional, so the contract and routes versions must be drafts/, 'a provisional route in a contract that is not a draft');
+  refuses((rd, wr) => { const c = rd('contract.json'); delete c.transport_refusals.tls_required; c.refusals.tls_required = { status: 403, when: 'x' }; wr('contract.json', c); }, /invariant: code tls_required with status null|tls_required/, 'a transport refusal given an HTTP status');
   refuses((rd, wr) => { const w = rd('fixtures/world.json'); delete w.config.max_streams; wr('fixtures/world.json', w); }, /lacks the required limit max_streams/, 'a required limit missing');
 });
 

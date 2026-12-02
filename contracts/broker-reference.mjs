@@ -273,7 +273,7 @@ export class FakeBackend {
       // never a fresh sighting. Only a live status, received while the subscription has been continuous, is.
       const p = (this.presence[device] ??= {});
       const on = body.online === true;
-      p[broker] = { online: on, confirmed: on && !retained, fresh_at: on && !retained ? this.clock() : null, order: ++this.tick };
+      p[broker] = { online: on, confirmed: on && !retained, fresh_at: on && !retained ? this.clock() : null, retained_at: on && retained ? this.clock() : null, order: ++this.tick };
       return;
     }
     const key = kind === 'ev' ? `${device}|${name}|${body.epoch}|${body.seq}` : `${device}|resp|${body.id}`;
@@ -292,13 +292,21 @@ export class FakeBackend {
 
   online(device) { return this.alive(device).length > 0; }
 
+  /** online, unknown or offline. Unknown is a device seen only through a retained online status, for as long as a
+   *  connected device's next live republish could still be on its way (2 x 300 s from receipt). */
+  state(device) {
+    if (this.online(device)) return 'online';
+    const unknown = Object.entries(this.presence[device] ?? {}).some(([b, x]) => this.attached.has(b) && x.online && !x.confirmed && this.clock() - x.retained_at <= STALE_AFTER_S);
+    return unknown ? 'unknown' : 'offline';
+  }
+
   /** The one broker a request for this device goes to, or null. */
   chooseBroker(device) { return this.alive(device)[0] ?? null; }
 
   sendCommand(device, requestId, { explicit_retry: retry = false } = {}) {
     if (this.commands[requestId] && !retry) return { published: false, reason: 'already_attempted' };
     const target = this.chooseBroker(device);
-    if (!target) return { published: false, reason: 'no_online_broker' };
+    if (!target) return { published: false, reason: this.state(device) === 'unknown' ? 'presence_unknown' : 'no_online_broker' };
     const topic = `mecon/${device}/req`;
     const retain = false;
     const r = this.brokers[target].publish({ client: this.name, topic, payload: JSON.stringify({ id: requestId, usig: 'synthetic' }), retain });

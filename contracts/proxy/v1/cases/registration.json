@@ -587,7 +587,7 @@
   },
   {
    "id": "reg-10",
-   "title": "A registration over plaintext, or below TLS 1.2, is refused",
+   "title": "A registration over plaintext, or below TLS 1.2, fails in the handshake and registers nothing",
    "rules": [
     "reg-tls"
    ],
@@ -604,7 +604,7 @@
      "expect": {
       "accepted": false,
       "code": "tls_required",
-      "status": 403
+      "status": null
      }
     },
     {
@@ -619,7 +619,7 @@
      "expect": {
       "accepted": false,
       "code": "tls_required",
-      "status": 403
+      "status": null
      }
     },
     {
@@ -767,6 +767,106 @@
       "status": 200,
       "forwarded_to": "A/a-two",
       "answered_by": "upstream"
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-12",
+   "title": "After a crash the old tunnel is not yet seen dead: the replacement is refused, the request that finds the old tunnel dead gets 502, later requests get 503, and the replacement registers once the old tunnel is seen dead",
+   "rules": [
+    "reg-instance-single",
+    "crash-window",
+    "no-queue"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "upstream",
+     "tunnel": "A/a-one",
+     "mode": {
+      "kind": "lost_after_send"
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "instance_in_use",
+      "status": 409
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 502,
+      "code": "outcome_unknown",
+      "answered_by": "proxy",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 2
+      }
      }
     }
    ]

@@ -12,12 +12,12 @@ The versioned interface of the stateless web Proxy: how a Local Backend register
 | `routes.schema.json` | JSON Schema for `routes.json`. |
 | `fixtures/world.json` | The made-up world the cases run in: two Deployments, their credentials, the synthetic limit values and the markers that must never reach a log. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
-| `cases/registration.json` | 11 cases: registration, authentication, binding, rotation and revocation. |
+| `cases/registration.json` | 12 cases: registration, authentication, binding, rotation and revocation. |
 | `cases/routing.json` | 14 cases: TLS, the allowlist, internal routes, normalization, host binding, cross-tenant routing. |
 | `cases/forwarding.json` | 8 cases: headers, limits, no retry, no queue, upload acknowledgement, no persistence and a closed log. |
 | `cases/streaming.json` | 6 cases: event streams, backpressure, tunnel loss, stream bounds, reconnect backoff. |
 
-39 cases in all. Every name, handle, address and marker is made up. A credential handle names a credential the fake knows and is not a secret.
+40 cases in all. Every name, handle, address and marker is made up. A credential handle names a credential the fake knows and is not a secret.
 
 ## What the Proxy is
 
@@ -39,10 +39,13 @@ A registration presents a scoped pairing credential (issued for one Deployment, 
 | `instance_mismatch` | 403 | the credential names an instance and another is claimed |
 | `name_not_granted` | 403 | a claimed public name is not granted |
 | `name_in_use` | 409 | a granted name is held by a live tunnel of another Deployment (route hijack) |
-| `instance_in_use` | 409 | a live tunnel exists for the same instance |
+| `instance_in_use` | 409 | a live tunnel exists for the same instance, including one not yet seen dead after a crash |
 | `unsupported_version` | 426 | no common contract version |
-| `tls_required` | 403 | plaintext or TLS below 1.2 |
 | `rate_limited` | 429 | too many refused registrations from one source |
+
+Plaintext, or TLS below 1.2, is not an HTTP refusal: the handshake fails, so there is no status to assert, and nothing is registered or forwarded.
+
+**After a crash or a release swap.** The old tunnel may not yet be seen dead. Until it is (closed by the peer, found failing when a request is sent into it, or silent for the liveness time, so at most that long) a registration of the same instance is refused with 409 and public requests are not served by the replacement: the request that finds the old tunnel dead gets `502 outcome_unknown`, and every request after it gets `503 upstream_unavailable` until the replacement registers. The Proxy refuses where an MQTT broker takes over a session because a tunnel carries in-flight requests, which must never be split across two Backends, whereas an MQTT session is designed to be taken over.
 
 A tunnel is closed when its credential expires or is revoked, and when it is silent for the liveness time. A rotated credential for the same Deployment is valid beside the old one; an instance re-registers with the new credential after its old tunnel has ended.
 
@@ -139,7 +142,7 @@ Left for a decision, listed in `contract.json`:
 - The takeover policy when a Backend re-registers an instance whose old tunnel is not yet detected as dead: this draft refuses until the old one ends.
 - How a request is spread over several live instances of one Deployment.
 - The coverage upload route, provisional until the coverage contract publishes it.
-- Plaintext on the public side: refused here, with redirecting to HTTPS an alternative not chosen.
+- What a plaintext or old-TLS client sees (a failed handshake, or a redirect on a separate plain port): no application-layer status is asserted by this draft.
 - How a scoped pairing credential is issued and delivered.
 - Whether an end-to-end opaque alternative to HTTPS termination is offered.
 - Provider feasibility, above.

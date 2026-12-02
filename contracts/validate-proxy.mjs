@@ -46,7 +46,7 @@ export function replayCase(c, world, contract, routes, ProxyClass = FakeProxy) {
       case 'request': {
         const headers = { ...(s.headers ?? {}) };
         if (s.pad_header_bytes) headers['x-pad'] = 'p'.repeat(s.pad_header_bytes);
-        r = proxy.request({ public_name: s.public_name, sni: s.sni, scheme: s.scheme, method: s.method, target: s.target, headers, body_bytes: s.body_bytes ?? 0, content_length: s.content_length, chunked: s.chunked });
+        r = proxy.request({ public_name: s.public_name, sni: s.sni, scheme: s.scheme, tls_version: s.tls_version, method: s.method, target: s.target, headers, body_bytes: s.body_bytes ?? 0, content_length: s.content_length, chunked: s.chunked });
         break;
       }
       case 'advance': proxy.advance(s.s); break;
@@ -83,7 +83,7 @@ export function replayCase(c, world, contract, routes, ProxyClass = FakeProxy) {
     if (s.do === 'request') {
       const refusals = contract.refusals;
       if (r.status >= 200 && r.status < 300 && r.answered_by !== 'upstream') errors.push(`${at}: invariant: a 2xx answer that is not the Backend's`);
-      if (r.code && refusals[r.code]?.status !== r.status) errors.push(`${at}: invariant: code ${r.code} with status ${r.status}`);
+      if (r.code && (refusals[r.code]?.status ?? (contract.transport_refusals[r.code] ? null : undefined)) !== r.status) errors.push(`${at}: invariant: code ${r.code} with status ${r.status}`);
       if (r.code && !['outcome_unknown', 'upstream_timeout'].includes(r.code) && r.forwarded_to !== null) errors.push(`${at}: invariant: a refused request was forwarded`);
       if (r.forwarded_to) {
         const dep = Object.entries(world.deployments).find(([, d]) => d.names.includes(s.public_name))?.[0];
@@ -176,6 +176,7 @@ export function validateProxy(dir = 'proxy/v1') {
   for (const [n, t] of [['README.md', readme], ['contract.json', JSON.stringify(contract)], ['routes.json', JSON.stringify(routes)], ['fixtures/world.json', JSON.stringify(world)]]) scan(n, t, fail);
   ok('README.md references every file and the files carry no host name, issue number or token');
 
+  if (routes.allowlist.some((r) => r.provisional) && ![contract.version, routes.version].every((v) => /-draft\.\d+$/.test(v))) fail('a route is provisional, so the contract and routes versions must be drafts');
   const ruleIds = new Set(contract.rules.map((r) => r.id));
   if (ruleIds.size !== contract.rules.length) fail('contract.json: a rule id repeats');
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));
@@ -222,7 +223,7 @@ export function validateProxy(dir = 'proxy/v1') {
     if (failures === b0) ok(`cases/${f} (${doc.cases.length} cases)`);
   }
   for (const r of ruleIds) if (!cited.has(r)) fail(`no case exercises the rule ${r}`);
-  for (const code of Object.keys(contract.refusals)) if (!codes.has(code)) fail(`no case expects the refusal ${code}`);
+  for (const code of [...Object.keys(contract.refusals), ...Object.keys(contract.transport_refusals)]) if (!codes.has(code)) fail(`no case expects the refusal ${code}`);
   for (const r of routes.allowlist) if (!forwardedRoutes.has(r.id)) fail(`no case shows ${r.id} forwarded`);
   for (const n of routes.never_forwarded) if (!refusedInternal.has(`${n.method} ${sample(n.path_template)}`)) fail(`no case refuses the internal route ${n.id}`);
   ok(`every rule and refusal is exercised, every allowlisted route is forwarded and every internal route refused (${caseCount} cases)`);

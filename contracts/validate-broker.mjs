@@ -38,9 +38,10 @@ export function replayCase(c, world, profiles) {
   const be = (n) => (backends[n] ??= new FakeBackend(n, world, brokers, () => now));
   const view = (backend) => {
     const b = be(backend);
-    const out = { observations: b.observations.length, duplicates: b.duplicates, attached: [...b.attached].sort(), online: {}, chosen: {}, presence: {}, confirmed: {}, inferred: {}, device_on: {}, broker_sessions: {}, published_on: {}, commands: {}, device_requests: {}, tap_inbox: tapInbox };
+    const out = { observations: b.observations.length, duplicates: b.duplicates, attached: [...b.attached].sort(), online: {}, state: {}, chosen: {}, presence: {}, confirmed: {}, inferred: {}, device_on: {}, broker_sessions: {}, published_on: {}, commands: {}, device_requests: {}, tap_inbox: tapInbox };
     for (const d of world.devices) {
       out.online[d.id] = b.online(d.device_id);
+      out.state[d.id] = b.state(d.device_id);
       out.chosen[d.id] = b.chooseBroker(d.device_id);
       out.presence[d.id] = Object.fromEntries(Object.entries(b.presence[d.device_id] ?? {}).map(([k, v]) => [k, v.online]));
       out.confirmed[d.id] = Object.fromEntries(Object.entries(b.presence[d.device_id] ?? {}).map(([k, v]) => [k, v.confirmed]));
@@ -160,6 +161,7 @@ export function validateBroker(dir = 'broker/v1') {
   ok('README.md references every file and the files carry no host name, issue number or token');
 
   const ruleIds = new Set(profile.rules.map((r) => r.id));
+  const unverified = new Set(profile.rules.filter((r) => r.unverified).map((r) => r.id));
   if (ruleIds.size !== profile.rules.length) fail('profile.json: a rule id repeats');
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));
   const cited = new Set();
@@ -176,7 +178,11 @@ export function validateBroker(dir = 'broker/v1') {
       caseCount++;
       if (seenIds.has(c.id)) fail(`${c.id} is used twice`);
       seenIds.add(c.id);
-      for (const r of c.rules) { if (!ruleIds.has(r)) fail(`${c.id} cites a rule that does not exist: ${r}`); cited.add(r); }
+      for (const r of c.rules) {
+        if (!ruleIds.has(r)) fail(`${c.id} cites a rule that does not exist: ${r}`);
+        if (unverified.has(r)) fail(`${c.id} cites the rule ${r}, which is marked to verify against a running broker and must have no case`);
+        cited.add(r);
+      }
       if (!c.steps.some((s) => s.expect)) fail(`${c.id} asserts nothing`);
       for (const e of replayCase(c, world, profile.profiles)) fail(e);
       // Which ACL entries the cases show allowed, by role, direction and last topic level.
@@ -190,7 +196,7 @@ export function validateBroker(dir = 'broker/v1') {
     }
     if (failures === b0) ok(`cases/${f} (${doc.cases.length} cases)`);
   }
-  for (const r of ruleIds) if (!cited.has(r)) fail(`no case exercises the rule ${r}`);
+  for (const r of ruleIds) if (!cited.has(r) && !unverified.has(r)) fail(`no case exercises the rule ${r}`);
   for (const [role, spec] of Object.entries(profile.roles)) {
     for (const dir2 of ['publish', 'subscribe']) {
       for (const p of spec[dir2]) {

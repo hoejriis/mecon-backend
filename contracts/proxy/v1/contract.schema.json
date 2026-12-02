@@ -3,7 +3,7 @@
   "$id": "urn:mecon:proxy:v1:contract",
   "title": "Proxy contract (mecon-proxy v1)",
   "type": "object",
-  "required": ["contract", "version", "status", "status_note", "trust_boundaries", "public_side", "tunnel", "registration", "refusals", "routing", "forwarding", "upload", "streaming", "limits", "reconnect", "persistence", "observability", "rules", "open_items"],
+  "required": ["contract", "version", "status", "status_note", "trust_boundaries", "public_side", "tunnel", "registration", "refusals", "transport_refusals", "routing", "forwarding", "upload", "streaming", "limits", "reconnect", "persistence", "observability", "rules", "open_items"],
   "additionalProperties": false,
   "properties": {
     "contract": {"const": "mecon-proxy"},
@@ -14,6 +14,7 @@
     "public_side": {"type": "object", "required": ["tls", "host_binding", "request_target", "normalization"], "properties": {"tls": {"type": "object", "properties": {"minimum_version": {"const": "1.2"}}}}},
     "tunnel": {"type": "object", "required": ["direction", "tls", "wire_protocol", "versions"]},
     "registration": {"type": "object", "required": ["credential", "claims", "result", "liveness", "closes_at_expiry", "rotation"]},
+    "transport_refusals": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "required": ["when", "outcome"]}},
     "refusals": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "object", "required": ["status", "when"], "additionalProperties": false, "properties": {"status": {"type": "integer", "minimum": 400, "maximum": 599}, "when": {"type": "string"}}}},
     "routing": {"type": "object", "required": ["allowlist", "never_forwarded", "tenant", "instances", "never_two"]},
     "forwarding": {"type": "object", "required": ["set_by_proxy", "removed_from_client", "passed_unchanged", "no_retry", "no_queue", "answers"]},

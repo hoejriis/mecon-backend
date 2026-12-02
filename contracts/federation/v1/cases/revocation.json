@@ -677,6 +677,146 @@
    ]
   },
   {
+   "id": "rev-08",
+   "title": "A lift cannot make a revoked credential honoured again: it is refused where it would be made, ignored where it is received, and the credential stays refused at every peer",
+   "rules": [
+    "fd-lift",
+    "fd-sticky"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-c",
+     "data": {
+      "target_kind": "credential",
+      "target_id": "cred-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "credential",
+     "peer": "peer-a",
+     "id": "cred-1",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "lift",
+     "entity": "lift-c",
+     "data": {
+      "revocation_id": "rev-c"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_event"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 50,
+      "id": "peer-a:50",
+      "kind": "lift",
+      "entity_id": "lift-c",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "revocation_id": "rev-c"
+      }
+     },
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "credential",
+     "peer": "peer-b",
+     "id": "cred-1",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-2",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "credential",
+     "peer": "peer-a",
+     "id": "cred-2",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "credential",
+     "peer": "peer-a",
+     "id": "cred-1",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    }
+   ]
+  },
+  {
    "id": "rev-07",
    "title": "A credential revoked at one peer is honoured at an isolated peer until it converges: the bound is for grants and exchanged sends only",
    "rules": [

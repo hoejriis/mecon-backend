@@ -52,10 +52,10 @@ const known = new Map(Object.entries(KINDS));
 const winner = (events, kind = 'setting', entity = 'e') => { const f = fold(events, known); return f.state.get(`${kind}/${entity}`); };
 const shuffle = (list, seed) => { let s = seed; const rng = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-test('the federation contract validates, with 70 cases', () => {
+test('the federation contract validates, with 71 cases', () => {
   const r = quiet(() => validateFederation());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 70);
+  assert.equal(r.cases, 71);
 });
 
 test('the reference constants are the profile\'s', () => {
@@ -471,8 +471,9 @@ test('authorization of a user and the credential check: a disable is a revocatio
   assert.deepEqual(a.credentialCheck('c1'), { status: 200, allowed: true });
   a.emit({ kind: 'revocation', entity: 'r6', data: { target_kind: 'credential', target_id: 'c1' } });
   assert.equal(a.credentialCheck('c1').code, 'credential_revoked');
-  a.emit({ kind: 'lift', entity: 'l5', data: { revocation_id: 'r6' } });
-  assert.equal(a.credentialCheck('c1').status, 200);
+  assert.equal(a.emit({ kind: 'lift', entity: 'l5', data: { revocation_id: 'r6' } }).code, 'bad_event', 'a lift of a credential revocation is refused at the origin');
+  a.accept(E('peer-a', 500, 500, 'lift', 'l5', { revocation_id: 'r6' }));
+  assert.equal(a.credentialCheck('c1').code, 'credential_revoked', 'and ignored when received');
   a.emit({ kind: 'credential', entity: 'c2', data: { source_id: 's', kind: 'native', state: 'active' } });
   a.emit({ kind: 'revocation', entity: 'r7', data: { target_kind: 'user', target_id: 'c2' } });
   assert.equal(a.credentialCheck('c2').status, 200, 'a revocation of a user is not of a credential');

@@ -203,6 +203,7 @@ export class Peer {
     if (!this.known.has(kind)) throw new Error(`this peer does not know the kind ${kind}`);
     if (['retiring', 'retired'].includes(this.registryState(this.id))) return { status: 409, code: 'peer_retiring' };
     if (op === 'put' && this.entry(kind, entity)?.deleted) return { status: 409, code: 'deleted' };
+    if (kind === 'lift') { const rv = this.entry('revocation', data?.revocation_id); if (rv && !rv.deleted && rv.event.data?.target_kind !== 'user') return { status: 400, code: 'bad_event' }; }
     const ev = {
       contract: contractOf(this.version), deployment_id: this.deployment_id, origin: this.id, origin_seq: this.seq + 1, id: `${this.id}:${this.seq + 1}`,
       kind, entity_id: entity, op, lamport: this.lamport + 1, ...(data === undefined ? {} : { data }), ...extra,
@@ -456,11 +457,11 @@ export class Peer {
   // ---- authorization ----
   authzAge() { return this.activePeers().length ? this.world.now - this.lastConverged : 0; }
   isolated() { return this.authzAge() > STALE_AUTHZ_S; }
-  /** The revocations naming a target that no lift names. A lift is grow-only, so a revocation once lifted stays lifted. */
+  /** The revocations naming a target that no lift names. A lift is grow-only, so a revocation once lifted stays lifted. Only a disable of a user can be lifted: a lift of any other revocation is ignored, so a revoked credential stays revoked. */
   activeRevocations(targetKind, targetId) {
     const live = [...this.folded().state.values()].filter((v) => !v.deleted);
     const lifted = new Set(live.filter((v) => v.event.kind === 'lift').map((v) => v.event.data.revocation_id));
-    return live.filter((v) => v.event.kind === 'revocation' && v.event.data?.target_kind === targetKind && v.event.data?.target_id === targetId && !lifted.has(v.event.entity_id));
+    return live.filter((v) => v.event.kind === 'revocation' && v.event.data?.target_kind === targetKind && v.event.data?.target_id === targetId && !(targetKind === 'user' && lifted.has(v.event.entity_id)));
   }
   /** Authorized: the user record exists and no revocation naming the user is unlifted. A write to the user record never lifts one. */
   userAuthorized(user) {

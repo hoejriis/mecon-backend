@@ -310,7 +310,7 @@
   },
   {
    "id": "fd-lift",
-   "text": "A disable is a `revocation` naming the user, never a field of the user record. Re-enabling is a `lift`, an event of its own that names the id of the revocation it lifts in `revocation_id`; a lift that names none is refused bad_event, and a lift names one revocation only. A lift is grow-only: a lifted revocation stays lifted, and disabling again is a new revocation with a new id. A write to the user record, however late its stamp, lifts nothing."
+   "text": "A disable is a `revocation` naming the user, never a field of the user record. Re-enabling is a `lift`, an event of its own that names the id of the revocation it lifts in `revocation_id`; a lift that names none is refused bad_event, and a lift names one revocation only. A lift may name only a revocation that targets a user (a disable). A lift that names a revocation of a credential is refused bad_event by the peer that would make it and is ignored when received from another peer, so a revoked credential stays revoked and a new credential has a new id. A lift is grow-only: a lifted revocation stays lifted, and disabling again is a new revocation with a new id. A write to the user record, however late its stamp, lifts nothing."
   },
   {
    "id": "fd-immutable",

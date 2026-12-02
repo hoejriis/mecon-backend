@@ -1,0 +1,1513 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "conflict",
+ "cases": [
+  {
+   "id": "cnf-01",
+   "title": "Two peers write one setting while cut off from each other: the higher stamp wins at both, and on equal clocks the higher instance id",
+   "rules": [
+    "fd-lww",
+    "fd-order",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "from-a"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 1
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "from-b"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 1
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-b:1",
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": "from-b"
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-b:1",
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": "from-b"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-02",
+   "title": "A change made after seeing a value is ordered after it, though its origin id is lower",
+   "rules": [
+    "fd-lamport",
+    "fd-lww"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "first"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 1
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "second"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 2
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-a:1",
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": "second"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-03",
+   "title": "Instance ids are compared by code point: an upper-case id sorts before a lower-case one, so the lower-case origin wins a tie",
+   "rules": [
+    "fd-order",
+    "fd-lww"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "Peer-B": {},
+     "peer-a": {}
+    },
+    "links": [
+     [
+      "Peer-B",
+      "peer-a"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "Peer-B",
+     "b": "peer-a"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "lower"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "Peer-B",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "upper"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "Peer-B",
+     "b": "peer-a"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "Peer-B",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-a:1",
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": "lower"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "Peer-B",
+      "peer-a"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-04",
+   "title": "A device assigned to two users at once ends with one assignee, the same one at every peer",
+   "rules": [
+    "fd-lww"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "data": {
+      "device_id": "dev-1",
+      "fleet_id": "fleet-1",
+      "user_id": "user-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "data": {
+      "device_id": "dev-1",
+      "fleet_id": "fleet-1",
+      "user_id": "user-2"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "user_id": "user-2"
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "user_id": "user-2"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b",
+      "peer-c"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-05",
+   "title": "A revoked credential stays revoked: a concurrent or later edit with a higher stamp does not make it active again",
+   "rules": [
+    "fd-sticky",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "revoked"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active",
+      "note": "one"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active",
+      "note": "two"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 3
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "state": "revoked"
+      }
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active",
+      "note": "three"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "state": "revoked"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-06",
+   "title": "A consent that was withdrawn stays withdrawn, and with several terminal records the lowest stamp is kept",
+   "rules": [
+    "fd-sticky"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "withdrawn",
+      "deletion": true
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "withdrawn",
+      "deletion": false
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "granted",
+      "deletion": false
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "consent",
+     "entity": "consent-1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-a:1",
+      "value": {
+       "state": "withdrawn",
+       "deletion": true
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-07",
+   "title": "A revocation is never removed: it cannot be tombstoned, and of two for one id the lowest stamp is kept",
+   "rules": [
+    "fd-grow-only",
+    "fd-tombstone-kinds"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-1",
+      "reason": "first"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-1",
+      "reason": "second"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "op": "tombstone",
+     "expect": {
+      "status": 400,
+      "code": "tombstone_not_allowed"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "expect": {
+      "found": true,
+      "deleted": false,
+      "event_id": "peer-a:1",
+      "value": {
+       "reason": "first"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-08",
+   "title": "A message is written once: of two for one id the lowest origin and sequence is kept at every peer",
+   "rules": [
+    "fd-immutable"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 1,
+      "content_ref": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 2,
+      "content_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 1
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 3,
+      "content_ref": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 2
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "message",
+     "entity": "msg-1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-a:1",
+      "value": {
+       "created_at": 1
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "message",
+     "entity": "msg-1",
+     "expect": {
+      "found": true,
+      "event_id": "peer-a:1",
+      "value": {
+       "created_at": 1
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-09",
+   "title": "A deleted entity stays deleted: a put with a higher stamp, made before or after the deletion is known, does not bring it back",
+   "rules": [
+    "fd-tombstone-final",
+    "fd-lww"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "op": "tombstone",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "fleet_owner"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "instance_admin"
+      ]
+     },
+     "expect": {
+      "status": 201,
+      "lamport": 3
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "deleted": true,
+      "event_id": "peer-a:2"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": []
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "deleted": true
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-10",
+   "title": "A tombstone replayed later changes nothing, and the put it deleted, delivered again after the log was compacted, does not come back",
+   "rules": [
+    "fd-tombstone-final",
+    "fd-tombstone-keep",
+    "fd-snapshot",
+    "fd-idempotent"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "op": "tombstone",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "compact",
+     "peer": "peer-b",
+     "expect": {
+      "epoch": 2,
+      "log_length": 1
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "ids": [
+       "peer-a:2"
+      ]
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "deleted": true,
+      "event_id": "peer-a:2"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:2",
+     "expect": {
+      "outcome": "duplicate"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "deleted": true
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b",
+      "peer-c"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnf-11",
+   "title": "Twenty-five random orders of the same events, with repeats, give one state, the state the peers hold",
+   "rules": [
+    "fd-fold",
+    "fd-idempotent",
+    "fd-lww",
+    "fd-sticky",
+    "fd-tombstone-final",
+    "fd-grow-only",
+    "fd-immutable"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "a1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "revoked"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 1,
+      "content_ref": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "b1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "b2"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-5"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 2,
+      "content_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": true,
+      "roles": []
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "c1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "c3"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s3",
+     "op": "tombstone",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-5"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "membership",
+     "entity": "fleet-1/user-1",
+     "data": {
+      "fleet_id": "fleet-1",
+      "user_id": "user-1",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-c",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "data": {
+      "device_id": "dev-1",
+      "fleet_id": "fleet-1",
+      "user_id": "user-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "data": {
+      "device_id": "dev-1",
+      "fleet_id": "fleet-1",
+      "user_id": "user-2"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "granted",
+      "deletion": false
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "withdrawn",
+      "deletion": true
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "a2"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b",
+      "peer-c"
+     ],
+     "expect": {
+      "equal": true
+     }
+    },
+    {
+     "do": "converge_random",
+     "orders": 25,
+     "expect": {
+      "orders": 25,
+      "events": 20,
+      "distinct_states": 1,
+      "equals_peers": true
+     }
+    }
+   ]
+  }
+ ]
+}

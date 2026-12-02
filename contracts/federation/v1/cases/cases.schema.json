@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:cases",
+  "title": "Federation conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-federation/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "setup", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "note": {"type": "string"},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^fd-[a-z-]+$"}},
+        "setup": {
+          "type": "object",
+          "required": ["deployment", "peers", "links"],
+          "additionalProperties": false,
+          "properties": {
+            "deployment": {"type": "string"},
+            "peers": {"type": "object", "minProperties": 2, "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"}, "additionalProperties": {"type": "object", "additionalProperties": false, "properties": {
+              "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+              "extra_kinds": {"type": "array", "items": {"type": "string"}, "description": "Kinds this peer knows beyond version 1's: a newer implementation."},
+              "origin": {"type": "boolean", "description": "The peer holds a live origin for the attempts it decides."},
+              "key": {"type": "string", "description": "The name of the instance key, when it is not the instance id."},
+              "deployment": {"type": "string", "description": "Another Deployment than the world's: a stranger."},
+              "lax": {"type": "boolean", "description": "Harness only: a hostile peer that answers whatever it is asked."}
+            }}},
+            "links": {"type": "array", "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}, "description": "Federation links that are up at the start."}
+          }
+        },
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["emit", "inject", "pull", "sync", "cut", "heal", "advance", "spoof", "compact", "upgrade", "catalogue", "state", "agree", "log", "have", "authz", "credential", "age", "retire", "finish", "wipe", "registry", "converge_random", "attempt", "attempt_set", "decide", "dispatch", "stored", "rf"]},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

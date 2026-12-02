@@ -1,0 +1,824 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "revocation",
+ "cases": [
+  {
+   "id": "rev-01",
+   "title": "A user disabled at one peer is refused at the others once they converge, and honoured until then",
+   "rules": [
+    "fd-revoke-propagate",
+    "fd-user-authorized",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": true,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-02",
+   "title": "A revocation naming a user takes the user's authority away at every peer",
+   "rules": [
+    "fd-user-authorized",
+    "fd-revoke-propagate"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "signin",
+     "user": "user-unknown",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-03",
+   "title": "A peer cut off from every peer for more than 3600 seconds refuses grants and exchanged-session sends, and 3600 is not more",
+   "rules": [
+    "fd-isolated",
+    "fd-authz-age"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "advance",
+     "seconds": 3600
+    },
+    {
+     "do": "age",
+     "peer": "peer-c",
+     "expect": {
+      "authz_age_s": 3600,
+      "isolated": false
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "age",
+     "peer": "peer-c",
+     "expect": {
+      "authz_age_s": 3601,
+      "isolated": true
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "accept_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-04",
+   "title": "A peer that converges with one peer is not isolated, whatever the others do, and a revocation reaches it through that peer",
+   "rules": [
+    "fd-isolated",
+    "fd-relay",
+    "fd-revoke-propagate"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "advance",
+     "seconds": 3000
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": true,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "advance",
+     "seconds": 3000
+    },
+    {
+     "do": "age",
+     "peer": "peer-c",
+     "expect": {
+      "authz_age_s": 3000,
+      "isolated": false
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "advance",
+     "seconds": 3000
+    },
+    {
+     "do": "age",
+     "peer": "peer-c",
+     "expect": {
+      "authz_age_s": 3000,
+      "isolated": false
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-05",
+   "title": "A revocation made while a peer is partitioned is honoured there for up to an hour, then the peer refuses exchanged sends, and once it converges it applies the revocation",
+   "rules": [
+    "fd-isolated",
+    "fd-revoke-propagate",
+    "fd-user-authorized",
+    "fd-authz-age"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": true,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "advance",
+     "seconds": 1800
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1801
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "age",
+     "peer": "peer-c",
+     "expect": {
+      "authz_age_s": 0,
+      "isolated": false
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "user_not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-06",
+   "title": "A peer with no peers left in its catalogue is never isolated",
+   "rules": [
+    "fd-authz-age",
+    "fd-isolated"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "version": 2,
+     "revoke": [
+      "peer-b"
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 100000
+    },
+    {
+     "do": "age",
+     "peer": "peer-a",
+     "expect": {
+      "authz_age_s": 0,
+      "isolated": false
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-a",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "rev-07",
+   "title": "A credential revoked at one peer is honoured at an isolated peer until it converges: the bound is for grants and exchanged sends only",
+   "rules": [
+    "fd-isolated-scope",
+    "fd-sticky",
+    "fd-revoke-propagate"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "disabled": false,
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "revoked"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "advance",
+     "seconds": 4000
+    },
+    {
+     "do": "credential",
+     "peer": "peer-b",
+     "id": "cred-1",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    },
+    {
+     "do": "credential",
+     "peer": "peer-c",
+     "id": "cred-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-c",
+     "op": "exchanged_send",
+     "user": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "credential",
+     "peer": "peer-c",
+     "id": "cred-1",
+     "expect": {
+      "status": 401,
+      "code": "credential_revoked"
+     }
+    }
+   ]
+  }
+ ]
+}

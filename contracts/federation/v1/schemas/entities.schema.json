@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:entities",
+  "title": "The data of the entity kinds, as far as the contract fixes it",
+  "description": "Only the fields a conflict rule or a check reads are named. Every kind allows other fields, which are the core's and are relayed intact. The attempt kind carries the record of the cross-peer sends contract (its own schema); the peer kind has schemas/registry.schema.json. No kind carries a secret.",
+  "type": "object",
+  "$defs": {
+    "user": {"type": "object", "required": ["disabled"], "additionalProperties": true, "properties": {"disabled": {"type": "boolean"}, "roles": {"type": "array", "items": {"enum": ["instance_admin", "fleet_owner", "device_user"]}}}},
+    "membership": {"type": "object", "required": ["fleet_id", "user_id", "role"], "additionalProperties": true, "properties": {"fleet_id": {"type": "string", "minLength": 1}, "user_id": {"type": "string", "minLength": 1}, "role": {"enum": ["owner", "co_owner", "device_user"]}}},
+    "assignment": {"type": "object", "required": ["device_id", "fleet_id", "user_id"], "additionalProperties": true, "properties": {"device_id": {"type": "string", "minLength": 1}, "fleet_id": {"type": "string", "minLength": 1}, "user_id": {"type": ["string", "null"], "description": "Null when the device is unassigned."}}},
+    "setting": {"type": "object", "required": ["scope", "key", "value"], "additionalProperties": true, "properties": {"scope": {"enum": ["user", "application", "device", "fleet", "deployment", "infrastructure"]}, "key": {"type": "string", "minLength": 1}}},
+    "revocation": {"type": "object", "required": ["target_kind", "target_id"], "additionalProperties": true, "properties": {"target_kind": {"enum": ["user", "credential"]}, "target_id": {"type": "string", "minLength": 1}, "reason": {"type": "string"}}},
+    "credential": {"type": "object", "required": ["source_id", "kind", "state"], "additionalProperties": true, "properties": {"source_id": {"type": "string", "minLength": 1}, "kind": {"enum": ["native", "adapter", "peer"]}, "state": {"enum": ["active", "revoked"]}}},
+    "consent": {"type": "object", "required": ["source_id", "state", "deletion"], "additionalProperties": true, "properties": {"source_id": {"type": "string", "minLength": 1}, "state": {"enum": ["granted", "withdrawn"]}, "deletion": {"type": "boolean"}}},
+    "message": {"type": "object", "required": ["identity_id", "fleet_id", "created_at", "content_ref"], "additionalProperties": true, "properties": {"identity_id": {"type": "string", "minLength": 1}, "fleet_id": {"type": "string", "minLength": 1}, "created_at": {"type": "integer", "minimum": 0}, "content_ref": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "A reference to the sealed content, which the core stores; never the content."}}}
+  }
+}

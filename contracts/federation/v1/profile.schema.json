@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:profile",
+  "title": "Federation profile",
+  "type": "object",
+  "required": ["contract", "version", "status", "builds_on", "parameters", "event_fields", "kinds", "not_federated", "secret_field_pattern", "refusals", "grant_operations", "routes", "request_signature", "retirement", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-federation"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"type": "string"},
+    "builds_on": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[a-z-]+/v\\d+$"}},
+    "parameters": {"type": "object", "required": ["stale_authz_s", "skew_s", "nonce_ttl_s", "page_default", "page_max"], "additionalProperties": {"type": "integer", "minimum": 1}},
+    "event_fields": {"type": "object", "required": ["required", "optional"], "additionalProperties": false, "properties": {"required": {"type": "array", "items": {"type": "string"}}, "optional": {"type": "array", "items": {"type": "string"}}}},
+    "kinds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["kind", "merge", "tombstone", "entity_id", "written_by", "carries"], "additionalProperties": false, "properties": {
+      "kind": {"type": "string", "pattern": "^[a-z_]+$"},
+      "merge": {"enum": ["lww", "sticky", "grow_only", "immutable", "single_writer_rev", "monotone"]},
+      "tombstone": {"type": "boolean"},
+      "terminal": {"type": "string"},
+      "order": {"type": "array", "items": {"type": "string"}},
+      "entity_id": {"type": "string"},
+      "written_by": {"type": "string"},
+      "carries": {"type": "string"}
+    }}},
+    "not_federated": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["item", "why"], "additionalProperties": false, "properties": {"item": {"type": "string", "pattern": "^[a-z_]+$"}, "why": {"type": "string", "minLength": 10}}}},
+    "secret_field_pattern": {"type": "string", "minLength": 1},
+    "refusals": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
+    "grant_operations": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
+    "routes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "method", "path", "auth", "note"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "method": {"const": "GET"}, "path": {"type": "string", "pattern": "^/api/federation/v1/"}, "auth": {"type": "string"}, "note": {"type": "string"}}}},
+    "request_signature": {"type": "object", "required": ["signed_fields", "algorithm", "mutual", "transport"], "additionalProperties": false, "properties": {"signed_fields": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "algorithm": {"type": "string"}, "mutual": {"type": "string"}, "transport": {"type": "string"}}},
+    "retirement": {"type": "object", "required": ["states", "confirmation_action", "confirmation_fields", "wipe_when"], "additionalProperties": false, "properties": {"states": {"type": "array", "items": {"type": "string"}}, "confirmation_action": {"type": "string"}, "confirmation_fields": {"type": "array", "items": {"type": "string"}}, "wipe_when": {"type": "string"}}},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^fd-[a-z-]+$"}, "text": {"type": "string", "minLength": 10}}}},
+    "decisions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "by", "decision", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^dc-[a-z-]+$"}, "by": {"type": "string", "minLength": 3}, "decision": {"type": "string", "minLength": 20}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},
+    "unchanged": {"type": "object", "required": ["coverage_ingestion", "endpoint_discovery", "cross_peer_sends", "reader_api"], "additionalProperties": {"type": "string"}},
+    "needs_from_other_contracts": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["contract", "need"], "additionalProperties": false, "properties": {"contract": {"type": "string"}, "need": {"type": "string"}}}},
+    "residual_risks": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "not_established": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "open_choices": {"type": "array", "items": {"type": "object", "required": ["id", "question", "options", "recommendation"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "question": {"type": "string"}, "options": {"type": "array", "minItems": 2, "items": {"type": "string"}}, "recommendation": {"type": "string"}}}}
+  }
+}

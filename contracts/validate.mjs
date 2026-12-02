@@ -157,7 +157,9 @@ import { validateCoverageIngestion } from './validate-coverage-ingestion.mjs';
 import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
 // The cross-peer sends contract: profile, record schema, fixtures, and every case replayed against the fake peers.
 import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends()]) {
+// The federation contract: profile, schemas, fixtures, and every case replayed against the fake peers.
+import { validateFederation } from './validate-federation.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation()]) {
   checked += r.checked;
   failures += r.failures;
 }

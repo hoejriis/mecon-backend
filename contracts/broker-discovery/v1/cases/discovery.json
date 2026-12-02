@@ -204,6 +204,40 @@
     {
      "do": "advertise",
      "advert": {
+      "id": "a-linklocal",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "169.254.10.1",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": false,
+      "reason": "address_not_local"
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "a-cgnat",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "100.64.10.1",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": false,
+      "reason": "address_not_local"
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
       "id": "a-port",
       "service": "_secure-mqtt._tcp",
       "v": "1",
@@ -237,6 +271,8 @@
        "a-dep": "deployment_mismatch",
        "a-public": "address_not_local",
        "a-noaddr": "address_not_local",
+       "a-linklocal": "address_not_local",
+       "a-cgnat": "address_not_local",
        "a-port": "bad_port"
       }
      }

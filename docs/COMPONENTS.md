@@ -49,6 +49,8 @@ Coverage is standard in every full Backend profile. The coverage API and ingeste
 
 ## Interface ownership summary (target)
 
+The per-contract inventory (version, status, measured cases and replays, mutation checks, expected failures, open gaps) and the list of contracts that do not exist yet are in [contract inventory](CONTRACT_INVENTORY.md).
+
 | Interface | Between | Contract status |
 |---|---|---|
 | Reader API | Reader and a full Backend | Published draft |

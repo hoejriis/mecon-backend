@@ -49,6 +49,13 @@ export interface RfRecord {
 }
 
 export interface MockCompanionOptions {
+  /**
+   * Model the firmware's contact iterator: GET_CONTACTS answers CONTACTS_START at once and then emits
+   * one contact per `contactFrameGapMs`, while every other command is answered immediately in between
+   * (checkRecvFrame is served before the iterator). A second GET_CONTACTS while it runs answers
+   * ERR BAD_STATE; APP_START stops the iterator. Default: all frames at once.
+   */
+  contactFrameGapMs?: number;
   /** Reply to a channel send with RESP_CODE_SENT instead of RESP_CODE_OK. */
   channelReply?: 'ok' | 'sent';
   /** Delay in ms before the recipient ACK push. Default 0 (next macrotask). */
@@ -162,6 +169,7 @@ export class MockCompanion {
 
   /** The link drops (device, OS, browser or app side). */
   dropLink(reason = 'link_lost'): void {
+    this.stopContacts();
     if (!this.linked) return;
     this.linked = false;
     for (const cb of [...this.lossCbs]) cb(reason);
@@ -219,6 +227,7 @@ export class MockCompanion {
     }
     switch (code) {
       case CMD.APP_START:
+        this.stopContacts();
         this.emit(fixtureBytes('respSelfInfo'));
         break;
       case CMD.DEVICE_QUERY:
@@ -230,6 +239,10 @@ export class MockCompanion {
           this.emit(fixtureBytes('respContactAlice'));
           this.emit(fixtureBytes('respContactBob'));
           this.emit(fixtureBytes('respEndOfContacts'));
+          break;
+        }
+        if (this.opts.contactFrameGapMs !== undefined) {
+          this.paceContacts(this.opts.contactFrameGapMs);
           break;
         }
         this.emit(Uint8Array.of(RESP.CONTACTS_START, ...le32(this.nativeContacts().length)));
@@ -250,6 +263,32 @@ export class MockCompanion {
       default:
         this.emit(Uint8Array.of(RESP.ERR, ERR.UNSUPPORTED_CMD));
     }
+  }
+
+  private contactTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopContacts(): void {
+    if (this.contactTimer !== null) clearTimeout(this.contactTimer);
+    this.contactTimer = null;
+  }
+
+  private paceContacts(gapMs: number): void {
+    if (this.contactTimer !== null) {
+      this.emit(Uint8Array.of(RESP.ERR, ERR.BAD_STATE));
+      return;
+    }
+    const all = this.nativeContacts();
+    this.emit(Uint8Array.of(RESP.CONTACTS_START, ...le32(all.length)));
+    let i = 0;
+    const step = (): void => {
+      if (i < all.length) {
+        this.emit(contactFrame(all[i++]!));
+        this.contactTimer = setTimeout(step, gapMs);
+      } else {
+        this.contactTimer = null;
+        this.emit(fixtureBytes('respEndOfContacts'));
+      }
+    };
+    this.contactTimer = setTimeout(step, gapMs);
   }
 
   private onMecon(f: Uint8Array): void {

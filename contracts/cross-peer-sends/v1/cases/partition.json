@@ -488,7 +488,7 @@
       "status": 200,
       "attempt": {
        "served_from": "remote",
-       "status": "queued"
+       "status": "unknown"
       }
      }
     },
@@ -645,6 +645,104 @@
     "att-1"
    ],
    "note": "Two transmissions are already in the radio log when the links come back; the third peer adds none."
+  },
+  {
+   "id": "part-07",
+   "title": "A peer that holds only copies, none of them sent, shows the attempt as unknown, not queued",
+   "rules": [
+    "xp-view",
+    "xp-remote-never"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ],
+      "inert": true
+     },
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-b",
+      "status": "unknown",
+      "served_from": "own"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "served_from": "remote",
+      "status": "unknown"
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
   }
  ]
 }

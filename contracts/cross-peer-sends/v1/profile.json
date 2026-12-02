@@ -45,7 +45,7 @@
    "body_digest",
    "peer_id",
    "state",
-   "tier",
+   "tier_at_accept",
    "transmissions",
    "rev"
   ],
@@ -59,11 +59,11 @@
  "rules": [
   {
    "id": "xp-key",
-   "text": "Peers recognise one attempt by its key: the Deployment id, the sending identity id and the client attempt id, which the Reader API requires to equal the Idempotency-Key. The peer-local attempt id is never compared and never leaves the peer that made it. The same client attempt id under another identity is another attempt."
+   "text": "Peers recognise one attempt by its key: the Deployment id, the sending identity id and the client attempt id, which the Reader API requires to equal the Idempotency-Key. The peer-local attempt id is never compared. The same client attempt id under another identity is another attempt."
   },
   {
    "id": "xp-digest",
-   "text": "An attempt also carries the SHA-256 of the canonical form (RFC 8785) of its request body. Two records with the same key and different digests are a conflict: a peer that holds either answers a new request for it with 409 and the Reader API's idempotency conflict, and never accepts it."
+   "text": "An attempt also carries the SHA-256 of the canonical form (RFC 8785, JCS, the form the coverage ingestion contract uses) of its request body. Two records with the same key and different digests are a conflict: a peer that holds either answers a new request for it with 409 and the Reader API's idempotency conflict, and never accepts it."
   },
   {
    "id": "xp-bound",
@@ -79,7 +79,7 @@
   },
   {
    "id": "xp-select",
-   "text": "When more than one peer holds a record of the same attempt in the accepted state, the peer that transmits is chosen from the published records only: the lowest tier, where a peer holding the assigned Companion's live connection is tier 1 and a peer holding a live eligible gateway connection is tier 2, then the lowest instance id. Every peer computes the same answer from the same records, and no peer asks another anything."
+   "text": "When more than one peer holds a record of the same attempt in the accepted state, the winner is chosen from fields that never change once a record is published: the best `tier_at_accept` (1 for a peer that held the assigned Companion's live connection when it accepted the attempt, 2 for a live eligible gateway connection, 0 for none, which ranks last), then the lowest instance id. A peer's live connections do not enter the choice, so every peer that holds the same records computes the same winner, whatever its connections have done since, and no peer asks another anything."
   },
   {
    "id": "xp-transmitted-first",
@@ -87,11 +87,11 @@
   },
   {
    "id": "xp-no-origin",
-   "text": "A peer with no live eligible origin for the attempt (tier 0) never transmits it and never wins the choice. It keeps the attempt accepted and decides again when an origin connects or a record changes."
+   "text": "The winner transmits when it holds a live eligible origin. Until then it holds, keeps the attempt accepted and decides again when an origin connects. A peer with no live eligible origin never transmits."
   },
   {
    "id": "xp-supersede",
-   "text": "A peer that is not the chosen transmitter marks its own record superseded, names the peer it yields to, and never transmits. Superseded is final for that attempt on that peer, so a claim that later changes cannot make two peers send."
+   "text": "A peer that is not the winner marks its own record superseded, names the peer it yields to, and never transmits, whether or not it holds an origin. Superseded is final for that attempt on that peer."
   },
   {
    "id": "xp-no-round",
@@ -126,6 +126,14 @@
    "text": "A peer that finds a record of the same key with a different body digest marks its own record conflicted and never transmits it. The view of the attempt is unknown, never failed."
   },
   {
+   "id": "xp-order",
+   "text": "Instance ids are ASCII (letters, digits, dot, underscore, hyphen) and are compared by code point, so that every implementation, in any language, picks the same lowest id. An id outside that set is refused by the record schema."
+  },
+  {
+   "id": "xp-view",
+   "text": "A peer shows an attempt as queued only while it holds its own record of it in the accepted state. A peer that holds only copies, or whose own record is superseded, shows it as sent when any record says it was, and otherwise as unknown, never as queued and never as failed."
+  },
+  {
    "id": "xp-compat-fields",
    "text": "A peer ignores a field of a record that it does not know, and stores and relays the record as received, with every field."
   },
@@ -150,7 +158,7 @@
   {
    "id": "dc-origin",
    "by": "architecture decision: automatic observation-driven send origins",
-   "decision": "The Backend owns origin selection and sequencing. The user never picks the transmitting gateways; the peer holding the assigned Companion's connection comes first, then a connected Repeater Gateway. This contract extends that order across the peers of one Deployment and adds the instance id as the last tie-break.",
+   "decision": "The Backend owns origin selection and sequencing. The user never picks the transmitting gateways; the peer holding the assigned Companion's connection comes first, then a connected Repeater Gateway. This contract extends that order across the peers of one Deployment, as each held it at acceptance, and adds the instance id as the last tie-break.",
    "rules": [
     "xp-select",
     "xp-no-origin"
@@ -179,7 +187,7 @@
   {
    "id": "dc-deterministic",
    "by": "contract author, following the two decisions above",
-   "decision": "The transmitter is chosen by a function of the published records (transmitted first, then tier, then instance id), with no coordination round, so that any two peers that hold the same records agree and a partition costs availability of coordination, not correctness of choice.",
+   "decision": "The winner is a function of fields that are written once into a record (transmitted first, then tier at acceptance, then instance id), with no coordination round, so that any two peers that hold the same records agree whatever their connections do afterwards. A partition costs the availability of coordination, not the correctness of the choice. The live tier was tried and refused: each peer then read the other's stale tier against its own fresh one and both could send.",
    "rules": [
     "xp-select",
     "xp-transmitted-first",
@@ -190,7 +198,7 @@
   {
    "id": "dc-final",
    "by": "contract author",
-   "decision": "Superseded is final on the peer that reaches it. A choice that could be undone could be made twice. The price is that an attempt may stay unsent if the chosen peer loses its origin before it sends; the user then sees it as unsent and makes a new attempt.",
+   "decision": "Superseded is final on the peer that reaches it, and the winner is fixed when the records are exchanged. A choice that could be undone could be made twice. The price is that an attempt may stay unsent if the winner never has an origin again; the user then sees it as unsent or unknown and makes a new attempt.",
    "rules": [
     "xp-supersede"
    ]
@@ -236,10 +244,10 @@
   }
  ],
  "residual_risks": [
-  "Two peers that accept the same attempt and each transmit before either has a record of the other send it twice. The contract cannot prevent this without a coordination round, which would stop every send during a partition. It makes the case rare (a client posts an attempt to the instance it is bound to only) and makes it visible: the merged view shows two transmissions.",
-  "Federation lag is not a partition: a record accepted a moment ago on one peer may not have reached the other when a second request for the same attempt arrives there. That request is accepted, and the same risk applies.",
-  "A chosen transmitter that loses its origin or fails before it sends leaves the attempt unsent, and the peers that yielded do not take it over. The user sees the attempt unsent and makes a new one.",
-  "A half-open connection can make two peers each believe they hold the Companion. The lower instance id is chosen, even if its connection is the stale one; nothing is sent twice, and the attempt may be late or unsent.",
+  "Two peers that accept the same attempt and each transmit before either holds a record of the other send it twice. The contract cannot prevent this without a coordination round, which would stop every send during a partition. It makes the case rare (a client posts an attempt to the instance it is bound to only) and makes it visible: the merged view shows two transmissions. Once both peers hold both records the choice no longer depends on anything that changes, so a later change of origin on either side cannot make both send.",
+  "Federation lag is not a partition: a record accepted a moment ago on one peer may not have reached the other when a second request for the same attempt arrives there. That request is accepted, and the same risk applies until the records are exchanged.",
+  "The winner is fixed by what each peer held when it accepted the attempt. If the winner never has an origin again, it holds, the peers that yielded do not take over, and the attempt shows as unsent or unknown; the user makes a new attempt.",
+  "The winner may no longer be the best placed peer: if the assigned Companion has since connected to another peer, that peer does not transmit, and the winner sends through a gateway it holds, or holds.",
   "Two peers on incompatible versions hold every attempt both have accepted, and neither sends it."
  ],
  "not_established": [

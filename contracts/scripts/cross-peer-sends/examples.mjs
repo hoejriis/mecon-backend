@@ -5,7 +5,7 @@ import { CONTRACT_VERSION, digestOf } from '../../cross-peer-sends-reference.mjs
 
 const record = {
   contract: `mecon-cross-peer-sends/${CONTRACT_VERSION}`, deployment_id: 'dep-sample-1', identity_id: 'ident-1', client_attempt_id: 'att-1',
-  id: 'peer-a:1', body_digest: digestOf({ text: 'hello' }), peer_id: 'peer-a', state: 'accepted', tier: 2, transmissions: 0, selection_rule: 1, rev: 1,
+  id: 'peer-a:1', body_digest: digestOf({ text: 'hello' }), peer_id: 'peer-a', state: 'accepted', tier_at_accept: 2, transmissions: 0, selection_rule: 1, rev: 1,
 };
 const { body_digest, ...noDigest } = record;
 const ex = {
@@ -17,7 +17,12 @@ const ex = {
     record_without_digest: noDigest,
     record_digest_without_algorithm: { ...record, body_digest: record.body_digest.slice('sha256:'.length) },
     record_digest_uppercase: { ...record, body_digest: record.body_digest.toUpperCase() },
-    record_tier_three: { ...record, tier: 3 },
+    record_tier_three: { ...record, tier_at_accept: 3 },
+    record_without_tier_at_accept: (({ tier_at_accept, ...r }) => r)(record),
+    // U+1F600 sorts before U+FF5E by UTF-16 code unit and after it by code point: the order depends on the language.
+    record_peer_id_astral: { ...record, peer_id: 'peer-\u{1F600}' },
+    record_peer_id_bmp_high: { ...record, peer_id: 'peer-\uFF5E' },
+    record_peer_id_empty: { ...record, peer_id: '' },
     record_negative_transmissions: { ...record, transmissions: -1 },
     record_without_peer: (({ peer_id, ...r }) => r)(record),
     record_revision_zero: { ...record, rev: 0 },

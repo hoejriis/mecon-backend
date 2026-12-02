@@ -29,7 +29,7 @@
           "additionalProperties": false,
           "properties": {
             "deployment": {"type": "string"},
-            "peers": {"type": "object", "minProperties": 2, "additionalProperties": {"type": "object", "additionalProperties": false, "properties": {
+            "peers": {"type": "object", "minProperties": 2, "propertyNames": {"pattern": "^[A-Za-z0-9._-]+$"}, "additionalProperties": {"type": "object", "additionalProperties": false, "properties": {
               "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
               "companions": {"type": "array", "items": {"type": "string"}, "description": "Companions with a live connection to this peer."},
               "gateways": {"type": "array", "items": {"type": "string"}, "description": "Eligible gateways with a live connection to this peer."},

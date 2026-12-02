@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto';
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 /** The version of the selection rule. Only a new major version may change it (see the compatibility rules). */
 export const SELECTION_RULE = 1;
-/** What a peer holds for an attempt: the assigned Companion's live connection (1), a live eligible gateway connection (2), or no origin (0). */
+/** An instance id is ASCII, so that every language orders two of them the same way. */
+export const PEER_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+/** What a peer held when it accepted an attempt: the assigned Companion's live connection (1), a live eligible gateway connection (2), or no origin (0). Written once, into the record, and never changed. */
 export const TIERS = { none: 0, companion: 1, gateway: 2 };
 /** Peer-local states of a record; a federated record may carry another value, which a peer does not understand. */
 export const KNOWN_STATES = ['accepted', 'transmitted', 'superseded', 'conflicted'];
@@ -17,7 +19,7 @@ export const NO_TRANSMIT_REASONS = ['remote_copy', 'no_origin', 'not_selected', 
 export const CONFLICT_STATUS = 409;
 
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
-/** The canonical form of a request body (RFC 8785 for the strings and integers a body holds: keys in code-unit order, no whitespace). */
+/** RFC 8785 (JCS), as the coverage ingestion contract writes it: keys in UTF-16 code unit order, numbers as ECMAScript writes them (5.0 is 5), no white space. */
 export const canon = (v) => JSON.stringify(sortKeys(v));
 export const digestOf = (body) => `sha256:${createHash('sha256').update(canon(body)).digest('hex')}`;
 /** The identity of an attempt across the peers of one Deployment. The peer-local attempt id is never part of it. */
@@ -79,7 +81,7 @@ export class Peer {
     this.seq += 1;
     const rec = {
       contract: contractOf(this.version), deployment_id: req.deployment_id, identity_id: req.identity_id, client_attempt_id: req.client_attempt_id,
-      id: `${this.id}:${this.seq}`, body_digest: digest, peer_id: this.id, state: 'accepted', tier: this.tierFor(req.companion),
+      id: `${this.id}:${this.seq}`, body_digest: digest, peer_id: this.id, state: 'accepted', tier_at_accept: this.tierFor(req.companion),
       transmissions: 0, selection_rule: SELECTION_RULE, rev: 1,
     };
     this.companionOf.set(key, req.companion);
@@ -100,7 +102,7 @@ export class Peer {
     let status;
     if (all.some((r) => r.state === 'transmitted')) status = 'transmitted';
     else if (all.some((r) => r.state === 'conflicted') || all.some((r) => !KNOWN_STATES.includes(r.state))) status = 'unknown';
-    else status = 'queued';
+    else status = mine?.state === 'accepted' ? 'queued' : 'unknown';
     return {
       status, state: primary.state, transmissions, served_from: mine ? 'own' : 'remote',
       duplicate_transmission: all.filter((r) => r.transmissions > 0).length > 1,
@@ -137,8 +139,8 @@ export class Peer {
       this.touch(rec);
       return { transmitted: false, reason: rec.superseded_reason };
     }
-    if (!winner) return { transmitted: false, reason: 'no_origin' };
     const via = this.originFor(rec);
+    if (!via) return { transmitted: false, reason: 'no_origin' };
     this.world.rf.push({ peer: this.id, key, via });
     rec.state = 'transmitted';
     rec.transmissions = 1;
@@ -146,14 +148,12 @@ export class Peer {
     return { transmitted: true, via };
   }
 
-  /** An origin connection of this peer changed: refresh the published tier of each own accepted attempt, then decide again. */
+  /** An origin connection of this peer changed: decide again each own accepted attempt. The published claim does not change. */
   originChanged() {
     const sent = [];
     for (const [key, byPeer] of this.records) {
       const rec = byPeer.get(this.id);
-      if (!rec || rec.state !== 'accepted') continue;
-      const tier = this.tierFor(this.companionOf.get(key));
-      if (tier !== rec.tier) { rec.tier = tier; this.touch(rec); }
+      if (!rec) continue;
       if (this.dispatch(key).transmitted) sent.push(rec.client_attempt_id);
     }
     return sent;
@@ -177,22 +177,26 @@ export class Peer {
   }
 }
 
+/** Rank of a claim made at acceptance: the Companion's holder, then a gateway's holder, then a peer that held no origin. */
+const rank = (tier) => (tier === 0 ? 3 : tier);
 /**
- * The deterministic choice. Among records that are `transmitted`, the one with the lowest instance id (the attempt has been
- * sent; nobody else may send it). Otherwise, among `accepted` records that publish an origin, the lowest tier (the
- * Companion's holder before a gateway's holder), then the lowest instance id. No record qualifies: no peer transmits.
+ * The deterministic choice, from fields that never change once a record is published. Among records that are `transmitted`,
+ * the one with the lowest instance id (the attempt has been sent; nobody else may send it). Otherwise, among `accepted`
+ * records, the best `tier_at_accept` (the Companion's holder before a gateway's holder before a peer with no origin),
+ * then the lowest instance id. A peer's live connections do not enter. Instance ids are ASCII and compare by code point.
  */
 export function chooseTransmitter(records) {
   const byId = (a, b) => (a.peer_id < b.peer_id ? -1 : a.peer_id > b.peer_id ? 1 : 0);
   const sent = records.filter((r) => r.state === 'transmitted').sort(byId);
   if (sent.length) return sent[0];
-  const live = records.filter((r) => r.state === 'accepted' && r.tier > 0).sort((a, b) => a.tier - b.tier || byId(a, b));
+  const live = records.filter((r) => r.state === 'accepted').sort((a, b) => rank(a.tier_at_accept) - rank(b.tier_at_accept) || byId(a, b));
   return live[0] ?? null;
 }
 
 export class World {
   constructor(spec) {
     this.deployment_id = spec.deployment;
+    for (const id of Object.keys(spec.peers)) if (!PEER_ID_PATTERN.test(id)) throw new Error(`instance id is not ASCII: ${id}`);
     this.rf = [];
     this.peers = Object.fromEntries(Object.entries(spec.peers).map(([id, p]) => [id, new Peer(id, this, p)]));
     this.links = new Set((spec.links ?? []).map(([a, b]) => linkKey(a, b)));

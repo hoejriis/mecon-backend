@@ -314,7 +314,7 @@
   },
   {
    "id": "sel-04",
-   "title": "No peer holds an origin: nobody transmits; the peer that gains one transmits at once, and the other is superseded at the next exchange",
+   "title": "No peer holds an origin: the lowest instance id wins and holds; the other never transmits, even when it gets an origin first",
    "rules": [
     "xp-no-origin",
     "xp-select",
@@ -376,7 +376,7 @@
      "attempt": "att-1",
      "expect": {
       "transmitted": false,
-      "reason": "no_origin"
+      "reason": "not_selected"
      }
     },
     {
@@ -393,27 +393,39 @@
      "kind": "companion",
      "device": "comp-1",
      "expect": {
+      "transmitted": []
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "origin",
+     "peer": "peer-a",
+     "op": "connect",
+     "kind": "gateway",
+     "device": "gw-1",
+     "expect": {
       "transmitted": [
        "att-1"
       ]
      }
     },
     {
-     "do": "sync",
-     "expect": {
-      "sent": {
-       "peer-a": [],
-       "peer-b": []
-      }
-     }
+     "do": "sync"
     },
     {
      "do": "read",
-     "peer": "peer-a",
+     "peer": "peer-b",
      "attempt": "att-1",
      "expect": {
       "state": "superseded",
-      "superseded_by": "peer-b"
+      "superseded_by": "peer-a",
+      "status": "transmitted"
      }
     },
     {
@@ -422,10 +434,10 @@
      "expect": {
       "count": 1,
       "peers": [
-       "peer-b"
+       "peer-a"
       ],
       "via": [
-       "companion"
+       "gateway"
       ]
      }
     }
@@ -814,20 +826,117 @@
   },
   {
    "id": "sel-09",
-   "title": "An origin that drops is published at once: the other peer holds the new claim",
+   "title": "Origins that connect after the records were exchanged do not change the winner: one transmission, not two",
    "rules": [
     "xp-select",
-    "xp-no-origin"
+    "xp-no-origin",
+    "xp-invariant"
    ],
    "setup": {
     "deployment": "dep-sample-1",
     "peers": {
      "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "origin",
+     "peer": "peer-a",
+     "op": "connect",
+     "kind": "gateway",
+     "device": "gw-1",
+     "expect": {
+      "transmitted": [
+       "att-1"
+      ]
+     }
+    },
+    {
+     "do": "origin",
+     "peer": "peer-b",
+     "op": "connect",
+     "kind": "companion",
+     "device": "comp-1",
+     "expect": {
+      "transmitted": []
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-a"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ],
+      "via": [
+       "gateway"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-10",
+   "title": "The winner is fixed by what each peer held when it accepted: a winner that has lost its origin holds, a peer that has one does not take its place, and the winner sends once it reconnects",
+   "rules": [
+    "xp-select",
+    "xp-no-origin",
+    "xp-supersede",
+    "xp-invariant"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "companions": [
+       "comp-1"
+      ]
+     },
      "peer-b": {
       "gateways": [
        "gw-2"
-      ],
-      "inert": true
+      ]
      }
     },
     "links": [
@@ -840,6 +949,16 @@
    "steps": [
     {
      "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
      "peer": "peer-b",
      "attempt": "att-1",
      "companion": "comp-1",
@@ -849,41 +968,40 @@
      }
     },
     {
-     "do": "sync"
-    },
-    {
-     "do": "stored",
-     "peer": "peer-a",
-     "attempt": "att-1",
-     "from": "peer-b",
-     "expect": {
-      "found": true,
-      "tier": 2,
-      "state": "accepted"
-     }
-    },
-    {
      "do": "origin",
-     "peer": "peer-b",
+     "peer": "peer-a",
      "op": "disconnect",
-     "kind": "gateway",
-     "device": "gw-2",
+     "kind": "companion",
+     "device": "comp-1",
      "expect": {
       "transmitted": []
      }
     },
     {
-     "do": "sync"
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
     },
     {
-     "do": "stored",
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "not_selected"
+     }
+    },
+    {
+     "do": "dispatch",
      "peer": "peer-a",
      "attempt": "att-1",
-     "from": "peer-b",
      "expect": {
-      "found": true,
-      "tier": 0,
-      "state": "accepted"
+      "transmitted": false,
+      "reason": "no_origin"
      }
     },
     {
@@ -891,6 +1009,113 @@
      "attempt": "att-1",
      "expect": {
       "count": 0
+     }
+    },
+    {
+     "do": "origin",
+     "peer": "peer-a",
+     "op": "connect",
+     "kind": "companion",
+     "device": "comp-1",
+     "expect": {
+      "transmitted": [
+       "att-1"
+      ]
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ],
+      "via": [
+       "companion"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "sel-11",
+   "title": "Instance ids are compared by code point: an upper-case id sorts before a lower-case one",
+   "rules": [
+    "xp-order",
+    "xp-select",
+    "xp-supersede"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-B": {
+      "gateways": [
+       "gw-2"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-B"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-B",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-B": [
+        "att-1"
+       ]
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-B"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-B"
+      ]
      }
     }
    ]

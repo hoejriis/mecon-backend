@@ -31,7 +31,7 @@ It changes none of the contracts it is cited by ([Reader API](../../reader-api/v
 | \`profile.json\` | The contract as data: the tiers, states and reasons, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks and what is not established. |
 | \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
 | \`schemas/attempt-record.schema.json\` | The record a peer federates about an attempt it accepted. |
-| \`fixtures/examples.json\` | A golden record, two a reader must tolerate and ${nInvalid} the schema must refuse. |
+| \`fixtures/examples.json\` | A golden record, two a reader must tolerate and ${nInvalid} the schema must refuse (among them two instance ids that UTF-16 and code-point order sort differently). |
 | \`cases/cases.schema.json\` | JSON Schema for the case files. |
 | \`cases/selection.json\` | ${counts['selection.json']} cases: which peer transmits when more than one accepted the attempt, and what a peer with no origin does. |
 | \`cases/partition.json\` | ${counts['partition.json']} cases: an attempt in flight in a partition, reconvergence, the one duplicate the contract cannot prevent, and a peer that never comes back. |
@@ -43,7 +43,7 @@ ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \
 
 ## Terms
 
-- **Peer:** a full Backend instance of one Deployment, with its own database and a stable instance id. The instance ids of a Deployment are totally ordered; this contract compares them as strings.
+- **Peer:** a full Backend instance of one Deployment, with its own database and a stable instance id. An instance id is ASCII (letters, digits, dot, underscore, hyphen) and two are compared by code point (\`xp-order\`). The record schema refuses any other id, because UTF-16 order and code-point order disagree for some characters (U+1F600 sorts before U+FF5E by UTF-16 code unit and after it by code point), and two implementations would then pick different winners.
 - **Origin:** what transmits a message: the assigned Companion, or a Repeater Gateway. A peer holds an origin when it has a live connection to it. A device has one live connection at a time, so normally one peer holds it.
 - **Accept:** to create the attempt in answer to a send request, with 201.
 - **Record:** what a peer federates about an attempt it accepted (\`schemas/attempt-record.schema.json\`). A peer keeps its own record and the copies of the others'.
@@ -52,25 +52,27 @@ ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \
 
 An attempt is identified across peers by its **key**: \`deployment_id\`, \`identity_id\` and \`client_attempt_id\` (\`xp-key\`). The Reader API already requires the Idempotency-Key to equal the client attempt id, so the same attempt reaches any peer under the same key. The attempt id each peer makes for itself (the \`id\` of the Reader API's send attempt) is local: it is never compared and never leaves the peer.
 
-The record also carries \`body_digest\`, \`sha256:\` and the lower-case hex SHA-256 of the canonical form (RFC 8785) of the request body. Two records with the same key and different digests are the idempotency conflict the Reader API already defines, now seen across peers (\`xp-digest\`, \`xp-conflict\`): a peer that holds either record answers a new request for it with 409; a peer that finds the conflict among its own and a federated record marks its own conflicted and never transmits it. The view is \`unknown\`, never failed.
+The record also carries \`body_digest\`, \`sha256:\` and the lower-case hex SHA-256 of the canonical form of the request body. The canonical form is RFC 8785 (JCS), the same one the [coverage ingestion](../../coverage-ingestion/v1/README.md) contract uses for its record digest: keys in UTF-16 code unit order, numbers as ECMAScript writes them (5.0 is 5), no white space. Two records with the same key and different digests are the idempotency conflict the Reader API already defines, now seen across peers (\`xp-digest\`, \`xp-conflict\`): a peer that holds either record answers a new request for it with 409; a peer that finds the conflict among its own and a federated record marks its own conflicted and never transmits it. The view is \`unknown\`, never failed.
 
 ## Which peer transmits
 
 An attempt is **bound** to the peer that accepted it (\`xp-bound\`). A peer that only holds a copy never transmits (\`xp-remote-never\`), and answers a request for it from the copy as an idempotent repeat (\`xp-read-through\`).
 
-Only when more than one peer has accepted the same attempt does a choice arise. It is deterministic and made from the published records alone (\`xp-select\`, \`xp-transmitted-first\`, \`xp-no-origin\`):
+Only when more than one peer has accepted the same attempt does a choice arise. It is deterministic and made from fields that never change once a record is published (\`xp-select\`, \`xp-transmitted-first\`, \`xp-no-origin\`). Each record carries \`tier_at_accept\`, written when the peer accepts the attempt and never updated: 1 if the peer held the assigned Companion's live connection then, 2 if it held a live eligible gateway connection, 0 if it held neither.
 
 1. If any record is \`transmitted\`, the attempt has been sent: the lowest instance id among those is the winner and nobody else transmits.
-2. Otherwise, among the records in \`accepted\` that publish an origin, the lowest **tier** wins: tier 1 is a peer holding the assigned Companion's live connection, tier 2 a peer holding a live eligible gateway connection. Ties go to the lowest instance id.
-3. A record with tier 0 (no live eligible origin) is never chosen. If no record qualifies, no peer transmits; each keeps the attempt accepted and decides again when an origin connects or a record changes.
+2. Otherwise, among the records in \`accepted\`, the best \`tier_at_accept\` wins (1, then 2, then 0), and ties go to the lowest instance id.
+3. The winner transmits as soon as it holds a live eligible origin, and until then holds. Every other peer marks its own record \`superseded\`, names the winner and never transmits, whether or not it holds an origin now. A peer's live connections are not an input, so two peers that hold each other's records agree whatever their connections do afterwards: a Companion that connects to the loser later does not make the loser send.
 
-The peer chosen transmits through the origins it holds, with the rounds, the observation window and the acknowledgement rule of the device dispatch contract. Every other peer marks its own record \`superseded\`, names the peer it yields to and never transmits (\`xp-supersede\`). **There is no coordination round** (\`xp-no-round\`): no peer asks another, waits for another or locks anything. Each peer computes the same answer from the same records.
+The winner transmits through the origins it holds, with the rounds, the observation window and the acknowledgement rule of the device dispatch contract. **There is no coordination round** (\`xp-no-round\`, \`xp-supersede\`): no peer asks another, waits for another or locks anything. A peer that has not yet received the other's record decides alone, from its own, which is the residual risk below.
 
-A peer sets \`tier\` in its record whenever an origin connects or drops, and a record is federated with a higher \`rev\` each time it changes. Version 1 defines no hand-off: a peer that accepted an attempt but holds no origin does not pass it to the peer that does (\`xp-no-forward\`, \`dc-no-handoff\`).
+A record is federated with a higher \`rev\` each time it changes (a transmission, a yielding). Version 1 defines no hand-off: a peer that accepted an attempt but holds no origin does not pass it to the peer that does (\`xp-no-forward\`, \`dc-no-handoff\`).
 
 ## The invariant
 
 **No duplicate RF** (\`xp-invariant\`): for each attempt key, the radio log holds at most one transmission. The validator reads the fake world's radio log after every step of every case and fails a case that shows two, unless the case names the attempt as one that shows what the contract cannot prevent (\`allow_duplicate\`, and then it must assert the duplicate). An implementation states the same property over its own transmission records: group by key, count at most one.
+
+**What a peer shows** (\`xp-view\`). A peer shows an attempt as queued only while it holds its own record of it, accepted. A peer that holds only copies, or whose own record is superseded, shows it as sent when any record says so, and otherwise as unknown: it must not promise a send it does not control.
 
 ## A partition
 

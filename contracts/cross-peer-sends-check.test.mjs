@@ -10,7 +10,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateCrossPeerSends, replayCase } from './validate-cross-peer-sends.mjs';
-import { World, Peer, keyOf, digestOf, canon, compatible, parseVersion, chooseTransmitter, CONTRACT_VERSION, SELECTION_RULE, TIERS, KNOWN_STATES, NO_TRANSMIT_REASONS } from './cross-peer-sends-reference.mjs';
+import { World, Peer, keyOf, digestOf, canon, compatible, PEER_ID_PATTERN, parseVersion, chooseTransmitter, CONTRACT_VERSION, SELECTION_RULE, TIERS, KNOWN_STATES, NO_TRANSMIT_REASONS } from './cross-peer-sends-reference.mjs';
 
 const quiet = (fn) => {
   const e = console.error;
@@ -42,10 +42,10 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const req = (o = {}) => ({ deployment_id: 'dep-x', identity_id: 'ident-1', client_attempt_id: 'att-1', body: { text: 'hi' }, companion: 'comp-1', ...o });
 const two = (a = {}, b = {}) => new World({ deployment: 'dep-x', peers: { 'peer-a': a, 'peer-b': b }, links: [['peer-a', 'peer-b']] });
 
-test('the cross-peer sends contract validates, with 28 cases', () => {
+test('the cross-peer sends contract validates, with 31 cases', () => {
   const r = quiet(() => validateCrossPeerSends());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 28);
+  assert.equal(r.cases, 31);
 });
 
 test('the attempt key is the Deployment, the identity and the client attempt id, and nothing a peer made for itself', () => {
@@ -61,6 +61,14 @@ test('the body digest is over the canonical form: key order and spacing change n
   assert.equal(digestOf({ a: 1, b: 2 }), digestOf({ b: 2, a: 1 }));
   assert.notEqual(digestOf({ a: 1 }), digestOf({ a: 2 }));
   assert.match(digestOf({ a: 1 }), /^sha256:[0-9a-f]{64}$/);
+});
+
+test('the canonical form is RFC 8785: its number samples, an integer-valued float written as an integer, key order by UTF-16 code unit', () => {
+  for (const [x, text] of [[333333333.33333329, '333333333.3333333'], [1e30, '1e+30'], [4.5, '4.5'], [0.002, '0.002'], [1e-27, '1e-27'], [5.0, '5'], [-0, '0'], [1e21, '1e+21']]) assert.equal(canon(x), text);
+  assert.equal(canon({ b: 1, a: [2, { d: 1, c: 5.0 }] }), '{"a":[2,{"c":5,"d":1}],"b":1}');
+  assert.equal(canon({ '\u{1F600}': 1, '\uFF5E': 2 }), '{"\u{1F600}":1,"\uFF5E":2}', 'RFC 8785 sorts keys by UTF-16 code unit: an astral key first');
+  assert.equal(digestOf({ n: 5.0 }), digestOf({ n: 5 }));
+  assert.equal(digestOf({ text: 'hello' }), 'sha256:cbbbdcd27692344de5dbab3abcaba413fb0f45307267de7081401576df1cb176', 'a pinned digest of {"text":"hello"}');
 });
 
 test('version compatibility: the same major for released versions, the identical draft for drafts', () => {
@@ -79,18 +87,30 @@ test('version compatibility: the same major for released versions, the identical
   assert.equal(parseVersion('1.2'), null);
 });
 
-test('the choice: transmitted first, then the lowest tier, then the lowest instance id, and nobody without an origin', () => {
-  const r = (peer_id, state, tier) => ({ peer_id, state, tier });
+test('the choice: transmitted first, then the best tier at acceptance, then the lowest instance id; no live state', () => {
+  const r = (peer_id, state, tier_at_accept) => ({ peer_id, state, tier_at_accept });
   assert.equal(chooseTransmitter([r('b', 'accepted', 1), r('a', 'accepted', 2)]).peer_id, 'b');
   assert.equal(chooseTransmitter([r('b', 'accepted', 2), r('a', 'accepted', 2)]).peer_id, 'a');
   assert.equal(chooseTransmitter([r('a', 'accepted', 1), r('b', 'accepted', 1)]).peer_id, 'a');
-  assert.equal(chooseTransmitter([r('a', 'accepted', 0), r('b', 'accepted', 2)]).peer_id, 'b');
-  assert.equal(chooseTransmitter([r('a', 'accepted', 0), r('b', 'accepted', 0)]), null);
+  assert.equal(chooseTransmitter([r('a', 'accepted', 0), r('b', 'accepted', 2)]).peer_id, 'b', 'a peer that held no origin ranks last');
+  assert.equal(chooseTransmitter([r('b', 'accepted', 0), r('a', 'accepted', 0)]).peer_id, 'a', 'with no origin anywhere the lowest id still wins, and holds');
   assert.equal(chooseTransmitter([r('a', 'accepted', 1), r('b', 'transmitted', 2)]).peer_id, 'b');
   assert.equal(chooseTransmitter([r('c', 'transmitted', 2), r('b', 'transmitted', 1), r('a', 'accepted', 1)]).peer_id, 'b');
   assert.equal(chooseTransmitter([r('a', 'superseded', 1), r('b', 'accepted', 2)]).peer_id, 'b');
   assert.equal(chooseTransmitter([r('a', 'conflicted', 1), r('b', 'accepted', 2)]).peer_id, 'b');
+  assert.equal(chooseTransmitter([r('a', 'superseded', 1)]), null);
   assert.equal(chooseTransmitter([]), null);
+  assert.equal(chooseTransmitter([r('B', 'accepted', 2), r('a', 'accepted', 2)]).peer_id, 'B', 'code point order: upper case first');
+});
+
+test('instance ids are ASCII: UTF-16 order and code point order disagree outside it, and the pattern refuses those', () => {
+  const [astral, high] = ['peer-\u{1F600}', 'peer-\uFF5E'];
+  assert.equal(astral < high, true, 'by UTF-16 code unit the astral id sorts first');
+  assert.equal(Buffer.compare(Buffer.from(astral), Buffer.from(high)) > 0, true, 'by code point (and by UTF-8 bytes) it sorts last');
+  assert.equal(PEER_ID_PATTERN.test(astral) || PEER_ID_PATTERN.test(high), false);
+  for (const ok of ['peer-a', 'Peer_B.1', 'a']) assert.equal(PEER_ID_PATTERN.test(ok), true, ok);
+  for (const bad of ['', 'peer a', 'peer/a', 'p\u00e9er']) assert.equal(PEER_ID_PATTERN.test(bad), false, bad);
+  assert.throws(() => new World({ deployment: 'dep-x', peers: { [astral]: {}, 'peer-a': {} } }), /not ASCII/);
 });
 
 test('a peer: accepts once, answers a repeat from what it holds, refuses another body, sends nothing twice', () => {
@@ -148,26 +168,69 @@ test('federation keeps the higher revision, never replaces a peer\'s own record,
   assert.equal(a.own(key).state, 'accepted', 'a peer\'s own record is never replaced by a copy');
 });
 
-test('a change of an origin refreshes the published tier and lets the peer send; a drop does not unsend', () => {
+test('a change of an origin lets a peer that holds an attempt send; the claim made at acceptance is never rewritten; a drop does not unsend', () => {
   const w = two({}, {});
   const a = w.peers['peer-a'];
   a.post(req());
   const key = keyOf(req());
-  assert.equal(a.own(key).tier, TIERS.none);
+  assert.equal(a.own(key).tier_at_accept, TIERS.none);
+  assert.deepEqual(a.dispatch(key), { transmitted: false, reason: 'no_origin' });
   a.gateways.add('gw-1');
+  const rev = a.own(key).rev;
   assert.deepEqual(a.originChanged(), ['att-1']);
-  assert.equal(a.own(key).tier, TIERS.gateway);
-  assert.equal(a.own(key).rev > 1, true);
+  assert.equal(a.own(key).tier_at_accept, TIERS.none, 'the claim is what the peer held when it accepted');
+  assert.equal(a.own(key).rev, rev + 1, 'only the transmission changed the record');
   a.gateways.delete('gw-1');
   assert.deepEqual(a.originChanged(), []);
   assert.equal(a.own(key).state, 'transmitted');
-  assert.equal(a.own(key).tier, TIERS.gateway, 'the claim of an attempt already sent is not rewritten');
   const b = w.peers['peer-b'];
   b.post(req({ client_attempt_id: 'att-2' }));
   b.companions.add('comp-1');
   assert.deepEqual(b.originChanged(), ['att-2']);
-  assert.equal(b.own('dep-x/ident-1/att-2').tier, TIERS.companion);
+  assert.equal(b.own('dep-x/ident-1/att-2').tier_at_accept, TIERS.none);
   assert.equal(w.rfOf('dep-x/ident-1/att-2')[0].via, 'companion');
+});
+
+test('a yielded peer stays yielded even when every other record is gone from the choice', () => {
+  const w = two({ gateways: ['gw-1'] }, { companions: ['comp-1'] });
+  const [a, b] = [w.peers['peer-a'], w.peers['peer-b']];
+  const key = keyOf(req());
+  a.post(req(), { dispatch: false });
+  b.post(req(), { dispatch: false });
+  w.sync();
+  assert.equal(a.own(key).state, 'superseded');
+  a.records.get(key).get('peer-b').state = 'conflicted';
+  assert.deepEqual(a.dispatch(key), { transmitted: false, reason: 'not_selected' });
+  assert.equal(w.rfOf(key).filter((t) => t.peer === 'peer-a').length, 0);
+  void b;
+});
+
+test('an accepted attempt whose copy elsewhere is conflicted or in an unknown state is shown as unknown', () => {
+  for (const state of ['conflicted', 'paused']) {
+    const w = two({}, {});
+    const key = keyOf(req());
+    w.peers['peer-a'].post(req());
+    w.peers['peer-b'].post(req());
+    w.sync();
+    w.peers['peer-a'].records.get(key).get('peer-b').state = state;
+    assert.equal(w.peers['peer-a'].view(key).status, 'unknown', state);
+  }
+});
+
+test('the repro: both peers hold each other\'s records, then an origin connects on each side: one transmission', () => {
+  const w = two({}, {});
+  const [a, b] = [w.peers['peer-a'], w.peers['peer-b']];
+  a.post(req());
+  b.post(req());
+  w.sync();
+  a.gateways.add('g1');
+  a.originChanged();
+  b.companions.add('comp-1');
+  b.originChanged();
+  assert.equal(w.rfOf(keyOf(req())).length, 1);
+  assert.equal(b.own(keyOf(req())).state, 'superseded');
+  w.sync();
+  assert.equal(w.rfOf(keyOf(req())).length, 1);
 });
 
 test('the view: a status the Reader API has, unknown when the records do not settle one, never failed', () => {
@@ -184,6 +247,13 @@ test('the view: a status the Reader API has, unknown when the records do not set
   w.sync();
   const v = b.view(keyOf(req()));
   assert.deepEqual([v.status, v.state, v.served_from, v.transmissions, v.duplicate_transmission], ['transmitted', 'transmitted', 'remote', 1, false]);
+  const w2 = two({}, {});
+  w2.peers['peer-a'].post(req());
+  w2.sync();
+  assert.equal(w2.peers['peer-a'].view(keyOf(req())).status, 'queued', 'the peer that holds the accepted record');
+  assert.equal(w2.peers['peer-b'].view(keyOf(req())).status, 'unknown', 'a peer that holds only a copy does not promise a send');
+  w2.peers['peer-a'].own(keyOf(req())).state = 'superseded';
+  assert.equal(w2.peers['peer-a'].view(keyOf(req())).status, 'unknown', 'a yielded record promises nothing');
   for (const s of ['queued', 'transmitted', 'unknown']) assert.ok(['queued', 'duty_held', 'transmitted', 'acked', 'timed_out', 'failed', 'unknown'].includes(s));
 });
 
@@ -266,8 +336,8 @@ test('the schema accepts what a reader must tolerate and refuses what it must no
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.record_in_new_state.state = 'Not Sent'; w('fixtures/examples.json', e); }, /state this version does not know must match/, 'a state with a space');
   refuses((r, w) => { const e = r('fixtures/examples.json'); delete e.record_with_new_fields.x_priority; e.record_with_new_fields.rev = 0; w('fixtures/examples.json', e); }, /fields the schema does not name/, 'a record with new fields the schema refuses');
   refuses((r, w) => { const e = r('fixtures/examples.json'); e.invalid.record_valid = clone(e.record); w('fixtures/examples.json', e); }, /the schema must refuse record_valid/, 'a valid record listed as invalid');
-  refuses((r, w) => { const e = r('fixtures/examples.json'); e.record.tier = 7; w('fixtures/examples.json', e); }, /golden record does not match/, 'a golden record the schema refuses');
-  assert.equal(Object.keys(ex.invalid).length, 9);
+  refuses((r, w) => { const e = r('fixtures/examples.json'); e.record.tier_at_accept = 7; w('fixtures/examples.json', e); }, /golden record does not match/, 'a golden record the schema refuses');
+  assert.equal(Object.keys(ex.invalid).length, 13);
 });
 
 test('the validator refuses a case file of another version, a case the schema refuses and a case that crashes', () => {

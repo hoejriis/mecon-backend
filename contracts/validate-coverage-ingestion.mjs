@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { Deployment, PARAMS } from './coverage-ingestion-reference.mjs';
+import { Deployment, PARAMS, mayCreateCredential } from './coverage-ingestion-reference.mjs';
 
 const DIR = 'coverage-ingestion/v1';
 const OPS = { native_upload: 'uploadObservations', adapter_upload: 'forwardMeshMapperBatch', catch_up: 'catchUpCoverageEvents', sync: 'catchUpCoverageEvents' };
@@ -55,7 +55,7 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
   const fixRef = (s) => JSON.parse(JSON.stringify(s).replaceAll('"#/components/', '"openapi#/components/'));
   const schemaOf = (name) => ajv.compile(fixRef({ $ref: `#/components/schemas/${name}` }));
   const S = {};
-  for (const name of ['NativeUploadRequest', 'MeshMapperRequest', 'UploadResult', 'CatchUpPage', 'Error', 'Observation', 'NativeObservation', 'MeshMapperItem']) S[name] = schemaOf(name);
+  for (const name of ['NativeUploadRequest', 'MeshMapperRequest', 'UploadResult', 'CatchUpPage', 'Error', 'Observation', 'NativeObservation', 'MeshMapperItem', 'ConsentRecord']) S[name] = schemaOf(name);
 
   // operations: operationId -> declared statuses
   const ops = {};
@@ -75,6 +75,7 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
 
   const world = readJson('cases/world.json');
   if (world.contract !== contract) fail(`cases/world.json names ${world.contract}, the document is ${contract}`);
+  for (const d of world.deployments) for (const sr of d.sources) if (sr.consent_record && !S.ConsentRecord(sr.consent_record)) fail(`world: consent record of ${sr.source_id}: ${JSON.stringify(S.ConsentRecord.errors)}`);
   const peerDeployment = {};
   for (const d of world.deployments) for (const p of d.peers) peerDeployment[p] = d.id;
   const credentialNames = new Set(world.deployments.flatMap((d) => d.credentials.map((c) => c.handle)));
@@ -99,7 +100,7 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
       if (!c.rules.length) cfail('cites no rule');
       for (const r of c.rules) { if (!ruleIds.has(r)) cfail(`cites rule ${r}, which does not exist`); covered.add(r); }
       const last = c.steps[c.steps.length - 1];
-      if (!last.expect && !String(last.do).startsWith('assert')) cfail('does not end on an expectation or an assertion');
+      if (!last.expect && !/^(assert|mint|read)/.test(last.do)) cfail('does not end on an expectation or an assertion');
 
       const w = JSON.parse(JSON.stringify(world));
       const registry = {};
@@ -179,10 +180,32 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
           if (e.code !== undefined && r.error?.code !== e.code) sfail(`code ${r.error?.code}, expected ${e.code}`);
           else if (e.code !== undefined) seenCodes.add(e.code);
         } else if (step.do === 'revoke') registry[step.credential].revoked = true;
-        else if (step.do === 'consent') { for (const d of Object.values(deployments)) if (d.sources[step.source]) d.sources[step.source].consent = step.state; }
+        else if (step.do === 'consent') {
+          for (const d of Object.values(deployments)) {
+            const sr = d.sources[step.source];
+            if (!sr) continue;
+            if (step.state === 'granted') sr.consent_record = { source_id: sr.source_id, granted_by: step.granted_by ?? 'holder', granted_at: d.now, notice_version: step.notice_version ?? 'coverage-consent-1', scope: 'deployment_storage' };
+            else if (step.state === 'withdrawn') sr.consent_record = { ...sr.consent_record, withdrawn_at: d.now };
+            else delete sr.consent_record;
+            if (sr.consent_record && !S.ConsentRecord(sr.consent_record)) sfail(`consent record: ${JSON.stringify(S.ConsentRecord.errors)}`);
+          }
+        }
+        else if (step.do === 'contact') { for (const d of Object.values(deployments)) if (d.sources[step.source]) d.sources[step.source].contact_opt_in = step.on; }
+        else if (step.do === 'mint') {
+          const src = world.deployments.flatMap((d) => d.sources).find((x) => x.source_id === step.source);
+          if (!src) sfail(`source ${step.source} is not in the world`);
+          else if (mayCreateCredential(step.actor, src) !== step.allowed) sfail(`${JSON.stringify(step.actor)} on ${step.source}: allowed is ${!step.allowed}, expected ${step.allowed}`);
+        }
+        else if (step.do === 'read') {
+          const recs = peer(step.peer).read(step.reader);
+          if (step.count !== undefined && recs.length !== step.count) sfail(`${recs.length} records read, expected ${step.count}`);
+          for (const inc of step.include ?? []) if (!recs.some((r) => subset(inc, r))) sfail(`no record read matches ${JSON.stringify(inc)}`);
+          for (const exc of step.exclude ?? []) if (recs.some((r) => subset(exc, r))) sfail(`a record read matches ${JSON.stringify(exc)}`);
+          for (const k of step.absent_keys ?? []) if (hasKeyDeep(recs, k)) sfail(`a record read carries ${k}`);
+        }
         else if (step.do === 'storage') peer(step.peer).storageUp = step.up;
         else if (step.do === 'overload') deployments[step.deployment].overloaded = step.on;
-        else if (step.do === 'advance') for (const d of Object.values(deployments)) d.now += step.seconds;
+        else if (step.do === 'advance') { for (const d of Object.values(deployments)) { d.now += step.seconds; for (const p of Object.values(d.peers)) p.prune(); } }
         else if (step.do === 'compact') peer(step.peer).compact();
         else if (step.do === 'delete_record') peer(step.peer).deleteRecord(step.observation_id);
         else if (step.do === 'retire_on_peer') peer(step.peer).retire(step.source);
@@ -198,6 +221,8 @@ export function validateCoverageIngestion({ dir = DIR, write = false } = {}) {
           for (const k of step.absent_keys ?? []) if (hasKeyDeep(recs, k)) sfail(`a stored record carries ${k}`);
           if (step.ids && JSON.stringify(recs.map((r) => r.observation_id)) !== JSON.stringify([...step.ids].sort())) sfail(`ids ${JSON.stringify(recs.map((r) => r.observation_id))}`);
           if (step.sources && JSON.stringify([...new Set(recs.map((r) => r.source_id))].sort()) !== JSON.stringify([...step.sources].sort())) sfail('stored under another source');
+          if (step.tombstones !== undefined && p.tombstones.size !== step.tombstones) sfail(`${step.peer} keeps ${p.tombstones.size} tombstones, expected ${step.tombstones}`);
+          if (step.retired !== undefined && p.retired.size !== step.retired) sfail(`${step.peer} keeps ${p.retired.size} retirements, expected ${step.retired}`);
           if (step.count_all !== undefined && p.records.size !== step.count_all) sfail(`${step.peer} holds ${p.records.size} records in all, expected ${step.count_all}`);
         } else if (step.do === 'assert_converged') {
           const ds = step.peers.map((n) => peer(n).stateDigest());

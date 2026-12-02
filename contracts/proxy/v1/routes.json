@@ -1,6 +1,6 @@
 {
  "contract": "mecon-proxy-routes",
- "version": "1.0.0-draft.1",
+ "version": "1.0.0-draft.2",
  "note": "The public route allowlist of the Proxy. It is by public path and method, never by excluding a prefix. Each entry other than the provisional one is checked against the OpenAPI document of its contract: the allowlist names exactly the operations that document publishes, and nothing else. A route of another contract, an internal route or an unlisted path is refused and never forwarded.",
  "path_params": "^[A-Za-z0-9_.:~-]{1,256}$",
  "allowlist": [
@@ -189,16 +189,22 @@
    "body": "none"
   },
   {
-   "id": "coverage.upload",
-   "contract": "coverage (not yet published)",
+   "id": "coverage-ingestion.uploadObservations",
+   "contract": "coverage-ingestion/v1",
    "method": "POST",
    "path_template": "/api/coverage/v1/observations",
    "kind": "upload",
-   "body": "upload",
-   "provisional": true
+   "body": "upload"
+  },
+  {
+   "id": "coverage-ingestion.forwardMeshMapperBatch",
+   "contract": "coverage-ingestion/v1",
+   "method": "POST",
+   "path_template": "/api/coverage/v1/forward/meshmapper",
+   "kind": "upload",
+   "body": "upload"
   }
  ],
- "provisional_note": "The coverage upload entry is provisional: the coverage contract has not published its route, so the path template is a placeholder that keeps the allowlist testable. It must be replaced by the published route set before the Proxy is built.",
  "never_forwarded": [
   {
    "id": "session-lookup.lookupCaller",
@@ -313,6 +319,12 @@
    "contract": "reader-core/v1",
    "method": "POST",
    "path_template": "/reader/leases/keys"
+  },
+  {
+   "id": "coverage-ingestion.catchUpCoverageEvents",
+   "contract": "coverage-ingestion/v1",
+   "method": "GET",
+   "path_template": "/api/coverage/v1/federation/events"
   }
  ],
  "never_forwarded_note": "The session lookup and reader-core routes are internal calls on a deployment's private network. Their paths are listed only so the validator can prove the allowlist never matches one of them, and the cases refuse each. The deployer chooses the internal base path, so the Proxy cannot rely on this list: the allowlist is the only thing that lets a route through. Any path outside the allowlist, such as an internal management route, is refused the same way."

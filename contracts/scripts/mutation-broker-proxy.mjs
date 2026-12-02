@@ -135,6 +135,11 @@ const MUTANTS = [
   { id: "bk34", description: "a request is published to an unknown device", file: B, edits: [["if (!target) return { published: false, reason: this.state(device)", "if (!target && this.state(device) !== 'unknown') return { published: false, reason: this.state(device)"]] },
   { id: "vb8", description: "a case citing a rule marked to verify is accepted", file: VB, edits: [["if (unverified.has(r)) fail(", "if (false) fail("]] },
   { id: "vp16", description: "a provisional route in a non-draft contract is accepted", file: VP, edits: [["if (routes.allowlist.some((r) => r.provisional) &&", "if (false &&"]] },
+  { id: "pr39", description: "the log carries the x-api-key header", file: P, edits: [["this.record('request_forwarded', { deployment_id: dep, instance_id: t.instance, route_id: route.id,", "this.record('request_forwarded', { reason: h['x-api-key'], deployment_id: dep, instance_id: t.instance, route_id: route.id,"]] },
+  { id: "pr40", description: "the x-api-key header is removed before forwarding", file: P, edits: [["if (HOP_BY_HOP.includes(k) || k === 'forwarded' ||", "if (HOP_BY_HOP.includes(k) || k === 'x-api-key' || k === 'forwarded' ||"]] },
+  { id: "vp17", description: "a provisional route is accepted now that every route is published", file: VP, edits: [["  if (routes.allowlist.some((r) => r.provisional)) fail('routes.json: a route is provisional, but every route now comes from a published contract');\n", ""]] },
+  { id: "vp18", description: "the compatibility route without the x-api-key pass-through is accepted", file: VP, edits: [["  if (!contract.forwarding.passed_unchanged.includes('x-api-key') || !routes.allowlist.some", "  if (false && !routes.allowlist.some"]] },
+  { id: "vp19", description: "the federation operations are read as public routes", file: VP, edits: [["    const ops = operations(`${d}/openapi.yaml`).filter((o) => !o.tags.includes(INTERNAL_TAG));", "    const ops = operations(`${d}/openapi.yaml`);"]] },
 ];
 
 const runTests = () => {

@@ -16,8 +16,10 @@ import { subset } from './validate-broker.mjs';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sample = (t) => t.replace(/\{[^}]+\}/g, 'x1');
 const ACTION_ONLY = new Set(['advance', 'heartbeat', 'drop', 'revoke', 'upstream', 'hold']);
-const PUBLIC_DOCS = [['reader-api', 'reader-api/v1'], ['observations', 'observations/v1'], ['public-map', 'public-map/v1']];
-const INTERNAL_DOCS = [['session-lookup', 'session-lookup/v1'], ['reader-core', 'reader-core/v1']];
+const PUBLIC_DOCS = [['reader-api', 'reader-api/v1'], ['observations', 'observations/v1'], ['public-map', 'public-map/v1'], ['coverage-ingestion', 'coverage-ingestion/v1']];
+const INTERNAL_DOCS = [['session-lookup', 'session-lookup/v1'], ['reader-core', 'reader-core/v1'], ['coverage-ingestion', 'coverage-ingestion/v1']];
+// A document that has both: its operations tagged `federation` are internal to a Deployment's peers, the rest public.
+const INTERNAL_TAG = 'federation';
 const FORBIDDEN_FORWARDED = (k) => ['forwarded', 'x-original-url', 'x-rewrite-url'].includes(k) || k.startsWith('x-mecon-');
 
 const operations = (docPath) => {
@@ -27,7 +29,7 @@ const operations = (docPath) => {
   for (const [p, item] of Object.entries(doc.paths)) {
     for (const [m, op] of Object.entries(item)) {
       if (!op?.responses) continue;
-      out.push({ method: m.toUpperCase(), path: p, base, sse: JSON.stringify(op.responses).includes('text/event-stream') });
+      out.push({ tags: op.tags ?? [], method: m.toUpperCase(), path: p, base, sse: JSON.stringify(op.responses).includes('text/event-stream') });
     }
   }
   return out;
@@ -146,19 +148,21 @@ export function validateProxy(dir = 'proxy/v1') {
   // The allowlist is exactly the public operations of the contracts it names, and never an internal one.
   const before = failures;
   for (const [name, d] of PUBLIC_DOCS) {
-    const ops = operations(`${d}/openapi.yaml`);
-    const want = ops.map((o) => `${o.method} ${o.base}${o.path} ${o.sse ? 'sse' : 'rest'}`).sort();
+    const ops = operations(`${d}/openapi.yaml`).filter((o) => !o.tags.includes(INTERNAL_TAG));
+    const want = ops.map((o) => `${o.method} ${o.base}${o.path} ${o.sse ? 'sse' : name === 'coverage-ingestion' ? 'upload' : 'rest'}`).sort();
     const got = routes.allowlist.filter((r) => r.contract === `${name}/v1`).map((r) => `${r.method} ${r.path_template} ${r.kind}`).sort();
     if (!same(want, got)) fail(`routes.json allowlist for ${name} differs from its OpenAPI document: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
   }
   for (const [name, d] of INTERNAL_DOCS) {
-    const want = operations(`${d}/openapi.yaml`).map((o) => `${o.method} ${o.path}`).sort();
+    const mixed = name === 'coverage-ingestion';
+    const want = operations(`${d}/openapi.yaml`).filter((o) => !mixed || o.tags.includes(INTERNAL_TAG)).map((o) => `${o.method} ${mixed ? o.base : ''}${o.path}`).sort();
     const got = routes.never_forwarded.filter((r) => r.contract === `${name}/v1`).map((r) => `${r.method} ${r.path_template}`).sort();
     if (!same(want, got)) fail(`routes.json never_forwarded for ${name} differs from its OpenAPI document`);
   }
   const named = new Set([...PUBLIC_DOCS, ...INTERNAL_DOCS].map(([n]) => `${n}/v1`));
   for (const r of routes.allowlist) if (!named.has(r.contract) && !r.provisional) fail(`routes.json: ${r.id} is not from a published contract and is not marked provisional`);
-  if (routes.allowlist.filter((r) => r.provisional).length !== 1) fail('routes.json: exactly one provisional route (coverage upload) is expected');
+  if (routes.allowlist.some((r) => r.provisional)) fail('routes.json: a route is provisional, but every route now comes from a published contract');
+  if (!contract.forwarding.passed_unchanged.includes('x-api-key') || !routes.allowlist.some((r) => r.path_template === '/api/coverage/v1/forward/meshmapper')) fail('the coverage compatibility route and the x-api-key pass-through must both be in the contract');
   const ids = routes.allowlist.map((r) => r.id);
   if (new Set(ids).size !== ids.length) fail('routes.json: an allowlist id repeats');
   for (const n of routes.never_forwarded) {

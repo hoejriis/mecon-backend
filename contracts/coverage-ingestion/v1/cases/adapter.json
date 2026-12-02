@@ -11,6 +11,7 @@
     "evidence",
     "adapter-fields",
     "attribution-fields",
+    "contact-opt-in",
     "heard-repeats",
     "discovery",
     "scopes",
@@ -36,6 +37,7 @@
         "status": "accepted",
         "observation_id": "a_14f6af2be299c5669e190f5321e239eb",
         "dropped_fields": [
+         "contact",
          "ping_counter",
          "wire_tag"
         ]
@@ -43,32 +45,50 @@
        {
         "index": 1,
         "status": "accepted",
-        "observation_id": "a_337459ba3b0c6c70d6886464b0e371f9"
+        "observation_id": "a_337459ba3b0c6c70d6886464b0e371f9",
+        "dropped_fields": [
+         "contact"
+        ]
        },
        {
         "index": 2,
         "status": "accepted",
-        "observation_id": "a_c22f42ef75605d4af4502c60a8c6a542"
+        "observation_id": "a_c22f42ef75605d4af4502c60a8c6a542",
+        "dropped_fields": [
+         "contact"
+        ]
        },
        {
         "index": 3,
         "status": "accepted",
-        "observation_id": "a_9095d2c16f6ef558c10bf9e440969363"
+        "observation_id": "a_9095d2c16f6ef558c10bf9e440969363",
+        "dropped_fields": [
+         "contact"
+        ]
        },
        {
         "index": 4,
         "status": "accepted",
-        "observation_id": "a_02ea65b4eca0bedfbe66ea580be40f3f"
+        "observation_id": "a_02ea65b4eca0bedfbe66ea580be40f3f",
+        "dropped_fields": [
+         "contact"
+        ]
        },
        {
         "index": 5,
         "status": "accepted",
-        "observation_id": "a_260ffa78b1e10a4fd2cf95b9b11bd1ae"
+        "observation_id": "a_260ffa78b1e10a4fd2cf95b9b11bd1ae",
+        "dropped_fields": [
+         "contact"
+        ]
        },
        {
         "index": 6,
         "status": "accepted",
-        "observation_id": "a_6d3cd39af694ddb33c904aa77e163821"
+        "observation_id": "a_6d3cd39af694ddb33c904aa77e163821",
+        "dropped_fields": [
+         "contact"
+        ]
        }
       ],
       "body_fixture": "adapter-response-mixed.json"
@@ -86,7 +106,9 @@
       "wire_tag",
       "ping_counter",
       "auto_mode",
-      "heard_repeats"
+      "heard_repeats",
+      "contact",
+      "contact_prefix"
      ],
      "include": [
       {
@@ -112,7 +134,6 @@
        "noise_floor_dbm": -103,
        "tx_power_w": 0.3,
        "external_antenna": false,
-       "contact_prefix": "0A1B2C3D",
        "zone_code": "ZZA",
        "heard": [
         {
@@ -1249,13 +1270,14 @@
    "id": "adapter-08",
    "title": "A contact key or zone code that is not well formed is dropped; one that is well formed is kept upper-case",
    "rules": [
-    "attribution-fields"
+    "attribution-fields",
+    "contact-opt-in"
    ],
    "steps": [
     {
      "do": "adapter_upload",
      "peer": "a1",
-     "credential": "cred-adapter-1",
+     "credential": "cred-adapter-optin",
      "expect": {
       "status": 200,
       "counts": {
@@ -1314,7 +1336,8 @@
       }
      ],
      "absent_keys": [
-      "source_contact"
+      "source_contact",
+      "zone_code_"
      ]
     }
    ]

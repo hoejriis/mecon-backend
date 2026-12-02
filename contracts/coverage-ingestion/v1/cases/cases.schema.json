@@ -84,9 +84,13 @@
       "advance",
       "compact",
       "delete_record",
-      "delete_source","retire_on_peer",
+      "delete_source",
+      "retire_on_peer",
       "assert_records",
-      "assert_converged"
+      "assert_converged",
+      "contact",
+      "mint",
+      "read"
      ]
     },
     "peer": {
@@ -237,6 +241,30 @@
        "type": "boolean"
       }
      }
+    },
+    "granted_by": {
+     "type": "string"
+    },
+    "notice_version": {
+     "type": "string"
+    },
+    "actor": {
+     "type": "object"
+    },
+    "reader": {
+     "type": "object"
+    },
+    "tombstones": {
+     "type": "integer"
+    },
+    "retired": {
+     "type": "integer"
+    },
+    "allowed": {
+     "type": "boolean"
+    },
+    "precision_m": {
+     "type": "integer"
     }
    }
   }

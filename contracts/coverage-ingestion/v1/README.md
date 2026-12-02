@@ -11,7 +11,7 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `rules.json` | The numbered rules the cases exercise (section 11). |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/world.json` | The made-up world the cases run in: two Deployments, four peers, their sources and credential handles. A handle names a credential the fake knows; it is not a secret. |
-| `cases/ingestion.json` | 15 cases: credentials, consent, attribution, isolation, bounds, partial acceptance, durable acknowledgment, backpressure, failover duplicates, offline replay, native item rules. |
+| `cases/ingestion.json` | 20 cases: credentials, consent, attribution, isolation, bounds, partial acceptance, durable acknowledgment, backpressure, failover duplicates, offline replay, native item rules, retention, the contact key, credential scope, who reads, tombstone retention. |
 | `cases/adapter.json` | 9 cases: the compatibility route and the mapping of every upstream item type. |
 | `cases/federation.json` | 10 cases: pages, cursors, convergence, tombstones, source retirement, retention, conflicts. |
 | `fixtures/native-request.json` | A native batch of four observations. |
@@ -25,7 +25,7 @@ How mobile coverage observations reach a full Backend, and how the full peers of
 | `fixtures/federation-page-last.json` | The last page: a tombstone and a source retirement. |
 | `fixtures/error-401.json`, `error-403.json`, `error-410-cursor-expired.json`, `error-413.json`, `error-429.json` | Error bodies. |
 
-`npm test` in `contracts/` lints the document, checks every request fixture against its schema, checks that every response fixture is exactly the body its case produces, and replays all 34 cases against the fake Deployment (`coverage-ingestion-reference.mjs`). It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. `scripts/gen-coverage-ingestion-fixtures.mjs` rewrites the response fixtures from the cases; `scripts/mutation-coverage-ingestion.mjs` breaks the fake and the checks one rule at a time and requires a test to fail for each.
+`npm test` in `contracts/` lints the document, checks every request fixture against its schema, checks that every response fixture is exactly the body its case produces, and replays all 39 cases against the fake Deployment (`coverage-ingestion-reference.mjs`). It fails on a rule, an error code or an item reason that no case asserts, on a case that proves nothing, and on a fixture that no operation references. `scripts/gen-coverage-ingestion-fixtures.mjs` rewrites the response fixtures from the cases; `scripts/mutation-coverage-ingestion.mjs` breaks the fake and the checks one rule at a time and requires a test to fail for each.
 
 ---
 
@@ -52,13 +52,15 @@ A MECON client never needs the third-party cloud, and the compatibility route ne
 
 ## 3. Credentials, consent, attribution, isolation
 
-**Source.** A source is the party whose observations these are: a person's phone, a fleet's device. It has a `source_id` (`src_` and 16 hex digits) that is stable across credential rotation and is set by the Backend, never by a client. The source of every record is the source of the credential that delivered it (`attribution`). A native item that names a source is rejected `unknown_field`; a forwarded item that names one is ignored and listed.
+**Source.** A source is the party whose observations these are: a person's phone, a fleet's device. It has an owner (a user), a scope (`user`, `fleet` or `global`), for a fleet source the fleet, a `contact_opt_in` setting (section 5.3) and a consent record (below). It has a `source_id` (`src_` and 16 hex digits) that is stable across credential rotation and is set by the Backend, never by a client. The source of every record is the source of the credential that delivered it (`attribution`). A native item that names a source is rejected `unknown_field`; a forwarded item that names one is ignored and listed.
+
+**Who creates a credential (`cred-scope`, ADR-008).** A user creates one for their own source; the owner of a fleet creates one for a source of that fleet; an Instance Admin creates one for any source and is the only one who may for a global source. Nothing else may. Nothing here defines the minting interface or the token format.
 
 **Credentials.** An ingestion credential is scoped: one source, one Deployment, one kind. A native credential works on the native route only and an adapter credential on the compatibility route only (`cred-kind`); a peer credential reads catch-up only. A credential made for the compatibility route is the value a user types into the third-party app as its API key; it is a bearer secret in a header of an app that shows it to its user, so it is revocable at once and worth nothing elsewhere. Nothing here defines the token format; a handle in the cases stands for a credential the fake knows.
 
 **Revocation.** A revoked credential is refused at once with 401 `credential_revoked`; a client that gets it stops retrying that credential and tells its user. Data the credential already delivered stays unless the source also withdraws consent with deletion (section 7.4). A peer that has not yet learned of a revocation still honours the credential: the bound on that lag is the application-state federation's and is not defined here (section 12).
 
-**Consent.** A source with no consent, or with consent withdrawn, is refused with 403 `consent_required` or `consent_withdrawn` and nothing is stored (`consent`). What creates consent and what evidence is kept is an owner policy choice (section 10). Withdrawing consent stops future uploads; withdrawing it **with deletion** retires the source for good (`fed-source-retire`): its records are deleted on every peer, no later record of it is accepted, and a new consent is a new source.
+**Consent.** A source with no consent, or with consent withdrawn, is refused with 403 `consent_required` or `consent_withdrawn` and nothing is stored (`consent`). **The consent record (`consent-record`).** A source is accepted only after a consent record exists for it, made separately for each source before its first record is accepted. It is a `ConsentRecord` (`openapi.yaml`): the `source_id`; `granted_by`, the account of the person who holds the source and consented; `granted_at`; `notice_version`, the identifier of the notice they saw, so what was agreed to can be shown later; `scope`, always `deployment_storage` (storage in this Deployment only, never sharing with another Deployment or publication); and once withdrawn `withdrawn_at` and whether it was `withdrawn_with_deletion`. How the holder gives consent is the Reader's concern. Withdrawing consent stops future uploads; withdrawing it **with deletion** retires the source for good (`fed-source-retire`): its records are deleted on every peer, no later record of it is accepted, and a new consent is a new source.
 
 **Same-Deployment isolation.** A credential, a record and a catch-up belong to one Deployment. A credential of another Deployment is unknown to this one (401 `unauthenticated`, not a hint that it exists elsewhere), and nothing a Deployment stores reaches another (`isolation`). Sharing coverage across Deployments is off by default and nothing here enables it.
 
@@ -147,7 +149,7 @@ The route accepts exactly the upstream request: `{"data": [...]}`, 1 to 50 items
 | `heard_repeats` | `heard` | `id(snr),id(snr)` or `None`. Each `id` is kept as given (upper-cased) with its length in bytes; `null` SNR is an echo with no SNR (the app's own repeater), stored without one; `None` on a `TX` is nothing heard (`heard: []`, still an observation), on an `RX` it is rejected (`heard-repeats`). |
 | `local_snr`, `remote_snr`, `local_rssi` | `local_snr_db`, `remote_snr_db`, `local_rssi_dbm` | SNR within -60 to 60. The app sends 0 for a value it could not read: an RSSI of 0 is impossible (it is negative) and is not stored; an SNR of 0 is a possible reading and is stored as sent, so a consumer must not treat a lone 0 SNR as precise (`measurements`). |
 | `altitude`, `altitude_ref`, `altitude_acc` | `altitude` | Stored **only with** `altitude_ref` of `msl` or `ellipsoid`. Without one the altitude is dropped (and listed) and the item kept; no reference is ever guessed (`altitude`). |
-| `contact` | `contact_prefix` | 8 hex digits, kept upper-case when well formed, dropped when not. A pseudonymous identifier of a person's device: see section 10. |
+| `contact` | `contact_prefix` | **Dropped at ingestion unless the source has opted in** (`contact-opt-in`), and listed in `dropped_fields`. Only for an opted-in source, and only when 8 hex digits, it is kept upper-case; otherwise dropped. It is a pseudonymous identifier of a person's device. The native route's `contact_prefix` follows the same rule. |
 | `iata` | `zone_code` | 2 to 8 letters or digits, upper-case, dropped when not. For an offline upload it is the upload's zone, not the recording's. |
 | `wire_tag`, `ping_counter`, `auto_mode` | not stored | Read and deliberately dropped, and listed as `dropped_fields`. The tag is encrypted for the third party's own matching and means nothing here; the mode stamp is that party's analytics. |
 | any other field | not stored | Ignored and listed as `ignored_fields`. Never stored, whatever its name (`adapter-fields`, `no-content`). |
@@ -162,7 +164,7 @@ The forwarded copy of a batch is sent once, after the third party accepted the o
 
 ### 5.5 Configuring the app
 
-The Deployment's operator, or a user with the right to make one (section 10), creates an `adapter` credential for a source and gives its user two things: the endpoint URL, `https://<host>/api/coverage/v1/forward/meshmapper`, and the credential's value as the API key. In the app: Settings, API Endpoints, switch on Custom API Endpoint, accept its third-party data sharing notice, then either type the URL and key or import a configuration link `meshmapper://custom-api?url=<host>/api/coverage/v1/forward/meshmapper&key=<key>` (percent-encode `&`, `+`, `#`, `%`). The app requires `https`, so a Deployment with no public TLS name (a Local-only profile) cannot be reached by it without a Proxy or its own TLS front. The user can switch the endpoint off at any time, and revoke the credential here; both stop delivery.
+The user for their own source, the fleet owner for the fleet, or an Instance Admin (`cred-scope`) creates an `adapter` credential for a source and gives its user two things: the endpoint URL, `https://<host>/api/coverage/v1/forward/meshmapper`, and the credential's value as the API key. In the app: Settings, API Endpoints, switch on Custom API Endpoint, accept its third-party data sharing notice, then either type the URL and key or import a configuration link `meshmapper://custom-api?url=<host>/api/coverage/v1/forward/meshmapper&key=<key>` (percent-encode `&`, `+`, `#`, `%`). The app requires `https`, so a Deployment with no public TLS name (a Local-only profile) cannot be reached by it without a Proxy or its own TLS front. The user can switch the endpoint off at any time, and revoke the credential here; both stop delivery.
 
 ## 6. Evidence, not coverage
 
@@ -197,7 +199,7 @@ The conformance run applies the same event set in 25 random orders with repeats 
 
 ### 7.4 Retention and deletion
 
-Retention is a Deployment setting (section 10). A record older than retention is neither sent nor accepted and each peer drops it on its own schedule; there is no event for expiry (`fed-retention`). A deleted record becomes a `tombstone`; a source that withdraws consent with deletion becomes a `source_retired` event and its records go on every peer (`fed-source-retire`). A tombstone must be kept at least as long as an old copy of its record could still be accepted, which is the retention period plus the clock skew; how long a Deployment keeps tombstones beyond that is a policy choice.
+**Retention is at most 365 days** (`retention-max`): a Deployment's operator may shorten it, never lengthen it, and a setting above 365 is treated as 365. A record older than retention is neither sent nor accepted and each peer drops it on its own schedule; there is no event for expiry (`fed-retention`). A deleted record becomes a `tombstone`; a source that withdraws consent with deletion becomes a `source_retired` event and its records go on every peer (`fed-source-retire`). A tombstone or source retirement is kept for the Deployment's retention plus 30 days and then forgotten (`tombstone-retention`): a copy of the record that old is refused as expired, so forgetting the tombstone brings nothing back, and the store does not grow for ever.
 
 ### 7.5 Cross-Deployment
 
@@ -211,7 +213,7 @@ Credentials, sources, consent and revocation are application state and move betw
 
 The two upload routes are forwarded by the Proxy; the federation route never is. The Proxy answers success only by passing on the Backend's own success, so the acknowledgment of section 4 is the Backend's. It never retries, never queues and answers 502 `outcome_unknown` or 504 `upstream_timeout` when it lost a request after sending it; the uploader sends the same batch again and the identifiers de-duplicate it.
 
-The Proxy contract (`proxy/v1`) holds a provisional placeholder for the coverage upload at exactly the native route's path, so that entry now names a published route. It does not yet name the compatibility route, and its list of headers passed unchanged has `authorization` and not `x-api-key`: the compatibility route cannot work through the Proxy until that contract adds both. That is a change to `proxy/v1`, not made here (section 12).
+**The compatibility route goes through the Proxy** (decided, section 10). The Proxy contract (`proxy/v1`, `1.0.0-draft.2`) lists both upload routes on its allowlist, passes the `X-API-Key` header unchanged like `Authorization`, and never logs it or any other header, credential or body; its cases forward the compatibility route and check that a marker in the key never reaches the Proxy's log. The federation route is on its never-forwarded list. The key crosses a TLS-terminating Proxy, which ADR-022 accepts for the Proxy in general; it is scoped, revocable and limited to this route.
 
 ## 9. Deviations from upstream
 
@@ -230,18 +232,19 @@ Where this contract differs from, or adds to, the third-party forwarded format a
 11. **The key is a credential of its own.** Upstream treats the API key as an opaque value the endpoint chooses; here it is scoped to one source, one Deployment and this route, and revocable.
 12. **Consent is a precondition.** Upstream has the user's in-app notice; here a source without a recorded consent is refused.
 13. **The configuration link is the app's, unchanged;** a Deployment publishes the URL and key the link needs and nothing else.
+14. **The contact key is dropped by default.** Upstream sends it unless the user turns it off; here it is stored only for a source that has opted in.
 
-## 10. Open policy choices for the owner
+## 10. Decided (2026-12-02)
 
-Not decided in this draft. Each is listed with options and a recommendation; the schemas and cases do not depend on the answer unless stated.
+Policy decided by the owner on 2 December 2026, each stated as a rule. The rule ids are in section 11.
 
-1. **Retention of raw coverage records.** Options: 365 days rolling; 730 days rolling; until the source deletes them, with a stated maximum. Recommendation: 365 days rolling, a Deployment setting that an operator may shorten, never lengthen beyond the maximum. Determines when a record stops being sent or accepted (section 7.4).
-2. **How long tombstones and source retirements are kept.** Options: for ever; the retention period plus 30 days; the retention period plus the longest time a peer may be offline. Recommendation: the retention period plus 30 days, since a copy older than retention is refused anyway. For ever grows without bound.
-3. **The contact key.** The app's `contact` is the first 8 hex digits of the wardriver's device key: a pseudonymous identifier that links one person's uploads across sources and to the radio network. Options: store it as sent (this draft, as optional attribution); store only a keyed hash; drop it at ingestion. Recommendation: drop it unless the source's credential is created with an explicit opt in. Changing the answer changes no schema: the field is optional.
-4. **Who may create an ingestion credential, and for what scope.** ADR-008 allows only an Instance Admin to add global observation sources. Options: (a) a user for their own source, a fleet owner for the fleet, an Instance Admin for anything global; (b) an Instance Admin for all; (c) any user for any scope. Recommendation: (a).
-5. **What creates consent, and what evidence is kept** (section 3). Options: (a) the act of creating the credential for oneself, with the operator's notice recorded against it; (b) a separate recorded consent per source before the first record is accepted; (c) (b) with re-confirmation at intervals. Recommendation: (b), because the compatibility route's user only ever sees the third-party app's own notice.
-6. **Who may read raw records inside a Deployment, and at what precision.** Options: the source's owner only; also the owners of the fleet, positions coarsened; also an Instance Admin, full precision. Recommendation: the source's owner at full precision, fleet owners coarsened, no other reader, and public output only through the separate publication contract.
-7. **Whether the compatibility route is exposed through the Proxy.** The key then crosses a TLS-terminating Proxy (accepted for the Proxy by ADR-022 for authorization headers in general). Options: through the Proxy, with the key header passed and never logged; not through it, a Local-only Deployment providing its own TLS front. Recommendation: through the Proxy, for the same reasons the Proxy was accepted, with the key scoped, revocable and limited to this route.
+1. **Retention is 365 days rolling, at most.** An operator may shorten it and never exceed it (`retention-max`, `offline-replay`, `fed-retention`).
+2. **Tombstones and source retirements are kept for retention plus 30 days** (`tombstone-retention`).
+3. **The contact key is dropped at ingestion unless the source has opted in** (`contact-opt-in`). The opt-in is a per-source setting; an opted-in source's key is stored upper-case when well formed.
+4. **Credential creation is scoped** (`cred-scope`, ADR-008): a user for their own source, a fleet owner for the fleet, an Instance Admin for any source and alone for a global one.
+5. **A separate recorded consent per source comes before its first record is accepted** (`consent`, `consent-record`). Its contents are in section 3.
+6. **Raw records are read by the source's owner in full and by the owner of the source's fleet with positions coarsened; no one else reads them** (`read-access`). Coarsening is defined here, because nothing else defines it yet: latitude and longitude rounded to three decimals (a position within 100 m, reported as `precision_m` 100), and no altitude and no contact key. An Instance Admin has no read of raw records; an operator's access to the storage of a Deployment they host is a hosting fact, not a right this contract gives. Public output is not a read of raw records and goes only through the separate publication contract. The reading surface (its routes and its authentication) is not defined here; this is the rule any such surface must apply, and the fake applies it to the same records the ingestion cases store.
+7. **The compatibility route goes through the Cloud Proxy**, with `X-API-Key` passed through and never logged (section 8, `proxy/v1`).
 
 ## 11. Rules
 
@@ -252,7 +255,7 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `cred-required` | Every upload and every catch-up needs a credential the Deployment knows; without one the answer is 401 unauthenticated and nothing is stored. |
 | `cred-kind` | A credential works only on the route of its kind: native on the native route, adapter on the compatibility route, peer on catch-up. Another route answers 403 wrong_credential_kind. |
 | `cred-revocation` | A revoked credential is refused at once with 401 credential_revoked, is never retried by a client, and the data it already delivered stays. |
-| `consent` | A source with no consent, or with consent withdrawn, is refused with 403 consent_required or consent_withdrawn and nothing is stored. |
+| `consent` | A source with no consent record, or with consent withdrawn, is refused with 403 consent_required or consent_withdrawn and nothing is stored. The record is a ConsentRecord, made before the source's first record is accepted. |
 | `attribution` | The source of a record is the credential's source, set by the Backend. A client cannot name its own source. |
 | `isolation` | A credential, a record and a catch-up belong to one Deployment. Another Deployment's credential is unknown, and nothing a Deployment stores reaches another. |
 | `batch-bound` | A native batch holds at most 200 observations, a compatibility batch at most 50, a body at most 262144 bytes. One over is 413 and nothing in it is stored. |
@@ -261,7 +264,7 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `durable-ack` | A 200 answer means every accepted and duplicate item is committed. A request that cannot be committed is 503 storage_unavailable, retryable, with nothing stored, and the same batch is accepted once storage is back. |
 | `backpressure` | An overloaded Backend answers 429 rate_limited with a wait, retryable, and stores nothing. |
 | `dedup` | An observation identifier stored once is stored once: a repeat, a retry or a send to another peer is a duplicate, and peers converge on one record. |
-| `offline-replay` | An observation captured long ago is accepted while it is inside retention; one outside retention is rejected expired; one from the future beyond the skew is rejected time_in_future. |
+| `offline-replay` | An observation captured long ago is accepted while it is inside retention, which is at most 365 days; one outside retention is rejected expired; one from the future beyond the skew is rejected time_in_future. |
 | `no-content` | No message content, packet, path, hop or relay field is accepted or stored. The native route rejects the item; the compatibility route ignores the field and never stores it. |
 | `native-strict` | A native item has exactly the documented fields, a well formed identifier, a position and a time. An unknown field, a bad identifier or an altitude without a reference rejects the item. |
 | `adapter-envelope` | The compatibility route takes {"data": [...]} and nothing else; an item with an unsupported type is ignored and the request still succeeds. |
@@ -273,7 +276,7 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `measurements` | Radio preset, power, antenna and noise floor are parsed and kept when well formed; null is absent; a malformed value rejects the item; an RSSI of 0 is not a reading. |
 | `discovery` | A discovery stores the node, its type and its key; the key must begin with the short identifier; a failed discovery stores that nothing answered. A trace stores its node and readings. |
 | `scopes` | A scope answer keeps at most 33 names as sent, each an asterisk or 1 to 30 bytes not starting with a hash sign. |
-| `attribution-fields` | The app's contact key and zone code are kept as optional attribution when well formed, and dropped when not. |
+| `attribution-fields` | The app's zone code is kept as optional attribution when well formed and dropped when not. Its contact key is dropped unless the source has opted in, and kept (upper-case, when well formed) only then. |
 | `fed-credential` | Catch-up needs a peer credential of the same Deployment. |
 | `fed-chunked` | A catch-up page holds at most the requested number of events (1 to 500); has_more is true until the log is read; a reader can stop and resume from next_cursor. |
 | `fed-cursor` | A cursor that is not a cursor is 400 bad_cursor; one from a log that was rebuilt is 410 cursor_expired; reading again from the start applies nothing twice. |
@@ -282,15 +285,21 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 | `fed-source-retire` | Deleting a source retires it for good on every peer: its records go, and no later record of it is accepted. |
 | `fed-retention` | A record older than the Deployment's retention is neither sent nor accepted. |
 | `fed-conflict` | Two peers that hold different content under one identifier keep the one with the smaller content digest, so they agree. |
+| `retention-max` | A Deployment's retention may be shortened below 365 days and is never longer: a setting above 365 is treated as 365. |
+| `tombstone-retention` | A tombstone or source retirement is kept for the Deployment's retention plus 30 days, then forgotten; a copy of the record that old is refused as expired, so nothing comes back. |
+| `contact-opt-in` | The contact key is dropped at ingestion, on both routes, unless the source has opted in; a dropped contact key is listed in dropped_fields and never stored. |
+| `cred-scope` | A user may create an ingestion credential for their own source, a fleet owner for a source of their fleet, an Instance Admin for any source and alone for a global one. |
+| `consent-record` | A source is accepted only once a consent record for it exists: who gave it, when, the notice they saw, and that it covers storage in this Deployment only. |
+| `read-access` | Raw records are read by the source's owner in full and by the owner of the source's fleet with positions rounded to three decimals (within 100 m) and no altitude or contact key. No one else reads them, an Instance Admin included. |
 
 ## 12. Not defined here, and not verified
 
-- **The tunnel and Proxy changes.** The Proxy contract must add the compatibility route to its allowlist, pass `x-api-key` unchanged and replace its provisional coverage entry (section 8). Not changed by this draft.
 - **Revocation and consent propagation.** The bound on how long a peer may keep honouring a revoked credential or withdrawn consent belongs to the application-state federation.
-- **Token format and minting.** The credential formats and the way a user obtains one are not defined; the cases use handles.
+- **Token format and minting interface.** Who may create a credential is decided (section 10); the formats and the way a user obtains one are not defined, and the cases use handles.
+- **The reading surface** for raw records and the interface a holder uses to give consent are not defined; the rules and the consent record are.
 - **Peer authentication on the wire.** The peer credential stands for mutually authenticated instance keys (ADR-018); the proof is the federation contract's.
 - **Reader endpoint behaviour.** How the native client discovers and prefers endpoints is the Reader endpoint contract's (ADR-023).
 - **Not run against a live app.** The forwarded fixtures are built from the pinned guide and code; none was produced by running the third-party app, and the fake Deployment is not a Backend. Whether a current release forwards every field as the pinned source does is not established.
 - **The third party's server contract** (section 5.1) was not available.
-- **Coordinates are stored at the precision sent.** Nothing here coarsens a position; the reader policy of section 10 decides who sees what.
+- **Coordinates are stored at the precision sent.** Only a fleet owner's read is coarsened (section 10); the reading surface itself is not defined.
 - **Aggregation, tiling and publication** are other contracts.

@@ -5,7 +5,7 @@
   {
    "id": "dep-a",
    "now": 1768800000,
-   "retention_days": 30,
+   "retention_days": 365,
    "peers": [
     "a1",
     "a2",
@@ -14,23 +14,128 @@
    "sources": [
     {
      "source_id": "src_aaaa000000000001",
-     "consent": "granted"
+     "owner_user": "u1",
+     "scope": "user",
+     "fleet_id": "fl-a",
+     "consent_record": {
+      "source_id": "src_aaaa000000000001",
+      "granted_by": "u1",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
     },
     {
      "source_id": "src_aaaa000000000002",
-     "consent": "granted"
+     "owner_user": "u2",
+     "scope": "user",
+     "fleet_id": "fl-a",
+     "consent_record": {
+      "source_id": "src_aaaa000000000002",
+      "granted_by": "u2",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
     },
     {
      "source_id": "src_aaaa000000000003",
-     "consent": "none"
+     "owner_user": "u3",
+     "scope": "user",
+     "fleet_id": "f3"
     },
     {
      "source_id": "src_aaaa000000000004",
-     "consent": "withdrawn"
+     "owner_user": "u4",
+     "scope": "user",
+     "fleet_id": "f4",
+     "consent_record": {
+      "source_id": "src_aaaa000000000004",
+      "granted_by": "u4",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage",
+      "withdrawn_at": 1768500000
+     }
     },
     {
      "source_id": "src_aaaa000000000009",
-     "consent": "granted"
+     "owner_user": "u9",
+     "scope": "user",
+     "fleet_id": "f9",
+     "consent_record": {
+      "source_id": "src_aaaa000000000009",
+      "granted_by": "u9",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
+    },
+    {
+     "source_id": "src_aaaa000000000005",
+     "owner_user": "u5",
+     "scope": "user",
+     "fleet_id": "fl-a",
+     "consent_record": {
+      "source_id": "src_aaaa000000000005",
+      "granted_by": "u5",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     },
+     "contact_opt_in": true
+    },
+    {
+     "source_id": "src_aaaa000000000006",
+     "owner_user": "u6",
+     "scope": "user",
+     "fleet_id": "fl-a",
+     "consent_record": {
+      "source_id": "src_aaaa000000000006",
+      "granted_by": "u6",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     },
+     "contact_opt_in": true
+    },
+    {
+     "source_id": "src_aaaa000000000007",
+     "owner_user": "u7",
+     "scope": "user",
+     "fleet_id": "f7",
+     "consent_record": {
+      "source_id": "src_aaaa000000000007",
+      "granted_by": "u7",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
+    },
+    {
+     "source_id": "src_aaaa000000000008",
+     "owner_user": "admin1",
+     "scope": "global",
+     "consent_record": {
+      "source_id": "src_aaaa000000000008",
+      "granted_by": "admin1",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
+    },
+    {
+     "source_id": "src_aaaa000000000010",
+     "owner_user": "fleet-fl-a",
+     "scope": "fleet",
+     "fleet_id": "fl-a",
+     "consent_record": {
+      "source_id": "src_aaaa000000000010",
+      "granted_by": "fleet-fl-a",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
     }
    ],
    "credentials": [
@@ -62,20 +167,44 @@
     {
      "handle": "cred-peer-a2",
      "kind": "peer"
+    },
+    {
+     "handle": "cred-adapter-optin",
+     "kind": "adapter",
+     "source_id": "src_aaaa000000000005"
+    },
+    {
+     "handle": "cred-native-optin",
+     "kind": "native",
+     "source_id": "src_aaaa000000000006"
+    },
+    {
+     "handle": "cred-adapter-2",
+     "kind": "adapter",
+     "source_id": "src_aaaa000000000007"
     }
    ]
   },
   {
    "id": "dep-b",
    "now": 1768800000,
-   "retention_days": 30,
+   "retention_days": 365,
    "peers": [
     "b1"
    ],
    "sources": [
     {
      "source_id": "src_bbbb000000000001",
-     "consent": "granted"
+     "owner_user": "ub1",
+     "scope": "user",
+     "fleet_id": "fb1",
+     "consent_record": {
+      "source_id": "src_bbbb000000000001",
+      "granted_by": "ub1",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
     }
    ],
    "credentials": [
@@ -87,6 +216,36 @@
     {
      "handle": "cred-peer-b1",
      "kind": "peer"
+    }
+   ]
+  },
+  {
+   "id": "dep-c",
+   "now": 1768800000,
+   "retention_days": 400,
+   "peers": [
+    "c1"
+   ],
+   "sources": [
+    {
+     "source_id": "src_cccc000000000001",
+     "owner_user": "uc1",
+     "scope": "user",
+     "fleet_id": "fc1",
+     "consent_record": {
+      "source_id": "src_cccc000000000001",
+      "granted_by": "uc1",
+      "granted_at": 1768000000,
+      "notice_version": "coverage-consent-1",
+      "scope": "deployment_storage"
+     }
+    }
+   ],
+   "credentials": [
+    {
+     "handle": "cred-native-c1",
+     "kind": "native",
+     "source_id": "src_cccc000000000001"
     }
    ]
   }

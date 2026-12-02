@@ -1,5 +1,5 @@
 {
- "contract": "mecon-proxy/1.0.0-draft.1",
+ "contract": "mecon-proxy/1.0.0-draft.2",
  "synthetic": true,
  "group": "forwarding",
  "cases": [
@@ -161,7 +161,7 @@
      "expect": {
       "status": 200,
       "forwarded_to": "A/a-one",
-      "route_id": "coverage.upload",
+      "route_id": "coverage-ingestion.uploadObservations",
       "answered_by": "upstream"
      }
     },
@@ -177,7 +177,7 @@
       "code": "payload_too_large",
       "forwarded_to": null,
       "answered_by": "proxy",
-      "route_id": "coverage.upload"
+      "route_id": "coverage-ingestion.uploadObservations"
      }
     },
     {
@@ -408,7 +408,7 @@
       "forwarded_to": null,
       "answered_by": "proxy",
       "retry_after": true,
-      "route_id": "coverage.upload"
+      "route_id": "coverage-ingestion.uploadObservations"
      }
     },
     {
@@ -569,7 +569,7 @@
       "status": 201,
       "forwarded_to": "A/a-one",
       "answered_by": "upstream",
-      "route_id": "coverage.upload"
+      "route_id": "coverage-ingestion.uploadObservations"
      }
     },
     {
@@ -665,6 +665,99 @@
       "upstream_received": {
        "A/a-one": 4
       }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fwd-05",
+   "title": "The coverage compatibility route is forwarded with its x-api-key header unchanged, and the key is never logged",
+   "rules": [
+    "forward-api-key",
+    "forward-headers",
+    "log-closed"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "body_bytes": 2000,
+     "content_length": 2000,
+     "headers": {
+      "x-api-key": "marker-apikey-3be",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "coverage-ingestion.forwardMeshMapperBatch",
+      "answered_by": "upstream",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/coverage/v1/forward/meshmapper",
+       "headers": {
+        "x-api-key": "marker-apikey-3be",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "body_bytes": 262145,
+     "content_length": 262145,
+     "headers": {
+      "x-api-key": "marker-apikey-3be"
+     },
+     "expect": {
+      "status": 413,
+      "code": "payload_too_large",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "route_id": "coverage-ingestion.forwardMeshMapperBatch"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/coverage/v1/forward/meshmapper",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "allow": [
+       "POST"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "upstream_received": {
+       "A/a-one": 1
+      },
+      "log_nonempty": true,
+      "log_excludes_markers": true,
+      "storage_writes": 0
      }
     }
    ]

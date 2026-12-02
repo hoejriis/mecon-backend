@@ -21,6 +21,10 @@ export const PARAMS = {
   catchup_max_limit: 500,
   scopes_max_entries: 33,
   scope_name_max_bytes: 30,
+  max_retention_days: 365, // a Deployment may shorten retention, never exceed this
+  tombstone_extra_days: 30, // a tombstone or retirement is kept for retention plus this
+  coarse_decimals: 3, // a fleet owner reads positions rounded to this many decimals
+  coarse_precision_m: 100, // and told the true position is within this radius
 };
 
 const KINDS = ['tx', 'rx', 'disc', 'trace', 'defer', 'scopes'];
@@ -93,7 +97,7 @@ export const DROPPED = ['wire_tag', 'ping_counter', 'auto_mode'];
  * {status:'ignored'|'rejected', reason}. `ignored` is a type this version does not handle: the request still succeeds.
  */
 export function mapMeshMapperItem(item, ctx) {
-  const { sourceId, now, params = PARAMS } = ctx;
+  const { sourceId, now, params = PARAMS, contactOptIn = false } = ctx;
   if (!item || typeof item !== 'object' || Array.isArray(item)) return { status: 'rejected', reason: 'not_an_object' };
   const type = item.type;
   if (typeof type !== 'string' || !READ[type]) return { status: 'ignored', reason: 'unsupported_type' };
@@ -113,7 +117,8 @@ export function mapMeshMapperItem(item, ctx) {
     if (!radio) return reject('bad_radio_preset');
     rec.radio = radio;
   }
-  if (typeof item.contact === 'string' && /^[0-9A-Fa-f]{8}$/.test(item.contact)) rec.contact_prefix = upper(item.contact);
+  // The contact key identifies a person's device: it is stored only when the source has opted in.
+  if (contactOptIn && typeof item.contact === 'string' && /^[0-9A-Fa-f]{8}$/.test(item.contact)) rec.contact_prefix = upper(item.contact);
   if (typeof item.iata === 'string' && /^[A-Za-z0-9]{2,8}$/.test(item.iata)) rec.zone_code = upper(item.iata);
 
   if (kind !== 'defer' && kind !== 'scopes') {
@@ -193,6 +198,7 @@ export function mapMeshMapperItem(item, ctx) {
   const read = new Set(READ[type]);
   const ignored = Object.keys(item).filter((k) => !read.has(k) && !DROPPED.includes(k)).sort();
   const dropped = DROPPED.filter((k) => k in item);
+  if (!contactOptIn && 'contact' in item) dropped.push('contact');
   if (item.altitude !== undefined && item.altitude !== null && !rec.altitude && kind !== 'defer' && kind !== 'scopes') dropped.push('altitude');
   return { status: 'mapped', record: rec, ignored_fields: ignored, dropped_fields: dropped.sort() };
 }
@@ -253,8 +259,8 @@ export class Peer {
     this.name = name;
     this.dep = deployment;
     this.records = new Map(); // observation_id -> record
-    this.tombstones = new Set(); // observation ids
-    this.retired = new Set(); // source ids whose data was deleted: permanent
+    this.tombstones = new Map(); // observation id -> when this peer first knew of the deletion
+    this.retired = new Map(); // source id -> when this peer first knew of the retirement
     this.log = []; // [{log_seq, type, ...}] append-only; a catch-up skips what is no longer eligible
     this.epoch = 1; // changes when the log is reset; an older cursor is then expired
     this.storageUp = true;
@@ -268,7 +274,14 @@ export class Peer {
     return !this.tombstones.has(rec.observation_id) && !this.retired.has(rec.source_id) && rec.captured_at >= this.retentionCutoff();
   }
   eligibleRecords() { return [...this.records.values()].filter((r) => this.eligible(r)).sort((a, b) => (a.observation_id < b.observation_id ? -1 : 1)); }
-  stateDigest() { return createHash('sha256').update(stable({ r: this.eligibleRecords().map((r) => [r.observation_id, digest(r)]), t: [...this.tombstones].sort(), s: [...this.retired].sort() })).digest('hex'); }
+  stateDigest() { return createHash('sha256').update(stable({ r: this.eligibleRecords().map((r) => [r.observation_id, digest(r)]), t: [...this.tombstones.keys()].sort(), s: [...this.retired.keys()].sort() })).digest('hex'); }
+
+  /** Forgets tombstones and retirements kept for retention plus 30 days: a copy that old is refused as expired anyway. */
+  prune() {
+    const keep = (this.dep.retentionDays + this.dep.params.tombstone_extra_days) * 86400;
+    for (const [k, t] of this.tombstones) if (this.now - t > keep) this.tombstones.delete(k);
+    for (const [k, t] of this.retired) if (this.now - t > keep) this.retired.delete(k);
+  }
 
   append(event) { this.log.push({ log_seq: this.log.length + 1, ...event }); }
 
@@ -292,14 +305,14 @@ export class Peer {
   }
   tombstone(id) {
     if (this.tombstones.has(id)) return false;
-    this.tombstones.add(id);
+    this.tombstones.set(id, this.now);
     this.records.delete(id);
     this.append({ type: 'tombstone', observation_id: id });
     return true;
   }
   retire(sourceId) {
     if (this.retired.has(sourceId)) return false;
-    this.retired.add(sourceId);
+    this.retired.set(sourceId, this.now);
     for (const [id, r] of this.records) if (r.source_id === sourceId) this.records.delete(id);
     this.append({ type: 'source_retired', source_id: sourceId });
     return true;
@@ -315,8 +328,8 @@ export class Peer {
     if (kind === 'peer') return { credential: c };
     const s = this.dep.sources[c.source_id];
     if (!s || s.retired) return err(401, 'credential_revoked');
-    if (s.consent === 'withdrawn') return err(403, 'consent_withdrawn');
-    if (s.consent !== 'granted') return err(403, 'consent_required');
+    if (s.consent_record?.withdrawn_at !== undefined) return err(403, 'consent_withdrawn');
+    if (!s.consent_record) return err(403, 'consent_required');
     return { credential: c, source: s };
   }
 
@@ -336,7 +349,10 @@ export class Peer {
     return this.commit(body.observations.map((item) => {
       const reason = validateNative(item, ctx);
       if (reason) return { rejected: reason, id: item?.observation_id };
-      return { record: { ...stripNative(item), source_id: auth.source.source_id, origin: 'native', evidence: EVIDENCE[item.kind] }, ignored: [], dropped: [] };
+      const own = stripNative(item);
+      const dropped = [];
+      if (own.contact_prefix !== undefined && auth.source.contact_opt_in !== true) { delete own.contact_prefix; dropped.push('contact_prefix'); }
+      return { record: { ...own, source_id: auth.source.source_id, origin: 'native', evidence: EVIDENCE[item.kind] }, ignored: [], dropped };
     }), 'native');
   }
 
@@ -352,7 +368,7 @@ export class Peer {
     if (body.data.length > bound.adapter_max_batch) return err(413, 'batch_too_large');
     if (this.dep.overloaded) return err(429, 'rate_limited', true, { retry_after_s: 30 });
     if (!this.storageUp) return err(503, 'storage_unavailable', true, { retry_after_s: 5 });
-    const ctx = { sourceId: auth.source.source_id, now: this.now, params: bound };
+    const ctx = { sourceId: auth.source.source_id, now: this.now, params: bound, contactOptIn: auth.source.contact_opt_in === true };
     return this.commit(body.data.map((item) => {
       const m = mapMeshMapperItem(item, ctx);
       if (m.status === 'ignored') return { ignoredType: m.reason };
@@ -370,7 +386,7 @@ export class Peer {
       const r = { index, observation_id: p.record.observation_id };
       if (outcome === 'accepted' || outcome === 'duplicate') r.status = outcome;
       else { r.status = 'rejected'; r.reason = outcome; r.retryable = false; }
-      if (route === 'adapter' && r.status !== 'rejected') { if (p.ignored.length) r.ignored_fields = p.ignored; if (p.dropped.length) r.dropped_fields = p.dropped; }
+      if (r.status !== 'rejected') { if (p.ignored.length) r.ignored_fields = p.ignored; if (p.dropped.length) r.dropped_fields = p.dropped; }
       return r;
     });
     const count = (s) => results.filter((r) => r.status === s).length;
@@ -435,8 +451,26 @@ export class Peer {
     const records = [...this.records.values()].filter((r) => this.eligible(r));
     this.log = [];
     for (const r of records) this.append({ type: 'observation', record: r });
-    for (const t of [...this.tombstones].sort()) this.append({ type: 'tombstone', observation_id: t });
-    for (const s of [...this.retired].sort()) this.append({ type: 'source_retired', source_id: s });
+    for (const t of [...this.tombstones.keys()].sort()) this.append({ type: 'tombstone', observation_id: t });
+    for (const s of [...this.retired.keys()].sort()) this.append({ type: 'source_retired', source_id: s });
+  }
+
+  // -- who reads raw records -------------------------------------------------------------------------------------
+
+  /**
+   * The raw records a reader may see. The source's owner sees them in full; the owner of the source's fleet sees them
+   * with the position rounded and without altitude or contact key; nobody else sees any, an Instance Admin included.
+   * Public output is not a read of raw records and goes only through the publication contract.
+   */
+  read(reader) {
+    const out = [];
+    for (const rec of this.eligibleRecords()) {
+      const src = this.dep.sources[rec.source_id];
+      if (!src) continue;
+      if (reader.role === 'user' && reader.user === src.owner_user) out.push(rec);
+      else if (reader.role === 'fleet_owner' && src.fleet_id !== undefined && reader.fleet_id === src.fleet_id) out.push(coarsen(rec, this.dep.params));
+    }
+    return out;
   }
 
   // -- deletion and consent --------------------------------------------------------------------------------------
@@ -456,7 +490,7 @@ export class Deployment {
   constructor(setup, registry = {}) {
     this.id = setup.id;
     this.now = setup.now;
-    this.retentionDays = setup.retention_days;
+    this.retentionDays = Math.min(setup.retention_days, PARAMS.max_retention_days);
     this.params = { ...PARAMS, ...(setup.params ?? {}) };
     this.sources = Object.fromEntries((setup.sources ?? []).map((s) => [s.source_id, { ...s }]));
     this.credentials = registry;
@@ -464,4 +498,20 @@ export class Deployment {
     this.peers = Object.fromEntries(setup.peers.map((n) => [n, new Peer(n, this)]));
     this.overloaded = false;
   }
+}
+
+/** The view a fleet owner gets: position rounded to 3 decimals (within 100 m), no altitude, no contact key. */
+export function coarsen(rec, params = PARAMS) {
+  const { altitude, contact_prefix, ...rest } = rec;
+  const f = 10 ** params.coarse_decimals;
+  return { ...rest, position: { lat: Math.round(rec.position.lat * f) / f, lon: Math.round(rec.position.lon * f) / f, precision_m: params.coarse_precision_m } };
+}
+
+/** Who may create an ingestion credential for a source (ADR-008): a user for their own, a fleet owner for the fleet, an Instance Admin for global. */
+export function mayCreateCredential(actor, source) {
+  if (actor.role === 'instance_admin') return true;
+  if (source.scope === 'global') return false;
+  if (actor.role === 'user') return source.scope === 'user' && source.owner_user === actor.user;
+  if (actor.role === 'fleet_owner') return source.scope === 'fleet' && source.fleet_id !== undefined && source.fleet_id === actor.fleet_id;
+  return false;
 }

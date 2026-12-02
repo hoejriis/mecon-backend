@@ -15,7 +15,7 @@
   },
   {
    "id": "consent",
-   "text": "A source with no consent, or with consent withdrawn, is refused with 403 consent_required or consent_withdrawn and nothing is stored."
+   "text": "A source with no consent record, or with consent withdrawn, is refused with 403 consent_required or consent_withdrawn and nothing is stored. The record is a ConsentRecord, made before the source's first record is accepted."
   },
   {
    "id": "attribution",
@@ -51,7 +51,7 @@
   },
   {
    "id": "offline-replay",
-   "text": "An observation captured long ago is accepted while it is inside retention; one outside retention is rejected expired; one from the future beyond the skew is rejected time_in_future."
+   "text": "An observation captured long ago is accepted while it is inside retention, which is at most 365 days; one outside retention is rejected expired; one from the future beyond the skew is rejected time_in_future."
   },
   {
    "id": "no-content",
@@ -99,7 +99,7 @@
   },
   {
    "id": "attribution-fields",
-   "text": "The app's contact key and zone code are kept as optional attribution when well formed, and dropped when not."
+   "text": "The app's zone code is kept as optional attribution when well formed and dropped when not. Its contact key is dropped unless the source has opted in, and kept (upper-case, when well formed) only then."
   },
   {
    "id": "fed-credential",
@@ -132,6 +132,30 @@
   {
    "id": "fed-conflict",
    "text": "Two peers that hold different content under one identifier keep the one with the smaller content digest, so they agree."
+  },
+  {
+   "id": "retention-max",
+   "text": "A Deployment's retention may be shortened below 365 days and is never longer: a setting above 365 is treated as 365."
+  },
+  {
+   "id": "tombstone-retention",
+   "text": "A tombstone or source retirement is kept for the Deployment's retention plus 30 days, then forgotten; a copy of the record that old is refused as expired, so nothing comes back."
+  },
+  {
+   "id": "contact-opt-in",
+   "text": "The contact key is dropped at ingestion, on both routes, unless the source has opted in; a dropped contact key is listed in dropped_fields and never stored."
+  },
+  {
+   "id": "cred-scope",
+   "text": "A user may create an ingestion credential for their own source, a fleet owner for a source of their fleet, an Instance Admin for any source and alone for a global one."
+  },
+  {
+   "id": "consent-record",
+   "text": "A source is accepted only once a consent record for it exists: who gave it, when, the notice they saw, and that it covers storage in this Deployment only."
+  },
+  {
+   "id": "read-access",
+   "text": "Raw records are read by the source's owner in full and by the owner of the source's fleet with positions rounded to three decimals (within 100 m) and no altitude or contact key. No one else reads them, an Instance Admin included."
   }
  ]
 }

@@ -3,8 +3,8 @@
 // registration, a forwarded request and a refusal must do, and says nothing about how a tunnel is framed. A future
 // implementation replays the same cases through its own adapter.
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
-export const SUPPORTED_VERSIONS = ['1.0.0-draft.1'];
+export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const SUPPORTED_VERSIONS = ['1.0.0-draft.2'];
 
 const HOP_BY_HOP = ['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization'];
 const TLS_ORDER = ['1.0', '1.1', '1.2', '1.3'];

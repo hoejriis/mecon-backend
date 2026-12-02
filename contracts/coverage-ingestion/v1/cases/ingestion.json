@@ -249,7 +249,8 @@
    "id": "ingest-03",
    "title": "No consent and withdrawn consent store nothing; granted consent does",
    "rules": [
-    "consent"
+    "consent",
+    "consent-record"
    ],
    "steps": [
     {
@@ -1450,7 +1451,7 @@
        {
         "observation_id": "n_00000000000000000000000000000014",
         "kind": "rx",
-        "captured_at": 1766294400,
+        "captured_at": 1737350400,
         "position": {
          "lat": 11.002,
          "lon": 21.0
@@ -1466,7 +1467,7 @@
        {
         "observation_id": "n_00000000000000000000000000000015",
         "kind": "rx",
-        "captured_at": 1766121600,
+        "captured_at": 1737177600,
         "position": {
          "lat": 11.0021,
          "lon": 21.0
@@ -2109,6 +2110,880 @@
        "evidence": "coverage"
       }
      ]
+    }
+   ]
+  },
+  {
+   "id": "ingest-16",
+   "title": "Retention is never longer than 365 days: a setting of 400 is 365",
+   "rules": [
+    "retention-max",
+    "offline-replay"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "c1",
+     "credential": "cred-native-c1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1,
+       "rejected": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted"
+       },
+       {
+        "index": 1,
+        "status": "rejected",
+        "reason": "expired"
+       }
+      ]
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1737350400,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       },
+       {
+        "observation_id": "n_00000000000000000000000000000002",
+        "kind": "rx",
+        "captured_at": 1737177600,
+        "position": {
+         "lat": 11.0002,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "c1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ingest-17",
+   "title": "The contact key is dropped on both routes unless the source has opted in",
+   "rules": [
+    "contact-opt-in",
+    "attribution-fields"
+   ],
+   "steps": [
+    {
+     "do": "adapter_upload",
+     "peer": "a1",
+     "credential": "cred-adapter-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "dropped_fields": [
+         "contact"
+        ]
+       }
+      ]
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762903,
+        "external_antenna": false,
+        "power": "0.3w",
+        "contact": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "absent_keys": [
+      "contact_prefix",
+      "contact"
+     ]
+    },
+    {
+     "do": "adapter_upload",
+     "peer": "a2",
+     "credential": "cred-adapter-optin",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "data": [
+       {
+        "type": "RX",
+        "lat": 11.5,
+        "lon": 21.5,
+        "noisefloor": -100,
+        "heard_repeats": "4E(5.00)",
+        "timestamp": 1768762903,
+        "external_antenna": false,
+        "power": "0.3w",
+        "contact": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a2",
+     "count": 1,
+     "include": [
+      {
+       "contact_prefix": "0A1B2C3D"
+      }
+     ],
+     "absent_keys": [
+      "contact"
+     ]
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "accepted",
+        "dropped_fields": [
+         "contact_prefix"
+        ]
+       }
+      ]
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_0000000000000000000000000000003d",
+        "kind": "rx",
+        "captured_at": 1768762904,
+        "position": {
+         "lat": 11.0061,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "contact_prefix": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 2,
+     "absent_keys": [
+      "contact_prefix"
+     ]
+    },
+    {
+     "do": "native_upload",
+     "peer": "a3",
+     "credential": "cred-native-optin",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_0000000000000000000000000000003e",
+        "kind": "rx",
+        "captured_at": 1768762905,
+        "position": {
+         "lat": 11.0062,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "contact_prefix": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a3",
+     "count": 1,
+     "include": [
+      {
+       "observation_id": "n_0000000000000000000000000000003e",
+       "contact_prefix": "0A1B2C3D"
+      }
+     ]
+    },
+    {
+     "do": "contact",
+     "source": "src_aaaa000000000001",
+     "on": true
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_0000000000000000000000000000003f",
+        "kind": "rx",
+        "captured_at": 1768762906,
+        "position": {
+         "lat": 11.0063,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "contact_prefix": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 3,
+     "include": [
+      {
+       "observation_id": "n_0000000000000000000000000000003f",
+       "contact_prefix": "0A1B2C3D"
+      }
+     ]
+    },
+    {
+     "do": "contact",
+     "source": "src_aaaa000000000001",
+     "on": false
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "dropped_fields": [
+         "contact_prefix"
+        ]
+       }
+      ]
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000040",
+        "kind": "rx",
+        "captured_at": 1768762907,
+        "position": {
+         "lat": 11.0064,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "contact_prefix": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 4,
+     "exclude": [
+      {
+       "observation_id": "n_00000000000000000000000000000040",
+       "contact_prefix": "0A1B2C3D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ingest-18",
+   "title": "Credential creation is scoped: a user for their own source, a fleet owner for the fleet, an Instance Admin for global",
+   "rules": [
+    "cred-scope"
+   ],
+   "steps": [
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "u1"
+     },
+     "source": "src_aaaa000000000001",
+     "allowed": true
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "u1"
+     },
+     "source": "src_aaaa000000000002",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "u1"
+     },
+     "source": "src_aaaa000000000010",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "u1"
+     },
+     "source": "src_aaaa000000000008",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "admin1"
+     },
+     "source": "src_aaaa000000000008",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "fleet-fl-a"
+     },
+     "source": "src_aaaa000000000010",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "fleet_owner",
+      "fleet_id": "fl-a"
+     },
+     "source": "src_aaaa000000000010",
+     "allowed": true
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "fleet_owner",
+      "fleet_id": "f9"
+     },
+     "source": "src_aaaa000000000010",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "fleet_owner",
+      "fleet_id": "fl-a"
+     },
+     "source": "src_aaaa000000000002",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "fleet_owner",
+      "fleet_id": "fl-a"
+     },
+     "source": "src_aaaa000000000008",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "instance_admin"
+     },
+     "source": "src_aaaa000000000008",
+     "allowed": true
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "instance_admin"
+     },
+     "source": "src_aaaa000000000001",
+     "allowed": true
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "guest"
+     },
+     "source": "src_aaaa000000000001",
+     "allowed": false
+    },
+    {
+     "do": "mint",
+     "actor": {
+      "role": "user",
+      "user": "u1"
+     },
+     "source": "src_aaaa000000000001",
+     "allowed": true
+    }
+   ]
+  },
+  {
+   "id": "ingest-19",
+   "title": "Raw records are read by the source owner in full and the fleet owner coarsened, and by no one else",
+   "rules": [
+    "read-access"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000046",
+        "kind": "rx",
+        "captured_at": 1768762913,
+        "position": {
+         "lat": 11.12346,
+         "lon": 21.65432
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "altitude": {
+         "meters": 5,
+         "reference": "msl"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-optin",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000047",
+        "kind": "rx",
+        "captured_at": 1768762914,
+        "position": {
+         "lat": 11.99951,
+         "lon": 21.00049
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ],
+        "altitude": {
+         "meters": 6,
+         "reference": "msl"
+        },
+        "contact_prefix": "0A1B2C3D"
+       }
+      ]
+     }
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-9",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 1
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000048",
+        "kind": "rx",
+        "captured_at": 1768762915,
+        "position": {
+         "lat": 11.0072,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "user",
+      "user": "u1"
+     },
+     "count": 1,
+     "include": [
+      {
+       "observation_id": "n_00000000000000000000000000000046",
+       "position": {
+        "lat": 11.12346,
+        "lon": 21.65432
+       },
+       "altitude": {
+        "meters": 5,
+        "reference": "msl"
+       }
+      }
+     ]
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "user",
+      "user": "u6"
+     },
+     "count": 1,
+     "include": [
+      {
+       "observation_id": "n_00000000000000000000000000000047",
+       "contact_prefix": "0A1B2C3D"
+      }
+     ]
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "fleet_owner",
+      "fleet_id": "fl-a"
+     },
+     "count": 2,
+     "include": [
+      {
+       "observation_id": "n_00000000000000000000000000000046",
+       "position": {
+        "lat": 11.123,
+        "lon": 21.654,
+        "precision_m": 100
+       }
+      },
+      {
+       "observation_id": "n_00000000000000000000000000000047",
+       "position": {
+        "lat": 12.0,
+        "lon": 21.0,
+        "precision_m": 100
+       }
+      }
+     ],
+     "absent_keys": [
+      "altitude",
+      "contact_prefix"
+     ]
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "fleet_owner",
+      "fleet_id": "f9"
+     },
+     "count": 1,
+     "include": [
+      {
+       "observation_id": "n_00000000000000000000000000000048"
+      }
+     ]
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "fleet_owner",
+      "fleet_id": "f7"
+     },
+     "count": 0
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "user",
+      "user": "u2"
+     },
+     "count": 0
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "instance_admin"
+     },
+     "count": 0
+    },
+    {
+     "do": "read",
+     "peer": "a1",
+     "reader": {
+      "role": "public"
+     },
+     "count": 0
+    },
+    {
+     "do": "read",
+     "peer": "a2",
+     "reader": {
+      "role": "user",
+      "user": "u1"
+     },
+     "count": 0
+    }
+   ]
+  },
+  {
+   "id": "ingest-20",
+   "title": "A tombstone and a retirement are kept for retention plus 30 days, then forgotten, and what they guarded stays refused",
+   "rules": [
+    "tombstone-retention",
+    "fed-tombstone"
+   ],
+   "steps": [
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "accepted": 2
+      }
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       },
+       {
+        "observation_id": "n_00000000000000000000000000000002",
+        "kind": "rx",
+        "captured_at": 1768762845,
+        "position": {
+         "lat": 11.0002,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "delete_record",
+     "peer": "a1",
+     "observation_id": "n_00000000000000000000000000000001"
+    },
+    {
+     "do": "retire_on_peer",
+     "peer": "a1",
+     "source": "src_aaaa000000000009"
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "count": 1,
+     "tombstones": 1,
+     "retired": 1
+    },
+    {
+     "do": "advance",
+     "seconds": 34041600
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "tombstones": 1,
+     "retired": 1
+    },
+    {
+     "do": "advance",
+     "seconds": 86400
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "tombstones": 1,
+     "retired": 1
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "assert_records",
+     "peer": "a1",
+     "tombstones": 0,
+     "retired": 0,
+     "count": 0
+    },
+    {
+     "do": "native_upload",
+     "peer": "a1",
+     "credential": "cred-native-1",
+     "expect": {
+      "status": 200,
+      "counts": {
+       "rejected": 1
+      },
+      "results": [
+       {
+        "index": 0,
+        "status": "rejected",
+        "reason": "expired"
+       }
+      ]
+     },
+     "body": {
+      "observations": [
+       {
+        "observation_id": "n_00000000000000000000000000000001",
+        "kind": "rx",
+        "captured_at": 1768762844,
+        "position": {
+         "lat": 11.0001,
+         "lon": 21.0
+        },
+        "heard": [
+         {
+          "repeater_id": "4E",
+          "id_bytes": 1,
+          "snr_db": 5
+         }
+        ]
+       }
+      ]
+     }
     }
    ]
   },

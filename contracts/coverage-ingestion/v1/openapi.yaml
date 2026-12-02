@@ -241,6 +241,23 @@ components:
         request_id: { type: string }
         retryable: { type: boolean }
 
+    ConsentRecord:
+      description: |
+        What a Deployment holds for a source before it accepts the source's first record. Not an API operation: how a
+        holder gives consent is the Reader's concern; this is the record the ingestion routes check. Consent covers
+        storage in this Deployment only; it says nothing about sharing with another Deployment or publication.
+      type: object
+      required: [source_id, granted_by, granted_at, notice_version, scope]
+      additionalProperties: false
+      properties:
+        source_id: { $ref: '#/components/schemas/SourceId' }
+        granted_by: { type: string, minLength: 1, maxLength: 64, description: 'The account of the person who holds the source and gave the consent.' }
+        granted_at: { type: integer, minimum: 1577836800, description: 'Unix seconds when the consent was recorded.' }
+        notice_version: { type: string, minLength: 1, maxLength: 64, description: 'The identifier of the notice the holder saw, so what was agreed to can be shown later.' }
+        scope: { const: deployment_storage }
+        withdrawn_at: { type: integer, minimum: 1577836800, description: 'Present once consent was withdrawn; the source is refused from then on.' }
+        withdrawn_with_deletion: { type: boolean, description: 'True when the withdrawal also retired the source and deleted its records.' }
+
     ObservationId:
       description: |
         Stable for the life of the observation. Native: `n_` and 32 lower-case hex digits, a random 128-bit value the
@@ -502,7 +519,7 @@ components:
             - expired
         retryable: { const: false }
         ignored_fields: { type: array, items: { type: string }, description: 'Compatibility route: fields the app sent that are not read, so never stored.' }
-        dropped_fields: { type: array, items: { type: string }, description: 'Compatibility route: fields that are read and deliberately not stored.' }
+        dropped_fields: { type: array, items: { type: string }, description: 'Fields that are read and deliberately not stored: the encrypted tag, ping counter and mode stamp, an altitude with no reference, and the contact key of a source that has not opted in.' }
 
     UploadResult:
       type: object

@@ -48,6 +48,8 @@ export interface BenchResult {
   commandsSent: string[];
   /** Detection's one-line summary, when it ran. */
   detectedSummary: string | null;
+  /** What detection saw and decided, one line per fact (answers, refusals, write failures, a re-sent hello). No device keys, no PIN. */
+  detectedEvidence: string[];
 }
 
 export interface BenchOptions {
@@ -92,6 +94,7 @@ export function runConnectBench(session: DeviceSession, opts: BenchOptions = {})
     warns: [],
     commandsSent: [],
     detectedSummary: null,
+    detectedEvidence: [],
   };
   const publish = () => opts.onUpdate?.(JSON.parse(JSON.stringify(r)) as BenchResult);
 
@@ -118,6 +121,7 @@ export function runConnectBench(session: DeviceSession, opts: BenchOptions = {})
     if (s.detected) {
       r.commandsSent = [...s.detected.commandsSent];
       r.detectedSummary = s.detected.summary;
+      r.detectedEvidence = [...s.detected.evidence];
     }
     const c = s.companion;
     if (c?.helloComplete && r.helloCompleteMs === null) r.helloCompleteMs = at();

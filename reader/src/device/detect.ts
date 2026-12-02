@@ -419,22 +419,31 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   }
 
   try {
-    const id = 'rd-ble-1';
-    const env = await ask('interface hello (Companion 0x7F frames over BLE)', encodeMeconFrames(1, buildRequest(id, 'hello')), (f): { env: Envelope } | { stock: true } | null => {
-      const text = reasm.push(f);
-      if (text === null) return decodeFrame(f).kind === 'error' ? { stock: true } : null; // a Companion error frame: it does not know 0x7F
-      try {
-        const e = JSON.parse(text) as Envelope;
-        return e && e.id === id ? { env: e } : null;
-      } catch {
-        return null;
-      }
-    });
+    const helloStep = (id: string, label: string) =>
+      ask(label, encodeMeconFrames(1, buildRequest(id, 'hello')), (f): { env: Envelope } | { stock: true } | null => {
+        const text = reasm.push(f);
+        if (text === null) return decodeFrame(f).kind === 'error' ? { stock: true } : null; // a Companion error frame: it does not know 0x7F
+        try {
+          const e = JSON.parse(text) as Envelope;
+          return e && e.id === id ? { env: e } : null;
+        } catch {
+          return null;
+        }
+      });
+    const env = await helloStep('rd-ble-1', 'interface hello (Companion 0x7F frames over BLE)');
     if (env && 'env' in env) applyHello(d, env.env, 'companion-frames');
     else if (env) d.evidence.push('hello over Companion frames was answered with a Companion error frame: no device interface');
     else if (!lost) d.evidence.push('hello over Companion frames got no interface answer');
     const q = await ask('Companion device query (binary frames over BLE)', [encodeDeviceQuery()], queryAnswer);
     if (q) applyBinary(d, q);
+    // The device's write characteristic needs an encrypted link: a hello written before pairing finished can "complete" and still never reach the firmware. If the hello got no answer at all but the query that followed did, the link works now: send the hello once more, with a new id. Never after an error frame (stock firmware), never when the query failed too, at most once.
+    if (env === null && !lost && q) {
+      d.evidence.push('hello re-sent after the link answered (first write likely before pairing)');
+      const again = await helloStep('rd-ble-2', 'interface hello again (Companion 0x7F frames over BLE)');
+      if (again && 'env' in again) applyHello(d, again.env, 'companion-frames');
+      else if (again) d.evidence.push('re-sent hello was answered with a Companion error frame: no device interface');
+      else if (!lost) d.evidence.push('re-sent hello got no interface answer');
+    }
   } finally {
     offFrame();
     offDisc();

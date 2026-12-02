@@ -27,7 +27,7 @@ function rig(silentOn?: number[], contactsSilent = false) {
   return { mock, session };
 }
 
-const SHAPE = ['schema', 'done', 'startedAt', 'helloCompleteMs', 'connectReturnedMs', 'connect', 'finalLink', 'finalPhase', 'contacts', 'contactsLoadingAtMs', 'contactsSettledAtMs', 'contactsFinalState', 'contactsFinalCount', 'errors', 'warns', 'commandsSent', 'detectedSummary'];
+const SHAPE = ['schema', 'done', 'startedAt', 'helloCompleteMs', 'connectReturnedMs', 'connect', 'finalLink', 'finalPhase', 'contacts', 'contactsLoadingAtMs', 'contactsSettledAtMs', 'contactsFinalState', 'contactsFinalCount', 'errors', 'warns', 'commandsSent', 'detectedSummary', 'detectedEvidence'];
 
 describe(S, () => {
   it('a connected run: hello complete, contacts loading then loaded with the count, JSON-clean', async () => {
@@ -44,6 +44,8 @@ describe(S, () => {
     expect(r.contacts[1]).toMatchObject({ state: 'loaded', count: 2 });
     expect(r.helloCompleteMs!).toBeLessThanOrEqual(r.contactsLoadingAtMs!);
     expect(r.detectedSummary).toMatch(/MECON firmware/);
+    expect(r.detectedEvidence.join(' ')).toMatch(/hello answered over companion-frames/);
+    expect(r.detectedEvidence.every((e) => typeof e === 'string')).toBe(true);
     expect(updates.at(-1)).toEqual(r);
     expect(updates.some((u) => !u.done)).toBe(true);
     // Read requests only: detection's two, then the adapter's three. No send, no config write.

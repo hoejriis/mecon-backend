@@ -197,7 +197,10 @@ describe(`${S}: detection`, () => {
         await vi.advanceTimersByTimeAsync(12_000);
         t.held.forEach((h) => h());
         await vi.advanceTimersByTimeAsync(20_000);
-        expect(await p).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames' });
+        const d = await p;
+        expect(d).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames' });
+        expect(d.evidence.join(' ')).not.toMatch(/re-sent/); // found by the first hello, not rescued by the retry
+        expect(ifaceOps(mock)).toEqual(['hello']);
       } finally {
         vi.useRealTimers();
       }
@@ -234,9 +237,8 @@ describe(`${S}: detection`, () => {
         expect(settled).toBe(false);
         await vi.advanceTimersByTimeAsync(2_000);
         const d = await p;
-        expect(d.firmware).toBe('unknown');
         expect(d.evidence.join(' ')).toMatch(/interface hello.*write not completed within 60000 ms \(pairing not finished\?\)/);
-        expect(ifaceOps(r.mock)).toEqual([]);
+        expect(ifaceOps(r.mock)).toEqual(['hello']); // only the re-sent hello (after the query answered) reached the device; the stalled first one never did
       } finally {
         vi.useRealTimers();
       }
@@ -253,6 +255,80 @@ describe(`${S}: detection`, () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('detection when the first hello is written before pairing and never reaches the device', () => {
+    /** Swallows the first `drop` hello writes (0x7F frames): the write completes, the device never sees it. Queries pass. */
+    class DroppingTransport extends MockTransport {
+      constructor(
+        peer: MockCompanion,
+        public drop: number,
+      ) {
+        super(peer);
+      }
+      override async write(frame: Uint8Array): Promise<void> {
+        if (frame[0] === 0x7f && this.drop > 0) {
+          this.drop--;
+          return;
+        }
+        return super.write(frame);
+      }
+    }
+    async function rigDrop(mockOpts: MockCompanionOptions, drop: number) {
+      const mock = new MockCompanion(mockOpts);
+      const t = new DroppingTransport(mock, drop);
+      await t.requestDevice();
+      await t.connect();
+      return { mock, t };
+    }
+
+    it('hello dropped, query answered: the hello is re-sent once with a new id and MECON firmware is identified', async () => {
+      const r = await rigDrop(MECON, 1);
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d).toMatchObject({ firmware: 'mecon', role: 'companion', carriage: 'companion-frames', companionBinary: true });
+      expect(d.evidence).toContain('hello re-sent after the link answered (first write likely before pairing)');
+      expect(ifaceOps(r.mock)).toEqual(['hello']);
+      expect(r.mock.ifaceRequests.map((q) => q.id)).toEqual(['rd-ble-2']);
+    });
+
+    it('the re-sent hello is dropped too: one retry only, then it falls through as unknown', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigDrop(MECON, 99);
+        const p = detectBleDevice(r.t);
+        await vi.advanceTimersByTimeAsync(60_000);
+        const d = await p;
+        expect(d.firmware).toBe('unknown');
+        expect(r.t.drop).toBe(97); // exactly two hello writes were made
+        expect(d.evidence.filter((e) => e.startsWith('hello re-sent'))).toHaveLength(1);
+        expect(d.evidence).toContain('re-sent hello got no interface answer');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('an error-frame answer (stock firmware) is not retried', async () => {
+      const r = await rigDrop({}, 0);
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d.firmware).toBe('unknown');
+      expect(d.companionBinary).toBe(true);
+      expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
+      expect(r.mock.writes.filter((w) => w[0] === 0x7f)).toHaveLength(1);
+    });
+
+    it('the query fails too: no retry', async () => {
+      const r = await rigDrop({ ...MECON, silent: true }, 0);
+      const writes: number[] = [];
+      const orig = r.t.write.bind(r.t);
+      r.t.write = async (f: Uint8Array) => {
+        writes.push(f[0]!);
+        return orig(f);
+      };
+      const d = await detectBleDevice(r.t, { stepTimeoutMs: 100 });
+      expect(d.firmware).toBe('unknown');
+      expect(writes.filter((b) => b === 0x7f)).toHaveLength(1);
+      expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
     });
   });
 

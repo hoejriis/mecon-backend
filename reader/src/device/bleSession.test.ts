@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MockCompanion, MockTransport, type MockCompanionOptions } from '../ble/mockCompanion';
 import { CMD } from '../ble/protocol';
+import { BleError } from '../ble/transport';
+import { encodeMeconFrames } from './meconIface';
+import { helloEnvelope } from './sim/hello';
 import { detectBleDevice } from './detect';
 import { authFor, companionRig, tryMapDirect, wait } from './rig.test-util';
 import { DeviceSession, type SessionOptions } from './session';
@@ -238,7 +241,40 @@ describe(`${S}: detection`, () => {
         await vi.advanceTimersByTimeAsync(2_000);
         const d = await p;
         expect(d.evidence.join(' ')).toMatch(/interface hello.*write not completed within 60000 ms \(pairing not finished\?\)/);
-        expect(ifaceOps(r.mock)).toEqual(['hello']); // only the re-sent hello (after the query answered) reached the device; the stalled first one never did
+        expect(d.firmware).toBe('unknown');
+        expect(d.evidence).toContain('write timed out; remaining detection steps skipped (a GATT write is still pending)');
+        expect(d.commandsSent).toEqual(['frame-iface:hello']); // no query, no re-send
+        expect(r.mock.writes).toEqual([]);
+        expect(d.evidence.join(' ')).not.toMatch(/re-sent/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('after a write timeout no later write is attempted, on a transport that rejects any write while one is pending', async () => {
+      vi.useFakeTimers();
+      try {
+        const mock = new MockCompanion(MECON);
+        let pending = 0;
+        const attempts: number[] = [];
+        class OneAtATime extends MockTransport {
+          override async write(frame: Uint8Array): Promise<void> {
+            attempts.push(frame[0]!);
+            if (pending > 0) throw new BleError('write_failed', 'GATT operation already in progress');
+            pending++;
+            await new Promise<void>(() => undefined); // the first write never completes
+            return super.write(frame);
+          }
+        }
+        const t = new OneAtATime(mock);
+        await t.requestDevice();
+        await t.connect();
+        const p = detectBleDevice(t);
+        await vi.advanceTimersByTimeAsync(61_000);
+        const d = await p;
+        expect(attempts).toEqual([0x7f]);
+        expect(d.evidence.join(' ')).not.toMatch(/write failed/);
+        expect(d.evidence).toContain('write timed out; remaining detection steps skipped (a GATT write is still pending)');
       } finally {
         vi.useRealTimers();
       }
@@ -306,6 +342,48 @@ describe(`${S}: detection`, () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('after a re-send the capabilities and the summary equal a first-time hello-then-query run', async () => {
+      const first = await rigDrop(MECON, 0);
+      const normal = await detectBleDevice(first.t, { stepTimeoutMs: 100 });
+      const resent = await rigDrop(MECON, 1);
+      const d = await detectBleDevice(resent.t, { stepTimeoutMs: 100 });
+      expect(d.evidence).toContain('hello re-sent after the link answered (first write likely before pairing)');
+      expect(normal.capabilities).toEqual(expect.arrayContaining(['message.send.direct', 'identity.read']));
+      expect(d.capabilities).toEqual(normal.capabilities);
+      expect(d.summary).toBe(normal.summary);
+      expect(d).toMatchObject({ role: normal.role, roleSource: normal.roleSource, companionBinary: true, firmware: 'mecon' });
+    });
+
+    it('the re-sent hello uses its own transfer id, and a late fragment of the first answer during the re-send does not spoil it', async () => {
+      const mock = new MockCompanion(MECON);
+      const stale = encodeMeconFrames(1, JSON.stringify(helloEnvelope('rd-ble-1', 'companion', {})));
+      expect(stale.length).toBeGreaterThan(1);
+      class Late extends DroppingTransport {
+        override onFrame(cb: (f: Uint8Array) => void): () => void {
+          let injected = false;
+          return super.onFrame((f) => {
+            cb(f);
+            if (f[0] === 0x7f && f[1] === 2 && !injected) {
+              injected = true;
+              cb(stale[0]!); // a late fragment of the first answer, between the re-sent answer's frames
+            }
+          });
+        }
+      }
+      const t = new Late(mock, 1);
+      const sentHelloXids: number[] = [];
+      const w = t.write.bind(t);
+      t.write = async (f: Uint8Array) => {
+        if (f[0] === 0x7f) sentHelloXids.push(f[1]!);
+        return w(f);
+      };
+      await t.requestDevice();
+      await t.connect();
+      const d = await detectBleDevice(t, { stepTimeoutMs: 100 });
+      expect(sentHelloXids).toEqual([1, 2]);
+      expect(d).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames', companionBinary: true });
     });
 
     it('an error-frame answer (stock firmware) is not retried', async () => {

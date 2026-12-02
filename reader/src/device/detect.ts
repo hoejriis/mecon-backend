@@ -357,7 +357,14 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   const link = guardFrames(raw, sent);
   const frames: Uint8Array[] = [];
   const waiters: Array<() => void> = [];
-  const reasm = new MeconReassembler();
+  // One reassembler per transfer id: a late fragment of an earlier answer must not reset one being assembled.
+  const reasms = new Map<number, MeconReassembler>();
+  const reasmFor = (f: Uint8Array): MeconReassembler => {
+    const xid = f[1] ?? 0;
+    let r = reasms.get(xid);
+    if (!r) reasms.set(xid, (r = new MeconReassembler()));
+    return r;
+  };
   let lost = false;
   const poke = () => waiters.splice(0).forEach((w) => w());
   const offFrame = link.onFrame((f) => {
@@ -370,6 +377,9 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   });
   const d = newDetected('ble', sent);
   d.trust = opts.trust ?? 'unknown';
+
+  // A write that timed out is still pending underneath (the race does not cancel it); on some hosts every later write then fails with "operation already in progress". So detection stops there.
+  let stalled = false;
 
   async function writeBounded(u: Uint8Array): Promise<void> {
     let wt: ReturnType<typeof setTimeout> | undefined;
@@ -386,14 +396,18 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   }
 
   async function ask<T>(label: string, unit: Uint8Array[], pick: (f: Uint8Array) => T | null): Promise<T | null> {
-    if (lost) return null;
+    if (lost || stalled) return null;
     opts.onStep?.(label);
     const mark = frames.length;
     try {
       for (const u of unit) await writeBounded(u);
     } catch (e) {
       if (e instanceof BleError && e.code === 'bad_argument') throw e; // a guard refusal is a bug, never swallowed
-      if (e instanceof BleError && e.code === 'write_timeout') d.evidence.push(`${label}: write not completed within ${writeMs} ms (pairing not finished?)`);
+      if (e instanceof BleError && e.code === 'write_timeout') {
+        d.evidence.push(`${label}: write not completed within ${writeMs} ms (pairing not finished?)`);
+        d.evidence.push('write timed out; remaining detection steps skipped (a GATT write is still pending)');
+        stalled = true;
+      }
       else d.evidence.push(`${label}: write failed (${e instanceof BleError ? e.code : 'error'})`);
       return null;
     }
@@ -419,9 +433,9 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   }
 
   try {
-    const helloStep = (id: string, label: string) =>
-      ask(label, encodeMeconFrames(1, buildRequest(id, 'hello')), (f): { env: Envelope } | { stock: true } | null => {
-        const text = reasm.push(f);
+    const helloStep = (id: string, xid: number, label: string) =>
+      ask(label, encodeMeconFrames(xid, buildRequest(id, 'hello')), (f): { env: Envelope } | { stock: true } | null => {
+        const text = reasmFor(f).push(f);
         if (text === null) return decodeFrame(f).kind === 'error' ? { stock: true } : null; // a Companion error frame: it does not know 0x7F
         try {
           const e = JSON.parse(text) as Envelope;
@@ -430,17 +444,22 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
           return null;
         }
       });
-    const env = await helloStep('rd-ble-1', 'interface hello (Companion 0x7F frames over BLE)');
+    const env = await helloStep('rd-ble-1', 1, 'interface hello (Companion 0x7F frames over BLE)');
     if (env && 'env' in env) applyHello(d, env.env, 'companion-frames');
     else if (env) d.evidence.push('hello over Companion frames was answered with a Companion error frame: no device interface');
-    else if (!lost) d.evidence.push('hello over Companion frames got no interface answer');
+    else if (!lost && !stalled) d.evidence.push('hello over Companion frames got no interface answer');
     const q = await ask('Companion device query (binary frames over BLE)', [encodeDeviceQuery()], queryAnswer);
     if (q) applyBinary(d, q);
     // The device's write characteristic needs an encrypted link: a hello written before pairing finished can "complete" and still never reach the firmware. If the hello got no answer at all but the query that followed did, the link works now: send the hello once more, with a new id. Never after an error frame (stock firmware), never when the query failed too, at most once.
-    if (env === null && !lost && q) {
+    if (env === null && !lost && !stalled && q) {
       d.evidence.push('hello re-sent after the link answered (first write likely before pairing)');
-      const again = await helloStep('rd-ble-2', 'interface hello again (Companion 0x7F frames over BLE)');
-      if (again && 'env' in again) applyHello(d, again.env, 'companion-frames');
+      const again = await helloStep('rd-ble-2', 2, 'interface hello again (Companion 0x7F frames over BLE)');
+      if (again && 'env' in again) {
+        // applyHello replaces the capabilities; the query's were added before it, so keep them (hello's first, as in a first-time run).
+        const fromQuery = d.capabilities;
+        applyHello(d, again.env, 'companion-frames');
+        d.capabilities = [...d.capabilities, ...fromQuery.filter((c) => !d.capabilities.includes(c))];
+      }
       else if (again) d.evidence.push('re-sent hello was answered with a Companion error frame: no device interface');
       else if (!lost) d.evidence.push('re-sent hello got no interface answer');
     }

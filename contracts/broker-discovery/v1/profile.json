@@ -1,0 +1,474 @@
+{
+  "contract": "mecon-broker-discovery",
+  "version": "1.0.0-draft.1",
+  "status": "draft",
+  "status_note": "Interface only; target, not built. No implementation of discovery, trust or failover to a discovered broker exists in this repository, and none in the firmware has been checked beyond firmware_facts and firmware_dependencies, which describe it as the firmware owner reports it. The Connector column of connector_today is read from this repository's Connector. Cases are synthetic and run against a fake selector, fake brokers, a fake device and a fake Backend. Every number under parameters is a reference value of the harness, not a decision.",
+  "builds_on": {
+    "broker": "mecon-broker/1.0.0-draft.1: one active connection per device, the device versus Connector close, will and status behaviour, and the Backend's presence, duplicate and command rules. This contract adds nothing to them and the cases replay them through a switch.",
+    "proxy": "mecon-proxy/1.0.0-draft.1: the Proxy is the secondary broker's host. Nothing here uses its HTTPS tunnel.",
+    "deployments": "The four deployment profiles keep the single device rule and the order trusted LAN, configured primary, configured secondary. Which brokers a profile gives a client is configuration."
+  },
+  "firmware_facts": {
+    "checked_by": "the firmware owner, public firmware v0.3.23 and its main branch documentation and sources",
+    "facts": [
+      "one active MQTT connection",
+      "a deliberate close (a broker switch, a profile edit, MQTT turned off) is a plain DISCONNECT with no will and no offline publish",
+      "on a link drop the broker publishes the will after 1.5 x the 20 s keepalive",
+      "the will is mecon/<device_id>/status {\"online\":false}, retained, QoS 1",
+      "the status is {\"online\":true,\"profile\":N,\"tls\":...}, retained, QoS 0, every 300 s",
+      "the firmware has MQTT profiles (the profile field)",
+      "scope: ESP32 Wi-Fi builds. nRF52 and USB or BLE Companions reach a broker only through a Connector",
+      "the MQTT client id is mecon-<node8>: the first 4 bytes of the node key as 8 lowercase hex digits",
+      "a device reaches a LAN broker through discovery profiles: one anchor (one DER certificate of at most 1,440 bytes) per profile, six profiles, each with its own user and password"
+    ],
+    "unchanged": "No firmware wire contract changes. A thing the protocol needs that is not in this list is a firmware dependency below and is not assumed to exist."
+  },
+  "scope": {
+    "clients": "a device that speaks MQTT itself (ESP32 Wi-Fi builds), and a transparent Connector bridging one device. nRF52 builds and USB or BLE Companions reach a broker only through a Connector. A Connector that holds its device over a Backend's WebSocket is outside this contract.",
+    "brokers": "at most three kinds in the order trusted LAN, configured primary (Cloud), configured secondary (Proxy). A profile gives a client the ones it has: Local Only has a LAN broker alone, Cloud Only a primary alone.",
+    "out_of_scope": [
+      "Reader endpoint preference (a separate, proposed contract)",
+      "how a Backend learns which brokers to attach to: it attaches to all of them (broker contract)",
+      "how credentials, anchors and the LAN profile are first provisioned to a client (pairing)"
+    ]
+  },
+  "discovery": {
+    "mechanism": "DNS-SD over multicast DNS on the link the client is attached to. A client browses only when it holds a LAN profile.",
+    "service_type": "_secure-mqtt._tcp",
+    "domain": "the multicast DNS link-local domain",
+    "service_type_status": "adopted from the firmware's browse: the type itself means TLS. _mqtt._tcp is recorded by the firmware and never contacted, and is ignored here",
+    "records": {
+      "PTR": "the service type to an instance name; the instance name is a free label and carries no meaning",
+      "SRV": "port and a target host name; the target host name is not used for verification",
+      "A_AAAA": "the address the client connects to; IPv4 private only (10/8, 172.16/12, 192.168/16), or for IPv6 clients unique local or link-local (see disc-local-address)",
+      "TXT": {
+        "site": "required; the Deployment id as 16 lowercase hex digits, matched against the LAN profile's site; a filter only, never trust (the firmware accepts 1 to 23 characters)",
+        "v": "optional; the contract major, \"1\"; checked when present, and any other value is ignored",
+        "unknown_keys": "ignored"
+      },
+      "ttl": "the record's time to live in seconds; a goodbye (ttl 0) removes the candidate"
+    },
+    "to_verify": "that the TXT strings fit the 255 byte string limit, and the behaviour of any multicast DNS stack (responder, probing, conflict handling, goodbyes): third-party software, not verified here. The firmware's browse has been verified only in its simulator and has never run on a real ESP32",
+    "ignore_reasons": [
+      "no_lan_profile",
+      "wrong_service",
+      "unsupported_version",
+      "deployment_mismatch",
+      "bad_port",
+      "address_not_local",
+      "candidate_limit"
+    ],
+    "candidate": "an accepted advertisement: key = address:port, with its advertised host name kept only for logging; at most max_candidates (6, the firmware's limit)"
+  },
+  "trust": {
+    "anchors": "A LAN profile is a set of discovery profiles of one site, one anchor of the home Deployment's certificate authority each (up to six), with the broker name to verify and a login per profile. The Internet brokers carry their own anchors and names under the same rules.",
+    "verification": [
+      "a chain from the broker certificate to a provisioned anchor (a self-signed certificate that is not an anchor has no such chain)",
+      "the provisioned broker name is among the subject alternative names",
+      "the validity period, when the client holds a time it trusts"
+    ],
+    "tls_reasons": [
+      "untrusted_issuer",
+      "name_mismatch",
+      "expired"
+    ],
+    "management_refusals": [
+      "no_lan_profile",
+      "no_management_path",
+      "bad_signature",
+      "replayed_update",
+      "profile_in_use",
+      "unknown_anchor",
+      "trust_set_full",
+      "last_anchor"
+    ],
+    "no_tofu": "no acceptance on first sight, no pinning of what was seen, no accept-anyway, no unverified TLS and no plain fallback",
+    "to_verify": "that the TLS stack accepts a bundle of two anchors, verifies a provisioned name different from the connect address (and sends it as the server name), and rejects a self-signed certificate that is not an anchor: third-party software, not verified here, and in particular that a certificate which is itself an anchor is accepted or refused when presented as the broker's own, and that the stack never falls back to the common name when a subject alternative name is present",
+    "issuance": "The home broker certificate always carries a subject alternative name equal to the provisioned broker name. A client relies on it and never on the common name.",
+    "management_update": "a signed update from the Deployment's management authority, with a counter higher than the last accepted; it adds, removes or replaces anchors; the signature authorises it, not the connection that delivers it",
+    "accepted_risks": [
+      {
+        "id": "expired-certificate-without-a-clock",
+        "risk": "A client whose clock was never set accepts an expired home-broker certificate. With a leaked old broker key, that is an impersonation path on the LAN: whoever holds the old key and the old certificate can present them to such a client.",
+        "decision": "Accepted by the project owner on 2 December 2026: \"Accept, with mitigations\".",
+        "mitigations": [
+          "short home certificate authority lifetimes",
+          "rotate the certificate authority whenever a broker box is retired or lost"
+        ]
+      }
+    ]
+  },
+  "choice": {
+    "order": [
+      "verified LAN candidate",
+      "configured primary",
+      "configured secondary"
+    ],
+    "one_active": "at most one broker session per client at any instant, including while a better broker is being tried",
+    "among_lan_candidates": "a stable order that does not depend on arrival order; the reference uses the candidate key. Whether to prefer the broker already in use is open.",
+    "login": "The client id is the login name. A device's login is provisioned as mecon-<node8>, the firmware's own client id, so no firmware wire change is needed (see the broker contract). A Connector's client id is its configured mqtt.client_id, provisioned from its broker login and never generated."
+  },
+  "switching": {
+    "events": [
+      "initial",
+      "failover",
+      "failback",
+      "reconnect"
+    ],
+    "failover": "no hysteresis: a lost or failed broker is replaced at once by the next in order whose cool-down has passed",
+    "failback": "hysteresis: a better broker is tried only after a hold-down since the current connection began, only when its own cool-down has passed, by a probe or by break before make; at most one return attempt per hold-down",
+    "parameters_note": "Reference values of the harness. They equal the USB Connector's defaults where it has one. The contract fixes the rules, as bounds and monotone growth; the numbers and the doubling are open.",
+    "parameters": {
+      "backoff_base_s": 1,
+      "backoff_max_s": 60,
+      "cooldown_base_s": 60,
+      "cooldown_max_s": 3600,
+      "stable_after_s": 30,
+      "hold_down_s": 60,
+      "failback_max_s": 3600,
+      "max_candidates": 6,
+      "max_anchors": 6,
+      "drop_retry_s": 5
+    },
+    "delays": "the reference doubles a broker's delay per consecutive failure from backoff_base_s to backoff_max_s (network) or from cooldown_base_s to cooldown_max_s (refused certificate or login), resets it after a connection of stable_after_s, and doubles the failback hold-down per unstable connection up to failback_max_s. The rules require only bounds, no shrinking while failures continue, and the reset."
+  },
+  "connector_today": {
+    "source": "connector/README.md and connector/src/mecon_connector (bridge.py, config.py, paho_transport.py) of this repository",
+    "matches": [
+      "one to six configured brokers, first is primary: the order is configuration",
+      "TLS with peer and host name verification against the configured host, per-broker ca_file, never a fall back to plain",
+      "failover to the next broker on the first lost or failed attempt",
+      "exponential backoff 1 s to 60 s with 20% jitter; a long cool-down 60 s to 1 h after a refused login or a certificate that does not verify",
+      "stable_after 30 s resets the failure count",
+      "a 60 s hold-down before a return to a better broker, which is tried only once its own backoff has passed",
+      "a switch ends the old session with the explicit offline status and a disconnect, and the broker/v1 close behaviour follows",
+      "an upstream publish not acknowledged at the switch is counted uncertain and never resent",
+      "downlink is never replayed after a reconnect: the enrolment gate closes at every reconnect and asks again",
+      "the retained status is republished on every connect",
+      "the client id is the configured mqtt.client_id, provisioned from the broker login and never generated, so client id equals login"
+    ],
+    "lacks": [
+      "no mDNS or DNS-SD discovery: a LAN broker is a fixed entry in the list",
+      "no provisioned trust-set update: a rotation is a file change by an operator",
+      "the failback hold-down does not grow when a better broker keeps failing after a switch; the failure backoff for network errors is capped at 60 s, so a flapping better broker draws a switch about every hold-down plus 60 s without decay",
+      "a trust set of two anchors during a rotation: the ca_file of a broker is one file, and whether the Connector's TLS context accepts a bundle of two anchors in it is to verify"
+    ],
+    "conflicts": [
+      "the failback probe is a full MQTT CONNECT with the client id <client_id>-probe. The broker contract refuses a client id that is not the login name, so a broker that follows it refuses every probe and the Connector never fails back. A probe is optional in the contract; where a Connector probes, it must be a TLS handshake with verification and nothing more."
+    ]
+  },
+  "firmware_dependencies": [
+    {
+      "id": "fw-browse",
+      "topic": "Browse",
+      "exists": "DNS-SD browse of _secure-mqtt._tcp (plus _mqtt._tcp, recorded and never contacted) with TXT site (1 to 23 characters) matched to the profile's site; up to 6 candidates; browses while not on the best profile, at link-up and then every 60 s, abandoned after 10 s. Verified only in the simulator, never run on a real ESP32.",
+      "different": "The contract carries the 16 hex digit Deployment id in site and checks an optional v=1 when present; the firmware matches any site string.",
+      "missing": "The address filter. The firmware's candidate address comes from the A record, so it is IPv4 only and IPv6 is out of scope for it: the filter it needs is IPv4 private (10/8, 172.16/12, 192.168/16).",
+      "p4_work": true
+    },
+    {
+      "id": "fw-vanish",
+      "topic": "Responder vanishes",
+      "exists": "The session ends when its responder vanishes from a browse.",
+      "different": "none",
+      "missing": "Keep the session when its responder vanishes (the contract's disc-ttl rule). The firmware owner prefers this.",
+      "p4_work": true
+    },
+    {
+      "id": "fw-refused-cooldown",
+      "topic": "Refused candidate cool-down",
+      "exists": "A refused candidate cools down on its own, per profile, address and port.",
+      "different": "none",
+      "missing": "Keep a refused (profile, address, port)'s cool-down across its absence, bounded. Today the cool-down is forgotten when the candidate misses one browse (its slot is freed in browseDone, and the cool-down with it), so a rogue answering in alternate browses is retried with no escalation, and if it ranks higher each retry is a break-before-make interruption, about one per hold-down.",
+      "p4_work": true
+    },
+    {
+      "id": "fw-lan-profile",
+      "topic": "LAN profile and trust set",
+      "exists": "Discovery profiles: one anchor (one DER certificate of at most 1,440 bytes) per profile, six profiles, per-profile user and password.",
+      "different": "The contract's trust set is the set of discovery profiles of one site, one anchor each; rotation uses two profiles of the same site, ordered by the selector; full means six profiles. Cool-downs after a certificate refusal are per profile and candidate, so a higher-ordered profile that still holds the old anchor is retried after each certificate cool-down (5 minutes doubling to 1 hour), and each retry is a break-before-make interruption until it is replaced or removed. Guidance: order the new-anchor profile higher, or retire the old one promptly.",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-verify-name",
+      "topic": "Name verification",
+      "exists": "A discovery profile checks the chain only and sends no server name.",
+      "different": "none",
+      "missing": "A provisioned name, sent as the server name and checked against the certificate's subject alternative names (feasible and small).",
+      "p4_work": true
+    },
+    {
+      "id": "fw-anchor-update",
+      "topic": "Anchor update",
+      "exists": "mqtt.profile.anchor: a whole CA, or ca_begin, ca_add and ca_end, or a fingerprint; signed on an enrolled device; any caller but the cable is refused (in-use) for the profile its own session runs on, so a broker session cannot change the profile it is connected through.",
+      "different": "The contract's atomic replace is the overwrite of the anchor of a profile that is not in use.",
+      "missing": "Never zero profiles for the site (a clear is allowed today); a read of the anchor identity (SHA-256). To confirm: whether the signed envelope's replay protection gives replayed_update. To confirm: the replay counter persists across reboots. A signed \"leave this profile\" so that a compromised in-use home CA can be withdrawn without the cable.",
+      "p4_work": true
+    },
+    {
+      "id": "fw-time",
+      "topic": "Time",
+      "exists": "A device whose clock was never set skips only the date check; chain, signatures and name are still checked. The contract adopts this as its rule.",
+      "different": "none",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-selector",
+      "topic": "Selector",
+      "exists": "Order local, then primary, then secondary, from the signed broker_roles. Failover is immediate. Cool-downs: connect 15 s doubling to 5 min, login 2 min to 1 h, certificate 5 min to 1 h. Stable 30 s, drop retry 5 s, hold-down 60 s, at most one return per hold-down. Growth shows as a profile cool-down that doubles when a session dies young.",
+      "different": "The contract states bounds and growth, not these timers, so the firmware and the Connector both conform.",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-probe",
+      "topic": "Probe",
+      "exists": "None: a concurrent TLS probe is not feasible (the largest free heap block is 22 to 31 KB under TLS).",
+      "different": "Break before make is conforming: after the hold-down close cleanly, try the better broker, and on failure it cools down and the next available connects.",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-no-resend",
+      "topic": "No resend",
+      "exists": "True by construction: QoS 0 and no outbound queue, so nothing is resent and every device publish is uncertain.",
+      "different": "none",
+      "missing": "To verify in a simulator case, not asserted: the request id cache lives in the device interface and should survive a switch.",
+      "p4_work": false
+    },
+    {
+      "id": "fw-broker-login",
+      "topic": "Login per broker",
+      "exists": "Per-profile user and password, one device id and one signing identity. The client id is mecon-<node8>.",
+      "different": "The broker contract requires client id equal to login name; devices are provisioned with the login name mecon-<node8>.",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-restart",
+      "topic": "Broker restart",
+      "exists": "Retries the same profile in place after 5 s when the session was at least 30 s old.",
+      "different": "The Connector fails over at once; the rule allows either.",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-flood",
+      "topic": "Candidate flood",
+      "exists": "Candidate slots are keyed per (profile, address, port), so a two-profile site uses two slots per responder: at most 3 responders with 6 slots. When the slots are full a new answer replaces only a slot not yet visible, never a visible one or the one in use. A candidate whose certificate is refused cools down on its own.",
+      "different": "none",
+      "missing": "none",
+      "p4_work": false
+    },
+    {
+      "id": "fw-equal-candidates",
+      "topic": "Equal LAN candidates",
+      "exists": "Does not switch between equal candidates.",
+      "different": "none",
+      "missing": "none",
+      "p4_work": false
+    }
+  ],
+  "rules": [
+    {
+      "id": "disc-profile-required",
+      "text": "A client browses and accepts candidates only when it holds a LAN profile. With none, every advertisement is ignored and the client uses its configured brokers."
+    },
+    {
+      "id": "disc-service",
+      "text": "Only the service type _secure-mqtt._tcp is read."
+    },
+    {
+      "id": "disc-record",
+      "text": "A candidate needs the port, an address and the TXT key site. An advertisement missing one, or with a port outside 1 to 65535, is ignored. Unknown TXT keys are ignored."
+    },
+    {
+      "id": "disc-version",
+      "text": "When the TXT key v is present and is not a major the client supports, the candidate is ignored. An absent v is accepted."
+    },
+    {
+      "id": "disc-tls-only",
+      "text": "The service type means TLS and the client contacts nothing else. An advertisement of _mqtt._tcp, which the firmware records and never contacts, is ignored (wrong_service). There is no plain LAN candidate in this contract."
+    },
+    {
+      "id": "disc-deployment",
+      "text": "site is a filter: a candidate whose site is not the client's LAN profile site is ignored, and a match grants nothing."
+    },
+    {
+      "id": "disc-local-address",
+      "text": "IPv4 candidates are the private ranges only: 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16. IPv4 link-local (169.254.0.0/16) is excluded because it has no usable route through the gateway, and a broker without a DHCP lease signals a broken box. Carrier-grade NAT (100.64.0.0/10) is excluded because it is carrier NAT or an overlay VPN, not a LAN. For clients that use IPv6, unique local (fc00::/7) and link-local (fe80::/10) are accepted. Loopback, unspecified, multicast and every other address are ignored, so no advertisement redirects a client to the Internet. A client that learns an address only from an IPv4 A record, as the firmware does, applies the IPv4 ranges."
+    },
+    {
+      "id": "disc-name-not-trusted",
+      "text": "The instance name and the SRV target host name carry no trust and are never the name verified. A broker advertised under a different host name than its certificate carries is accepted, and the verified name is always the provisioned one."
+    },
+    {
+      "id": "disc-ttl",
+      "text": "A candidate lives for its record's time to live; a goodbye removes it. The expiry or removal of a candidate, or the vanishing of its responder from a browse, never closes a working connection to it; the connection ends when it fails."
+    },
+    {
+      "id": "disc-bounded",
+      "text": "A client keeps a bounded number of candidate slots (6, the firmware's limit), keyed per profile, address and port, so a site with two profiles uses two slots per responder. When the slots are full, a new answer may replace only a slot not yet visible (seen only in the browse in progress), never a visible one or the one in use. A flood therefore cannot displace an established candidate or the one in use; it can keep a new one out. A candidate whose certificate is refused cools down on its own, and a flood never costs the client its Internet brokers. The reference counts candidates and ignores new ones beyond the limit."
+    },
+    {
+      "id": "disc-no-grant",
+      "text": "Discovery yields an address and a port. It never yields a credential, an anchor, a topic root, a role or a Deployment membership."
+    },
+    {
+      "id": "trust-provisioned",
+      "text": "Discovery profiles (one anchor each), the broker name and the login are provisioned. Afterwards the anchors change only by a signed management update; the signature authorises the change, the connection that carries it does not. An update arrives over a broker session, so a client with none receives none. Nothing in an advertisement or on the LAN changes them."
+    },
+    {
+      "id": "trust-update-authorised",
+      "text": "An anchor update is applied only with a valid signature of the Deployment's management authority (bad_signature otherwise) and a counter higher than the last one accepted (replayed_update otherwise). The counter persists across reboots, or a reboot would let an old update be replayed. A refused update leaves the anchors and the counter as they were. Whether the firmware's signed envelope already gives the replay protection, and whether its counter persists across reboots, is to confirm; no case asserts the reboot."
+    },
+    {
+      "id": "trust-replace",
+      "text": "A rotation of a full set (six profiles) replaces the anchor of one profile with a new anchor in one signed update, so the set is never over the limit and never short. Replacing an anchor the site does not hold is refused (unknown_anchor)."
+    },
+    {
+      "id": "trust-in-use",
+      "text": "An update never changes the discovery profile the client's own session runs on: any caller but the cable is refused (profile_in_use). This is the firmware's current behaviour and a limit of this contract: a compromised in-use home certificate authority cannot be withdrawn remotely while the client is connected through it. A signed \"leave this profile\" is an open item. A rotation therefore changes profiles that are not in use, and the client moves to the new profile on its next connection."
+    },
+    {
+      "id": "trust-no-tofu",
+      "text": "No trust on first use: a certificate is never accepted because it is new, never pinned because it was seen, and no setting continues after a failure."
+    },
+    {
+      "id": "trust-chain",
+      "text": "The broker certificate must chain to a provisioned anchor of that profile. A certificate from any other authority, a self-signed certificate that is not an anchor included, is refused (untrusted_issuer). Whether a stack accepts an anchor presented as the broker's own certificate is to verify and no case asserts it."
+    },
+    {
+      "id": "trust-name",
+      "text": "The provisioned broker name must be among the subject alternative names of the certificate (name_mismatch otherwise). A valid certificate for another name is refused. Issuance rule: the home broker certificate always carries a subject alternative name equal to the verified name, so that a TLS stack that falls back to the common name when there is no such name is never relied on."
+    },
+    {
+      "id": "trust-validity",
+      "text": "A certificate outside its validity period is refused (expired). A client whose clock was never set skips only the date check: the chain, the signatures and the name are still checked. This is an accepted risk, see trust.accepted_risks."
+    },
+    {
+      "id": "trust-fail-closed",
+      "text": "A refused certificate ends the attempt before any credential is sent and without a fall back to plain TLS or unverified TLS. The next broker in order is tried at once."
+    },
+    {
+      "id": "trust-cooldown",
+      "text": "A refused candidate is not tried again until its cool-down passes, which grows with each refusal up to cooldown_max_s, so a rogue advertisement cannot make the client attempt it in a tight loop."
+    },
+    {
+      "id": "trust-internet",
+      "text": "The primary and the secondary are verified under the same rules, against their own anchors and names. A refused primary is replaced by the secondary."
+    },
+    {
+      "id": "trust-rotation-overlap",
+      "text": "A rotation holds the old and the new anchor as two discovery profiles of the same site, one anchor each, which the selector orders: the new profile is added first, the broker certificate then moves to it, and the old profile is removed last. Guidance: order the new-anchor profile higher, or retire the old one promptly, because a higher-ordered profile that still holds the old anchor is retried after each certificate cool-down and each retry may be an interruption."
+    },
+    {
+      "id": "trust-rotation-no-lockout",
+      "text": "For a client with at least one Internet broker: one that has not yet received the new anchor refuses the LAN broker, keeps using its primary or secondary, receives the anchor there, and then accepts the LAN broker again. A Local Only site, which has no Internet broker, has no such fallback: it rotates over the cable, or with the two-profile overlap done strictly in order (new profile added over the LAN session, certificate moved, old profile removed last), and a certificate moved before the new profile is added leaves the client with no broker until the cable or the certificate is put back."
+    },
+    {
+      "id": "trust-last-anchor",
+      "text": "An update that would leave the site with no discovery profile, or with more than max_anchors (6), is refused (last_anchor, trust_set_full). Removing the LAN profile altogether is a different operation."
+    },
+    {
+      "id": "choice-one-active",
+      "text": "A client holds at most one broker session at any instant, in steady state, during a probe and during a switch."
+    },
+    {
+      "id": "choice-order",
+      "text": "The active broker is the first in the order verified LAN candidate, configured primary, configured secondary that the client can reach and verify. The order of the primary and secondary comes from the signed broker roles."
+    },
+    {
+      "id": "choice-configured-only",
+      "text": "A client uses only a LAN candidate that passes its LAN profile and the brokers it is configured with."
+    },
+    {
+      "id": "choice-prefer-current",
+      "text": "Among equal LAN candidates the client stays on the one it is using and never switches between them."
+    },
+    {
+      "id": "switch-failover",
+      "text": "When the active broker is lost or an attempt fails, the client tries the next broker in order whose cool-down has passed, at once. There is no hysteresis on the way down."
+    },
+    {
+      "id": "switch-recovery",
+      "text": "With no broker reachable the client keeps trying in order as each cool-down passes, and ends on the first in order that answers."
+    },
+    {
+      "id": "switch-backoff",
+      "text": "Each broker has its own failure count and delay. After consecutive failures the delay is never below the base and never above the cap (backoff_max_s for a network failure, cooldown_max_s for a refused certificate or login, whose base is cooldown_base_s), never shrinks while failures continue, and returns to the base after a connection that lasted stable_after_s. Doubling is how the reference grows the delay, not the rule."
+    },
+    {
+      "id": "switch-hold-down",
+      "text": "A client on a worse broker tries a better one only after hold_down_s since its current connection began, and only when the better broker's cool-down has passed."
+    },
+    {
+      "id": "switch-stability",
+      "text": "A connection that lasted stable_after_s resets the broker's failure count and its unstable count."
+    },
+    {
+      "id": "switch-no-loop",
+      "text": "The interval between failbacks to a repeatedly failing broker grows, bounded, and never shrinks while it keeps failing; whichever timer grows (the hold-down, or the broker's cool-down) conforms. A connection that lasted stable_after_s resets it. Failbacks are never closer together than the hold-down, and the client makes at most one return attempt per hold-down. Doubling is how the reference grows it, not the rule."
+    },
+    {
+      "id": "switch-probe",
+      "text": "A failback is decided after the hold-down by one try of the better broker, in either conforming way. (1) A probe: reachability and certificate verification with no credential and no MQTT session, leaving the active session untouched. (2) Break before make: close the active session cleanly, try the better broker, and on failure that broker cools down and the next available connects; this is one interruption per hold-down. A failed try counts as a failed attempt on that broker. A concurrent probe is optional because a client may not have the memory for two TLS contexts."
+    },
+    {
+      "id": "switch-restart",
+      "text": "A connection that ends without the client closing it is a loss, whether the broker restarted or the link dropped: the client cannot tell them apart and the rule depends only on what it observes. Either is conforming: fail over to the next broker in order at once, or, when the session had been stable, retry the same broker in place after a short delay and fail over if that fails. The lost broker is tried again after the hold-down. A broker the client is not connected to changes nothing for it."
+    },
+    {
+      "id": "switch-close",
+      "text": "A switch by the client's own choice ends the old session as broker/v1 states for that client: a device sends a plain DISCONNECT, a Connector publishes the offline status and then disconnects."
+    },
+    {
+      "id": "switch-jitter",
+      "text": "Delays carry random jitter so that clients restarting together do not retry together. The jitter range is an open item.",
+      "unverified": true
+    },
+    {
+      "id": "safe-identity",
+      "text": "A switch changes nothing about the client's identity: the same device id and topic root, the same signing identity, the same epoch, and the same sequence numbers continuing. Only the broker login may differ."
+    },
+    {
+      "id": "safe-no-resend",
+      "text": "A publish not acknowledged when the session ends is counted as uncertain and is never published again on the new broker. A client that publishes at QoS 0 has no acknowledgement, so every one of its publishes is uncertain by construction."
+    },
+    {
+      "id": "safe-no-rf",
+      "text": "A switch never causes a radio transmission, and the Backend never repeats a request by itself. That the device's request id cache survives a switch, so that a repeated id transmits nothing, is to verify in a simulator and no case asserts it."
+    },
+    {
+      "id": "view-presence",
+      "text": "A Backend sees a switch exactly as the broker contract states: online on the broker with the latest live status, the old broker inferred offline for a device and made offline at once by a Connector's explicit offline."
+    },
+    {
+      "id": "view-duplicates",
+      "text": "An envelope delivered on both brokers or twice on one is counted once, by the broker contract's keys; a switch does not change an epoch or reset a sequence."
+    },
+    {
+      "id": "view-commands",
+      "text": "A request goes to the one broker where the device is online, is never published again by the Backend itself, and an explicit retry with the same id goes to the one broker chosen again."
+    },
+    {
+      "id": "view-local-backend",
+      "text": "A Backend attached to the LAN broker as well as to the Internet brokers treats the LAN broker as any other broker of the broker contract."
+    }
+  ],
+  "open_items": [
+    "The firmware's own TXT matching accepts any site string of 1 to 23 characters; the contract fixes 16 hex digits of Deployment id in site. Whether to keep the optional v key is open.",
+    "The numeric parameters: backoff and cool-down bounds, stable_after_s, hold_down_s, failback_max_s, max_candidates, the jitter range. The reference values equal the Connector's where it has one.",
+    "The name form of the LAN broker (the provisioned name a certificate carries) and how a home Deployment's certificate authority issues it.",
+    "How a Backend learns that every client holds the new anchor before the old one is removed (a signed read of the anchor set is a firmware dependency).",
+    "Whether the broker certificate of a home Deployment may be issued by a public authority instead of the Deployment CA.",
+    "To verify, and asserted by no case: multicast DNS behaviour of any library, the TLS stack points listed under trust.to_verify, the client-side time to notice a dropped link, and that no extra publish happens in the firmware on a switch.",
+    "How the Internet brokers' own anchors rotate without depending on the LAN broker.",
+    "The values of the failback growth bounds for a client other than the reference: the rule is bounds and growth, and the firmware's and the Connector's own timers conform.",
+    "Candidates under a flood: the rule is that a flood cannot displace an established candidate or the one in use and can keep a new one out. Whether that is acceptable for a site that gains a second broker during a flood is not decided.",
+    "A signed \"leave this profile\" so that a client fails over first and the in-use profile can then be changed, to withdraw a compromised home certificate authority remotely. Today only the cable can.",
+    "A bound for how long a refused candidate's cool-down is kept across its absence."
+  ]
+}

@@ -1,0 +1,646 @@
+{
+ "contract": "mecon-broker-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "backend-view",
+ "cases": [
+  {
+   "id": "back-01",
+   "title": "A device that returns to the LAN broker closes with a plain DISCONNECT: the Backend keeps the old retained online status and infers the old broker offline",
+   "rules": [
+    "view-presence",
+    "switch-close",
+    "view-local-backend"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "online": true,
+       "state": "online",
+       "chosen": "lan",
+       "presence": {
+        "cloud": true,
+        "lan": true
+       },
+       "inferred": {
+        "cloud": false,
+        "lan": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "back-02",
+   "title": "A Connector that returns to the LAN broker publishes offline first: the Backend reads the old broker offline at once",
+   "rules": [
+    "view-presence",
+    "switch-close"
+   ],
+   "setup": {
+    "device": "dev2",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "online": true,
+       "chosen": "lan",
+       "presence": {
+        "cloud": false,
+        "lan": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "back-03",
+   "title": "A device that loses the LAN link is read online on the old broker until its will, 30 s later, and the Backend chooses the broker it moved to",
+   "rules": [
+    "view-presence",
+    "switch-failover"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "net",
+     "target": "192.168.1.10",
+     "up": false
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": "cloud",
+      "expired": []
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "online": true,
+       "chosen": "cloud",
+       "presence": {
+        "lan": true,
+        "cloud": true
+       },
+       "inferred": {
+        "lan": false,
+        "cloud": true
+       }
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 29,
+     "expect": {
+      "expired": [
+       "lan/mecon-0a1b2c3d+will"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "chosen": "cloud",
+       "presence": {
+        "lan": false,
+        "cloud": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "back-04",
+   "title": "A request published to a broker the device had just left is uncertain: it is not published again by itself, and an explicit retry goes to the broker now chosen",
+   "rules": [
+    "view-commands",
+    "safe-no-rf"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "net",
+     "target": "192.168.1.10",
+     "up": false
+    },
+    {
+     "do": "net",
+     "target": "cloud",
+     "up": false
+    },
+    {
+     "do": "net",
+     "target": "proxy",
+     "up": false
+    },
+    {
+     "do": "advance",
+     "s": 1,
+     "expect": {
+      "active": null,
+      "client_session": null,
+      "sessions": [
+       "lan"
+      ]
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "request_id": "req-2",
+     "expect": {
+      "published": true,
+      "broker": "lan"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "rf_tx": 0,
+      "backend": {
+       "commands": {
+        "req-2": [
+         "lan"
+        ]
+       },
+       "device_requests": []
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "cloud",
+     "up": true
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "cloud"
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "request_id": "req-2",
+     "expect": {
+      "published": false,
+      "reason": "already_attempted"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "rf_tx": 0,
+      "backend": {
+       "commands": {
+        "req-2": [
+         "lan"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "request_id": "req-2",
+     "explicit_retry": true,
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "rf_tx": 1,
+      "backend": {
+       "commands": {
+        "req-2": [
+         "lan",
+         "cloud"
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "back-05",
+   "title": "An envelope seen on both brokers is counted once, and the same sequence number under a new epoch is a new envelope",
+   "rules": [
+    "view-duplicates",
+    "safe-identity"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "seq": 5,
+     "expect": {
+      "published": true,
+      "broker": "lan"
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "seq": 5,
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "observations": 1,
+       "duplicates": 1
+      }
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "seq": 5,
+     "epoch": 8,
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "observations": 2,
+       "duplicates": 1
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

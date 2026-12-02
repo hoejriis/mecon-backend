@@ -1,0 +1,437 @@
+{
+ "contract": "mecon-broker-discovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "safety",
+ "cases": [
+  {
+   "id": "safe-01",
+   "title": "A switch keeps the identity: the same topic root and epoch, and the sequence numbers continue",
+   "rules": [
+    "safe-identity",
+    "view-duplicates"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "lan"
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "lan"
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "epoch": 7,
+      "topic_root": "mecon/00112233445566778899aabbccddeeff",
+      "emitted": {
+       "health": 3
+      },
+      "backend": {
+       "observations": 3,
+       "duplicates": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "safe-02",
+   "title": "A publish not acknowledged when the session ends is counted uncertain and never published again",
+   "rules": [
+    "safe-no-resend",
+    "view-duplicates"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "device_emit",
+     "stream": "health",
+     "ack": false,
+     "expect": {
+      "published": true,
+      "broker": "lan",
+      "delivered_to": [
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "active": "cloud",
+      "uncertain": 1,
+      "republished": 0,
+      "backend": {
+       "observations": 1,
+       "duplicates": 0
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "uncertain": 1,
+      "republished": 0,
+      "emitted": {
+       "health": 1
+      }
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "backend": {
+       "observations": 1,
+       "duplicates": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "safe-03",
+   "title": "A switch causes no radio transmission and the Backend does not repeat a request by itself",
+   "rules": [
+    "safe-no-rf",
+    "view-commands"
+   ],
+   "setup": {
+    "device": "dev1",
+    "lan": {
+     "name": "broker.home.example",
+     "site": "a1b2c3d4e5f60718",
+     "anchors": [
+      "ca-home"
+     ]
+    },
+    "brokers": [
+     "cloud",
+     "proxy"
+    ],
+    "backends": [
+     "backend-a"
+    ]
+   },
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advertise",
+     "advert": {
+      "id": "home-broker",
+      "service": "_secure-mqtt._tcp",
+      "v": "1",
+      "site": "a1b2c3d4e5f60718",
+      "host": "hub.home.example",
+      "port": 8883,
+      "addr": "192.168.1.10",
+      "ttl": 3600
+     },
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40,
+     "expect": {
+      "active": "lan:192.168.1.10:8883"
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "request_id": "req-1",
+     "expect": {
+      "published": true,
+      "broker": "lan"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "rf_tx": 1,
+      "backend": {
+       "commands": {
+        "req-1": [
+         "lan"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "lan",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "mecon-0a1b2c3d"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "active": "cloud",
+      "rf_tx": 1,
+      "backend": {
+       "commands": {
+        "req-1": [
+         "lan"
+        ]
+       },
+       "published_on": {
+        "lan": 1,
+        "cloud": 0,
+        "proxy": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "request_id": "req-1",
+     "expect": {
+      "published": false,
+      "reason": "already_attempted"
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "lan",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 60,
+     "expect": {
+      "active": "lan:192.168.1.10:8883",
+      "switches": [
+       "initial:lan:192.168.1.10:8883",
+       "failover:cloud",
+       "failback:lan:192.168.1.10:8883"
+      ],
+      "rf_tx": 1
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "rf_tx": 1,
+      "backend": {
+       "commands": {
+        "req-1": [
+         "lan"
+        ]
+       },
+       "published_on": {
+        "lan": 1,
+        "cloud": 0,
+        "proxy": 0
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

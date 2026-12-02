@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:broker-discovery:v1:cases",
+  "title": "Broker discovery and failover conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-broker-discovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "setup", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "description": "Ids of the profile's rules this case exercises."},
+        "setup": {
+          "type": "object",
+          "required": ["device", "lan", "brokers"],
+          "additionalProperties": false,
+          "properties": {
+            "device": {"type": "string"},
+            "lan": {"anyOf": [{"type": "null"}, {"type": "object", "required": ["name", "site", "anchors"], "additionalProperties": false, "properties": {"name": {"type": "string"}, "site": {"type": "string"}, "anchors": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "string"}}}}]},
+            "brokers": {"type": "array", "items": {"enum": ["cloud", "proxy"]}},
+            "time_trusted": {"type": "boolean"},
+            "probe": {"type": "boolean"},
+            "restart_retry": {"type": "boolean"},
+            "backends": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "steps": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["advertise", "withdraw", "net", "flap", "swap_cert", "advance", "broker_restart", "backend_attach", "device_emit", "device_ack", "backend_send", "provision_trust", "check"]},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

@@ -62,7 +62,7 @@
   "roles": {
     "device": {
       "covers": "a device that speaks MQTT itself, or a transparent Connector bridging one device",
-      "login": "dev-<gateway_id>-g<generation>; one login per device; the client id equals the login name",
+      "login": "one login per device; the client id equals the login name. A device that speaks MQTT itself is provisioned with the login name mecon-<node8> (the firmware's own client id: the first 4 bytes of the node key as 8 lowercase hex digits), so no firmware wire change is needed; a transparent Connector has the login it is provisioned with (dev-<gateway_id>-g<generation> in the fixtures), and its configured client id equals it",
       "publish": [
         "mecon/<device_id>/resp",
         "mecon/<device_id>/status",
@@ -159,7 +159,7 @@
     "rf": "A broker switch never causes a radio transmission. A request is a signed command to the device, and a device that executes it once reports one result."
   },
   "separate_contracts": [
-    "Which broker a device or Connector uses and when it switches (discovery, trust, ordering, hysteresis, failback): a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees from a switch.",
+    "Which broker a device or Connector uses and when it switches (discovery, trust, ordering, hysteresis, failback): the device and Connector broker discovery and failover contract (contracts/broker-discovery/v1). This contract states only what a Backend sees from a switch.",
     "Reader endpoint discovery and failover: a separate contract."
   ],
   "profiles": {
@@ -232,6 +232,10 @@
     {
       "id": "client-id-is-login",
       "text": "A client id other than the login name is refused."
+    },
+    {
+      "id": "device-login-name",
+      "text": "A device that speaks MQTT itself is provisioned with the login name mecon-<node8>, the client id the firmware already sends, so that the rule that the client id equals the login holds with no firmware change. A Connector's configured client id equals the login it is provisioned with."
     },
     {
       "id": "one-active-per-login",

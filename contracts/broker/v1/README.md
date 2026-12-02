@@ -11,10 +11,10 @@ The versioned interface of the MQTT broker: its topic and ACL tables per role, i
 | `fixtures/world.json` | The made-up world the cases run in: three devices, their logins, three Backend logins and one harness-only `tap` login. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/acl.json` | 8 cases: what each role may publish and subscribe, and what a denial delivers. |
-| `cases/connection.json` | 13 cases: transport, TLS, login, client id, takeover, wills, payload limit, restart. |
+| `cases/connection.json` | 14 cases: transport, TLS, login, client id, takeover, wills, payload limit, restart. |
 | `cases/backend-attach.json` | 15 cases: a Backend on two brokers, a device that changes broker, duplicates, presence, commands. |
 
-36 cases in all, in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
+37 cases in all, in a world of 3 devices, 3 Backend logins and 3 brokers (`b` for the single-broker cases, `cloud` and `proxy` for the attached ones). Every id, login and credential handle is made up; a credential handle names a credential the fake knows and is not a secret.
 
 ## Wire compatibility
 
@@ -33,7 +33,7 @@ Standard MQTT 3.1.1 and standard Mosquitto ACL semantics, unchanged. The broker 
 
 | Role | Publish | Subscribe |
 | --- | --- | --- |
-| Device, or a transparent Connector bridging one device (login `dev-<gateway_id>-g<generation>`, client id equal to the login) | own `resp`, own `status`, own `ev/+` | own `req` |
+| Device, or a transparent Connector bridging one device (client id equal to the login; a device's login is `mecon-<node8>`, see below) | own `resp`, own `status`, own `ev/+` | own `req` |
 | Backend (one login per instance and broker) | `req` of the devices of its Deployment | `resp`, `status` and `ev/+` of those devices |
 
 - A Backend's ACL is expanded to the device ids of its own Deployment. A broker that serves two Deployments carries no wildcard device level in either Backend's ACL, so neither can reach the other's devices.
@@ -54,11 +54,11 @@ Secure WebSocket is application-equivalent to TLS over TCP: the same logins, top
 
 ## One active connection
 
-- **Per login.** A second connection with the same client id takes over, standard MQTT: the broker closes the first. Whether the first's will is published, and in which order against the new session, is to be verified against a running broker and is not a rule here. A client id other than the login name is refused.
+- **Per login.** A second connection with the same client id takes over, standard MQTT: the broker closes the first. Whether the first's will is published, and in which order against the new session, is to be verified against a running broker and is not a rule here. A client id other than the login name is refused. A device that speaks MQTT itself is provisioned with the login name `mecon-<node8>` (the first 4 bytes of the node key as 8 lowercase hex digits), which is the client id the firmware already sends, so the rule holds with no firmware wire change; a Connector's configured client id equals the login it is provisioned with.
 - **Per device.** A device holds at most one broker connection at a time. Where it has two brokers it closes one before it uses the other.
 - **Closing, which differs.** A device closing on purpose (a broker switch, a profile edit, MQTT turned off) sends a plain DISCONNECT: it publishes nothing first and no will follows, so its retained `online:true` stays on the old broker. A Connector releases explicitly: it publishes `{"online":false}` and then disconnects. A link that is lost (Wi-Fi or TCP) sends no DISCONNECT: the broker closes the connection after 1.5 keepalive intervals (30 s for a device, 45 s for a Connector at its default) and publishes the will.
 - Devices connect with a clean session; the broker keeps no queue for an absent device. A will topic is checked against the login's publish ACL at connect; a will outside it is expected to refuse the connection, which is to be verified against a running broker and is asserted by no case.
-- Which broker a device uses and when it moves (discovery, trust, ordering, hysteresis, failback) is not decided here. That is a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees.
+- Which broker a device uses and when it moves (discovery, trust, ordering, hysteresis, failback) is not decided here. That is the [broker discovery and failover contract](../../broker-discovery/v1/README.md). This contract states only what a Backend sees.
 
 ## A Backend on more than one broker
 

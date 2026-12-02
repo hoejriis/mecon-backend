@@ -844,6 +844,48 @@
      }
     }
    ]
+  },
+  {
+   "id": "conn-14",
+   "title": "A device is provisioned with the login name mecon-<node8>, the firmware's own client id: it connects with that client id, and any other client id is refused",
+   "rules": [
+    "device-login-name",
+    "client-id-is-login"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "mecon-0a1b2c3d",
+     "username": "mecon-0a1b2c3d",
+     "credential": "handle-dev3m",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "mecon-0a1b2c3d",
+     "filter": "mecon/ffeeddccbbaa99887766554433221100/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "mecon-0a1b2c3e",
+     "username": "mecon-0a1b2c3d",
+     "credential": "handle-dev3m",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": false,
+      "reason": "client_id_mismatch"
+     }
+    }
+   ]
   }
  ]
 }

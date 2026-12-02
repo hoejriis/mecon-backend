@@ -36,10 +36,10 @@ const withCopy = (src, edit, run) => {
   } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
 };
 
-test('the broker contract validates, with 36 cases', () => {
+test('the broker contract validates, with 37 cases', () => {
   const r = quiet(() => validateBroker());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 36);
+  assert.equal(r.cases, 37);
 });
 
 test('the Proxy contract validates, with 40 cases', () => {

@@ -1,0 +1,49 @@
+{
+  "contract": "mecon-broker-discovery/1.0.0-draft.1",
+  "synthetic": true,
+  "note": "Every name, address, certificate and Deployment hint here is made up (example names, documentation-style private addresses). A certificate is described, not encoded: its issuer, the names it carries and its validity in seconds on the case clock. Nothing here is a secret.",
+  "brokers": ["lan", "cloud", "proxy"],
+  "devices": [
+    {"id": "dev1", "device_id": "00112233445566778899aabbccddeeff", "username": "mecon-0a1b2c3d", "credential": "handle-dev1", "epoch": 7},
+    {"id": "dev2", "device_id": "0123456789abcdef0123456789abcdef", "username": "dev-gwb-g1", "credential": "handle-dev2", "epoch": 3, "kind": "connector"}
+  ],
+  "logins": [
+    {"username": "mecon-0a1b2c3d", "role": "device", "device_id": "00112233445566778899aabbccddeeff", "credential": "handle-dev1"},
+    {"username": "dev-gwb-g1", "role": "device", "device_id": "0123456789abcdef0123456789abcdef", "credential": "handle-dev2"},
+    {"username": "backend-a", "role": "backend", "deployment": "A", "device_ids": ["00112233445566778899aabbccddeeff", "0123456789abcdef0123456789abcdef"], "credential": "handle-backend-a"}
+  ],
+  "site": "a1b2c3d4e5f60718",
+  "lan_name": "broker.home.example",
+  "cas": ["ca-home", "ca-home-2", "ca-rogue", "ca-public", "ca-spare", "ca-old-1", "ca-old-2", "ca-old-3", "ca-old-4"],
+  "certs": {
+    "cert-home": {"issuer": "ca-home", "names": ["broker.home.example"], "not_before": 0, "not_after": 100000},
+    "cert-home-2": {"issuer": "ca-home-2", "names": ["broker.home.example"], "not_before": 0, "not_after": 100000},
+    "cert-home-short": {"issuer": "ca-home", "names": ["broker.home.example"], "not_before": 0, "not_after": 50},
+    "cert-home-other-name": {"issuer": "ca-home", "names": ["printer.home.example"], "not_before": 0, "not_after": 100000},
+    "cert-rogue": {"issuer": "ca-rogue", "names": ["broker.home.example"], "not_before": 0, "not_after": 100000},
+    "cert-self": {"issuer": "self", "names": ["broker.home.example"], "not_before": 0, "not_after": 100000},
+    "cert-cloud": {"issuer": "ca-public", "names": ["mqtt.primary-a.example"], "not_before": 0, "not_after": 100000},
+    "cert-cloud-bad-name": {"issuer": "ca-public", "names": ["mqtt.other.example"], "not_before": 0, "not_after": 100000},
+    "cert-proxy": {"issuer": "ca-public", "names": ["mqtt.secondary-a.example"], "not_before": 0, "not_after": 100000}
+  },
+  "internet": {
+    "cloud": {"name": "mqtt.primary-a.example", "anchors": ["ca-public"], "broker": "cloud", "cert": "cert-cloud"},
+    "proxy": {"name": "mqtt.secondary-a.example", "anchors": ["ca-public"], "broker": "proxy", "cert": "cert-proxy"}
+  },
+  "endpoints": {
+    "192.168.1.10": {"broker": "lan", "cert": "cert-home"},
+    "192.168.1.20": {"broker": "lan", "cert": "cert-home"},
+    "192.168.1.66": {"broker": null, "cert": "cert-rogue"},
+    "192.168.1.67": {"broker": null, "cert": "cert-home-other-name"},
+    "192.168.1.68": {"broker": null, "cert": "cert-self"},
+    "192.168.1.69": {"broker": null, "cert": "cert-rogue"},
+    "192.168.1.70": {"broker": null, "cert": "cert-rogue"},
+    "192.168.1.71": {"broker": null, "cert": "cert-rogue"},
+    "192.168.1.72": {"broker": null, "cert": "cert-rogue"},
+    "192.168.1.73": {"broker": null, "cert": "cert-rogue"},
+    "203.0.113.9": {"broker": "lan", "cert": "cert-home"}
+  },
+  "adverts": {
+    "good": {"id": "home-broker", "service": "_secure-mqtt._tcp", "v": "1", "site": "a1b2c3d4e5f60718", "host": "hub.home.example", "port": 8883, "addr": "192.168.1.10", "ttl": 120}
+  }
+}

@@ -1,6 +1,6 @@
 import { decodeFrame, encodeDeviceQuery, type DeviceInfo } from '../ble/protocol';
 import { SerialDeframer, encodeSerialFrame } from '../ble/serialFraming';
-import { BleError, type CompanionTransport } from '../ble/transport';
+import { BleError, DEFAULT_WRITE_TIMEOUT_MS, type CompanionTransport } from '../ble/transport';
 import { LineSplitter, cliReplyText, encodeCliLine, parseMeconVersion, parseRoleReply } from './cliText';
 import { guardBytes, guardFrames } from './guard';
 import { MeconReassembler, buildRequest, encodeMeconFrames, encodeMeconLine, parseHello, parseMeconLine, type Envelope, type HelloInfo } from './meconIface';
@@ -338,6 +338,8 @@ export async function detectDevice(raw: ByteTransport, opts: DetectOptions = {})
 export interface BleDetectOptions extends Pick<DetectOptions, 'stepTimeoutMs' | 'onStep'> {
   /** Trust of the link, when the platform can tell. Default: unknown, because Web Bluetooth cannot read the PIN state. */
   trust?: LinkTrust;
+  /** How long one write may take before the step fails (default: the adapter's pairing-length bound). The step's reply wait starts only after its writes completed. */
+  writeTimeoutMs?: number;
 }
 
 /**
@@ -349,6 +351,8 @@ export interface BleDetectOptions extends Pick<DetectOptions, 'stepTimeoutMs' | 
 export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOptions = {}): Promise<DetectedDevice> {
   // Same wait as the BLE probe (8 s): a signed hello of about 1.5 KB over several notifications was measured at 3.7 s on a real board.
   const timeout = opts.stepTimeoutMs ?? 8000;
+  // A write can wait for the OS pairing (the PIN), so it gets the adapter's long bound; only the reply wait is 8 s.
+  const writeMs = opts.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
   const sent: string[] = [];
   const link = guardFrames(raw, sent);
   const frames: Uint8Array[] = [];
@@ -367,17 +371,33 @@ export async function detectBleDevice(raw: CompanionTransport, opts: BleDetectOp
   const d = newDetected('ble', sent);
   d.trust = opts.trust ?? 'unknown';
 
+  async function writeBounded(u: Uint8Array): Promise<void> {
+    let wt: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        link.write(u),
+        new Promise<never>((_, rej) => {
+          wt = setTimeout(() => rej(new BleError('write_timeout', 'write not completed')), writeMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(wt);
+    }
+  }
+
   async function ask<T>(label: string, unit: Uint8Array[], pick: (f: Uint8Array) => T | null): Promise<T | null> {
     if (lost) return null;
     opts.onStep?.(label);
     const mark = frames.length;
     try {
-      for (const u of unit) await link.write(u);
+      for (const u of unit) await writeBounded(u);
     } catch (e) {
       if (e instanceof BleError && e.code === 'bad_argument') throw e; // a guard refusal is a bug, never swallowed
-      d.evidence.push(`${label}: write failed (${e instanceof BleError ? e.code : 'error'})`);
+      if (e instanceof BleError && e.code === 'write_timeout') d.evidence.push(`${label}: write not completed within ${writeMs} ms (pairing not finished?)`);
+      else d.evidence.push(`${label}: write failed (${e instanceof BleError ? e.code : 'error'})`);
       return null;
     }
+    // The reply bound starts here, after the writes completed.
     const deadline = Date.now() + timeout;
     let i = mark;
     for (;;) {

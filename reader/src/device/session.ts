@@ -1,5 +1,5 @@
 import { BleAdapter, type AttemptFacts, type BleAdapterOptions, type BleSnapshot, type LinkState } from '../ble/adapter';
-import { BleError, type BleDeviceInfo, type BleErrorCode, type CompanionTransport, type DisconnectReason, type TransportSupport } from '../ble/transport';
+import { BleError, DEFAULT_WRITE_TIMEOUT_MS, type BleDeviceInfo, type BleErrorCode, type CompanionTransport, type DisconnectReason, type TransportSupport } from '../ble/transport';
 import { CompanionSerialTransport } from './companionSerial';
 import { detectBleDevice, detectDevice, type Capability, type DetectedDevice, type DetectOptions } from './detect';
 import { MAX_CHANNEL_PAGES, parseChannelPage } from './channelList';
@@ -482,7 +482,7 @@ export class DeviceSession {
     answer.catch(() => undefined);
     try {
       // Each write is bounded (default 60 s; same option as the adapter's), so a transport whose write never settles cannot hang request().
-      const writeMs = this.opts.companion?.writeTimeoutMs ?? 60000;
+      const writeMs = this.opts.companion?.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
       for (const f of encodeMeconFrames(1, buildRequest(id, op as 'hello', args))) {
         let wt: ReturnType<typeof setTimeout> | undefined;
         try {

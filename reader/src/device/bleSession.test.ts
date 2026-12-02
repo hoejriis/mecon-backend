@@ -144,6 +144,118 @@ describe(`${S}: detection`, () => {
     }
   });
 
+  describe('detection with a first write that waits for pairing', () => {
+    /** The first write is held until released; the frame reaches the device only when the write resolves (nothing is delivered earlier or later). */
+    class PairingTransport extends MockTransport {
+      held: Array<() => void> = [];
+      holdFirst = true;
+      override async write(frame: Uint8Array): Promise<void> {
+        if (this.holdFirst) {
+          this.holdFirst = false;
+          await new Promise<void>((res) => this.held.push(res));
+        }
+        return super.write(frame);
+      }
+    }
+    async function rigPairing(mockOpts: MockCompanionOptions, opts: { stepTimeoutMs?: number; writeTimeoutMs?: number } = {}) {
+      const mock = new MockCompanion(mockOpts);
+      const t = new PairingTransport(mock);
+      await t.requestDevice();
+      await t.connect();
+      return { mock, t, run: () => detectBleDevice(t, opts) };
+    }
+
+    it('the first write pending 12 s, then done: the hello is answered and MECON firmware is identified', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON);
+        const p = r.run();
+        await vi.advanceTimersByTimeAsync(12_000);
+        r.t.held.forEach((h) => h());
+        await vi.advanceTimersByTimeAsync(12_000);
+        const d = await p;
+        expect(d).toMatchObject({ firmware: 'mecon', role: 'companion', carriage: 'companion-frames', companionBinary: true });
+        expect(ifaceOps(r.mock)).toEqual(['hello']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the answer comes 3 s after a write that took 12 s: the reply wait is counted from the write completing, so it is still identified', async () => {
+      vi.useFakeTimers();
+      try {
+        const mock = new MockCompanion(MECON);
+        class SlowPairing extends PairingTransport {
+          override onFrame(cb: (f: Uint8Array) => void): () => void {
+            return super.onFrame((f) => void setTimeout(() => cb(f), 3000));
+          }
+        }
+        const t = new SlowPairing(mock);
+        await t.requestDevice();
+        await t.connect();
+        const p = detectBleDevice(t);
+        await vi.advanceTimersByTimeAsync(12_000);
+        t.held.forEach((h) => h());
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(await p).toMatchObject({ firmware: 'mecon', carriage: 'companion-frames' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the write completed but nothing answers: the step still gives up 8 s after the write completed, and detection falls through', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing({ ...MECON, silent: true });
+        const p = r.run();
+        let settled = false;
+        void p.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(12_000);
+        r.t.held.forEach((h) => h()); // the write completes at 12 s
+        await vi.advanceTimersByTimeAsync(7_900);
+        expect(settled).toBe(false); // 7.9 s after the write: still waiting for the hello answer
+        await vi.advanceTimersByTimeAsync(20_000);
+        const d = await p;
+        expect(d.firmware).toBe('unknown');
+        expect(d.evidence.join(' ')).toMatch(/hello over Companion frames got no interface answer/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a write that never completes fails the step at the pairing bound (60 s) with the reason, not earlier', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON);
+        const p = r.run();
+        let settled = false;
+        void p.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(2_000);
+        const d = await p;
+        expect(d.firmware).toBe('unknown');
+        expect(d.evidence.join(' ')).toMatch(/interface hello.*write not completed within 60000 ms \(pairing not finished\?\)/);
+        expect(ifaceOps(r.mock)).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the write bound is the option when given', async () => {
+      vi.useFakeTimers();
+      try {
+        const r = await rigPairing(MECON, { writeTimeoutMs: 5_000 });
+        const p = r.run();
+        await vi.advanceTimersByTimeAsync(5_100);
+        const d = await p;
+        expect(d.evidence.join(' ')).toMatch(/write not completed within 5000 ms/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('the link drops during detection: reported, not hung', async () => {
     const mock = new MockCompanion({ ...MECON, silent: true });
     const t = new MockTransport(mock);

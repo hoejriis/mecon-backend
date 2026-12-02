@@ -2,6 +2,9 @@ import { RX_CHAR_UUID, SERVICE_UUID, TX_CHAR_UUID } from './protocol';
 
 export { RX_CHAR_UUID, SERVICE_UUID, TX_CHAR_UUID };
 
+/** How long a GATT write may take before it counts as not completed. Long on purpose: on some hosts the first write waits for the user to finish pairing (the PIN). */
+export const DEFAULT_WRITE_TIMEOUT_MS = 60000;
+
 export type BleErrorCode =
   | 'unsupported'
   | 'gesture_required'

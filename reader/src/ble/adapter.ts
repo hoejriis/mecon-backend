@@ -17,7 +17,7 @@ import {
   type IncomingDirectMessage,
   type SelfInfo,
 } from './protocol';
-import { BleError, type BleDeviceInfo, type BleErrorCode, type CompanionTransport, type DisconnectReason, type TransportKind } from './transport';
+import { BleError, DEFAULT_WRITE_TIMEOUT_MS, type BleDeviceInfo, type BleErrorCode, type CompanionTransport, type DisconnectReason, type TransportKind } from './transport';
 
 /**
  * Truthful Companion state for the Reader, over BLE or USB (the transport's
@@ -180,7 +180,7 @@ export class BleAdapter {
   constructor(opts: BleAdapterOptions) {
     this.transport = opts.transport;
     this.responseTimeoutMs = opts.responseTimeoutMs ?? 5000;
-    this.writeTimeoutMs = opts.writeTimeoutMs ?? 60000;
+    this.writeTimeoutMs = opts.writeTimeoutMs ?? DEFAULT_WRITE_TIMEOUT_MS;
     // As long as the probe (20 s): where the OS pairs during the GATT connect, this window includes the user typing the PIN.
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 20000;
     this.nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));

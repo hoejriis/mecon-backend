@@ -125,6 +125,12 @@ export interface BleAdapterOptions {
   connectTimeoutMs?: number;
   nowSec?: () => number;
   backendPath?: BackendSendPort;
+  /**
+   * Whether a MESSAGES_WAITING push makes the adapter read the device's message queue (SYNC_NEXT_MESSAGE,
+   * which removes each message from the device). Default true, as the Reader needs it. A read-only check
+   * of a device (the connect bench) sets false: the adapter then never sends SYNC_NEXT_MESSAGE.
+   */
+  messageSync?: boolean;
 }
 
 export interface ConnectResult {
@@ -149,6 +155,7 @@ interface ContactStream {
 export class BleAdapter {
   private readonly transport: CompanionTransport;
   private readonly responseTimeoutMs: number;
+  private readonly messageSync: boolean;
   private readonly writeTimeoutMs: number;
   private readonly connectTimeoutMs: number;
   private readonly nowSec: () => number;
@@ -178,6 +185,7 @@ export class BleAdapter {
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 20000;
     this.nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
     this.backendPath = opts.backendPath;
+    this.messageSync = opts.messageSync ?? true;
     this.snap = {
       transportKind: this.transport.kind,
       bleConnection: this.transport.support === 'supported' ? 'idle' : 'unsupported',
@@ -564,7 +572,7 @@ export class BleAdapter {
   // -- receive -------------------------------------------------------------
   /** Drains the device's message queue. Read-only on the radio side. Coalesced. */
   async syncMessages(): Promise<void> {
-    if (this.syncing || this.snap.bleConnection !== 'connected') return;
+    if (!this.messageSync || this.syncing || this.snap.bleConnection !== 'connected') return;
     this.syncing = true;
     try {
       await this.serial(async () => {

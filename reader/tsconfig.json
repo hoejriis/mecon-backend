@@ -17,5 +17,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src", "e2e", "acceptance", "vite.config.ts", "playwright.config.ts", "playwright.acceptance.config.ts"]
+  "include": ["src", "bench", "e2e", "acceptance", "vite.config.ts", "vite.bench.config.ts", "playwright.config.ts", "playwright.acceptance.config.ts"]
 }

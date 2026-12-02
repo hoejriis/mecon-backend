@@ -1,0 +1,1091 @@
+{
+ "contract": "mecon-broker/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "acl",
+ "cases": [
+  {
+   "id": "acl-01",
+   "title": "A device login publishes its own resp, status and ev/<name>, and a Backend of its Deployment and a tap receive them",
+   "rules": [
+    "acl-device-publish"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwb-g1",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/resp",
+     "payload": "{\"id\":\"r1\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "backend-a"
+      ],
+      "inbox": {
+       "backend-a": [
+        "mecon/00112233445566778899aabbccddeeff/resp"
+       ]
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "payload": "{\"ev\":\"health\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "backend-a"
+      ]
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/status",
+     "payload": "{\"online\":true}",
+     "retain": true,
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "backend-a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-02",
+   "title": "A device login cannot publish another device topic, its own req, a two-level ev name or any other own topic; a tap that would see it receives nothing",
+   "rules": [
+    "acl-device-publish",
+    "acl-device-isolated",
+    "acl-denied-silent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwb-g1",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/req",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "dev-gwa-g1": [],
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/0123456789abcdef0123456789abcdef/req",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "dev-gwb-g1": [],
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/0123456789abcdef0123456789abcdef/resp",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/0123456789abcdef0123456789abcdef/ev/health",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/a/b",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/other",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/ffeeddccbbaa99887766554433221100/status",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-03",
+   "title": "A device login subscribes to its own req and to nothing else: no other device, no wildcard, no system topic",
+   "rules": [
+    "acl-device-subscribe",
+    "acl-device-isolated"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/req",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/+/req",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "$SYS/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-04",
+   "title": "A Backend login publishes req of its own devices and a device and a tap receive it",
+   "rules": [
+    "acl-backend-publish"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwb-g1",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/00112233445566778899aabbccddeeff/req",
+     "payload": "{\"id\":\"q1\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "dev-gwa-g1"
+      ],
+      "inbox": {
+       "dev-gwa-g1": [
+        "mecon/00112233445566778899aabbccddeeff/req"
+       ]
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/0123456789abcdef0123456789abcdef/req",
+     "payload": "{\"id\":\"q2\"}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [
+       "tap",
+       "dev-gwb-g1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-05",
+   "title": "A Backend login cannot publish resp, status or ev, or req of a device outside its Deployment",
+   "rules": [
+    "acl-backend-publish",
+    "acl-backend-isolated",
+    "acl-denied-silent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwb-g1",
+     "username": "dev-gwb-g1",
+     "credential": "handle-dev2",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwb-g1",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwc-g1",
+     "username": "dev-gwc-g1",
+     "credential": "handle-dev3",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwc-g1",
+     "filter": "mecon/ffeeddccbbaa99887766554433221100/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/00112233445566778899aabbccddeeff/resp",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/00112233445566778899aabbccddeeff/status",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-a",
+     "topic": "mecon/ffeeddccbbaa99887766554433221100/req",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "dev-gwc-g1": [],
+       "tap": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-06",
+   "title": "A Backend login subscribes to resp, status and ev/+ of its own devices and receives a retained status at once",
+   "rules": [
+    "acl-backend-subscribe",
+    "status-retained"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwa-g1",
+     "topic": "mecon/00112233445566778899aabbccddeeff/status",
+     "payload": "{\"online\":true}",
+     "retain": true,
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": []
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": true,
+      "inbox": {
+       "backend-a": [
+        "mecon/00112233445566778899aabbccddeeff/status"
+       ]
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/resp",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/health",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/0123456789abcdef0123456789abcdef/ev/+",
+     "expect": {
+      "granted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-07",
+   "title": "A Backend login cannot subscribe to a wildcard device level, a wildcard beyond its ACL, a system topic, req, or another Deployment; nothing retained reaches it",
+   "rules": [
+    "acl-backend-subscribe",
+    "acl-backend-isolated",
+    "acl-denied-silent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "dev-gwc-g1",
+     "username": "dev-gwc-g1",
+     "credential": "handle-dev3",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "publish",
+     "client": "dev-gwc-g1",
+     "topic": "mecon/ffeeddccbbaa99887766554433221100/status",
+     "payload": "{\"online\":true}",
+     "retain": true,
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": []
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-a",
+     "username": "backend-a",
+     "credential": "handle-backend-a",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/ffeeddccbbaa99887766554433221100/status",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized",
+      "inbox": {
+       "backend-a": []
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/ffeeddccbbaa99887766554433221100/ev/+",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/+/ev/+",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/+/status",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "$SYS/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-a",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/#",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acl-08",
+   "title": "A Backend of another Deployment gets the same refusals on the first Deployment devices",
+   "rules": [
+    "acl-backend-isolated"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "connect",
+     "client": "tap",
+     "username": "tap",
+     "credential": "handle-tap",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "tap",
+     "filter": "mecon/#",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "dev-gwa-g1",
+     "username": "dev-gwa-g1",
+     "credential": "handle-dev1",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "dev-gwa-g1",
+     "filter": "mecon/00112233445566778899aabbccddeeff/req",
+     "expect": {
+      "granted": true
+     }
+    },
+    {
+     "do": "connect",
+     "client": "backend-b",
+     "username": "backend-b",
+     "credential": "handle-backend-b",
+     "transport": "tls",
+     "tls_version": "1.3",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-b",
+     "filter": "mecon/00112233445566778899aabbccddeeff/ev/+",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-b",
+     "filter": "mecon/00112233445566778899aabbccddeeff/status",
+     "expect": {
+      "granted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "publish",
+     "client": "backend-b",
+     "topic": "mecon/00112233445566778899aabbccddeeff/req",
+     "payload": "{\"x\":1}",
+     "expect": {
+      "acknowledged": true,
+      "delivered_to": [],
+      "reason": "not_authorized",
+      "inbox": {
+       "dev-gwa-g1": [],
+       "tap": []
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "client": "backend-b",
+     "filter": "mecon/ffeeddccbbaa99887766554433221100/ev/+",
+     "expect": {
+      "granted": true
+     }
+    }
+   ]
+  }
+ ]
+}

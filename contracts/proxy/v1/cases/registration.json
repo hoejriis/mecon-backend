@@ -1,0 +1,775 @@
+{
+ "contract": "mecon-proxy/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "registration",
+ "cases": [
+  {
+   "id": "reg-01",
+   "title": "A scoped credential registers its own Deployment and instance; the answer names the chosen version and the limits",
+   "rules": [
+    "reg-credential-valid",
+    "reg-deployment-bound"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true,
+      "version": "1.0.0-draft.1",
+      "limits": {
+       "max_rest_body_bytes": 16384
+      }
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-any",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": [
+       "A/a-one",
+       "A/a-two",
+       "B/b-one"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-02",
+   "title": "A registration with no credential is refused and binds nothing",
+   "rules": [
+    "reg-auth-required"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-03",
+   "title": "An unknown, expired or revoked credential is refused",
+   "rules": [
+    "reg-credential-valid",
+    "credential-lifecycle"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-nobody",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "credential_invalid",
+      "status": 401
+     }
+    },
+    {
+     "do": "revoke",
+     "credential": "pair-a-1"
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "credential_invalid",
+      "status": 401
+     }
+    },
+    {
+     "do": "advance",
+     "s": 101
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-short",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "credential_invalid",
+      "status": 401
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-04",
+   "title": "A broker login is not accepted as a tunnel credential",
+   "rules": [
+    "reg-boundaries"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "broker-login-a",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "credential_invalid",
+      "status": 401
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-05",
+   "title": "A credential cannot register another Deployment, another instance, or a name it was not granted",
+   "rules": [
+    "reg-deployment-bound",
+    "reg-instance-bound",
+    "reg-name-bound"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "B",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "deployment_mismatch",
+      "status": 403
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "instance_mismatch",
+      "status": 403
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-any",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "name_not_granted",
+      "status": 403
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b",
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "name_not_granted",
+      "status": 403
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-06",
+   "title": "Route hijack: another Deployment registering a name a live tunnel holds is refused, and requests for that name still reach only the first",
+   "rules": [
+    "reg-name-bound",
+    "route-cross-tenant"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-misgrant",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "name_in_use",
+      "status": 409
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-misgrant",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b",
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "name_in_use",
+      "status": 409
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": [
+       "A/a-one"
+      ],
+      "upstream_received": {
+       "A/a-one": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-07",
+   "title": "A second live registration of the same instance is refused until the first ends by closing or by silence",
+   "rules": [
+    "reg-instance-single"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "instance_in_use",
+      "status": 409
+     }
+    },
+    {
+     "do": "advance",
+     "s": 30
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "instance_in_use",
+      "status": 409
+     }
+    },
+    {
+     "do": "advance",
+     "s": 16
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "drop",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-08",
+   "title": "A registration with no common contract version is refused; with one common version the Proxy picks it",
+   "rules": [
+    "reg-version"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "versions": [
+      "0.9.0"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "unsupported_version",
+      "status": 426
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "versions": [
+      "0.9.0",
+      "1.0.0-draft.1"
+     ],
+     "expect": {
+      "accepted": true,
+      "version": "1.0.0-draft.1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-09",
+   "title": "Repeated refused registrations from one source are limited, even for a valid credential; another source is unaffected",
+   "rules": [
+    "reg-rate"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "unauthenticated",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": false,
+      "code": "rate_limited",
+      "status": 429
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-2",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 61
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-2",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "source": "src-9",
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-10",
+   "title": "A registration over plaintext, or below TLS 1.2, is refused",
+   "rules": [
+    "reg-tls"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "tls_version": "none",
+     "expect": {
+      "accepted": false,
+      "code": "tls_required",
+      "status": 403
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "tls_version": "1.1",
+     "expect": {
+      "accepted": false,
+      "code": "tls_required",
+      "status": 403
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "tls_version": "1.2",
+     "expect": {
+      "accepted": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "reg-11",
+   "title": "Expiry and revocation close the tunnel; a rotated credential registers once the old tunnel has ended, and works beside the old for another instance",
+   "rules": [
+    "credential-lifecycle",
+    "no-queue"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-short",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-2",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-two"
+    },
+    {
+     "do": "advance",
+     "s": 40
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-two"
+    },
+    {
+     "do": "advance",
+     "s": 25
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-two"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": [
+       "A/a-two"
+      ]
+     }
+    },
+    {
+     "do": "revoke",
+     "credential": "pair-a-2"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "tunnels_live": []
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-2",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": false,
+      "code": "credential_invalid",
+      "status": 401
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-any",
+     "deployment_id": "A",
+     "instance_id": "a-two",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/conversations",
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-two",
+      "answered_by": "upstream"
+     }
+    }
+   ]
+  }
+ ]
+}

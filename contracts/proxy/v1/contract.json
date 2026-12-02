@@ -1,0 +1,147 @@
+{
+  "contract": "mecon-proxy",
+  "version": "1.0.0-draft.1",
+  "status": "draft",
+  "status_note": "Interface only. No Proxy implementation exists in this repository, and the tunnel wire protocol is not chosen: this contract says what a registration, a forwarded request and a refusal must be, not how they are framed. Fixtures and cases are synthetic. Hosting feasibility is not yet measured (see the README).",
+  "trust_boundaries": {
+    "separate": "The broker (MQTT) and the tunnel are two trust boundaries with separate credentials. A broker login is never accepted as a tunnel credential and a tunnel credential never opens a broker connection.",
+    "proxy_authority": "None. The Proxy is not a Backend: it has no accounts, sessions, database or application authority. Authentication, authorization, CSRF and Origin checks stay at the Backend.",
+    "plaintext": "The Proxy terminates HTTPS for the public routes, so its operator can see the traffic it terminates. This is accepted for the initial design; nothing here claims the operator cannot read it. The mitigations are minimization, no persistence, no payload or credential logging, and the allowlist. An end-to-end opaque alternative is not a prerequisite and is not specified."
+  },
+  "public_side": {
+    "tls": {"minimum_version": "1.2", "certificate": "a standard certificate for the public name, held by the Proxy operator", "plaintext": "refused with 403 tls_required; nothing is forwarded and nothing is redirected"},
+    "host_binding": "A request is routed by the public name it asks for. The TLS server name and the Host header must be the same name; if not, 421 misdirected. A name no Deployment has bound is 404 not_found.",
+    "request_target": "origin-form only. An absolute-form target is refused with 400 bad_request, so a request can never name a destination.",
+    "normalization": "Before the allowlist is consulted, a target with a dot segment, an empty segment, a backslash, a control character or NUL, a fragment, or a percent-encoded slash, backslash, dot or NUL (in any letter case) is refused with 400 bad_path. The Proxy never decodes a path to make it match."
+  },
+  "tunnel": {
+    "direction": "outbound only: a Backend opens it to the Proxy on standard HTTPS port 443; a site opens no inbound port",
+    "tls": {"minimum_version": "1.2", "server": "the Backend verifies the Proxy's certificate and name and fails closed"},
+    "wire_protocol": "not chosen by draft.1. Any protocol that carries the registration, request, response, stream and close semantics below conforms.",
+    "versions": "A registration lists the contract versions the Backend speaks; the Proxy picks one it speaks or refuses with 426 unsupported_version."
+  },
+  "registration": {
+    "credential": "a scoped pairing credential issued for one Deployment, optionally one instance, with the public names it may bind and an expiry",
+    "claims": ["deployment_id", "instance_id", "public_names", "versions"],
+    "result": "accepted, with the chosen version and the limits that apply to this Deployment; or a refusal below",
+    "liveness": "a tunnel that is silent for the liveness time is closed by the Proxy; a Backend sends a keepalive inside it",
+    "closes_at_expiry": "a tunnel is closed when its credential expires or is revoked, within the revocation bound",
+    "rotation": "a new credential for the same Deployment is valid beside the old one until the old one expires or is revoked; an instance re-registers with the new credential after its tunnel closes"
+  },
+  "refusals": {
+    "unauthenticated": {"status": 401, "when": "no credential"},
+    "credential_invalid": {"status": 401, "when": "unknown, expired, revoked, or not a tunnel credential"},
+    "deployment_mismatch": {"status": 403, "when": "the claimed Deployment is not the credential's"},
+    "instance_mismatch": {"status": 403, "when": "the credential names an instance and another is claimed"},
+    "name_not_granted": {"status": 403, "when": "a claimed public name is not one the credential grants"},
+    "name_in_use": {"status": 409, "when": "a granted name is already bound by a live tunnel of another Deployment"},
+    "instance_in_use": {"status": 409, "when": "a live tunnel exists for the same Deployment and instance"},
+    "unsupported_version": {"status": 426, "when": "no common contract version"},
+    "tls_required": {"status": 403, "when": "plaintext, on the public side or for a registration"},
+    "rate_limited": {"status": 429, "when": "too many refused registrations from one source"},
+    "bad_request": {"status": 400, "when": "an absolute-form target"},
+    "bad_path": {"status": 400, "when": "a target the normalization rule refuses"},
+    "misdirected": {"status": 421, "when": "server name and Host differ"},
+    "not_found": {"status": 404, "when": "an unbound name, or a path outside the allowlist, internal routes included"},
+    "method_not_allowed": {"status": 405, "when": "an allowlisted path with a method it does not list"},
+    "payload_too_large": {"status": 413, "when": "a body over the bound"},
+    "header_too_large": {"status": 431, "when": "a header block over the bound"},
+    "overloaded": {"status": 503, "when": "a concurrency or stream bound is reached"},
+    "upstream_unavailable": {"status": 503, "when": "no live tunnel for the Deployment; nothing was sent"},
+    "outcome_unknown": {"status": 502, "when": "the tunnel was lost after the request was sent; the Backend may have processed it"},
+    "upstream_timeout": {"status": 504, "when": "no response within the bound; the Backend may have processed it"}
+  },
+  "routing": {
+    "allowlist": "routes.json. A request is forwarded only when its method and normalized path match an entry; everything else is 404 or 405.",
+    "never_forwarded": "session lookup, reader-core and every internal management route",
+    "tenant": "A request for a public name goes only to a live tunnel of the Deployment that bound that name, whatever the request says. Nothing in a request (a header, a path, a query, a cookie) selects a Deployment or an instance.",
+    "instances": "When the Deployment has more than one live instance, the Proxy sends a request to exactly one of them. The choice among instances is not specified by draft.1.",
+    "never_two": "A request is never sent to two tunnels."
+  },
+  "forwarding": {
+    "set_by_proxy": ["x-forwarded-proto: https", "x-forwarded-for: the client address", "x-forwarded-host: the public name"],
+    "removed_from_client": ["forwarded", "x-forwarded-*", "x-original-url", "x-rewrite-url", "x-mecon-*", "hop-by-hop headers (connection, keep-alive, te, trailer, transfer-encoding, upgrade, proxy-authorization)"],
+    "passed_unchanged": ["cookie", "authorization", "origin", "x-csrf-token", "content-type", "last-event-id", "idempotency-key", "set-cookie in the response"],
+    "no_retry": "The Proxy never sends a request again. If the tunnel is lost after a request was sent, the answer is 502 outcome_unknown; if no tunnel is live, 503 upstream_unavailable and nothing was sent.",
+    "no_queue": "With no live tunnel a request is refused at once; the Proxy holds no queue.",
+    "answers": "A 2xx answer is always the Backend's. The Proxy never makes one up."
+  },
+  "upload": {
+    "route": "the coverage upload entry of routes.json",
+    "acknowledgement": "The Proxy answers success only by passing on the Backend's own success, which the Backend gives only after durable acceptance. The Proxy keeps nothing to retry later.",
+    "uncertain": "A loss or timeout after the body was sent is 502 outcome_unknown or 504 upstream_timeout. The uploader retries with the same observation identifiers, which the Backend de-duplicates; the Proxy does not retry."
+  },
+  "streaming": {
+    "kinds": "Server-sent events on the routes marked sse. Frames pass in order and are never reordered, merged or invented. Last-Event-ID and the cursor query pass unchanged.",
+    "backpressure": "Each stream has a bounded buffer. When it is full the Proxy stops taking data from the tunnel for that stream. If the client stays unable to read for the slow-consumer time, the Proxy closes that stream; it never drops a frame and keeps going.",
+    "end": "When the tunnel is lost every stream on it ends. The client reconnects with Last-Event-ID.",
+    "bounds": "streams per Deployment; buffer bytes per stream; slow-consumer time"
+  },
+  "limits": {
+    "note": "Every limit is configuration and must exist; draft.1 does not choose values. The conformance cases state the values they use in fixtures/world.json.",
+    "required": ["max_header_bytes", "max_rest_body_bytes", "max_upload_body_bytes", "max_concurrent_requests", "max_streams", "stream_buffer_bytes", "slow_consumer_s", "upstream_timeout_s", "tunnel_liveness_s", "registration_failures_per_minute", "revocation_close_s"],
+    "oversized_body": "refused with 413 before anything is forwarded when the length is declared; when it is not declared, the Proxy stops at the bound, tells the Backend the request is cancelled, and answers 413"
+  },
+  "reconnect": {
+    "client": "A Backend that loses its tunnel reconnects with a delay that starts at a base, doubles up to a cap, and is jittered between half and all of that delay; it resets after a tunnel has stayed up for the liveness time.",
+    "proxy": "The Proxy holds nothing to restore. A new tunnel is a new registration and is checked like any other."
+  },
+  "persistence": {
+    "durable": "none: no database, no queue, no file of application data",
+    "transient": "the live tunnel table, in-flight request state and stream buffers, lost on restart",
+    "restart": "a Proxy restart closes every tunnel and stream; Backends re-register"
+  },
+  "observability": {
+    "log_fields": ["event", "deployment_id", "instance_id", "route_id", "status", "request_bytes", "response_bytes", "duration_ms", "reason"],
+    "never_logged": "a path or query, a header, a cookie, a credential, a request or response body, a client address",
+    "counters": "counts by route_id and status are allowed"
+  },
+  "rules": [
+    {"id": "reg-auth-required", "text": "A registration with no credential is refused."},
+    {"id": "reg-credential-valid", "text": "An unknown, expired or revoked credential is refused."},
+    {"id": "reg-boundaries", "text": "A broker login is not accepted as a tunnel credential."},
+    {"id": "reg-deployment-bound", "text": "A credential registers only its own Deployment."},
+    {"id": "reg-instance-bound", "text": "A credential that names an instance registers only that instance."},
+    {"id": "reg-name-bound", "text": "A Deployment binds only the public names its credential grants, and not a name another Deployment's live tunnel holds."},
+    {"id": "reg-instance-single", "text": "A second live registration of the same instance is refused until the first ends."},
+    {"id": "reg-version", "text": "A registration with no common version is refused."},
+    {"id": "reg-rate", "text": "Repeated refused registrations are limited."},
+    {"id": "reg-tls", "text": "A registration over plaintext is refused."},
+    {"id": "credential-lifecycle", "text": "Expiry and revocation close the tunnel; a rotated credential works beside the old until the old ends."},
+    {"id": "tls-public", "text": "Plaintext on the public side is refused and nothing is forwarded."},
+    {"id": "route-allowlist", "text": "Each allowlisted operation is forwarded, and a path outside the allowlist is refused."},
+    {"id": "route-internal-refused", "text": "Session lookup, reader-core and internal management routes are never forwarded."},
+    {"id": "route-method", "text": "An allowlisted path with another method is refused."},
+    {"id": "route-normalization", "text": "A path that could be read two ways is refused before matching."},
+    {"id": "route-absolute-form", "text": "An absolute-form target is refused."},
+    {"id": "route-host-binding", "text": "A request is routed by its public name; a server name mismatch and an unbound name are refused."},
+    {"id": "route-no-client-routing", "text": "Nothing a client sends selects a Deployment or instance, and routing and identity headers are removed or rebuilt."},
+    {"id": "route-cross-tenant", "text": "A request reaches only the tunnels of the Deployment that bound its name."},
+    {"id": "route-one-instance", "text": "A request is sent to exactly one tunnel."},
+    {"id": "forward-headers", "text": "Cookie, authorization, origin, CSRF and cursor headers pass unchanged; hop-by-hop headers do not; set-cookie returns unchanged."},
+    {"id": "body-limit", "text": "A body over the bound is refused, declared or not, and not forwarded."},
+    {"id": "header-limit", "text": "A header block over the bound is refused."},
+    {"id": "concurrency-limit", "text": "Concurrent requests and streams per Deployment are bounded."},
+    {"id": "no-retry", "text": "A forwarded request is never sent again; a lost outcome is reported as unknown."},
+    {"id": "no-queue", "text": "With no live tunnel a request is refused at once."},
+    {"id": "no-invented-success", "text": "A 2xx answer is the Backend's."},
+    {"id": "upload-ack", "text": "An upload is acknowledged only by the Backend's own success; a loss after sending is reported as unknown."},
+    {"id": "sse-forward", "text": "A stream passes frames in order with the cursor headers unchanged."},
+    {"id": "sse-backpressure", "text": "A full stream buffer stops the Backend's data for that stream; a slow consumer is closed, never skipped."},
+    {"id": "sse-tunnel-loss", "text": "Losing the tunnel ends its streams without inventing events."},
+    {"id": "reconnect-backoff", "text": "A Backend reconnects with a bounded, doubling, jittered delay."},
+    {"id": "no-persistence", "text": "Nothing durable is written, whatever is forwarded."},
+    {"id": "log-closed", "text": "Log lines carry only the listed fields and never a path, query, header, cookie, credential or body."}
+  ],
+  "open_items": [
+    "The tunnel wire protocol and framing, including flow control and keepalive.",
+    "The numeric limits and timeouts, beyond the synthetic values the cases use.",
+    "The takeover policy when a Backend re-registers an instance whose old tunnel has not yet been detected as dead (this draft refuses until the old one ends).",
+    "How a request is spread over several live instances of one Deployment.",
+    "The coverage upload route: provisional until the coverage contract publishes it.",
+    "Plaintext on the public side: refused here; redirecting to HTTPS is an alternative not chosen.",
+    "How a scoped pairing credential is issued and delivered (deploy template and pairing flow).",
+    "Whether an end-to-end opaque alternative to HTTPS termination is offered.",
+    "Provider feasibility: not yet measured (README)."
+  ]
+}

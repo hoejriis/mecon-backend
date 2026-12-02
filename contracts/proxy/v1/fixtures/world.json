@@ -1,0 +1,32 @@
+{
+  "contract": "mecon-proxy/1.0.0-draft.1",
+  "synthetic": true,
+  "note": "Every name, handle, address and marker here is made up. A credential handle names a credential the fake Proxy knows; it is not a secret. A marker is a string the cases put in a query, header or body so that a replay can prove it never reaches a log or storage. `ttl_s` counts from the start of the case.",
+  "config": {
+    "max_header_bytes": 8192,
+    "max_rest_body_bytes": 16384,
+    "max_upload_body_bytes": 262144,
+    "max_concurrent_requests": 4,
+    "max_streams": 2,
+    "stream_buffer_bytes": 1024,
+    "slow_consumer_s": 30,
+    "upstream_timeout_s": 30,
+    "tunnel_liveness_s": 45,
+    "registration_failures_per_minute": 5,
+    "revocation_close_s": 5
+  },
+  "deployments": {
+    "A": {"names": ["site-a"]},
+    "B": {"names": ["site-b"]}
+  },
+  "credentials": [
+    {"handle": "pair-a-1", "kind": "tunnel", "deployment": "A", "instance": "a-one", "names": ["site-a"], "ttl_s": 3600},
+    {"handle": "pair-a-2", "kind": "tunnel", "deployment": "A", "instance": "a-two", "names": ["site-a"], "ttl_s": 3600},
+    {"handle": "pair-a-any", "kind": "tunnel", "deployment": "A", "instance": null, "names": ["site-a"], "ttl_s": 3600},
+    {"handle": "pair-a-short", "kind": "tunnel", "deployment": "A", "instance": "a-one", "names": ["site-a"], "ttl_s": 100},
+    {"handle": "pair-b-1", "kind": "tunnel", "deployment": "B", "instance": "b-one", "names": ["site-b"], "ttl_s": 3600},
+    {"handle": "pair-b-misgrant", "kind": "tunnel", "deployment": "B", "instance": "b-one", "names": ["site-b", "site-a"], "ttl_s": 3600},
+    {"handle": "broker-login-a", "kind": "broker", "deployment": "A", "instance": "a-one", "names": ["site-a"], "ttl_s": 3600}
+  ],
+  "markers": ["marker-query-7f3", "marker-cookie-91c", "marker-body-5d2", "marker-auth-c40", "marker-secret-a1e", "203.0.113.9"]
+}

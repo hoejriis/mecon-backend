@@ -145,5 +145,13 @@ for (const r of [validateObservationSubscription(), validateRawCapture(), valida
   checked += r.checked;
   failures += r.failures;
 }
+// The broker and Proxy contracts: profile and contract documents, the route allowlist against the OpenAPI documents
+// it is drawn from, and every case replayed against the fake broker, device, Backend and Proxy.
+import { validateBroker } from './validate-broker.mjs';
+import { validateProxy } from './validate-proxy.mjs';
+for (const r of [validateBroker(), validateProxy()]) {
+  checked += r.checked;
+  failures += r.failures;
+}
 console.log(`${checked} fixtures checked, ${failures} failures`);
 process.exit(failures ? 1 : 0);

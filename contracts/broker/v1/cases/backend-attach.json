@@ -1,0 +1,1048 @@
+{
+ "contract": "mecon-broker/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "attach",
+ "cases": [
+  {
+   "id": "attach-01",
+   "title": "A Backend attached to two brokers receives from both at once",
+   "rules": [
+    "backend-concurrent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev2",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev2",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 2,
+      "duplicates": 0,
+      "attached": [
+       "cloud",
+       "proxy"
+      ],
+      "online": {
+       "dev1": true,
+       "dev2": true
+      },
+      "chosen": {
+       "dev1": "cloud",
+       "dev2": "proxy"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-02",
+   "title": "A refused attachment to one broker leaves the other working",
+   "rules": [
+    "backend-concurrent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-c",
+     "broker": "proxy",
+     "expect": {
+      "accepted": false,
+      "reason": "not_authorized"
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-c",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "cloud",
+      "delivered_to": [
+       "backend-c"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-c",
+     "expect": {
+      "observations": 1,
+      "attached": [
+       "cloud"
+      ],
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "cloud"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-03",
+   "title": "Nothing a Backend receives on one broker is published to the other, and the Backend publishes nothing by itself",
+   "rules": [
+    "no-bridging"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "tap_attach",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "tap_attach",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "expect": {
+      "published": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 1,
+      "published_on": {
+       "cloud": 0,
+       "proxy": 0
+      },
+      "tap_inbox": {
+       "cloud": [
+        "mecon/00112233445566778899aabbccddeeff/status",
+        "mecon/00112233445566778899aabbccddeeff/ev/health"
+       ],
+       "proxy": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-04",
+   "title": "A device that vanishes from one broker and appears on the other: one device connection, online from the other broker, and a late will from the first does not make it offline",
+   "rules": [
+    "device-one-broker",
+    "presence-any-broker",
+    "backend-concurrent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "device_vanish",
+     "device": "dev1"
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "cloud"
+      },
+      "device_on": {
+       "dev1": null
+      },
+      "broker_sessions": {
+       "dev1": [
+        "cloud"
+       ]
+      }
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 2,
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "proxy"
+      },
+      "device_on": {
+       "dev1": "proxy"
+      },
+      "broker_sessions": {
+       "dev1": [
+        "cloud",
+        "proxy"
+       ]
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true,
+        "proxy": true
+       }
+      }
+     }
+    },
+    {
+     "do": "broker_expire",
+     "broker": "cloud",
+     "client": "dev-gwa-g1",
+     "expect": {
+      "will_published": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 2,
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "proxy"
+      },
+      "device_on": {
+       "dev1": "proxy"
+      },
+      "broker_sessions": {
+       "dev1": [
+        "proxy"
+       ]
+      },
+      "presence": {
+       "dev1": {
+        "cloud": false,
+        "proxy": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-05",
+   "title": "A device that leaves a broker on purpose says offline first; the Backend sees offline there and online on the other, with one connection throughout",
+   "rules": [
+    "clean-close-offline",
+    "device-one-broker",
+    "presence-any-broker"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      },
+      "presence": {
+       "dev1": {
+        "cloud": true
+       }
+      },
+      "broker_sessions": {
+       "dev1": [
+        "cloud"
+       ]
+      }
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true
+      },
+      "chosen": {
+       "dev1": "proxy"
+      },
+      "presence": {
+       "dev1": {
+        "cloud": false,
+        "proxy": true
+       }
+      },
+      "device_on": {
+       "dev1": "proxy"
+      },
+      "broker_sessions": {
+       "dev1": [
+        "proxy"
+       ]
+      }
+     }
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev1",
+     "clean": true
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": false
+      },
+      "chosen": {
+       "dev1": null
+      },
+      "presence": {
+       "dev1": {
+        "cloud": false,
+        "proxy": false
+       }
+      },
+      "device_on": {
+       "dev1": null
+      },
+      "broker_sessions": {
+       "dev1": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-06",
+   "title": "An envelope delivered on both brokers, or twice on one, is counted once; a new epoch with the same seq is a new envelope; so is an answer by its request id",
+   "rules": [
+    "dedup-across-brokers"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "seq": 5,
+     "expect": {
+      "published": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 1,
+      "duplicates": 0
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "seq": 5,
+     "expect": {
+      "published": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 1,
+      "duplicates": 1
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "seq": 5,
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 1,
+      "duplicates": 2
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "health",
+     "seq": 5,
+     "epoch": 8,
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev1",
+     "stream": "radio",
+     "seq": 5,
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 3,
+      "duplicates": 2
+     }
+    },
+    {
+     "do": "device_respond",
+     "device": "dev1",
+     "request_id": "q9",
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_respond",
+     "device": "dev1",
+     "request_id": "q9",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "observations": 4,
+      "duplicates": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-07",
+   "title": "A request goes to the one broker the device is online on, once, and a second send of the same request id is refused",
+   "rules": [
+    "command-one-broker",
+    "command-no-auto-resend"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q1",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q1",
+     "expect": {
+      "published": false,
+      "reason": "already_attempted"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "commands": {
+       "q1": [
+        "cloud"
+       ]
+      },
+      "published_on": {
+       "cloud": 1,
+       "proxy": 0
+      },
+      "retained_published": 0,
+      "device_requests": {
+       "dev1": [
+        "q1"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-08",
+   "title": "A request published to a broker the device has just left is uncertain; the Backend does not repeat it by itself, and an explicit retry goes to the one broker chosen again",
+   "rules": [
+    "command-one-broker",
+    "command-no-auto-resend",
+    "device-one-broker"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_vanish",
+     "device": "dev1"
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q2",
+     "expect": {
+      "published": true,
+      "broker": "cloud"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "device_requests": {
+       "dev1": []
+      },
+      "commands": {
+       "q2": [
+        "cloud"
+       ]
+      }
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q2",
+     "expect": {
+      "published": false,
+      "reason": "already_attempted"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "chosen": {
+       "dev1": "proxy"
+      },
+      "commands": {
+       "q2": [
+        "cloud"
+       ]
+      },
+      "device_requests": {
+       "dev1": []
+      }
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev1",
+     "request_id": "q2",
+     "explicit_retry": true,
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "commands": {
+       "q2": [
+        "cloud",
+        "proxy"
+       ]
+      },
+      "published_on": {
+       "cloud": 1,
+       "proxy": 1
+      },
+      "device_requests": {
+       "dev1": [
+        "q2"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-09",
+   "title": "With the device online on no attached broker, a request is not published to any",
+   "rules": [
+    "command-none-online"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev2",
+     "request_id": "q3",
+     "expect": {
+      "published": false,
+      "reason": "no_online_broker"
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev2",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_disconnect",
+     "device": "dev2",
+     "clean": true
+    },
+    {
+     "do": "backend_send",
+     "backend": "backend-a",
+     "device": "dev2",
+     "request_id": "q4",
+     "expect": {
+      "published": false,
+      "reason": "no_online_broker"
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "published_on": {
+       "cloud": 0,
+       "proxy": 0
+      },
+      "commands": {}
+     }
+    }
+   ]
+  },
+  {
+   "id": "attach-10",
+   "title": "A restart of one broker drops its presence and retained status; the Backend re-attaches, the device republishes status, and the other broker was unaffected throughout",
+   "rules": [
+    "restart-drops-state",
+    "backend-concurrent"
+   ],
+   "profile": "private",
+   "steps": [
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev2",
+     "broker": "proxy",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "broker_restart",
+     "broker": "cloud",
+     "expect": {
+      "closed": [
+       "backend-a",
+       "dev-gwa-g1"
+      ]
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "attached": [
+       "proxy"
+      ],
+      "online": {
+       "dev1": false,
+       "dev2": true
+      },
+      "chosen": {
+       "dev1": null,
+       "dev2": "proxy"
+      }
+     }
+    },
+    {
+     "do": "device_emit",
+     "device": "dev2",
+     "stream": "health",
+     "expect": {
+      "published": true,
+      "broker": "proxy"
+     }
+    },
+    {
+     "do": "backend_attach",
+     "backend": "backend-a",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "attached": [
+       "cloud",
+       "proxy"
+      ],
+      "online": {
+       "dev1": false,
+       "dev2": true
+      }
+     }
+    },
+    {
+     "do": "device_connect",
+     "device": "dev1",
+     "broker": "cloud",
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "backend": "backend-a",
+     "expect": {
+      "online": {
+       "dev1": true,
+       "dev2": true
+      },
+      "chosen": {
+       "dev1": "cloud",
+       "dev2": "proxy"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

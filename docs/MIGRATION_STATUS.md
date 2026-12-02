@@ -22,6 +22,7 @@ Private code is removed only after stage 4. Blocks move in this order: capture a
 | Reader core | [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) | Draft.3 (after a core implementer's review; a long-poll batch is a state sync): one operation per `ReaderCore` port method, fixtures and 49 replayable cases ([`cases/`](../contracts/reader-core/v1/cases/README.md)) | Its implementation and the replay of the cases are in review, not yet merged; an interop run of the facade's adapter against it follows | [`reader-backend/`](../reader-backend/README.md): the fake core and a stub core pass the cases (49 of 49 over HTTP; 43 of 49 on the fake, 6 not applicable to a Python port); the `HttpReaderCore` adapter is merged and has run only against that stub; no public core | No |
 | Anonymous public map feed | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | Draft (`1.0.0-draft.1`): the polled feed at `/api/public/v1` (`GET /nodes`, and `GET /events` with a `since` cursor; not SSE), 22 replayable cases ([`cases/`](../contracts/public-map/v1/cases/README.md)), synthetic fixtures and a case-checker mutation check | Replays the cases in its own CI (reported by the reference's maintainers, not independently checked here; the pinned commit and counts are not recorded here) | Not started | No |
 | Job lifecycle and device dispatch | [`job-lifecycle/v1`](../contracts/job-lifecycle/v1/README.md), [`device-dispatch/v1`](../contracts/device-dispatch/v1/README.md) | Draft: schemas, a typed command catalogue, 13 replayable fixtures (job lifecycle A to H and K, device dispatch I to L) and reference models; timing under load and real signing are not replayable and need implementation tests | **Replay merged** in the private reference Backend, pinned at commit fd339c8: every fixture case replayed against its own request and job code in its CI shards, with the cases it cannot express skipped as not applicable and each known gap held as a strict expected failure, per case | Not started | No |
+| Broker and Proxy | [`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md) | Draft (`1.0.0-draft.1`), interface only: broker topic and ACL tables per role with TLS and secure WebSocket rules, one active connection and the Backend's view of a device's broker switch (31 replayable cases); the Proxy's registration, routing, REST and SSE forwarding, limits, no persistence, the public route allowlist drawn from the published OpenAPI documents and negative security cases (39 replayable cases). The tunnel wire protocol is not chosen; the coverage upload route is provisional; provider feasibility is not yet measured | Not applicable: there is no private implementation | Not started: only a fake broker, device, Backend and Proxy in `contracts/` replay the cases | No |
 
 ## Contract inventory
 
@@ -41,6 +42,8 @@ Every versioned contract in `contracts/`, and the contracts proposed for the dep
 | [`connector-hold/v1`](../contracts/connector-hold/v1/README.md) | `1.0.0-draft.5` | Yes | As `connector/v1` | `connector/` | Test bench only |
 | [`job-lifecycle/v1`](../contracts/job-lifecycle/v1/README.md) | `1.0.0-draft.1` | Yes, 14 fixtures with device dispatch | Reference replay merged; reference models here | Not started | No |
 | [`device-dispatch/v1`](../contracts/device-dispatch/v1/README.md) | `1.0.0-draft.1` | Yes | As job lifecycle | Not started | No |
+| [`broker/v1`](../contracts/broker/v1/README.md) | `1.0.0-draft.1` | Yes, 31 cases | Fake broker, device and Backend replay all 31 in `contracts/` CI, with a mutation check | Not started | No |
+| [`proxy/v1`](../contracts/proxy/v1/README.md) | `1.0.0-draft.1` | Yes, 39 cases | Fake Proxy and Backend tunnel replay all 39 in `contracts/` CI, with a mutation check | Not started | No |
 
 ### Proposed contracts (not published)
 
@@ -48,7 +51,6 @@ These have no version, no file in `contracts/`, no tests, no implementation and 
 
 | Proposed contract | Purpose | Planned dependency |
 |---|---|---|
-| Broker and Proxy profiles | Broker profiles and ACLs with existing firmware and Connector wire compatibility; the outbound reverse tunnel (registration, authentication, routing, REST and SSE carriage, backpressure, reconnect, limits); public route allowlist; negative security fixtures | Planned: broker and Proxy implementation, provider feasibility evidence, a fake Backend and device conformance harness |
 | Endpoint discovery and failover | Authenticated endpoint catalogue, per-instance session, origin and revocation rules, SSE cursor reconciliation, safe command handling across peers | Planned: Reader and native client work, federation |
 | Federation | Backend-to-backend versioned events, cursors, catch-up, tombstones | Planned: the core, which moves last |
 | Coverage ingestion and convergence | Versioned upload API with a compatibility adapter for a third-party mapping app's forwarding, scoped credentials, durable acknowledgment, bounded batches; raw-observation convergence among peers | Planned: coverage ingester and federation port |
@@ -57,7 +59,7 @@ Contracts owned elsewhere: the firmware wire contracts belong to the [mecon-firm
 
 ### Dependencies and stages
 
-Independently testable today: capture and processing, observation reads, the public map feed, the session-lookup and reader-core contracts, the Reader API, the connector contracts, and job lifecycle and device dispatch. Each has its own conformance cases and can be tested without the others. The proposed contracts add: broker and Proxy (depends on nothing in the core), endpoint discovery (depends on the Reader API and federation), coverage (depends on federation and the Proxy route), federation (depends on the core). No contract has reached stage 4, and nothing here implies a production cutover or a change to the hosted Backend.
+Independently testable today: capture and processing, observation reads, the public map feed, the session-lookup and reader-core contracts, the Reader API, the connector contracts, job lifecycle and device dispatch, and the broker and Proxy contracts (which depend on nothing in the core). Each has its own conformance cases and can be tested without the others. The proposed contracts add: endpoint discovery (depends on the Reader API and federation), coverage (depends on federation and the Proxy route), federation (depends on the core). No contract has reached stage 4, and nothing here implies a production cutover or a change to the hosted Backend.
 
 ### Unresolved decisions
 

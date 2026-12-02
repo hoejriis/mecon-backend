@@ -198,15 +198,15 @@ flowchart LR
   CAP["capture and processing"] --> OBS["observation reads"]
   OBS --> F
   CORE --> DISP["job lifecycle and device dispatch"]
-  DISP --> BRK["broker / Proxy (proposed)"]
+  DISP --> BRK["broker / Proxy (draft contracts, not built)"]
   CN["USB Connector"] --> BRK
-  PX["Proxy route allowlist (proposed)"] --> RA
+  PX["Proxy route allowlist (draft contract, not built)"] --> RA
   PX --> PM["public map"]
   PX --> COV["coverage upload (proposed)"]
   COV --> CORE
 ```
 
-Boxes marked proposed have no published contract yet. The core is the part that moves last ([migration status](MIGRATION_STATUS.md)).
+Boxes marked proposed have no published contract yet; boxes marked draft contracts have published drafts ([`broker/v1`](../contracts/broker/v1/README.md), [`proxy/v1`](../contracts/proxy/v1/README.md)) and no implementation. The core is the part that moves last ([migration status](MIGRATION_STATUS.md)).
 
 ### Public and internal routes
 

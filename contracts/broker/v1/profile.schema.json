@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:broker:v1:profile",
+  "title": "Broker profile (mecon-broker v1)",
+  "type": "object",
+  "required": ["contract", "version", "status", "status_note", "wire_compatibility", "topics", "roles", "acl_semantics", "transports", "tls", "connection", "limits", "restart", "backend_attach", "separate_contracts", "profiles", "rules", "open_items"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-broker"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"enum": ["draft"]},
+    "status_note": {"type": "string"},
+    "wire_compatibility": {"type": "object"},
+    "topics": {
+      "type": "object",
+      "required": ["root", "device_id", "levels"],
+      "properties": {"levels": {"type": "object", "required": ["resp", "ev", "status", "req"]}}
+    },
+    "roles": {
+      "type": "object",
+      "required": ["device", "backend"],
+      "additionalProperties": false,
+      "patternProperties": {"^(device|backend)$": {"type": "object", "required": ["publish", "subscribe", "nothing_else"], "properties": {"nothing_else": {"const": true}, "publish": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "subscribe": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}}
+    },
+    "acl_semantics": {"type": "object"},
+    "transports": {"type": "object", "required": ["tcp_tls", "wss", "tcp_plain", "ws_plain"]},
+    "tls": {"type": "object", "required": ["minimum_version"], "properties": {"minimum_version": {"const": "1.2"}}},
+    "connection": {"type": "object"},
+    "limits": {"type": "object"},
+    "restart": {"type": "object"},
+    "backend_attach": {"type": "object", "required": ["concurrent", "no_bridging", "presence", "duplicates", "commands", "rf"]},
+    "separate_contracts": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "profiles": {
+      "type": "object",
+      "required": ["private", "closed_test_lan", "public_opt_in"],
+      "properties": {
+        "private": {"$ref": "#/$defs/config"},
+        "closed_test_lan": {"$ref": "#/$defs/config"},
+        "public_opt_in": {"type": "object", "properties": {"specified": {"const": false}}}
+      }
+    },
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^[a-z][a-z-]*$"}, "text": {"type": "string", "minLength": 1}}}},
+    "open_items": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+  },
+  "$defs": {
+    "config": {"type": "object", "required": ["allow_plain", "min_tls", "max_payload_bytes"], "properties": {"allow_plain": {"type": "boolean"}, "min_tls": {"const": "1.2"}, "max_payload_bytes": {"type": "integer", "minimum": 1600}}}
+  }
+}

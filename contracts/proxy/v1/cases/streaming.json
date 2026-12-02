@@ -1,0 +1,543 @@
+{
+ "contract": "mecon-proxy/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "streaming",
+ "cases": [
+  {
+   "id": "sse-01",
+   "title": "A stream is forwarded with its cursor header and query unchanged; every byte emitted is delivered, in order",
+   "rules": [
+    "sse-forward"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events?since=c-9",
+     "headers": {
+      "last-event-id": "e-40",
+      "accept": "text/event-stream"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "stream": "s1",
+      "upstream_saw": {
+       "headers": {
+        "last-event-id": "e-40",
+        "accept": "text/event-stream"
+       }
+      }
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 300,
+     "expect": {
+      "accepted": true,
+      "dropped_bytes": 0
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 200,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "stream_read",
+     "stream": "s1",
+     "bytes": 500,
+     "expect": {
+      "delivered": 500
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "streams": {
+       "s1": {
+        "open": true,
+        "emitted": 500,
+        "delivered": 500,
+        "buffered": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sse-02",
+   "title": "A full stream buffer stops the Backend data for that stream and drops nothing; a consumer that reads again resumes it",
+   "rules": [
+    "sse-backpressure"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "stream": "s1",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 1000,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 100,
+     "expect": {
+      "accepted": false,
+      "upstream_paused": true,
+      "dropped_bytes": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 20
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "stream_read",
+     "stream": "s1",
+     "bytes": 500,
+     "expect": {
+      "delivered": 500,
+      "upstream_paused": false
+     }
+    },
+    {
+     "do": "advance",
+     "s": 40
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "advance",
+     "s": 40
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "advance",
+     "s": 20
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 100,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "check",
+     "expect": {
+      "streams": {
+       "s1": {
+        "open": true,
+        "emitted": 1100,
+        "delivered": 500,
+        "buffered": 600
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sse-03",
+   "title": "A consumer that stays unable to read for the slow-consumer time has its stream closed; no frame is skipped and the tunnel stays up",
+   "rules": [
+    "sse-backpressure"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "stream": "s1",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 1000,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 100,
+     "expect": {
+      "accepted": false,
+      "upstream_paused": true,
+      "dropped_bytes": 0
+     }
+    },
+    {
+     "do": "advance",
+     "s": 29
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "streams": {
+       "s1": {
+        "open": true
+       }
+      },
+      "tunnels_live": [
+       "A/a-one"
+      ]
+     }
+    },
+    {
+     "do": "advance",
+     "s": 1
+    },
+    {
+     "do": "heartbeat",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "streams": {
+       "s1": {
+        "open": false,
+        "closed_reason": "slow_consumer",
+        "emitted": 1000,
+        "delivered": 0
+       }
+      },
+      "tunnels_live": [
+       "A/a-one"
+      ]
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 10,
+     "expect": {
+      "accepted": false,
+      "reason": "closed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sse-04",
+   "title": "Losing the tunnel ends its streams and invents no event; the client reconnects with its cursor to a re-registered tunnel",
+   "rules": [
+    "sse-tunnel-loss"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "stream": "s1",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "stream_emit",
+     "stream": "s1",
+     "bytes": 100,
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "drop",
+     "tunnel": "A/a-one"
+    },
+    {
+     "do": "check",
+     "expect": {
+      "streams": {
+       "s1": {
+        "open": false,
+        "closed_reason": "tunnel_lost",
+        "emitted": 100,
+        "delivered": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 503,
+      "code": "upstream_unavailable",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "headers": {
+      "last-event-id": "e-77"
+     },
+     "expect": {
+      "status": 200,
+      "stream": "s2",
+      "forwarded_to": "A/a-one",
+      "upstream_saw": {
+       "headers": {
+        "last-event-id": "e-77"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sse-05",
+   "title": "Streams are bounded per Deployment and another Deployment is not affected",
+   "rules": [
+    "concurrency-limit",
+    "sse-forward"
+   ],
+   "steps": [
+    {
+     "do": "register",
+     "credential": "pair-a-1",
+     "deployment_id": "A",
+     "instance_id": "a-one",
+     "names": [
+      "site-a"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "register",
+     "credential": "pair-b-1",
+     "deployment_id": "B",
+     "instance_id": "b-one",
+     "names": [
+      "site-b"
+     ],
+     "expect": {
+      "accepted": true
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "stream": "s1",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/observations/v1/authorized/events",
+     "expect": {
+      "status": 200,
+      "stream": "s2",
+      "forwarded_to": "A/a-one"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 503,
+      "code": "overloaded",
+      "forwarded_to": null,
+      "answered_by": "proxy",
+      "retry_after": true,
+      "route_id": "reader-api.streamEvents"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-b",
+     "method": "GET",
+     "target": "/api/reader/v1/events",
+     "expect": {
+      "status": 200,
+      "stream": "s3",
+      "forwarded_to": "B/b-one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "reconnect-01",
+   "title": "A Backend reconnects with a delay that doubles from a base to a cap, jittered between half and all of it",
+   "rules": [
+    "reconnect-backoff"
+   ],
+   "steps": [
+    {
+     "do": "backoff",
+     "base": 1,
+     "cap": 30,
+     "attempts": 8,
+     "expect": {
+      "delays": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       30,
+       30,
+       30
+      ],
+      "jitter_min": [
+       0.5,
+       1,
+       2,
+       4,
+       8,
+       15,
+       15,
+       15
+      ],
+      "jitter_max": [
+       1,
+       2,
+       4,
+       8,
+       16,
+       30,
+       30,
+       30
+      ]
+     }
+    },
+    {
+     "do": "backoff",
+     "base": 2,
+     "cap": 10,
+     "attempts": 4,
+     "expect": {
+      "delays": [
+       2,
+       4,
+       8,
+       10
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

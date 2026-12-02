@@ -1,0 +1,291 @@
+{
+  "contract": "mecon-broker",
+  "version": "1.0.0-draft.1",
+  "status": "draft",
+  "status_note": "Interface only. No broker implementation exists in this repository. The ACL tables restate the topic mapping the USB Connector already uses (connector/v1) for the device role; the Backend role's ACL is derived from it and has not been checked against a running Backend or a running Mosquitto. Fixtures and cases are synthetic.",
+  "wire_compatibility": {
+    "mqtt_version": "3.1.1",
+    "unchanged": "Standard MQTT 3.1.1 semantics and standard Mosquitto ACL semantics. Nothing here changes a firmware or Connector wire contract. The broker never parses, signs, rewrites or decrypts a MECON payload and owns no identity.",
+    "payload": "Opaque bytes: one signed envelope per message, exactly as the device sent it or the Backend signed it."
+  },
+  "topics": {
+    "root": "mecon/<device_id>",
+    "device_id": "^[0-9a-f]{32}$",
+    "levels": {
+      "resp": {
+        "template": "mecon/<device_id>/resp",
+        "publisher": "device",
+        "subscriber": "backend",
+        "qos": 1,
+        "retain": false
+      },
+      "ev": {
+        "template": "mecon/<device_id>/ev/<ev>",
+        "publisher": "device",
+        "subscriber": "backend",
+        "qos": 1,
+        "retain": false,
+        "ev_name": "^[A-Za-z0-9_-]{1,32}$",
+        "ev_name_enforced_by": "the sender and the receiving Backend, not the broker: an ACL matches levels, and a level pattern cannot express a name rule"
+      },
+      "status": {
+        "template": "mecon/<device_id>/status",
+        "publisher": "device",
+        "subscriber": "backend",
+        "qos": 0,
+        "retain": true,
+        "payload": {
+          "online": "boolean, and nothing else"
+        },
+        "last_will": "{\"online\":false}, retained, QoS 0"
+      },
+      "req": {
+        "template": "mecon/<device_id>/req",
+        "publisher": "backend",
+        "subscriber": "device",
+        "qos": 0,
+        "retain": false,
+        "retained_publish": "the Backend never publishes it retained; a receiver drops a retained one"
+      }
+    }
+  },
+  "roles": {
+    "device": {
+      "covers": "a device that speaks MQTT itself, or a transparent Connector bridging one device",
+      "login": "dev-<gateway_id>-g<generation>; one login per device; the client id equals the login name",
+      "publish": [
+        "mecon/<device_id>/resp",
+        "mecon/<device_id>/status",
+        "mecon/<device_id>/ev/+"
+      ],
+      "subscribe": [
+        "mecon/<device_id>/req"
+      ],
+      "nothing_else": true
+    },
+    "backend": {
+      "covers": "a Backend instance, on each broker it attaches to",
+      "login": "one login per Backend instance and broker",
+      "publish": [
+        "mecon/<device_id>/req"
+      ],
+      "subscribe": [
+        "mecon/<device_id>/resp",
+        "mecon/<device_id>/status",
+        "mecon/<device_id>/ev/+"
+      ],
+      "device_ids": "expanded to the device ids of that Backend's Deployment only; a broker shared by two Deployments carries no wildcard device level in either Backend's ACL",
+      "nothing_else": true
+    }
+  },
+  "acl_semantics": {
+    "denied_publish": "not delivered to any subscriber. The broker may still acknowledge a QoS 1 publish; an acknowledgement is not evidence of delivery.",
+    "denied_subscribe": "refused; the subscription does not exist and no message, retained or live, reaches it",
+    "subscribe_check": "a subscription filter is allowed only when every topic it could match is inside an ACL pattern; a filter with a wildcard where the ACL has a literal level is denied",
+    "system_topics": "the topics below `$SYS` are in no role's ACL"
+  },
+  "transports": {
+    "tcp_tls": {
+      "default_port": 8883,
+      "tls": true
+    },
+    "wss": {
+      "default_port": 443,
+      "tls": true,
+      "subprotocol": "mqtt",
+      "note": "MQTT over secure WebSocket is application-equivalent to tcp_tls: the same topics, ACLs, logins and limits"
+    },
+    "tcp_plain": {
+      "tls": false,
+      "allowed_only_in": [
+        "closed_test_lan"
+      ]
+    },
+    "ws_plain": {
+      "tls": false,
+      "allowed_only_in": [
+        "closed_test_lan"
+      ]
+    }
+  },
+  "tls": {
+    "minimum_version": "1.2",
+    "server_certificate": "a certificate the clients can verify against a trust root they hold, for the host name they connect to",
+    "client_rule": "a client verifies the certificate and the host name and fails closed: no downgrade to plain, no unverified TLS",
+    "broker_rule": "a connection below the minimum version, or plain where the profile does not allow it, is refused before any credential is read"
+  },
+  "connection": {
+    "one_active_per_login": "At most one connection per login at a time. A second connection with the same client id takes over: the older connection is closed by the broker and its last will is published before the newer connection is acknowledged (standard MQTT 3.1.1).",
+    "one_active_per_device": "A device holds at most one broker connection at any moment, on one broker. Where two brokers exist it closes its connection to one before it uses the other.",
+    "client_id": "must equal the login name; any other client id is refused",
+    "session": "devices connect with a clean session; the broker keeps no queue for an absent device",
+    "will": "a will topic is checked against the login's publish ACL at connect; a will outside it refuses the connection",
+    "clean_close": "A device closing a connection on purpose, such as before it uses the other broker, publishes {\"online\":false} on it first and then disconnects cleanly; the broker publishes no will for a clean close. A device that vanishes leaves its session to the broker, which publishes the will when it expires the connection."
+  },
+  "limits": {
+    "max_payload_bytes": {
+      "floor": 1600,
+      "note": "an upstream envelope on a console line is at most 1600 bytes; the largest Companion message is not yet confirmed, so the floor is a floor, and the value is configuration"
+    },
+    "oversized_publish": "not delivered, and the client connection is closed",
+    "keepalive": "a connection silent for one and a half times its keepalive is closed as unclean and its will is published",
+    "per_client": "connection rate, subscription count and message rate are bounded by configuration; the values are not set by this draft"
+  },
+  "restart": {
+    "persistence": "none. A restart closes every connection without publishing wills, and drops retained messages and every subscription.",
+    "clients": "reconnect with backoff and resubscribe on every connection",
+    "device_status": "a device republishes its retained status on every connect, so status returns after a restart without any stored state at the broker"
+  },
+  "backend_attach": {
+    "concurrent": "A Backend attaches to every Internet broker configured for it at the same time, with its own login and subscriptions on each. A failed attachment to one broker does not affect another.",
+    "no_bridging": "Neither the broker nor the Backend copies messages from one broker to another.",
+    "presence": "A Backend keeps device presence per broker, from that broker's retained and live status. A device is online when any attached broker reports it online. A late or stale `online:false` from one broker never overrides an `online:true` from another.",
+    "duplicates": "During a switch the same envelope may reach a Backend on both brokers, or twice on one (QoS 1). The Backend counts an envelope once, by (device, stream, epoch, seq) for an event and (device, request id) for an answer, whichever broker delivered it.",
+    "commands": "A Backend publishes one request to exactly one broker: the one where the device is online; when it is online on both, the one whose online status arrived last; when on none, nowhere. It never publishes the same request again by itself, on either broker. A request published and unanswered during a switch is uncertain; only a person or a caller's explicit retry sends it again, with the same request id, to the one broker chosen again by the same rule.",
+    "rf": "A broker switch never causes a radio transmission. A request is a signed command to the device, and a device that executes it once reports one result."
+  },
+  "separate_contracts": [
+    "Which broker a device or Connector uses and when it switches (discovery, trust, ordering, hysteresis, failback): a device and Connector broker discovery and failover contract, to be published separately. This contract states only what a Backend sees from a switch.",
+    "Reader endpoint discovery and failover: a separate contract."
+  ],
+  "profiles": {
+    "private": {
+      "allow_plain": false,
+      "min_tls": "1.2",
+      "max_payload_bytes": 4096,
+      "note": "the values used by the conformance cases; deployments set their own at or above the floors"
+    },
+    "closed_test_lan": {
+      "allow_plain": true,
+      "min_tls": "1.2",
+      "max_payload_bytes": 4096,
+      "note": "loopback or a closed test network only; never reachable from the Internet"
+    },
+    "public_opt_in": {
+      "specified": false,
+      "note": "an opt-in broader profile with abuse, size and connection limits is not specified by draft.1"
+    }
+  },
+  "rules": [
+    {
+      "id": "acl-device-publish",
+      "text": "A device login publishes only its own resp, status and ev/<name>."
+    },
+    {
+      "id": "acl-device-subscribe",
+      "text": "A device login subscribes only to its own req."
+    },
+    {
+      "id": "acl-device-isolated",
+      "text": "A device login reaches nothing of another device, no wildcard and no system topic."
+    },
+    {
+      "id": "acl-backend-publish",
+      "text": "A Backend login publishes only req of the devices of its Deployment."
+    },
+    {
+      "id": "acl-backend-subscribe",
+      "text": "A Backend login subscribes only to resp, status and ev/+ of the devices of its Deployment."
+    },
+    {
+      "id": "acl-backend-isolated",
+      "text": "A Backend login reaches nothing of another Deployment's devices, no wildcard beyond its own device ids and no system topic."
+    },
+    {
+      "id": "acl-denied-silent",
+      "text": "A denied publish is delivered to nobody; a denied subscribe receives nothing."
+    },
+    {
+      "id": "tls-required",
+      "text": "Plain TCP and plain WebSocket are refused in the private profile."
+    },
+    {
+      "id": "tls-minimum",
+      "text": "A TLS version below 1.2 is refused."
+    },
+    {
+      "id": "wss-equivalent",
+      "text": "Secure WebSocket carries the same logins, topics and ACLs as TLS."
+    },
+    {
+      "id": "plain-test-lan-only",
+      "text": "Plain transports are accepted only in the closed test LAN profile."
+    },
+    {
+      "id": "auth-required",
+      "text": "A connection with an unknown login or a wrong password is refused."
+    },
+    {
+      "id": "client-id-is-login",
+      "text": "A client id other than the login name is refused."
+    },
+    {
+      "id": "one-active-per-login",
+      "text": "A second connection with the same login takes over and closes the first."
+    },
+    {
+      "id": "will-acl",
+      "text": "A will outside the login's publish ACL refuses the connection."
+    },
+    {
+      "id": "will-on-unclean",
+      "text": "An unclean close publishes the will; a clean close does not."
+    },
+    {
+      "id": "status-retained",
+      "text": "A retained status reaches a Backend that subscribes later."
+    },
+    {
+      "id": "payload-limit",
+      "text": "An oversized publish is not delivered and closes the connection; the floor is accepted."
+    },
+    {
+      "id": "restart-drops-state",
+      "text": "A restart closes connections without wills and drops retained messages and subscriptions."
+    },
+    {
+      "id": "backend-concurrent",
+      "text": "A Backend attached to two brokers receives from both and a failure of one leaves the other working."
+    },
+    {
+      "id": "no-bridging",
+      "text": "Nothing a Backend receives on one broker is published to another."
+    },
+    {
+      "id": "device-one-broker",
+      "text": "After a switch a device holds exactly one broker connection."
+    },
+    {
+      "id": "presence-any-broker",
+      "text": "A stale offline from one broker never overrides an online from another."
+    },
+    {
+      "id": "dedup-across-brokers",
+      "text": "An envelope delivered on both brokers or twice is counted once."
+    },
+    {
+      "id": "command-one-broker",
+      "text": "A request goes to exactly one broker, chosen by presence; never to two."
+    },
+    {
+      "id": "command-no-auto-resend",
+      "text": "A request is never published again by the Backend on its own, across a switch or not."
+    },
+    {
+      "id": "command-none-online",
+      "text": "With the device online on no broker, a request is not published."
+    },
+    {
+      "id": "clean-close-offline",
+      "text": "A device that leaves a broker on purpose publishes offline first; no will follows."
+    }
+  ],
+  "open_items": [
+    "The Backend role's ACL is derived from the device role; confirm it against the Backend that will run it.",
+    "The values of the per-client limits (connections, subscriptions, message rate) and the largest Companion message.",
+    "The WebSocket path and whether the secure WebSocket listener shares a host name and port with the Proxy's HTTPS routes.",
+    "How a deployment obtains the broker certificate (operator's choice; not specified here).",
+    "The public_opt_in profile.",
+    "Verification against a running Mosquitto of the denied-publish acknowledgement and the takeover will ordering stated above."
+  ]
+}

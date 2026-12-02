@@ -335,12 +335,15 @@ const MUTANTS = [
   { id: "rl3", description: "the window is a second too long", file: R, edits: [["while (log.length && log[0] <= this.now - 60) log.shift();", "while (log.length && log[0] < this.now - 60) log.shift();"]] },
   { id: "rl4", description: "the limit is shared by every source", file: R, edits: [["`${epId}/${caller}`", "`${epId}`"]] },
   { id: "rl5", description: "Retry-After is wrong", file: R, edits: [["retry_after: log[0] + 60 - this.now };", "retry_after: 60 };"]] },
-  { id: "rl6", description: "a 429 on the identity route is a failed probe", file: R, edits: [["    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }\n", "    if (r.err === 'throttled') return this.probeFailed(e);\n"]] },
-  { id: "rl7", description: "a 429 on the identity route is not waited for", file: R, edits: [["    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }", "    if (r.err === 'throttled') { return; }"]] },
+  { id: "rl6", description: "a 429 on the identity route is a failed probe", file: R, edits: [["    if (r.err === 'throttled') {\n      e.next", "    if (r.err === 'throttled') return this.probeFailed(e);\n    if (r.err === 'throttled') {\n      e.next"]] },
+  { id: "rl7", description: "a 429 on the identity route is not waited for", file: R, edits: [["      e.next = this.now + r.retry_after;\n      // Bounded", "      // Bounded"]] },
   { id: "hd1", description: "a handoff loses the draft text", file: R, edits: [["drafts: Object.entries(this.persist.drafts).map(([id, d]) => ({ id, text: d.text })),", "drafts: Object.entries(this.persist.drafts).map(([id]) => ({ id, text: '' })),"]] },
-  { id: "rl8", description: "a 429 brings an endpoint up", file: R, edits: [["{ e.next = this.now + r.retry_after; return; }\n", "{ e.next = this.now + r.retry_after; e.status = 'up'; e.upSince ??= this.now; e.oks += 1; return; }\n"]] },
-  { id: "rl9", description: "a 429 counts as a failure for an endpoint that is up", file: R, edits: [["{ e.next = this.now + r.retry_after; return; }\n", "{ e.next = this.now + r.retry_after; if (e.status === 'up') { e.fails += 1; if (e.fails >= this.p.down_after) e.status = 'down'; } return; }\n"]] },
+  { id: "rl8", description: "a 429 brings an endpoint up", file: R, edits: [["      return;\n    }\n    if (r.err) return this.probeFailed(e);", "      if (e.status !== 'up') { e.status = 'up'; e.upSince ??= this.now; e.oks += 1; }\n      return;\n    }\n    if (r.err) return this.probeFailed(e);"]] },
+  { id: "rl9", description: "a 429 counts as a failure for an endpoint that is up", file: R, edits: [["      return;\n    }\n    if (r.err) return this.probeFailed(e);", "      if (e.status === 'up') { e.fails += 1; if (e.fails >= this.p.down_after) e.status = 'down'; }\n      return;\n    }\n    if (r.err) return this.probeFailed(e);"]] },
   { id: "vx1", description: "a re-issue at the same version with a later expiry is accepted", file: R, edits: [["pinned.digests[doc.form] !== digestOf(doc)) return { ok: false, reason: 'version_conflict' }", "pinned.digests[doc.form] !== digestOf({ ...doc, expires_at: 0, issued_at: 0 })) return { ok: false, reason: 'version_conflict' }"]] },
+  { id: "rl10", description: "a 429 keeps an up endpoint up without bound", file: R, edits: [["if (e.status === 'up' && this.now - e.lastProven > this.p.throttle_down_after_s) {", "if (false) {"]] },
+  { id: "rl11", description: "the bound is a second short", file: R, edits: [["this.now - e.lastProven > this.p.throttle_down_after_s", "this.now - e.lastProven >= this.p.throttle_down_after_s"]] },
+  { id: "rl12", description: "the bound is 44 seconds", file: R, edits: [["  throttle_down_after_s: 45,", "  throttle_down_after_s: 44,"]] },
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);

@@ -43,10 +43,10 @@ const cat = (name) => signCatalogue(world.catalogues[name]);
 const enrolCtx = { pinned: null, invitation: { deployment_id: DEP }, now: 100 };
 const pinned = { deployment_id: DEP, root_key: pub('key-d1-root'), version: 2 };
 
-test('the endpoint discovery contract validates, with 85 cases', () => {
+test('the endpoint discovery contract validates, with 87 cases', () => {
   const r = quiet(() => validateEndpointDiscovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 85);
+  assert.equal(r.cases, 87);
 });
 
 test('the signature stand-in binds the key and every field, and the Deployment id is the hash of the genesis key', () => {
@@ -220,8 +220,8 @@ test('the validator refuses a world, an example or a case that the schemas must 
 
 test('the shipped cases keep the properties the checks rely on', () => {
   const cases = ['catalogue', 'trust', 'sessions', 'selection', 'switching', 'reconcile', 'commands', 'negative'].flatMap((g) => JSON.parse(readFileSync(`endpoint-discovery/v1/cases/${g}.json`, 'utf8')).cases);
-  assert.equal(cases.length, 85);
-  assert.equal(new Set(cases.map((c) => c.id)).size, 85);
+  assert.equal(cases.length, 87);
+  assert.equal(new Set(cases.map((c) => c.id)).size, 87);
   for (const c of cases) assert.ok(c.steps.at(-1).expect, `${c.id} ends on an assertion`);
   assert.ok(cases.filter((c) => c.steps.some((s) => s.control)).length >= 20, 'at least twenty cases carry a control');
   assert.equal(cases.filter((c) => c.control_exempt).length, 1);
@@ -626,9 +626,12 @@ test('the client: an endpoint that is up stays up through repeated 429s, one tha
   assert.equal(c.eps['ep-local'].status, 'up');
   const real = w.identity.bind(w);
   w.identity = (ep, ...rest) => (ep === 'ep-local' ? { err: 'throttled', retry_after: 1 } : real(ep, ...rest));
-  c.advance(120);
+  c.advance(40);
   assert.equal(c.eps['ep-local'].status, 'up', 'no failure is counted');
   assert.equal(c.eps['ep-local'].fails, 0);
+  c.advance(10);
+  assert.equal(c.eps['ep-local'].status, 'down', 'but only for the down window: 45 seconds without a proven answer');
+  assert.equal(c.eps['ep-local'].fails, 0, 'counted down, not as failed probes');
   const cold = mk({ login: ['ep-local'] });
   const real2 = cold.w.identity.bind(cold.w);
   cold.w.identity = (ep, ...rest) => (ep === 'ep-local' ? { err: 'throttled', retry_after: 1 } : real2(ep, ...rest));

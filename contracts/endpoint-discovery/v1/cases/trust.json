@@ -229,6 +229,134 @@
   },
   {
    "id": "tr-05",
+   "title": "An endpoint that answers only 429 stays up for the down window and is then counted down, so a failover does not pick it",
+   "rules": [
+    "id-rate"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-cloud": "up"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-cloud",
+     "mode": "throttle"
+    },
+    {
+     "do": "advance",
+     "s": 45,
+     "expect": {
+      "status": {
+       "ep-cloud": "up"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 15,
+     "expect": {
+      "status": {
+       "ep-cloud": "down"
+      }
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "refused"
+    },
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-proxy",
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-proxy"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-06",
+   "title": "The active endpoint that answers only 429 is counted down after the window and the client fails over",
+   "rules": [
+    "id-rate",
+    "sw-failover"
+   ],
+   "setup": {
+    "client": "native",
+    "enrolled": {
+     "via": "ep-local",
+     "deployment": "D1"
+    },
+    "login": [
+     "ep-local",
+     "ep-cloud",
+     "ep-proxy"
+    ]
+   },
+   "steps": [
+    {
+     "do": "advance",
+     "s": 2,
+     "expect": {
+      "active": "ep-local"
+     }
+    },
+    {
+     "do": "net",
+     "target": "ep-local",
+     "mode": "throttle"
+    },
+    {
+     "do": "advance",
+     "s": 45,
+     "expect": {
+      "active": "ep-local",
+      "status": {
+       "ep-local": "up"
+      }
+     }
+    },
+    {
+     "do": "advance",
+     "s": 15,
+     "expect": {
+      "active": "ep-cloud",
+      "status": {
+       "ep-local": "down"
+      },
+      "switches": [
+       "initial:ep-local",
+       "failover:ep-cloud"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "tr-07",
    "title": "An endpoint that is down is not brought up by a 429, and comes up at the first answer after Retry-After",
    "rules": [
     "id-rate"
@@ -294,7 +422,7 @@
    ]
   },
   {
-   "id": "tr-06",
+   "id": "tr-08",
    "title": "Every configured endpoint is proven by a challenge before any credential is sent to it",
    "rules": [
     "id-proof"
@@ -325,7 +453,7 @@
    ]
   },
   {
-   "id": "tr-07",
+   "id": "tr-09",
    "title": "An endpoint that signs with a key the catalogue does not list is refused",
    "rules": [
     "id-proof",
@@ -383,7 +511,7 @@
    ]
   },
   {
-   "id": "tr-08",
+   "id": "tr-10",
    "title": "An endpoint that answers as another instance is refused",
    "rules": [
     "id-proof",
@@ -441,7 +569,7 @@
    ]
   },
   {
-   "id": "tr-09",
+   "id": "tr-11",
    "title": "An endpoint that answers as another Deployment is refused",
    "rules": [
     "id-proof",
@@ -499,7 +627,7 @@
    ]
   },
   {
-   "id": "tr-10",
+   "id": "tr-12",
    "title": "An endpoint that relays the genuine answer of another endpoint is refused: the signed host is not the origin probed",
    "rules": [
     "id-proof",
@@ -557,7 +685,7 @@
    ]
   },
   {
-   "id": "tr-11",
+   "id": "tr-13",
    "title": "An endpoint that repeats an earlier answer is refused: the signed nonce is not the challenge",
    "rules": [
     "id-proof",
@@ -621,7 +749,7 @@
    ]
   },
   {
-   "id": "tr-12",
+   "id": "tr-14",
    "title": "A native client pins a local endpoint by public key; a changed key is refused and nothing is sent",
    "rules": [
     "tls-pin",
@@ -679,7 +807,7 @@
    ]
   },
   {
-   "id": "tr-13",
+   "id": "tr-15",
    "title": "A web client cannot pin: a pinned endpoint is unsupported, not down, and the others work",
    "rules": [
     "tls-web"

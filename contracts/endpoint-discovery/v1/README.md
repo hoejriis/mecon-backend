@@ -18,7 +18,7 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `fixtures/examples.json` | A golden example of each document, and documents each schema must refuse. |
 | `cases/cases.schema.json` | JSON Schema for the case files. |
 | `cases/catalogue.json` | 22 cases: signing, the Deployment id, rollback, refresh, revocation, expiry, root rotation, unsafe origins and limits. |
-| `cases/trust.json` | 13 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
+| `cases/trust.json` | 15 cases: the identity challenge and each way it fails, pinned keys for a native client, what a web client cannot pin or probe. |
 | `cases/sessions.json` | 11 cases: per-endpoint sessions, the exchange and its refusals, revocation, sign-out, stale authorization, lifetime, sign-in again. |
 | `cases/selection.json` | 6 cases: the order, sessions, measured demotion, equals, no endpoint. |
 | `cases/switching.json` | 10 cases: failover, return with hold-down and its growth, a send in flight, roaming, restart. |
@@ -26,7 +26,7 @@ It changes none of the contracts it builds on, [Reader API](../../reader-api/v1/
 | `cases/commands.json` | 16 cases: sends, ambiguous outcomes, no resend to another instance, user checks and new attempts, the web handoff. |
 | `cases/negative.json` | 3 cases: internal routes never requested; nothing of another Deployment used. |
 
-85 cases in all.
+87 cases in all.
 
 ## The three endpoint kinds
 
@@ -195,7 +195,7 @@ The cases cite these ids; every one is cited.
 - `cat-rotation`: The root key is replaced by a chain link; a catalogue signed by a key with no chain from the root held is refused, and so is the old root once it has been replaced.
 - `id-proof`: Before a credential is sent to an endpoint, the client sends a fresh challenge and requires an identity answer signed by the instance key the catalogue lists for that endpoint, naming the pinned Deployment, that instance, the host probed and the challenge. A credential is never sent to an endpoint that has not passed.
 - `id-catalogue-version`: An identity answer names the version of the catalogue the instance serves. A client that sees a version higher than the one it holds fetches the catalogue from that endpoint at once, before any credential is sent to any endpoint in that round, and applies it. If the endpoint cannot show a valid catalogue of at least that version, the endpoint is refused and gets nothing. So a client that was offline during a revocation learns of it on its first contact with any honest endpoint, and a revoked endpoint that claims an old version is still dropped by the catalogue the honest one serves.
-- `id-rate`: The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The Proxy must pass the source address on, or apply the limit itself.
+- `id-rate`: The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The keeping is bounded: an endpoint that has answered only 429 since its last proven answer for longer than 45 seconds (the down window, three probe intervals) is counted down, so a Proxy that answers 429 in front of a dead instance does not keep it ranked for the next failover. The Proxy must pass the source address on, or apply the limit itself.
 - `id-refusals`: An identity answer that fails in any of these ways marks the endpoint refused and sends it nothing: another Deployment, another instance, another host (a relayed answer), another challenge (a replayed answer), a signature the listed key does not make, or, for a pinned endpoint, another public key. A later right answer clears the refusal.
 - `tls-pin`: A native client accepts a pinned endpoint only for a listed public key and checks it before the identity exchange; it never falls back to the system store.
 - `tls-web`: A web client marks a pinned endpoint unsupported, without probing it. That is not a failure and the endpoint is not a candidate.

@@ -54,6 +54,7 @@
   "send_timeout_s": 20,
   "identity_rate_per_min": 600,
   "throttle_retry_after_s": 10,
+  "throttle_down_after_s": 45,
   "exchange_retry_s": 60,
   "repost_delays_s": [
    2,
@@ -96,7 +97,7 @@
  "identity": {
   "route": "GET /.well-known/mecon/endpoints/v1/identity?nonce=<nonce>",
   "answer": "A document naming the Deployment id, the instance id, the host name the instance was asked on, the challenge nonce, the instance's authorization age in seconds, its id scope and the version of the catalogue it serves, signed by the instance key the catalogue lists for that endpoint.",
-  "rate_limit": "At most 600 answers per minute per source address and endpoint; the next request is answered 429 with Retry-After. A client probes each endpoint every 15 s, 4 a minute, so 600 serves about 150 clients behind one address; an operator may raise it. A client treats a 429 as no answer: an endpoint that is up stays up with no failure counted, one that is not up is neither proved nor failed, and the next probe waits Retry-After.",
+  "rate_limit": "At most 600 answers per minute per source address and endpoint; the next request is answered 429 with Retry-After. A client probes each endpoint every 15 s, 4 a minute, so 600 serves about 150 clients behind one address; an operator may raise it. A client treats a 429 as no answer: an endpoint that is up stays up with no failure counted, one that is not up is neither proved nor failed, and the next probe waits Retry-After. The keeping is bounded: an endpoint that has answered only 429 since its last proven answer for longer than 45 seconds (the down window, three probe intervals) is counted down.",
   "refusals": [
    "deployment_mismatch",
    "instance_mismatch",
@@ -322,7 +323,7 @@
   },
   {
    "id": "id-rate",
-   "text": "The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The Proxy must pass the source address on, or apply the limit itself."
+   "text": "The identity route answers at most 600 requests a minute per source address and then 429 with Retry-After. The arithmetic: a client probes each endpoint every 15 seconds, 4 a minute, so 600 serves about 150 clients behind one address, and an operator may raise the limit. A client treats a 429 as no answer: from an endpoint that is up it counts no failure and the endpoint stays up, from one that is not up it neither proves nor fails it, and in both the next probe waits Retry-After. The keeping is bounded: an endpoint that has answered only 429 since its last proven answer for longer than 45 seconds (the down window, three probe intervals) is counted down, so a Proxy that answers 429 in front of a dead instance does not keep it ranked for the next failover. The Proxy must pass the source address on, or apply the limit itself."
   },
   {
    "id": "id-refusals",

@@ -38,6 +38,7 @@ export const PARAMS = {
   send_timeout_s: 20,
   identity_rate_per_min: 600,
   throttle_retry_after_s: 10,
+  throttle_down_after_s: 45,
   exchange_retry_s: 60,
   repost_delays_s: [2, 4],
   event_retain: 5,
@@ -158,6 +159,7 @@ export class FakeWorld {
     if (!from.includes(epId)) return { err: 'timeout' };
     if (ep.mode === 'blackhole') return { err: 'timeout' };
     if (ep.mode === 'refused') return { err: 'refused' };
+    if (ep.mode === 'throttle' && probe) return { err: 'throttled', retry_after: PARAMS.probe_interval_s };
     const inst = this.instances[ep.instance];
     if (!inst.up) return { err: 'refused' };
     if (probe && ep.loss) { const c = ep.loss[ep.probes++ % ep.loss.length]; if (c === 'f') return { err: 'timeout' }; }
@@ -391,7 +393,12 @@ export class FakeClient {
     const nonce = `n${w.now}-${e.id}`;
     const r = w.identity(e.id, nonce, this.reach);
     // A 429 is no answer: it counts no failure for an endpoint that is up (it stays up), and neither proves nor fails one that is not.
-    if (r.err === 'throttled') { e.next = this.now + r.retry_after; return; }
+    if (r.err === 'throttled') {
+      e.next = this.now + r.retry_after;
+      // Bounded: an endpoint that has given only 429 since its last proven answer for longer than the down window (three probe intervals) is down.
+      if (e.status === 'up' && this.now - e.lastProven > this.p.throttle_down_after_s) { e.status = 'down'; e.upSince = null; e.oks = 0; }
+      return;
+    }
     if (r.err) return this.probeFailed(e);
     if (e.tls?.mode === 'pinned_spki' && !e.tls.pins.includes(w.presentedPin(e.id))) return this.refuse(e, 'pin_mismatch');
     const v = this.verifyIdentity(e, r.body, nonce);
@@ -403,7 +410,7 @@ export class FakeClient {
       if (this.cat.version < r.body.catalogue_version) return this.refuse(e, 'catalogue_unproven');
     }
     e.window.push(1); if (e.window.length > this.p.window) e.window.shift();
-    e.fails = 0; e.oks += 1;
+    e.fails = 0; e.oks += 1; e.lastProven = this.now;
     e.authz_age_s = r.body.authz_age_s; e.id_scope = r.body.id_scope;
     if (e.status !== 'up') { e.status = 'up'; e.upSince = this.now; e.oks = 1; }
     this.probedUp.push(e);

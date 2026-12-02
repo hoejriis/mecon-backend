@@ -189,6 +189,20 @@ add('trust', 'tr', [
     adv(16, { status: { 'ep-local': 'up' }, active: 'ep-local', probes: { 'ep-local': 2 } }),
     adv(60, { status: { 'ep-local': 'up' }, active: 'ep-local', probes: { 'ep-local': 4 } }),
   ]),
+  T('An endpoint that answers only 429 stays up for the down window and is then counted down, so a failover does not pick it', ['id-rate'], nat({ login: ALL }), [
+    adv(2, { active: 'ep-local', status: { 'ep-cloud': 'up' } }),
+    { do: 'net', target: 'ep-cloud', mode: 'throttle' },
+    adv(45, { status: { 'ep-cloud': 'up' } }),
+    adv(15, { status: { 'ep-cloud': 'down' } }),
+    down('ep-local'),
+    adv(2, { active: 'ep-proxy', switches: ['initial:ep-local', 'failover:ep-proxy'] }),
+  ]),
+  T('The active endpoint that answers only 429 is counted down after the window and the client fails over', ['id-rate', 'sw-failover'], nat({ login: ALL }), [
+    adv(2, { active: 'ep-local' }),
+    { do: 'net', target: 'ep-local', mode: 'throttle' },
+    adv(45, { active: 'ep-local', status: { 'ep-local': 'up' } }),
+    adv(15, { active: 'ep-cloud', status: { 'ep-local': 'down' }, switches: ['initial:ep-local', 'failover:ep-cloud'] }),
+  ]),
   T('An endpoint that is down is not brought up by a 429, and comes up at the first answer after Retry-After', ['id-rate'], nat(), [
     { do: 'net', target: 'ep-local', mode: 'refused' },
     adv(50, { status: { 'ep-local': 'down' } }),

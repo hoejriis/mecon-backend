@@ -1,0 +1,748 @@
+{
+ "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "partition",
+ "cases": [
+  {
+   "id": "part-01",
+   "title": "An in-flight attempt stays bound to the peer that accepted it; the other peer learns it after reconvergence and does not take it over",
+   "rules": [
+    "xp-bound",
+    "xp-remote-never",
+    "xp-no-takeover",
+    "xp-no-round"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "delivered": 0
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "served_from": "remote",
+      "status": "transmitted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "part-02",
+   "title": "A partition during a send, with the answer lost: a repeat to the same peer returns the same attempt and sends nothing",
+   "rules": [
+    "xp-same-peer-repost",
+    "xp-bound",
+    "xp-invariant"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "answer": "lost",
+     "expect": {
+      "status": 503,
+      "ambiguous": true
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "state": "transmitted",
+       "transmissions": 1
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "transmissions": 1,
+       "duplicate_transmission": false
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "part-03",
+   "title": "Both peers accepted the attempt during a partition and healing came before either transmitted: one transmits, the other is superseded",
+   "rules": [
+    "xp-reconverge",
+    "xp-select",
+    "xp-supersede",
+    "xp-invariant"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": [
+        "att-1"
+       ]
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-b"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "part-04",
+   "title": "Both peers accepted and transmitted during a partition: the contract cannot prevent it; the merged record shows two transmissions",
+   "rules": [
+    "xp-duplicate-evidence",
+    "xp-reconverge",
+    "xp-invariant"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted",
+       "duplicate_transmission": false
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted",
+       "duplicate_transmission": false
+      }
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "status": "transmitted",
+      "transmissions": 2,
+      "duplicate_transmission": true
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "status": "transmitted",
+      "transmissions": 2,
+      "duplicate_transmission": true
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 2,
+      "peers": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    }
+   ],
+   "allow_duplicate": [
+    "att-1"
+   ],
+   "note": "The one case allowed to show two transmissions: both peers sent before they could learn of each other."
+  },
+  {
+   "id": "part-05",
+   "title": "A peer that is gone for good with an untransmitted attempt: the other peer does not take it over, however well placed",
+   "rules": [
+    "xp-no-takeover",
+    "xp-remote-never"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "gateways": [
+       "gw-1"
+      ],
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "origin",
+     "peer": "peer-b",
+     "op": "connect",
+     "kind": "gateway",
+     "device": "gw-2",
+     "expect": {
+      "transmitted": []
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "served_from": "remote",
+       "status": "unknown"
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "part-06",
+   "title": "Two peers sent in a partition and a third had not: it yields to the lowest instance id among those that sent, and the record shows two transmissions",
+   "rules": [
+    "xp-transmitted-first",
+    "xp-duplicate-evidence",
+    "xp-reconverge"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     },
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-c"
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": [],
+       "peer-c": []
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-a",
+      "status": "transmitted",
+      "transmissions": 2,
+      "duplicate_transmission": true
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 2,
+      "peers": [
+       "peer-b",
+       "peer-a"
+      ]
+     }
+    }
+   ],
+   "allow_duplicate": [
+    "att-1"
+   ],
+   "note": "Two transmissions are already in the radio log when the links come back; the third peer adds none."
+  },
+  {
+   "id": "part-07",
+   "title": "A peer that holds only copies, none of them sent, shows the attempt as unknown, not queued",
+   "rules": [
+    "xp-view",
+    "xp-remote-never"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ],
+      "inert": true
+     },
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "status": "queued",
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-b",
+      "status": "unknown",
+      "served_from": "own"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "served_from": "remote",
+      "status": "unknown"
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  }
+ ]
+}

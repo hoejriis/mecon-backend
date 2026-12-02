@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:cross-peer-sends:v1:attempt-record",
+  "title": "Attempt record",
+  "description": "What a peer federates about a send attempt it accepted. Internal to the peers of one Deployment; never sent to a Reader. A reader ignores a field it does not know and holds on a state it does not know, so this schema allows both: it names what version 1 requires, not everything a later minor version may add.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "identity_id", "client_attempt_id", "body_digest", "peer_id", "state", "tier_at_accept", "transmissions", "rev"],
+  "additionalProperties": true,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-cross-peer-sends/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "minLength": 1},
+    "identity_id": {"type": "string", "minLength": 1, "description": "The sending identity. With the Deployment id and the client attempt id it is the key of the attempt."},
+    "client_attempt_id": {"type": "string", "minLength": 1, "description": "Equal to the Idempotency-Key of the request."},
+    "id": {"type": "string", "description": "The accepting peer's own attempt id. Never compared between peers."},
+    "body_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "SHA-256 of the canonical form of the request body, RFC 8785 (JCS) as the coverage ingestion contract writes it, lower-case hex."},
+    "peer_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "The instance id of the peer that accepted the attempt and made this record. ASCII only, compared by code point: UTF-16 order and code-point order disagree for some characters."},
+    "state": {"type": "string", "pattern": "^[a-z_]+$", "description": "accepted, transmitted, superseded or conflicted in version 1. A reader that meets another value holds."},
+    "tier_at_accept": {"type": "integer", "minimum": 0, "maximum": 2, "description": "What the peer held when it accepted the attempt: 0 no live eligible origin, 1 the assigned Companion's live connection, 2 a live eligible gateway connection. Written once and never changed; the choice of the transmitter reads it, and no live state."},
+    "transmissions": {"type": "integer", "minimum": 0},
+    "selection_rule": {"type": "integer", "minimum": 1},
+    "superseded_by": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+    "superseded_reason": {"type": "string"},
+    "rev": {"type": "integer", "minimum": 1, "description": "Rises with every change of the record by the peer that made it. A receiver keeps the highest."}
+  }
+}

@@ -34,12 +34,12 @@ Every versioned contract in `contracts/`, and the contracts proposed for the dep
 | [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml) | `1.0.0-draft.3` | Yes, 49 cases | Fake and stub core pass; reference replay in review | HTTP adapter in `reader-backend/`; no public core | No |
 | [`observations/v1`](../contracts/observations/v1/openapi.yaml) | `1.0.0-draft.4` | Yes, 14 cases | 14 of 14 in the facade's CI; reference replay reported by its maintainers | Facade in `reader-backend/` | No |
 | [`public-map/v1`](../contracts/public-map/v1/openapi.yaml) | `1.0.0-draft.1` | Yes, 22 cases | Reference replay reported by its maintainers | Not started | No |
-| [`raw-capture/v1`](../contracts/raw-capture/v1/README.md) | `1.0.0-draft.3` | Yes | 10 fixtures shared with subscription, all replay in `capture/` | `capture/` | Shadow trial only; no parity evidence |
-| [`observation-subscription/v1`](../contracts/observation-subscription/v1/README.md) | `1.0.0-draft.2` | Yes | As raw capture | `capture/` | Shadow trial only |
+| [`raw-capture/v1`](../contracts/raw-capture/v1/README.md) | `1.0.0-draft.3` | Yes | 10 fixtures shared with subscription, all replay in `capture/` | `capture/` | Replay parity on 9,314 real captures (2026-12-02); no live-network test; not cut over |
+| [`observation-subscription/v1`](../contracts/observation-subscription/v1/README.md) | `1.0.0-draft.2` | Yes | As raw capture | `capture/` | Replay parity as raw capture (2026-12-02); no live-network test; not cut over |
 | [`observation-processing/v1`](../contracts/observation-processing/v1/README.md) | `1.0.0-draft.1` | Yes | 5 of 5 fixtures in `processing/` | `processing/` | No |
 | [`connector/v1`](../contracts/connector/v1/README.md) | `1.0.0-draft.2` | Yes | Connector unit, fake-device and broker integration tests | `connector/` | Test bench only |
 | [`connector-hold/v1`](../contracts/connector-hold/v1/README.md) | `1.0.0-draft.5` | Yes | As `connector/v1` | `connector/` | Test bench only |
-| [`job-lifecycle/v1`](../contracts/job-lifecycle/v1/README.md) | `1.0.0-draft.1` | Yes, 13 fixtures with device dispatch | Reference replay merged; reference models here | Not started | No |
+| [`job-lifecycle/v1`](../contracts/job-lifecycle/v1/README.md) | `1.0.0-draft.1` | Yes, 14 fixtures with device dispatch | Reference replay merged; reference models here | Not started | No |
 | [`device-dispatch/v1`](../contracts/device-dispatch/v1/README.md) | `1.0.0-draft.1` | Yes | As job lifecycle | Not started | No |
 
 ### Proposed contracts (not published)

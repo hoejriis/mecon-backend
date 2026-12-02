@@ -111,6 +111,8 @@ A separate native Apple **mecon-app fork of MC1 is the accepted future direction
 
 **Decision.** The public Backend deployment taxonomy is replaced by four composable profiles (ADR-021). They differ only in which peers exist and which brokers they use; every full Backend runs the same software with its own SQLite.
 
+Target behaviour of each profile; not built.
+
 | Profile | Full Backends | Brokers and Proxy | Internet dependency |
 |---|---|---|---|
 | Cloud Only | One complete cloud Backend, Reader, SQLite and broker | Broker on the same cloud host, no tunnel | Required |

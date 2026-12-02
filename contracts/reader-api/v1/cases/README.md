@@ -2,6 +2,8 @@
 
 Replayable cases for `../openapi.yaml`. A Backend that claims to serve the Reader API replays every case and passes each one. Every name, address, key prefix and id here is made up.
 
+What several peers of one Deployment do about the same send attempt (its identity across peers, which one transmits, a partition, compatibility) is the shared [cross-peer sends](../../cross-peer-sends/v1/README.md) rule; the cases here describe one Backend and are unchanged by it.
+
 `contracts/validate.mjs` checks the cases against the document, so a case cannot expect a status, schema or header the document does not declare. Every operation has at least one case. The replay itself belongs to each implementation's own test suite.
 
 ## Files

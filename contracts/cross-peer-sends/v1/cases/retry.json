@@ -1,0 +1,552 @@
+{
+ "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "retry",
+ "cases": [
+  {
+   "id": "rt-01",
+   "title": "An ambiguous answer is repeated to the same peer: the same attempt comes back and nothing is sent again",
+   "rules": [
+    "xp-same-peer-repost",
+    "xp-invariant"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "companions": [
+       "comp-1"
+      ]
+     },
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "answer": "lost",
+     "expect": {
+      "status": 503,
+      "ambiguous": true
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "state": "transmitted",
+       "transmissions": 1
+      }
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "transmissions": 1
+      }
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "already_transmitted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "rt-02",
+   "title": "A repeat that reaches the other peer after federation is answered from its copy: it is not accepted and sends nothing",
+   "rules": [
+    "xp-read-through",
+    "xp-remote-never",
+    "xp-no-forward"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "answer": "lost",
+     "expect": {
+      "status": 503
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "served_from": "remote",
+       "status": "transmitted",
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ],
+      "via": [
+       "gateway"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "rt-03",
+   "title": "The same key with another body is a conflict at the peer that holds the attempt and at one that holds a copy; the same body is not",
+   "rules": [
+    "xp-digest",
+    "xp-read-through"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "text": "hello",
+      "n": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "text": "other"
+     },
+     "expect": {
+      "status": 409,
+      "error": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "text": "other"
+     },
+     "expect": {
+      "status": 409,
+      "error": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "n": 1,
+      "text": "hello"
+     },
+     "expect": {
+      "status": 200,
+      "attempt": {
+       "served_from": "remote"
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "rt-04",
+   "title": "Another identity with the same client attempt id is another attempt: both are sent",
+   "rules": [
+    "xp-key"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "gateways": [
+       "gw-2"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "identity": "ident-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "identity": "ident-2",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted",
+       "served_from": "own"
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "identity": "ident-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "identity": "ident-2",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "rt-05",
+   "title": "Two peers accepted the same key with different bodies during a partition: neither one that has not transmitted ever does",
+   "rules": [
+    "xp-conflict",
+    "xp-digest",
+    "xp-reconverge"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "text": "one"
+     },
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "body": {
+      "text": "two"
+     },
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "conflicted",
+      "status": "unknown"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "state": "conflicted",
+      "status": "unknown"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "from": "peer-b",
+     "expect": {
+      "found": true,
+      "state": "conflicted"
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "conflicted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "rt-06",
+   "title": "A client that breaks the bound rule and repeats to the other peer during a partition: accepted there, and reconvergence leaves one transmission",
+   "rules": [
+    "xp-reconverge",
+    "xp-supersede",
+    "xp-same-peer-repost"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "answer": "lost",
+     "expect": {
+      "status": 503
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201,
+      "attempt": {
+       "state": "transmitted"
+      }
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-b",
+      "status": "transmitted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ]
+     }
+    }
+   ],
+   "note": "The endpoint discovery contract forbids the client to do this; the case shows that the peers still converge on one transmission when the attempt had not been sent."
+  }
+ ]
+}

@@ -155,7 +155,9 @@ import { validateBrokerDiscovery } from './validate-broker-discovery.mjs';
 import { validateCoverageIngestion } from './validate-coverage-ingestion.mjs';
 // The Reader endpoint discovery and failover contract: profile, schemas, fixtures, and every case replayed against the fake client and fake Deployment.
 import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery()]) {
+// The cross-peer sends contract: profile, record schema, fixtures, and every case replayed against the fake peers.
+import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends()]) {
   checked += r.checked;
   failures += r.failures;
 }

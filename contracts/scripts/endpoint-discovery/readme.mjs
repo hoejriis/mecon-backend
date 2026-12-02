@@ -147,6 +147,7 @@ An event cursor belongs to the user and the instance, not the origin. The client
 - **Bound.** An attempt is bound to the instance it was first posted to. It is **never posted to another instance**, automatically or at a switch, however long it stays ambiguous. A user who wants to know where it stands uses the check-outcome action, which posts the same attempt again, by that action, to an endpoint of the same instance; a user who wants to send again makes a new attempt with a new id, naming the old, and the interface says the first may still arrive. Nothing is ever retransmitted automatically across peers: "never resent automatically" in this repository means never to another Backend, while the same attempt may be posted again to the same Backend, which deduplicates it.
 - **Definite.** Only a 4xx answer ends an attempt as rejected, including \`authorization_stale\`. Drafts are never discarded or sent by a switch, a sign-in request or a restart.
 - **Duplicate prevention across peers is not claimed.** Two peers that have not converged may each hold an attempt with the same key if a user makes a new attempt. The contract stops the client from causing it by itself; it does not stop a user.
+- **The shared rule.** What the peers do about an attempt that more than one of them has accepted, and about a partition, is the [cross-peer sends](../../cross-peer-sends/v1/README.md) contract. It changes none of the client rules above.
 
 ## What the existing contracts keep
 

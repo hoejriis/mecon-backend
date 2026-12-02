@@ -1,0 +1,573 @@
+{
+ "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "compat",
+ "cases": [
+  {
+   "id": "cmp-01",
+   "title": "A peer one minor behind ignores a field it does not know and keeps the record as received",
+   "rules": [
+    "xp-compat-fields",
+    "xp-compat-minor"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "1.1.0",
+      "companions": [
+       "comp-1"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "set": {
+      "x_priority": "high"
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": [
+        "att-1"
+       ]
+      }
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "from": "peer-b",
+     "expect": {
+      "found": true,
+      "x_priority": "high",
+      "state": "transmitted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-02",
+   "title": "A peer relays a record it does not fully understand without changing it",
+   "rules": [
+    "xp-compat-fields"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.1.0",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.0"
+     },
+     "peer-c": {
+      "version": "1.1.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "set": {
+      "x_priority": "high"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "x_priority": "high",
+      "state": "transmitted",
+      "peer_id": "peer-a"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "served_from": "remote",
+      "status": "transmitted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-03",
+   "title": "A record in a state this peer does not know is taken as possibly transmitted: the peer holds and sends nothing",
+   "rules": [
+    "xp-compat-state"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "1.1.0",
+      "gateways": [
+       "gw-2"
+      ],
+      "inert": true
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "set": {
+      "state": "paused"
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "unknown_remote_state"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "status": "unknown",
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "set": {
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [
+        "att-1"
+       ],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    }
+   ],
+   "note": "The peer with the lowest id sends once the state is one it understands: the hold lost nothing but time."
+  },
+  {
+   "id": "cmp-04",
+   "title": "A peer of another major version is not understood: both hold and neither sends",
+   "rules": [
+    "xp-compat-major"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "2.0.0",
+      "gateways": [
+       "gw-2"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "incompatible_peer"
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "incompatible_peer"
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "state": "accepted",
+      "status": "queued"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-05",
+   "title": "Two draft versions are compatible only when identical",
+   "rules": [
+    "xp-compat-draft"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0-draft.1",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.0-draft.2",
+      "gateways": [
+       "gw-2"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmitted": false,
+      "reason": "incompatible_peer"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-06",
+   "title": "A patch or minor difference between released versions changes nothing: the same peer is chosen on both sides",
+   "rules": [
+    "xp-compat-minor",
+    "xp-select"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.2.0",
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.1",
+      "gateways": [
+       "gw-2"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [
+        "att-1"
+       ],
+       "peer-b": []
+      }
+     }
+    },
+    {
+     "do": "read",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "state": "superseded",
+      "superseded_by": "peer-a"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-a"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

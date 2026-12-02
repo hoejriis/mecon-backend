@@ -1,0 +1,170 @@
+{
+ "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "invariant",
+ "cases": [
+  {
+   "id": "inv-01",
+   "title": "Three peers, three attempts, mixed holdings: each attempt is sent exactly once, by the peer the rule names",
+   "rules": [
+    "xp-invariant",
+    "xp-select",
+    "xp-no-round",
+    "xp-key"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "gateways": [
+       "gw-1"
+      ]
+     },
+     "peer-b": {
+      "companions": [
+       "comp-2"
+      ]
+     },
+     "peer-c": {
+      "companions": [
+       "comp-1"
+      ],
+      "gateways": [
+       "gw-3"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "companion": "comp-1",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-a",
+     "attempt": "att-2",
+     "companion": "comp-2",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-2",
+     "companion": "comp-2",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-b",
+     "attempt": "att-3",
+     "companion": "comp-9",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "post",
+     "peer": "peer-c",
+     "attempt": "att-3",
+     "companion": "comp-9",
+     "dispatch": false,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "sent": {
+       "peer-a": [],
+       "peer-b": [
+        "att-2"
+       ],
+       "peer-c": [
+        "att-1",
+        "att-3"
+       ]
+      }
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-c"
+      ],
+      "via": [
+       "companion"
+      ]
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-2",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ],
+      "via": [
+       "companion"
+      ]
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-3",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-c"
+      ],
+      "via": [
+       "gateway"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

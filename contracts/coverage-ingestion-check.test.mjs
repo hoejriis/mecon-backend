@@ -134,6 +134,10 @@ test('identifiers pinned from a second implementation (Python, hashlib, its own 
   // 0.007812 and 0.023438 round to the same text, so they are the same observation
   assert.equal(adapterObservationId(S, { type: 'RX', lat: 0.007812, lon: 0.023438, timestamp: 1768762843, heard_repeats: '4E(5.00)' }), tie);
   assert.equal(adapterObservationId(S, { type: 'TX', lat: -0.0078125, lon: 45.26974, timestamp: 1768762843, radio_freq: '910.525,62.5,7,5', heard_repeats: '4E(12.25),77(8.50)' }), 'a_071e938017d1238a5e1ac5630c5b672d');
+  // A negative value that rounds to zero is 0.000000 (Python's '%.6f' gives -0.000000; the contract departs from it there)
+  const neg = adapterObservationId(S, { type: 'RX', lat: -1e-7, lon: 21.5, timestamp: 1768762843, heard_repeats: '4E(5.00)' });
+  assert.equal(neg, 'a_b59496d4a49845e2c1b404fa8018e11a');
+  assert.equal(adapterObservationId(S, { type: 'RX', lat: 0, lon: 21.5, timestamp: 1768762843, heard_repeats: '4E(5.00)' }), neg);
   // the radio preset is the text as sent: another spelling of the same preset is another item
   assert.notEqual(adapterObservationId(S, { type: 'TX', lat: -0.0078125, lon: 45.26974, timestamp: 1768762843, radio_freq: '910.5250,62.5,7,5', heard_repeats: '4E(12.25),77(8.50)' }), 'a_071e938017d1238a5e1ac5630c5b672d');
 });

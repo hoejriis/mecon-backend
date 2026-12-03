@@ -1,0 +1,1002 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "jobs",
+ "cases": [
+  {
+   "id": "job-01",
+   "title": "A caller reads, lists and cancels only the jobs they made; any other job, malformed or missing is not_found",
+   "rules": [
+    "dm-job-scope"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-2"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-1",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-99",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-user-1",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-2",
+         "caller_id": "u-user-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-1"
+        },
+        {
+         "id": "job-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-3",
+         "device_id": "dev-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-02",
+   "title": "The peer that accepted a job owns it and is the only one that delivers it; another peer neither delivers it nor knows it",
+   "rules": [
+    "dm-job-owner",
+    "dm-job-states"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "peer_id": "peer-a"
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "not_owner"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "not_owner"
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "already_sent"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "state": "succeeded",
+        "peer_id": "peer-a",
+        "deliveries": 1
+       }
+      ]
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "job-03",
+   "title": "A job is delivered only if the caller still has the right: an owner who was demoted since has the job refused before anything is sent",
+   "rules": [
+    "dm-authority-recheck",
+    "dm-job-states"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "authority"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       },
+       "update": {
+        "phase": "cancelled"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "update_started"
+        },
+        {
+         "action": "job_refused",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-04",
+   "title": "A job that was sent and never settled ends unknown at the abandon deadline, never failed, and a late answer is ignored",
+   "rules": [
+    "dm-job-abandon",
+    "dm-late-result"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3599
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline",
+        "device_status": null
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 0,
+      "abandoned": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-05",
+   "title": "A job is delivered only by the peer that holds the device's connection while the device is online",
+   "rules": [
+    "dm-job-owner"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-8",
+     "set": {
+      "online": true,
+      "connection_peer": "peer-b"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-8",
+     "set": {
+      "connection_peer": "peer-a"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "state": "dispatched",
+        "deliveries": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-06",
+   "title": "A read cancelled before dispatch is cancelled at once and never delivered; once sent a read cannot be cancelled",
+   "rules": [
+    "dm-job-states",
+    "dm-update-cancel"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "outcome": {
+        "reason": "caller_before_dispatch"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched",
+       "cancel_requested_at": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-07",
+   "title": "An audit that is down refuses every operation that writes, retryably and with nothing changed, and none that reads; when it is back the same request is accepted",
+   "rules": [
+    "dm-audit-fail-closed",
+    "dm-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-0",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0020",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0021",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0020",
+      "proof": "pf_5ffd6a15e040ee812bbb003e"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 3
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0020",
+      "proof": "pf_5ffd6a15e040ee812bbb003e"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "job-08",
+   "title": "A job lives at most seven days, whatever a request asks for: an enrolment of the longest life expires exactly then",
+   "rules": [
+    "dm-job-expiry"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 604800
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "job": {
+        "expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604799
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

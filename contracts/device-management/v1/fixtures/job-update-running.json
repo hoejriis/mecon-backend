@@ -1,0 +1,31 @@
+{
+ "id": "job-1",
+ "operation": "firmware.update",
+ "device_id": "dev-1",
+ "fleet_id": "fl-a",
+ "state": "running",
+ "created_at": 1000000,
+ "updated_at": 1000000,
+ "expires_at": 1604800,
+ "peer_id": "peer-a",
+ "caller_id": "u-owner-a",
+ "outcome": null,
+ "cancel_requested_at": null,
+ "args": {
+  "release_id": "rel-3",
+  "method": "ota"
+ },
+ "progress": {
+  "phase": "transferring",
+  "percent": 90
+ },
+ "update": {
+  "release_id": "rel-3",
+  "from_version": "0.3.20",
+  "to_version": "0.3.21",
+  "method": "ota",
+  "phase": "transferring",
+  "percent": 90,
+  "recovery": null
+ }
+}

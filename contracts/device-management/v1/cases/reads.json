@@ -1,0 +1,1045 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "reads",
+ "cases": [
+  {
+   "id": "rd-01",
+   "title": "A health read is a job: accepted, delivered, answered by the device, and its result is read by the one who asked",
+   "rules": [
+    "dm-read-ops",
+    "dm-job-states",
+    "dm-read-result"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "fixture": "read-accepted",
+      "body": {
+       "job": {
+        "id": "job-1",
+        "operation": "health.read",
+        "state": "accepted",
+        "expires_at": 1000600,
+        "peer_id": "peer-a",
+        "caller_id": "u-user-1",
+        "args": {}
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health",
+       "battery_pct": 88,
+       "uptime_s": 120
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-1",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "outcome": {
+        "reason": "device_final"
+       },
+       "result": {
+        "kind": "health",
+        "battery_pct": 88,
+        "uptime_s": 120
+       }
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-1",
+         "state": "succeeded"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-02",
+   "title": "Diagnostics and logs are the Fleet Owner's; a log read names a number of lines, 50 by default and at most 200",
+   "rules": [
+    "dm-read-ops",
+    "dm-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "diagnostics.read",
+        "args": {}
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "logs.read",
+      "lines": 10
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "logs.read",
+        "args": {
+         "lines": 10
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "logs.read"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "logs.read",
+        "args": {
+         "lines": 50
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "logs.read",
+      "lines": 200
+     },
+     "idem": "k-4",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "args": {
+         "lines": 200
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "logs.read",
+      "lines": 201
+     },
+     "idem": "k-5",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "logs.read",
+      "lines": 0
+     },
+     "idem": "k-6",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read",
+      "lines": 5
+     },
+     "idem": "k-7",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "reboot"
+     },
+     "idem": "k-8",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-9",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-03",
+   "title": "A read of what the device does not advertise is unsupported and makes no job",
+   "rules": [
+    "dm-unsupported",
+    "dm-read-ops"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "logs.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-04",
+   "title": "A job's result is its creator's while they hold the right to the device; after that the job is still theirs to read and the result is withheld; the lines a device reported are in no audit entry",
+   "rules": [
+    "dm-read-result",
+    "dm-job-scope",
+    "dm-audit-ids-only"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "logs.read",
+      "lines": 2
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "logs",
+       "lines": [
+        "boot ok",
+        "PLANTED-LINE-7f3a9c"
+       ]
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "fixture": "job-logs",
+      "body": {
+       "state": "succeeded",
+       "result": {
+        "kind": "logs",
+        "lines": [
+         "boot ok",
+         "PLANTED-LINE-7f3a9c"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a2",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "job_requested",
+         "actor_id": "u-owner-a",
+         "device_id": "dev-1",
+         "fleet_id": "fl-a",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "result": null,
+       "result_withheld": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-05",
+   "title": "The same Idempotency-Key with the same body is the same job, with another body it is refused, and it is needed; a key is a caller's own",
+   "rules": [
+    "dm-idempotent",
+    "dm-read-ops"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-2",
+        "caller_id": "u-owner-a2"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-06",
+   "title": "No more than three reads are open on one device at once; one that ends frees a place",
+   "rules": [
+    "dm-read-bound"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-4",
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-5",
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled"
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-4",
+     "expect": {
+      "status": 202
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-07",
+   "title": "A read that is not delivered within its ten minutes expires, and the audit says so",
+   "rules": [
+    "dm-job-expiry",
+    "dm-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 599
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "outcome": {
+        "reason": "expiry"
+       }
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "job_requested"
+        },
+        {
+         "action": "job_expired",
+         "actor_id": "peer-a",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "rd-08",
+   "title": "A result for a job that has ended, one of the wrong kind and one for a job nobody delivered are ignored and never move a job backwards",
+   "rules": [
+    "dm-late-result",
+    "dm-job-states"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "not_dispatched"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "logs",
+       "lines": []
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "failed"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "refused"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "bogus"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded"
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "unknown"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "not_dispatched"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "bogus"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unknown_event"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "refused"
+     },
+     "expect": {
+      "applied": true,
+      "state": "refused"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "nothing_ran"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-3",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-3",
+     "ev": {
+      "kind": "unknown"
+     },
+     "expect": {
+      "applied": true,
+      "state": "unknown"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "device_reported_unknown"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-4",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-4",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-4",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-4",
+     "ev": {
+      "kind": "failed"
+     },
+     "expect": {
+      "applied": true,
+      "state": "failed"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "outcome": {
+        "reason": "device_final",
+        "device_status": "failed"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

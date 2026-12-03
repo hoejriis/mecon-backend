@@ -1,0 +1,2375 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "update",
+ "cases": [
+  {
+   "id": "upd-01",
+   "title": "Starting a firmware update is the Fleet Owner's alone: a non-owner Admin, the assigned Device User, a member who is not assigned and the owner of another fleet are all refused, and nothing is made",
+   "rules": [
+    "dm-allowlist",
+    "dm-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-4",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-both",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-outsider",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-02",
+   "title": "Only published releases built for the device are offered, and only to a Fleet Owner",
+   "rules": [
+    "dm-release-published",
+    "dm-release-compat",
+    "dm-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "fixture": "releases",
+      "body": {
+       "device_id": "dev-1",
+       "current_version": "0.3.20",
+       "releases": [
+        {
+         "release_id": "rel-3",
+         "version": "0.3.21",
+         "methods": [
+          "ota",
+          "serial_dfu"
+         ]
+        },
+        {
+         "release_id": "rel-5",
+         "version": "0.3.19",
+         "methods": [
+          "ota",
+          "serial_dfu"
+         ]
+        },
+        {
+         "release_id": "rel-8",
+         "version": "0.3.24",
+         "methods": [
+          "serial_dfu"
+         ]
+        },
+        {
+         "release_id": "rel-9",
+         "version": "0.3.20",
+         "methods": [
+          "ota",
+          "serial_dfu"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "releases": [
+        {
+         "release_id": "rel-6",
+         "version": "0.3.21",
+         "methods": [
+          "ota"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-03",
+   "title": "A preview shows the current and the target version, the method and the route, with a confirmation token, and writes nothing",
+   "rules": [
+    "dm-preview",
+    "dm-update-method",
+    "dm-confirm"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200,
+      "fixture": "preview-update",
+      "body": {
+       "operation": "firmware.update",
+       "device_id": "dev-1",
+       "requires_confirmation": true,
+       "expires_at": 1000300,
+       "change": {
+        "current_version": "0.3.20",
+        "target_version": "0.3.21",
+        "release_id": "rel-3",
+        "method": "ota",
+        "route": "broker",
+        "direction": "upgrade"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.20",
+       "update": null,
+       "device_rev": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-04",
+   "title": "A release that is not published, one built for other hardware, one that is already installed and an older one are each refused with their own answer",
+   "rules": [
+    "dm-release-published",
+    "dm-release-compat",
+    "dm-downgrade"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-4"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_not_published"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-7"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_not_published"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-99"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_not_published"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-6"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_incompatible"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-9"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-5"
+     },
+     "expect": {
+      "status": 501,
+      "code": "not_enabled"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "ota"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "features": {
+       "downgrade": {
+        "state": "not_enabled"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-05",
+   "title": "An update by OTA runs from the preview to the device confirming the new version: only then is the job succeeded, and the device's version changes",
+   "rules": [
+    "dm-update-phases",
+    "dm-update-confirm",
+    "dm-job-states",
+    "dm-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.20",
+       "update": {
+        "job_id": "job-1",
+        "release_id": "rel-3",
+        "phase": "queued"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched",
+       "update": {
+        "from_version": "0.3.20",
+        "to_version": "0.3.21",
+        "method": "ota",
+        "phase": "queued"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "fetching"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 40
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 40
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 90
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "fixture": "job-update-running",
+      "body": {
+       "state": "running",
+       "progress": {
+        "phase": "transferring",
+        "percent": 90
+       },
+       "update": {
+        "phase": "transferring",
+        "percent": 90
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.21"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "needs_recovery",
+      "sent": 1,
+      "total": 2
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.20"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.21"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.21",
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "outcome": {
+        "reason": "device_final"
+       },
+       "update": {
+        "phase": "confirmed"
+       }
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "update_started",
+         "device_id": "dev-1",
+         "job_id": "job-1",
+         "preview_id": "prv-1",
+         "release_id": "rel-3"
+        },
+        {
+         "id": "aud-2",
+         "action": "update_finished",
+         "device_id": "dev-1",
+         "job_id": "job-1",
+         "release_id": "rel-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-06",
+   "title": "An update by serial DFU runs through a held device's bootloader and is confirmed the same way",
+   "rules": [
+    "dm-update-method",
+    "dm-update-phases",
+    "dm-update-confirm"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "method": "serial_dfu",
+        "route": "hold"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "args": {
+         "release_id": "rel-3",
+         "method": "serial_dfu"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "fetching"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "running",
+       "update": {
+        "phase": "fetching"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "ready"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": {
+        "phase": "ready"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 10
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "installed_pending_hello"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": {
+        "phase": "installed_pending_hello"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.21"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.21",
+       "needs_recovery": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-07",
+   "title": "The method follows what the device and the release both support and a route exists for: serial DFU needs a hold that declares it, and a method the device lacks is unsupported",
+   "rules": [
+    "dm-update-method",
+    "dm-unsupported",
+    "dm-release-compat"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-7",
+     "set": {
+      "hold": {
+       "serial_dfu": true
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "method": "serial_dfu",
+        "route": "hold"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-8"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_incompatible"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-8"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "method": "serial_dfu",
+        "route": "hold"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "method": "ota",
+        "route": "broker"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-7",
+     "set": {
+      "hold": null
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_route"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-7",
+     "set": {
+      "hold": {
+       "serial_dfu": true
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "state": "dispatched",
+        "deliveries": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-08",
+   "title": "An update is not succeeded because it was sent: a device that comes back on the old version, or on one nobody chose, fails the job and keeps what it actually runs",
+   "rules": [
+    "dm-update-confirm"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 40
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20"
+     },
+     "expect": {
+      "applied": true,
+      "state": "failed"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "outcome": {
+        "reason": "device_final"
+       },
+       "update": {
+        "phase": "reverted"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.20",
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 40
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.99"
+     },
+     "expect": {
+      "applied": true,
+      "state": "failed"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "update": {
+        "phase": "failed"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "firmware_version": "0.3.99",
+       "update": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-09",
+   "title": "A serial DFU that was interrupted after the device was erased ends the job failed, reported by the agent, and marks the device as needing recovery until it says hello again; no update is previewed meanwhile",
+   "rules": [
+    "dm-update-recovery"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "fetching"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "ready"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 20
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "needs_recovery",
+      "sent": 20,
+      "total": 100
+     },
+     "expect": {
+      "applied": true,
+      "state": "failed"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "fixture": "job-needs-recovery",
+      "body": {
+       "state": "failed",
+       "outcome": {
+        "reason": "agent_reported",
+        "device_status": "needs_recovery"
+       },
+       "update": {
+        "phase": "needs_recovery",
+        "recovery": {
+         "required": true,
+         "method": "uf2_copy"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "needs_recovery": true,
+       "update": null,
+       "firmware_version": "0.3.20"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "needs_recovery"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-1": {
+        "needs_recovery": true
+       }
+      }
+     }
+    },
+    {
+     "do": "hello",
+     "device": "dev-1",
+     "version": "0.3.20"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "needs_recovery": false
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "update_started"
+        },
+        {
+         "action": "recovery_flagged"
+        },
+        {
+         "action": "update_finished"
+        },
+        {
+         "action": "recovery_cleared"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-10",
+   "title": "An update is cancelled at once before it is dispatched, and after it only until the device has begun to write: the device then confirms",
+   "rules": [
+    "dm-update-cancel",
+    "dm-job-states"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "outcome": {
+        "reason": "caller_before_dispatch"
+       },
+       "update": {
+        "phase": "cancelled"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a2",
+     "job": "job-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "state": "running",
+       "cancel_requested_at": 1000000
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "cancelled"
+     },
+     "expect": {
+      "applied": true,
+      "state": "cancelled"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "outcome": {
+        "reason": "device_confirmed"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-11",
+   "title": "Once the device has begun to write, an update cannot be cancelled, and a cancel the device never asked for is ignored",
+   "rules": [
+    "dm-update-cancel",
+    "dm-late-result"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "cancelled"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "not_requested"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 5
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "cancelled"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "not_requested"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "running",
+       "cancel_requested_at": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-12",
+   "title": "Only one update is open on a device, and while it is open an assignment of the device waits",
+   "rules": [
+    "dm-update-single",
+    "dm-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-13",
+   "title": "A release that was withdrawn between the preview and the apply is refused at the apply, and so is a device that no longer advertises the update, with that and not that the preview is stale; no job is made",
+   "rules": [
+    "dm-release-published",
+    "dm-order"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "release",
+     "release": "rel-3",
+     "set": {
+      "state": "withdrawn"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 422,
+      "code": "release_not_published"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "release",
+     "release": "rel-3",
+     "set": {
+      "state": "published"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "capabilities": [
+       "health.read"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-14",
+   "title": "A device with stock firmware advertises none of it: an update, a read and an assignment of a Repeater are unsupported, no control is offered and no job is made",
+   "rules": [
+    "dm-unsupported",
+    "dm-capabilities"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-6"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-4": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-15",
+   "title": "A job for a device that is offline stays queued and expires after seven days, the second before not and the second after; the device is then free for a new update",
+   "rules": [
+    "dm-job-expiry",
+    "dm-job-owner"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604799
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 0
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted",
+       "expires_at": 1604800
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "outcome": {
+        "reason": "expiry"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "expired"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "update_started"
+        },
+        {
+         "action": "job_expired",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

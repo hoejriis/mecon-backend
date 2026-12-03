@@ -1,0 +1,172 @@
+// Generates README.md from profile.json and the case files. Run by gen-device-management.mjs.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DIR, emit, readJson } from './common.mjs';
+
+const P = readJson('profile.json');
+const counts = Object.fromEntries(readdirSync(join(DIR, 'cases')).filter((f) => f.endsWith('.json') && !['cases.schema.json', 'world.json'].includes(f)).map((f) => [f, readJson(`cases/${f}`).cases.length]));
+const total = Object.values(counts).reduce((a, b) => a + b, 0);
+const nInvalid = Object.keys(readJson('fixtures/examples.json').invalid).length;
+const fixtureNames = readdirSync(join(DIR, 'fixtures')).filter((f) => f.endsWith('.json') && f !== 'examples.json').sort();
+const list = (a) => a.map((x) => `\`${x}\``).join(', ');
+const rules = P.rules.map((r) => `- \`${r.id}\`: ${r.text}`).join('\n');
+const decisions = P.decisions.map((d) => `- \`${d.id}\` (${d.by}). ${d.decision} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
+const risks = P.residual_risks.map((r) => `- ${r}`).join('\n');
+const needs = P.needs_from_other_contracts.map((n) => `- **${n.contract}:** ${n.need}`).join('\n');
+const notEst = P.not_established.map((n) => `- ${n}`).join('\n');
+const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAll('_', ' ')}:** ${v}`).join('\n');
+const decidedRows = P.decided.map((d) => `| ${d.question} | "${d.answer}" | ${d.by === 'owner' ? 'the owner' : 'the coder, not the owner'} | ${d.effect} |`).join('\n');
+const open = P.open_choices.map((o) => `| ${o.question} | ${o.options.map((x, i) => `${i + 1}. ${x}`).join('<br>')} | ${o.recommendation} |`).join('\n');
+const who = (l) => (l.length ? l.map((x) => x.replaceAll('_', ' ')).join(', ') : 'nobody');
+const matrix = P.operations.map((o) => `| \`${o.operation}\` | ${o.kind} | ${who(o.allow)} | ${o.capability ? `\`${o.capability}\`` : ''} |`).join('\n');
+const errs = Object.entries(P.errors).map(([k, v]) => `\`${k}\` ${v}`).join(', ');
+const moves = Object.entries(P.transitions).map(([k, v]) => `| \`${k}\` | ${list(v)} |`).join('\n');
+const reasons = Object.entries(P.outcome_reasons).map(([k, v]) => `| \`${k}\` | ${list(v)} |`).join('\n');
+
+const md = `# Device Management API contract v1 (draft)
+
+What a Fleet Owner or a Device User may ask of a device, as the caller sees it: enrolling a device and pairing a first Companion, assigning a device to a user and unassigning it, pushing a firmware update (over the air or by serial DFU), reading its health, its diagnostics and its log, and finding out what a device can do. Every one of these is a job in the states of the [job lifecycle](../../job-lifecycle/v1/README.md), owned by the peer that accepted it, and each is audited by ids. How the Backend then signs a command and delivers it to a device is the [device dispatch](../../device-dispatch/v1/README.md) contract, and how a held device is reached is the [connector hold](../../connector-hold/v1/README.md); this contract builds on them and changes neither.
+
+**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database. Version \`${P.version}\`. The ids in the cases are made up.
+
+It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERMISSIONS.md), [access model](../../../docs/ACCESS_MODEL.md) and [fleet owner](../../../docs/FLEET_OWNER_EXPERIENCE.md) documents do not grant, and it takes its permission model (who is a principal toward what, \`not_found\` against \`forbidden\`, preview and confirm, job ownership by the accepting peer, the seven-day job lifetime, write-time audit) from the settings and fleet scopes contract. The cases assert each refusal the allowlist implies: an outsider, a Device User acting on a device that is not assigned to them, the owner of another fleet, an Instance Admin who does not own the fleet starting an update, a release that is not published, a stale preview, a missing confirmation, a second peer delivering a job and an expired job.
+
+| File | What it is |
+| --- | --- |
+| \`README.md\` | This contract. |
+| \`openapi.yaml\` | The ${13} operations, their requests and answers, and the error codes. |
+| \`profile.json\` | The contract as data: the allowlist, the job states and moves, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established and the open choices. |
+| \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
+| \`schemas/audit-entry.schema.json\` | An audit entry: ids only, never a version, a name or anything a device reported. |
+| \`fixtures/examples.json\` | Two golden audit entries and ${nInvalid} documents the audit schemas must refuse. |
+${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, validated against the schema of the operation that returns it. |`).join('\n')}
+| \`cases/cases.schema.json\` | JSON Schema for the case files. |
+| \`cases/world.json\` | The synthetic world every case starts from. |
+| \`cases/access.json\` | ${counts['access.json']} cases: sessions, hidden devices, the allowlist, the Device User on a device that is not theirs, co-owners, authority at the apply. |
+| \`cases/enrol.json\` | ${counts['enrol.json']} cases: the enrolment of a Fleet Owner's own Companion and of a Device User's first, the account the enrolment names, the refusals, the proof, expiry, the limit of five, cancelling, a Repeater and the abandon deadline. |
+| \`cases/assign.json\` | ${counts['assign.json']} cases: assigning and unassigning, the confirmation token, idempotency, a stale and an expired preview, reassigning, an assignment at two peers. |
+| \`cases/update.json\` | ${counts['update.json']} cases: who may start an update, the releases offered, the preview, published and compatible releases, the OTA and serial DFU runs to the device confirming the version, a device that does not, recovery, cancelling, one update at a time, an unsupported device and a queue that expires. |
+| \`cases/reads.json\` | ${counts['reads.json']} cases: health, diagnostics and log reads, the bounds, results and who reads them, idempotency, the open-read bound, expiry and late answers. |
+| \`cases/jobs.json\` | ${counts['jobs.json']} cases: a caller's own jobs, the peer that owns a job, authority checked again before delivery, the abandon deadline, connection and route, an audit that is down and the job lifetime. |
+| \`cases/discovery.json\` | ${counts['discovery.json']} cases: capability discovery and the unsupported state. |
+| \`cases/audit.json\` | ${counts['audit.json']} cases: what an entry holds, who reads it, refusals that leave no entry. |
+
+${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`device-management-reference.mjs\`. \`node scripts/gen-device-management.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-device-management.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+
+## Terms
+
+- **Principal:** what a caller is toward a device. ${list(P.principals)}. A role is never a principal by itself: an Instance Admin holds \`instance_admin\` and no operation, a Fleet Owner holds \`fleet_owner\` for the devices of the fleets they own, an account the device is assigned to holds \`assigned_user\`, and \`enrolee\` is the account an enrolment names. An account that is several holds each (\`dm-no-widen\`).
+- **Relation:** whether a caller may know that a device exists. A caller with a relation and no permission is told \`forbidden\`; a caller with none is told \`not_found\`, the answer for a device that does not exist (\`dm-hide\`).
+- **Device revision:** a counter that changes whenever the state of the device changes. A preview records it (\`dm-stale\`).
+- **Job:** the record of one request that does something, with the states of the job lifecycle contract; the peer that accepted it owns it (\`dm-job-states\`, \`dm-job-owner\`).
+- **Direct connection:** the BLE or USB connection that a Reader holds to a device. It carries what the device says and what the Backend answers, and is never an authorization.
+
+## Who may ask for what
+
+The table is \`operations\` of \`profile.json\`, and it is the whole allowlist: an operation that is not in it does not exist, and a caller who holds none of its principals is refused. "Kind" is \`direct\` for a read of the Backend's own records, \`read\` for a read of the device (a job), \`change\` for a change that needs a preview and a confirmation, and \`enrol\` for the two steps of an enrolment.
+
+| Operation | Kind | Asked by | The device must advertise |
+| --- | --- | --- | --- |
+${matrix}
+
+An Instance Admin who does not own the fleet is in none of the rows (\`dm-no-widen\`). A Device User reads the device assigned to them and asks for its health, and nothing else (\`dm-device-user\`); on a device of their fleet that is not theirs they are told \`forbidden\`. Owner choices that would widen a row are listed at the end, and the contract is drafted to the narrower option of each.
+
+## Enrolment and the first Companion
+
+Enrolling a device puts it in a fleet and, for a Companion, gives it to one account. It takes three steps and a person holding the device:
+
+1. \`createEnrolment\`: a Fleet Owner of the fleet opens an enrolment, for a Companion of the account that is to have it (their own by default) or for a Repeater (\`dm-enrol-open\`). The enrolment is a job, \`accepted\`, and lives 900 seconds unless asked for less (\`dm-enrol-state\`).
+2. \`bindEnrolment\`: the account the enrolment names, on a Reader that holds a direct BLE or USB connection to the device, sends the fleet it was shown and what the device itself reported (its identity fingerprint, hardware, role, firmware version, advertised capabilities and whether it already has a Deployment record). The Backend answers with the id it now knows the device by and a reference to the provisioning that the Reader writes to the device over the same connection. The connection authorizes nothing: another account, the owner who opened the enrolment included, is told \`not_found\`, and so is anyone who only holds the cable (\`dm-enrol-bind\`). The job is \`dispatched\`. A device that already has a record, or is known in any fleet, is \`already_enrolled\`; a fleet other than the enrolment's is \`wrong_fleet\`; another role is \`role_mismatch\`; and the enrolment stays open (\`dm-enrol-refusals\`).
+3. \`confirmEnrolment\`: the Reader asks the device again and reports its answer (\`deployment.get\`, \`provisioned\`) with the proof the device gave. Only the right proof for this enrolment and this device enrols it (\`dm-enrol-proof\`): the device joins the fleet, is assigned (to the owner by default, as the decision register says) and the job is \`succeeded\`; the assignment is one federated \`assignment\` put (\`dm-enrol-bound-to\`, \`dm-federate\`). A device that says it has no record ends the job \`failed\`.
+
+A Device User's first Companion is the case in which the enrolment names the Device User, and they bind and confirm it from their own Reader (\`dm-enrol-bound-to\`). Whether a Device User may start the enrolment themselves is an open choice (\`dm-enrol-limit\` holds the limit of five devices in every case).
+
+## Assignment and unassignment
+
+\`previewOperation\` with \`device.assign\` or \`device.unassign\`, then \`applyPreview\` (\`dm-assign\`). A device has one assignee and is reassigned by unassigning it first. The Backend's assignment is in force when it is applied; the job is the device-side step, whose state the device view shows as \`identity_sync\` (\`dm-assign-immediate\`). Every change is previewed, confirmed with the token of its preview and applied once under an \`Idempotency-Key\` (\`dm-preview\`, \`dm-apply\`, \`dm-confirm\`, \`dm-idempotent\`, \`dm-order\`); a preview is for the device as it was (\`dm-stale\`).
+
+## Firmware update
+
+\`listReleases\` offers the published releases built for the device; \`previewOperation\` with \`firmware.update\` shows the current version, the target version, the method and the route and a token; \`applyPreview\` makes the job (\`dm-release-published\`, \`dm-release-compat\`, \`dm-downgrade\`, \`dm-update-method\`).
+
+- **Who:** the Fleet Owner of the device's fleet. Nobody else is a principal of the operation (\`dm-allowlist\`).
+- **Which release:** only a published one, built for the device's hardware and role, newer than the one it runs. A release that is a draft, one withdrawn and one unknown are the same answer.
+- **Which method:** \`ota\` goes through the broker; \`serial_dfu\` only through a held connection whose agent declared it can run one. A method the device does not advertise is \`unsupported\`; one with no route is \`not_reachable\`.
+- **States and progress:** the job is \`accepted\`, \`dispatched\` when its peer sends it, \`running\` from the first phase the device reports (${list(P.update_phases.slice(1))}), and \`succeeded\` only when the device's own hello names the target version (\`dm-update-phases\`, \`dm-update-confirm\`). The device's version in the Backend changes then and not before.
+- **Cancel:** before dispatch at once, and after it until the device begins to write, when the device confirms; never while it writes (\`dm-update-cancel\`).
+- **Needs recovery:** a serial update interrupted after the device was erased ends the job \`failed\`, reported by the agent, with the phase \`needs_recovery\`; the device is marked, no update is previewed for it until it says hello again, and nothing is retried (\`dm-update-recovery\`).
+- **One at a time:** one update is open on a device (\`dm-update-single\`).
+
+## Health, diagnostics and logs
+
+\`startRead\` makes a job at once (\`dm-read-ops\`); its result is read with the job by whoever made it, while they hold the right to the device (\`dm-read-result\`). A device that does not advertise the capability is \`unsupported\` and no job is made. Three reads at a time per device (\`dm-read-bound\`).
+
+## Jobs
+
+\`getJob\`, \`listJobs\` and \`cancelJob\` are the caller's own: any other job is \`not_found\` (\`dm-job-scope\`).
+
+| From | To |
+| --- | --- |
+${moves}
+
+A terminal state never changes, and a late answer is ignored and counted (\`dm-late-result\`). The reasons that fit each:
+
+| State | Reasons |
+| --- | --- |
+${reasons}
+
+The peer that accepted a request owns the job, and only it delivers it, while it holds the connection to the device and the device is online (\`dm-job-owner\`). A job that stays \`accepted\` for its lifetime (at most ${P.parameters.job_ttl_s} seconds; ${P.parameters.enrolment_ttl_s} for an enrolment and ${P.parameters.read_ttl_s} for a read by default) becomes \`expired\` (\`dm-job-expiry\`); one that was sent and never settled ends \`unknown\` after ${P.parameters.abandon_s} seconds (\`dm-job-abandon\`). The caller's authority is checked again before delivery (\`dm-authority-recheck\`).
+
+## Capability discovery and the unsupported state
+
+\`getCapabilities\` lists the devices the caller holds a principal toward, the operations of the allowlist their principals allow, whether each is \`available\` or \`unsupported\` for that device, and the features of this version (\`dm-capabilities\`). A device that does not advertise what an operation needs, or that the operation does not apply to, is \`unsupported\`, answered 501 and never given a job (\`dm-unsupported\`).
+
+## Audit
+
+Every enrolment step, assignment, update, read request, cancellation, expiry, refusal on authority and recovery flag writes one entry with the change, and a change that cannot be audited is not made (\`dm-audit-write\`, \`dm-audit-fail-closed\`). An entry has ids and nothing else (\`dm-audit-ids-only\`, \`schemas/audit-entry.schema.json\`). A Fleet Owner of the fleet reads it (\`dm-audit-read\`).
+
+## Federation
+
+The assignment of a device, and nothing else of it, is federated: one \`assignment\` put, keyed by the device (\`dm-federate\`). A peer that receives one changes the device's state as a local change does (\`dm-peer-receive\`). A job is not federated: it is known to the peer that accepted it and to no other.
+
+## Errors
+
+${errs}. The body is the Reader API's: \`{code, message, request_id, retryable}\`; only \`unavailable\` is retryable.
+
+## What stays unchanged
+
+${unchanged}
+
+## Needs from other contracts
+
+${needs}
+
+## Rules
+
+${rules}
+
+## Decisions
+
+${decisions}
+
+## Residual risks
+
+${risks}
+
+## Not established
+
+${notEst}
+
+## Open choices for the owner
+
+${P.open_choices.length ? `${P.open_choices.length} questions have not been answered. Each is drafted to the first, narrower option, so that nothing here widens an access, and is queued for the owner.\n\n| Question | Options | Recommendation |\n| --- | --- | --- |\n${open}` : 'None.'}
+
+## Decided
+
+${P.decided.length ? `The owner's answers, quoted, and what each does here.\n\n| Question | Answer | By | Effect |\n| --- | --- | --- | --- |\n${decidedRows}` : 'Nothing is recorded here as an answer of the owner. The decisions above are the coder\'s technical choices, marked as such, or the decision register\'s.'}
+
+## How an implementation replays the cases
+
+\`device-management-reference.mjs\` is the reference model: the allowlist, the authorization rules, the preview and apply rules, the enrolment, the jobs with their owner, expiry and abandon deadline, the update phases and their confirmation, the audit and the capability discovery, over a synthetic world of users, fleets, devices and releases with a counter of seconds. \`validate-device-management.mjs\` replays every case against it. A case step names an actor and an operation and expects a status, an error code and a subset of the body; the steps \`deliver\`, \`event\`, \`hello\`, \`sweep\` and \`sync\` stand for the Backend's delivery, a device's answer, a device saying hello, the passing of the job lifetime and the exchange of events between two peers, and an implementation supplies them from its own test harness. An implementation replays the same case files through an adapter that sends each request as that account and compares the answer. After every step the validator checks what must always hold: a job only moves along the moves above and is delivered once, by its owner; one update is open on a device; a succeeded update left the device on its version; nobody has more than five devices; and nothing a device reported is in the audit, an event or a preview.
+`;
+emit('README.md', md);

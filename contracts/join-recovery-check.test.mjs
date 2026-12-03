@@ -1027,21 +1027,32 @@ test('the validator refuses a profile that differs from the reference, an open c
   refuses((r, w) => { const p = r('profile.json'); p.decisions[0].rules = ['jr-nope']; w('profile.json', p); }, /decision .* cites a rule that does not exist/, 'a decision citing nothing');
   refuses((r, w) => { const p = r('profile.json'); p.decided[0].rules = ['jr-nope']; w('profile.json', p); }, /decided .* cites a rule that does not exist/, 'a decided entry citing nothing');
   refuses((r, w) => { const p = r('profile.json'); p.builds_on.federation = 'nowhere/v1'; w('profile.json', p); }, /is not a contract directory/, 'a contract that is not there');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].options = [p.open_choices[0].options[0]]; w('profile.json', p); }, /does not match profile.schema.json|fewer than two options/, 'one option');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].recommendation = 'Something else'; w('profile.json', p); }, /the recommendation is not one of the options/, 'a recommendation that is no option');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].drafted_as = p.open_choices[0].options[1]; w('profile.json', p); }, /not drafted to the most conservative option/, 'a draft that is not the first option');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].drafted_as = 'Something else'; w('profile.json', p); }, /is not drafted to one of the options/, 'a draft that is no option');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].rules = ['jr-nope']; w('profile.json', p); }, /open choice .* cites a rule that does not exist/, 'an open choice citing nothing');
+  // an open choice, which the contract has none of now, is still checked: one is added to the profile and the README here
+  const OC = { id: 'ch-extra', question: 'Which of the three?', options: ['First option', 'Second option', 'Third option'], recommendation: 'First option', drafted_as: 'First option', rules: ['jr-code-ttl'] };
+  const withOpen = (mod = {}, readme = (t) => t) => (r, w, dir) => {
+    const p = r('profile.json');
+    const oc = { ...OC, ...mod };
+    p.open_choices.push(oc);
+    w('profile.json', p);
+    const text = `\n\`${OC.id}\` ${OC.question} ${OC.options.join(' ')} Choices queued for the owner.\n`;
+    writeFileSync(join(dir, 'README.md'), readme(`${readFileSync(join(dir, 'README.md'), 'utf8')}${text}`));
+  };
+  assert.equal(withCopy(withOpen()).failures, 0, withCopy(withOpen()).messages);
+  refuses(withOpen({ options: ['First option'], recommendation: 'First option', drafted_as: 'First option' }), /does not match profile.schema.json/, 'one option');
+  refuses(withOpen({ recommendation: 'Something else' }), /the recommendation is not one of the options/, 'a recommendation that is no option');
+  refuses(withOpen({ drafted_as: 'Second option' }), /not drafted to the most conservative option/, 'a draft that is not the first option');
+  refuses(withOpen({ drafted_as: 'Something else' }), /is not drafted to one of the options/, 'a draft that is no option');
+  refuses(withOpen({ rules: ['jr-nope'] }), /open choice .* cites a rule that does not exist/, 'an open choice citing nothing');
+  refuses(withOpen({}, (t) => t.replace(OC.question, 'x')), /does not state the open choice/, 'an open choice missing from the README');
+  refuses(withOpen({}, (t) => t.replaceAll('Third option', 'x')), /does not list every option/, 'an option missing from the README');
+  refuses(withOpen({}, (t) => t.replaceAll(`\`${OC.id}\``, 'x')), /does not name the open choice/, 'an open choice id missing');
+  refuses(withOpen({}, (t) => t.replaceAll('queued for the owner', 'waiting')), /does not say that the open choices are queued/, 'no queued statement');
   refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replace('## Open choices for the owner', '## Questions')); }, /no "Open choices for the owner" section/, 'no open-choices section');
-  refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll('queued for the owner', 'waiting')); }, /do not say that the open choices are queued|does not say that the open choices are queued/, 'no queued statement');
-  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replace(p.open_choices[1].question, 'x')); }, /does not state the open choice/, 'an open choice missing from the README');
-  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(p.open_choices[0].options[2], 'x')); }, /does not list every option/, 'an option missing from the README');
-  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(`\`${p.open_choices[0].id}\``, 'x')); }, /does not name the open choice/, 'an open choice id missing');
   refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(`\`${p.rules[0].id}\``, 'x')); }, /does not state the rule/, 'a rule missing from the README');
   refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(`\`${p.decisions[0].id}\``, 'x')); }, /does not state the decision/, 'a decision missing from the README');
   refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll('`unreachable`', 'x')); }, /does not state the refusal unreachable/, 'a refusal missing from the README');
   refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll('`schemas/package.schema.json`', 'x')); }, /README.md does not reference schemas\/package.schema.json/, 'a file missing from the README');
-  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(p.decided[0].answer, 'x')); }, /does not state the decision ch-recovery-holders with the owner's answer/, 'a decided answer missing');
+  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(p.decided[0].answer, 'x')); }, /does not state the decision ch-signers with its answer/, 'a decided answer missing');
   refuses((r, w) => { const p = r('profile.json'); delete p.rules; w('profile.json', p); }, /does not match profile.schema.json/, 'a profile that breaks its schema');
 });
 

@@ -258,7 +258,7 @@ export function validateJoinRecovery(dir = 'join-recovery/v1') {
     if (!readme.includes(`\`${d.id}\``)) fail(`README.md does not name the open choice ${d.id}`);
   }
   if (profile.open_choices.length && !/queued for the owner/i.test(readme)) fail('README.md does not say that the open choices are queued for the owner');
-  for (const d of profile.decided) { if (!readme.includes(`"${d.answer}"`) || !readme.includes(d.question)) fail(`README.md does not state the decision ${d.id} with the owner's answer`); }
+  for (const d of profile.decided) { if (!readme.includes(`"${d.answer}"`) || !readme.includes(d.question)) fail(`README.md does not state the decision ${d.id} with its answer`); }
   ok('README.md references every file, rule, decision, open choice and refusal; no unreserved host name, address, issue number, private name or token');
 
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));

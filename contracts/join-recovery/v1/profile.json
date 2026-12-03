@@ -561,7 +561,7 @@
   },
   {
    "id": "dc-signers-only",
-   "by": "contract author, drafted to the most conservative choice (see the open choices)",
+   "by": "contract author, settled by the coder on 3 December 2026",
    "decision": "The root private key is held only by peers an administrator names signers, none by default, and moves only sealed to a converged peer. A compromised peer that is not a signer cannot sign a catalogue.",
    "rules": [
     "jr-root-delivery",
@@ -616,7 +616,7 @@
   },
   {
    "id": "dc-recovery-revokes-credentials",
-   "by": "contract author, drafted to the most conservative choice (see the open choices)",
+   "by": "contract author, settled by the coder on 3 December 2026",
    "decision": "Every ingestion credential the backup shows active is revoked by the recovery and must be issued again, because the reason for a cold recovery may be a compromise and a credential cannot be told from a stolen one.",
    "rules": [
     "jr-recovery-state"
@@ -727,17 +727,15 @@
   "Behaviour of devices, Readers and Companions during or after a move or a recovery.",
   "The cases replay the same reference on every peer; they do not run two different implementations against each other."
  ],
- "open_choices": [
+ "open_choices": [],
+ "decided": [
   {
    "id": "ch-signers",
+   "by": "coder",
+   "date": "2026-12-03",
    "question": "Which peers may hold the Deployment's root signing key?",
-   "options": [
-    "Only peers an administrator names a signer at approval, and none by default",
-    "Every full peer",
-    "One peer at a time, moved by rotation"
-   ],
-   "recommendation": "Only peers an administrator names a signer at approval, and none by default",
-   "drafted_as": "Only peers an administrator names a signer at approval, and none by default",
+   "answer": "Only named signers, none by default",
+   "rule": "The root signing key is held only by peers an administrator names signers at approval, and none is a signer by default. The coder settled this as technical security design, as drafted.",
    "rules": [
     "jr-root-delivery",
     "jr-last-signer",
@@ -746,33 +744,26 @@
   },
   {
    "id": "ch-recovery-credentials",
+   "by": "coder",
+   "date": "2026-12-03",
    "question": "After a cold recovery from a backup, are the ingestion credentials the backup shows active revoked?",
-   "options": [
-    "Yes: every one is revoked and the sources are issued new ones",
-    "No: they are kept unless an administrator revokes them"
-   ],
-   "recommendation": "Yes: every one is revoked and the sources are issued new ones",
-   "drafted_as": "Yes: every one is revoked and the sources are issued new ones",
+   "answer": "Yes, all revoked and re-issued",
+   "rule": "Every ingestion credential the backup shows active is revoked by the recovery and the sources are issued new ones. The coder settled this as technical security design, as drafted.",
    "rules": [
     "jr-recovery-state"
    ]
   },
   {
    "id": "ch-code-lifetime",
+   "by": "coder",
+   "date": "2026-12-03",
    "question": "How long does a pairing code live?",
-   "options": [
-    "900 seconds",
-    "3600 seconds",
-    "86400 seconds"
-   ],
-   "recommendation": "900 seconds",
-   "drafted_as": "900 seconds",
+   "answer": "900 seconds",
+   "rule": "A pairing code lives 900 seconds. The coder settled this as technical security design, as drafted.",
    "rules": [
     "jr-code-ttl"
    ]
-  }
- ],
- "decided": [
+  },
   {
    "id": "ch-recovery-holders",
    "date": "2026-12-03",

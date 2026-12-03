@@ -16,7 +16,7 @@ const needs = P.needs_from_other_contracts.map((n) => `- **${n.contract}:** ${n.
 const notEst = P.not_established.map((n) => `- ${n}`).join('\n');
 const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAll('_', ' ')}:** ${v}`).join('\n');
 const refusals = P.refusals.map((r) => `\`${r}\``).join(', ');
-const decided = P.decided.map((d) => `- **${d.question}** The owner answered on ${d.date}: "${d.answer}".${d.rule.includes('confirmed this answer directly') ? ' He confirmed it directly after it came through the runner.' : ''} Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
+const decided = P.decided.map((d) => `- **${d.question}** ${d.by === 'coder' ? 'The coder decided' : 'The owner answered'} on ${d.date}: "${d.answer}".${d.rule.includes('confirmed this answer directly') ? ' He confirmed it directly after it came through the runner.' : ''} Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
 const open = P.open_choices.map((c, i) => `${i + 1}. **${c.question}** (\`${c.id}\`; rules ${c.rules.map((r) => `\`${r}\``).join(', ')})\n${c.options.map((o) => `   - ${o}`).join('\n')}\n   ${c.recommendation === c.drafted_as ? `Recommendation, and the option the contract is drafted to: ${c.recommendation}.` : `Recommendation: ${c.recommendation}. The contract is drafted to: ${c.drafted_as}.`}`).join('\n');
 const routeRows = P.routes.map((r) => `| \`${r.method} ${r.path}\` | ${r.auth} | ${r.note} |`).join('\n');
 const proofRows = P.proofs.map((p) => `| ${p.side} | ${p.proves} | ${p.how} |`).join('\n');
@@ -39,7 +39,7 @@ const md = `# Join and recovery contract v1 (draft)
 
 How a new instance joins a Deployment (an invitation with a pairing code, or the continuity package of a Companion; what each side proves; the approval; the catalogue version that admits it; the first catch-up through federation), how a Deployment changes profile and keeps its identity (add the new place, converge, retire the old; the root key rotates), how a peer is retired and removed from the catalogue, and how a Deployment is rebuilt from its recovery key and a backup when no trusted Backend survives, with what that can and cannot give back. Version \`${P.version}\`.
 
-**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a fake world of peers, a clock the cases move and federation links that are up or cut, never a real Backend, network, key or code. The ids, hosts and codes in the fixtures are made up and use reserved example domains. ${P.open_choices.length} choices are still open and queued for the owner ([open choices](#open-choices-for-the-owner)); until they are answered the contract is written to the first, most conservative, option of each. The owner has decided the custody of the recovery key, that one holder is enough for a recovery, and what becomes of a returning retired peer's data ([decided](#decided)).
+**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a fake world of peers, a clock the cases move and federation links that are up or cut, never a real Backend, network, key or code. The ids, hosts and codes in the fixtures are made up and use reserved example domains. No choice is open ([open choices](#open-choices-for-the-owner)). The owner has decided the custody of the recovery key, that one holder is enough for a recovery, and what becomes of a returning retired peer's data, and the coder settled the root key holders, the revocation of restored credentials and the life of a pairing code as technical security design ([decided](#decided)).
 
 It builds on four contracts and changes none of them: the [federation contract](../../federation/v1/README.md) (the registry, the final sequence, the owner confirmation and the wipe rule of retirement, the signed requests, the catch-up this contract's join ends in), [endpoint discovery](../../endpoint-discovery/v1/README.md) (the Deployment id derived from the genesis key, the signed catalogue, the root chain, the instance keys and the identity proof), [cross-peer sends](../../cross-peer-sends/v1/README.md) and [coverage ingestion](../../coverage-ingestion/v1/README.md) (whose credentials are restored, and revoked, by a recovery). Where this contract says what the federation contract left out (\`fd-retire-scope\`), it adds to it and does not restate its rules.
 
@@ -193,9 +193,7 @@ ${notEst}
 
 ## Open choices for the owner
 
-These ${P.open_choices.length} choices are queued for the owner. Each has options, a recommendation and the option the contract is drafted to meanwhile; nothing here is decided until the owner answers. The contract is written to the first option of each, the most conservative.
-
-${open}
+${P.open_choices.length ? `These ${P.open_choices.length} choices are queued for the owner. Each has options, a recommendation and the option the contract is drafted to meanwhile; nothing here is decided until the owner answers. The contract is written to the first option of each, the most conservative.\n\n${open}` : 'None. The six choices this draft raised are decided: three by the owner on 3 December 2026 and three by the coder as technical security design, all below.'}
 
 ## Decided
 

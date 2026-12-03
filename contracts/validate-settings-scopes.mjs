@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  Deployment, mergeWorld, invalidValue, needsConfirmation, CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, FEATURE_STATES, INVITATION_KINDS,
+  Deployment, mergeWorld, invalidValue, needsConfirmation, CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, MAX_SECRET_LENGTH, FEATURE_STATES, INVITATION_KINDS,
 } from './settings-scopes-reference.mjs';
 
 const DIR = 'settings-scopes/v1';
@@ -27,7 +27,7 @@ const OPERATION = { read: 'readSettings', write: 'writeSetting', preview: 'previ
 const OWNER_OPERATION = { remove: 'removeFleetOwner', transfer: 'transferFleetOwnership' };
 const OK_SCHEMA = { readSettings: 'SettingsList', writeSetting: 'WriteResult', previewChanges: 'Preview', applyChanges: 'ApplyResult', readSecretStatus: 'SecretStatus', provisionSecret: 'ProvisionResult', getCapabilities: 'Capabilities', createInvitation: 'Invitation', listInvitations: 'InvitationList', acceptInvitation: 'Invitation', revokeInvitation: 'Invitation', removeFleetOwner: 'OwnerOperationResult', transferFleetOwnership: 'OwnerOperationResult', readAudit: 'AuditPage' };
 const REQUEST_SCHEMA = { writeSetting: 'WriteSettingRequest', previewChanges: 'PreviewRequest', provisionSecret: 'ProvisionSecretRequest', createInvitation: 'CreateInvitationRequest', removeFleetOwner: 'OwnerRemoveRequest', transferFleetOwnership: 'OwnerTransferRequest', applyChanges: 'ApplyRequest' };
-const WORLD_ACTIONS = new Set(['tick', 'ack', 'world', 'peek', 'sync', 'deliver']);
+const WORLD_ACTIONS = new Set(['tick', 'ack', 'world', 'peek', 'sync', 'deliver', 'sweep']);
 
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
 // The private names are written in pieces so that this file carries none of them; a name here would be a leak of its own.
@@ -77,6 +77,7 @@ export function replayCase(c, ctx) {
       case 'owners': op = OWNER_OPERATION[st.op]; r = d.ownership(st.actor, st.fleet, st.op, resolveBody(st.body)); if (st.as && r.body) vars[st.as] = { id: r.body.preview_id, token: r.body.confirm_token }; break;
       case 'audit': op = 'readAudit'; r = d.readAudit(st.actor, { scope: st.scope, subject_id: st.subject, after: st.after }); break;
       case 'tick': for (const p of Object.values(peers)) p.now += st.seconds; break;
+      case 'sweep': { const got = d.sweepJobs(); if (!st.expect) errors.push(`${where}: a sweep that asserts nothing`); else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`); break; }
       case 'sync': {
         const from = peers[st.from];
         const to = peers[st.to];
@@ -267,7 +268,7 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   if (!same(profile.errors, ERRORS)) fail('profile.json errors differ from the reference');
   if (!same(profile.features, FEATURES) || !same(profile.feature_states, FEATURE_STATES)) fail('profile.json features differ from the reference');
   if (!same(profile.audit_actions, AUDIT_ACTIONS) || !same(profile.invitation_kinds, INVITATION_KINDS)) fail('profile.json audit actions or invitation kinds differ from the reference');
-  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, max_secret_length: MAX_SECRET_LENGTH })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, max_secret_length: MAX_SECRET_LENGTH })) fail('profile.json parameters differ from the reference');
   if (profile.catalogue.length !== CATALOGUE.length) fail('profile.json catalogue has another number of keys than the reference');
   for (const c of CATALOGUE) {
     const p = profile.catalogue.find((x) => x.scope === c.scope && x.key === c.key);
@@ -340,7 +341,7 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   const caseText = JSON.stringify(files);
   for (const c of CATALOGUE) if (!caseText.includes(`"${c.key}"`)) fail(`no case names the key ${c.key}`);
   for (const s of ['available', 'not_enabled']) if (!seen.featureStates.has(s)) fail(`no case shows a feature as ${s}`);
-  for (const r of ['not_owner', 'no_connection', 'already_sent']) if (!seen.reasons.has(r)) fail(`no case asserts the delivery refusal ${r}`);
+  for (const r of ['not_owner', 'no_connection', 'already_sent', 'expired']) if (!seen.reasons.has(r)) fail(`no case asserts the delivery refusal ${r}`);
   if (!caseText.includes('setting_conflict')) fail('no case asserts a setting_conflict entry');
   for (const w of ['events', 'jobs', 'audit']) if (!seen.peeks.has(w)) fail(`no case reads the ${w}`);
   if (!seen.unsupportedView) fail('no case shows an unsupported key in a read');

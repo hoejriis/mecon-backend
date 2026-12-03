@@ -596,6 +596,15 @@ components:
         reason: { type: string, description: 'Why a key is unsupported.' }
         value: { $ref: '#/components/schemas/Scalar' }
         source: { type: string, enum: [default, override] }
+        job:
+          description: 'On a device key: the latest job for it at this peer, its owner and its state (queued, sent, expired). A job that expired is never delivered; the owner previews and applies again.'
+          type: object
+          required: [id, peer_id, state]
+          additionalProperties: false
+          properties:
+            id: { type: string, pattern: '^job-[0-9]+$' }
+            peer_id: { type: string }
+            state: { type: string, enum: [queued, sent, expired] }
         acknowledged:
           description: 'On a device key: the last value the device confirmed, or null.'
           type: [string, integer, boolean, 'null']
@@ -859,7 +868,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { type: string }
-        action: { type: string, enum: [setting_conflict, setting_changed, secret_provisioned, changes_applied, invitation_created, invitation_accepted, invitation_revoked, owner_removed, ownership_transferred] }
+        action: { type: string, enum: [job_expired, setting_conflict, setting_changed, secret_provisioned, changes_applied, invitation_created, invitation_accepted, invitation_revoked, owner_removed, ownership_transferred] }
         scope: { $ref: '#/components/schemas/Scope' }
         subject_id: { $ref: '#/components/schemas/SubjectId' }
         keys: { type: array, items: { $ref: '#/components/schemas/Key' } }
@@ -867,8 +876,8 @@ components:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         fleet_id: { $ref: '#/components/schemas/SubjectId' }
         target_id: { type: string }
-        stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9._-]+$', description: 'Of a setting_conflict: the stamp of the put that was received.' }
-        applied_stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9._-]+$', description: 'Of a setting_conflict: the stamp of the put this peer already held, which the received put was not based on.' }
+        stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$', description: 'Of a setting_conflict: the stamp of the put that was received.' }
+        applied_stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$', description: 'Of a setting_conflict: the stamp of the put this peer already held, which the received put was not based on.' }
 
     AuditPage:
       type: object

@@ -1569,6 +1569,303 @@
    ]
   },
   {
+   "id": "dv-20",
+   "title": "A job that stayed queued for seven days expires, is audited and never delivered; the owner sees it and applies again",
+   "rules": [
+    "ss-job-expiry",
+    "ss-job-owner"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-1",
+     "set": {
+      "connection_peer": "peer-b"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "radio.preset",
+         "result": "queued",
+         "job_id": "job-1",
+         "peer_id": "peer-a"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604799
+    },
+    {
+     "do": "sweep",
+     "peer": "peer-a",
+     "expect": {
+      "expired": 0
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-b",
+        "acknowledged": null,
+        "job": {
+         "id": "job-1",
+         "peer_id": "peer-a",
+         "state": "queued"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "sweep",
+     "peer": "peer-a",
+     "expect": {
+      "expired": 1
+     }
+    },
+    {
+     "do": "sweep",
+     "peer": "peer-a",
+     "expect": {
+      "expired": 0
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-b",
+        "acknowledged": null,
+        "job": {
+         "id": "job-1",
+         "peer_id": "peer-a",
+         "state": "expired"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-1",
+     "set": {
+      "connection_peer": "peer-a"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "expired"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "changes_applied"
+        },
+        {
+         "action": "job_expired",
+         "actor_id": "peer-a",
+         "keys": [
+          "radio.preset"
+         ],
+         "target_id": "job-1",
+         "scope": "device",
+         "subject_id": "dev-1",
+         "fleet_id": "fl-a"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "radio.preset",
+         "effect": "set",
+         "before": "preset-b",
+         "after": "preset-b"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "radio.preset",
+         "result": "queued",
+         "job_id": "job-2",
+         "peer_id": "peer-a",
+         "version": 2
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "job": {
+         "id": "job-2",
+         "state": "sent"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "radio.preset",
+         "effect": "unchanged"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604800
+    },
+    {
+     "do": "sweep",
+     "peer": "peer-a",
+     "expect": {
+      "expired": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "id": "job-1",
+        "state": "expired"
+       },
+       {
+        "id": "job-2",
+        "state": "sent"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
    "id": "dv-14",
    "title": "A preview that changes nothing says so, and applying it writes nothing: no version, no audit entry, no event, no job",
    "rules": [

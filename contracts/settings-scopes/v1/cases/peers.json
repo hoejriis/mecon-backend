@@ -282,8 +282,8 @@
          "keys": [
           "fleet.name"
          ],
-         "stamp": "1@peer-b",
-         "applied_stamp": "1@peer-a",
+         "stamp": "1@peer-b:1",
+         "applied_stamp": "1@peer-a:1",
          "scope": "fleet",
          "subject_id": "fl-a"
         }
@@ -311,8 +311,8 @@
          "keys": [
           "fleet.name"
          ],
-         "stamp": "1@peer-a",
-         "applied_stamp": "1@peer-b"
+         "stamp": "1@peer-a:1",
+         "applied_stamp": "1@peer-b:1"
         }
        ]
       }
@@ -337,7 +337,7 @@
       "count": 1,
       "items": [
        {
-        "stamp": "1@peer-a",
+        "stamp": "1@peer-a:1",
         "data": {
          "value": "From A",
          "based_on": null
@@ -354,7 +354,7 @@
       "count": 1,
       "items": [
        {
-        "stamp": "1@peer-b",
+        "stamp": "1@peer-b:1",
         "data": {
          "value": "From B",
          "based_on": null
@@ -480,10 +480,10 @@
       "count": 1,
       "items": [
        {
-        "stamp": "2@peer-b",
+        "stamp": "2@peer-b:1",
         "data": {
          "value": "Two",
-         "based_on": "1@peer-a"
+         "based_on": "1@peer-a:1"
         }
        }
       ]

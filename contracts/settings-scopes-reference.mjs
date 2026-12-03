@@ -5,6 +5,7 @@
 // implementation replays the same case files through its own adapter. Synthetic: no network, no database, no real
 // clock (the world has a counter of seconds that a case advances).
 import { createHash } from 'node:crypto';
+import { cmpStamp } from './federation-reference.mjs';
 
 export const CONTRACT_VERSION = '1.0.0-draft.1';
 export const SCOPES = ['user', 'application', 'device', 'fleet', 'deployment', 'infrastructure'];
@@ -14,12 +15,14 @@ export const PRINCIPALS = ['self', 'assigned_user', 'assigned_user_connected', '
 export const PREVIEW_TTL_S = 300;
 /** How long an invitation may be accepted, in seconds. A draft value. */
 export const INVITATION_TTL_S = 604800;
+/** How long an owned device job may stay queued, in seconds: 7 days, the invitation lifetime. A draft value. */
+export const JOB_TTL_S = 604800;
 export const MAX_SECRET_LENGTH = 256;
 export const CONFIRM_MODES = ['never', 'always', 'decrease', 'to_false'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['co_owners', 'ownership_transfer', 'device_settings', 'secret_provisioning', 'audit', 'retention_settings', 'backup_settings'];
 export const INVITATION_KINDS = { deployment_account: 'device_user', fleet_membership: 'device_user', co_owner: 'co_owner' };
-export const AUDIT_ACTIONS = ['setting_conflict', 'setting_changed', 'secret_provisioned', 'changes_applied', 'invitation_created', 'invitation_accepted', 'invitation_revoked', 'owner_removed', 'ownership_transferred'];
+export const AUDIT_ACTIONS = ['job_expired', 'setting_conflict', 'setting_changed', 'secret_provisioned', 'changes_applied', 'invitation_created', 'invitation_accepted', 'invitation_revoked', 'owner_removed', 'ownership_transferred'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, secret_not_readable: 403, self_grant: 403, not_found: 404, preview_not_found: 404,
   version_conflict: 409, preview_required: 409, stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409,
@@ -95,9 +98,11 @@ export const NO_PREVIEW_FOR = (spec) => spec.device || spec.confirm !== 'never';
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const clone = (v) => JSON.parse(JSON.stringify(v));
-/** A stamp is `<lamport>@<instance id>`: the higher lamport wins, and an equal one goes to the higher instance id (by code point). */
-export const stampOf = (s) => ({ lamport: Number(s.split('@')[0]), origin: s.slice(s.indexOf('@') + 1) });
-export const compareStamps = (a, b) => { const x = stampOf(a); const y = stampOf(b); return x.lamport !== y.lamport ? x.lamport - y.lamport : x.origin < y.origin ? -1 : x.origin > y.origin ? 1 : 0; };
+/** A stamp is the federation stamp of the event that carries the put: `<lamport>@<origin>:<origin_seq>`. It is ordered by the federation contract's own function: the Lamport clock, then the origin by code point, then the sequence. */
+export const stampOf = (s) => { const m = /^(\d+)@([A-Za-z0-9_-]+):(\d+)$/.exec(s); return { lamport: Number(m[1]), origin: m[2], origin_seq: Number(m[3]) }; };
+export const compareStamps = (a, b) => cmpStamp(stampOf(a), stampOf(b));
+/** A put as the federation contract's event: what its fold orders. */
+export const toFederationEvent = (ev, deploymentId) => { const st = stampOf(ev.stamp); return { contract: 'mecon-federation/1.0.0-draft.1', deployment_id: deploymentId, origin: st.origin, origin_seq: st.origin_seq, id: `${st.origin}:${st.origin_seq}`, kind: 'setting', entity_id: ev.entity, op: 'put', lamport: st.lamport, data: ev.data }; };
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
 
 /** Checks one value against its catalogue entry; returns an error message or null. */
@@ -137,7 +142,9 @@ export class Deployment {
     this.id = setup.deployment_id;
     /** This peer's instance id. A Deployment of several peers is several of these over the same world. */
     this.instance = setup.instance ?? 'peer-a';
+    /** The federation event clock of this peer: the Lamport clock and the sequence of the events it originates. There is no other counter. */
     this.lamport = 0;
+    this.seq = 0;
     /** entity -> the stamp of the put this peer holds for it. */
     this.applied = new Map();
     this.seenStamps = new Set();
@@ -250,7 +257,7 @@ export class Deployment {
   /** One federated put: stamped by this peer, and based on the stamp of the version its writer saw (null if none). */
   emit(scope, subject, key, data, basedOn) {
     const entity = `${scope}/${subject}/${key}`;
-    const stamp = `${++this.lamport}@${this.instance}`;
+    const stamp = `${++this.lamport}@${this.instance}:${++this.seq}`;
     this.events.push({ kind: 'setting', entity, stamp, data: { scope, subject_id: subject, key, ...data, based_on: basedOn === undefined ? this.applied.get(entity) ?? null : basedOn } });
     this.applied.set(entity, stamp);
   }
@@ -278,10 +285,24 @@ export class Deployment {
     this.bump(scope, subject);
     return { received: true, conflict, applied: wins };
   }
+  /** An owned job that has stayed queued for the job lifetime becomes expired, with an audit entry, and is never delivered afterwards. */
+  sweepJobs() {
+    let expired = 0;
+    for (const job of this.jobs) {
+      if (job.peer_id === this.instance && job.state === 'queued' && this.now >= job.created_at + JOB_TTL_S) {
+        job.state = 'expired';
+        this.writeAudit(this.instance, 'job_expired', job.scope, job.subject_id, job.keys, { target_id: job.id });
+        expired++;
+      }
+    }
+    return { expired };
+  }
   /** The peer that accepted an apply owns its jobs and is the only one that delivers them, and only while it holds a connection to the device. */
   deliver(jobId) {
     const job = this.jobs.find((j) => j.id === jobId);
     if (!job || job.peer_id !== this.instance) return { delivered: false, reason: 'not_owner' };
+    this.sweepJobs();
+    if (job.state === 'expired') return { delivered: false, reason: 'expired' };
     if (this.devices[job.subject_id].connection_peer !== this.instance) return { delivered: false, reason: 'no_connection' };
     if (job.state !== 'queued') return { delivered: false, reason: 'already_sent' };
     job.state = 'sent';
@@ -295,7 +316,11 @@ export class Deployment {
     if (spec.secret) { out.secret = rec && rec.removed !== true ? { state: 'set', set_at: rec.set_at } : { state: 'unset' }; return out; }
     out.value = this.effective(spec, subject);
     out.source = rec && rec.removed !== true ? 'override' : 'default';
-    if (spec.scope === 'device' && spec.device) out.acknowledged = rec?.acknowledged ?? null;
+    if (spec.scope === 'device' && spec.device) {
+      out.acknowledged = rec?.acknowledged ?? null;
+      const job = this.jobs.filter((j) => j.scope === 'device' && j.subject_id === subject && j.keys.includes(spec.key)).at(-1);
+      if (job) out.job = { id: job.id, peer_id: job.peer_id, state: job.state };
+    }
     return out;
   }
 
@@ -390,7 +415,7 @@ export class Deployment {
     if (set) this.secretValues.set(`${scope}/${subject}/${key}`, body.value); else this.secretValues.delete(`${scope}/${subject}/${key}`);
     this.emit(scope, subject, key, set ? { value: { state: 'set', set_at: this.now } } : { value: { state: 'unset' }, removed: true });
     const out = { key, scope, subject_id: subject, state: set ? 'set' : 'unset', ...(set ? { set_at: this.now } : {}), replaced: set && wasSet, delivery: spec.device ? 'queued' : 'stored' };
-    if (spec.device) { out.job_id = this.next('job'); out.peer_id = this.instance; this.jobs.push({ id: out.job_id, scope, subject_id: subject, keys: [key], state: 'queued', peer_id: this.instance }); }
+    if (spec.device) { out.job_id = this.next('job'); out.peer_id = this.instance; this.jobs.push({ id: out.job_id, scope, subject_id: subject, keys: [key], state: 'queued', peer_id: this.instance, created_at: this.now }); }
     out.audit_id = this.writeAudit(actor, 'secret_provisioned', scope, subject, [key]);
     this.bump(scope, subject);
     return this.ok(200, out);
@@ -414,8 +439,10 @@ export class Deployment {
       if (unsupported) return unsupported;
       const before = this.effective(k.spec, subject);
       const after = change.reset === true ? k.spec.default : change.value;
+      // a device value whose job expired was never delivered: the same value is a change again, and makes a new job
+      const resend = k.spec.device && this.jobs.filter((j) => j.scope === scope && j.subject_id === subject && j.keys.includes(change.key)).at(-1)?.state === 'expired';
       changes.push({
-        key: change.key, effect: before === after ? 'unchanged' : change.reset === true ? 'reset' : 'set', before, after,
+        key: change.key, effect: before === after && !resend ? 'unchanged' : change.reset === true ? 'reset' : 'set', before, after,
         requires_confirmation: needsConfirmation(k.spec, before, after), delivery: k.spec.device ? 'device_job' : 'backend', ...(change.reset === true ? { reset: true } : {}),
       });
     }
@@ -456,7 +483,7 @@ export class Deployment {
       const spec = specOf(p.scope, c.key);
       const rec = this.put(p.scope, p.subject, spec, c.reset === true ? { reset: true } : { value: c.after });
       if (spec.device) {
-        const job = { id: this.next('job'), scope: p.scope, subject_id: p.subject, keys: [c.key], state: 'queued', version: rec.version, peer_id: this.instance };
+        const job = { id: this.next('job'), scope: p.scope, subject_id: p.subject, keys: [c.key], state: 'queued', version: rec.version, peer_id: this.instance, created_at: this.now };
         this.jobs.push(job);
         results.push({ key: c.key, result: 'queued', job_id: job.id, peer_id: this.instance, version: rec.version });
       } else results.push({ key: c.key, result: 'applied', version: rec.version });

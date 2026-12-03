@@ -107,7 +107,7 @@ Every applied write, provisioning, invitation step and owner operation is one au
 
 ## Federation
 
-A peer that receives a put changes the state of its subject like a local write (\`ss-peer-receive\`). Every put carries its stamp and \`based_on\`, and two writes against one version at two peers can both pass, which is a residual risk that the contract makes visible and does not prevent (\`ss-version-peers\`, \`ss-conflict-visible\`). A device job belongs to the peer that accepted the apply (\`ss-job-owner\`).
+A peer that receives a put changes the state of its subject like a local write (\`ss-peer-receive\`). Every put carries its stamp and \`based_on\`, and two writes against one version at two peers can both pass, which is a residual risk that the contract makes visible and does not prevent (\`ss-version-peers\`, \`ss-conflict-visible\`). A device job belongs to the peer that accepted the apply (\`ss-job-owner\`) and expires after 7 days if it was never delivered (\`ss-job-expiry\`). A setting's stamp is the federation stamp of its event, with no clock of its own, so the settings fold and the federation fold always choose the same winner.
 
 Every applied write of a non-secret key is one \`setting\` entity put, last writer wins, with the entity id \`<scope>/<subject_id>/<key>\`; a reset is a put with \`removed\` true and the default; a secret is carried as its state and the time it was set only (\`ss-federate\`, \`schemas/setting-entity.schema.json\`). Nothing is a tombstone, so a key can be set again.
 

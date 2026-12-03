@@ -11,7 +11,8 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSettingsScopes, replayCase, buildContext, catalogueProblems, subset } from './validate-settings-scopes.mjs';
-import { Deployment, stampOf, compareStamps, mergeWorld, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from './settings-scopes-reference.mjs';
+import { fold, KINDS, cmpStamp } from './federation-reference.mjs';
+import { Deployment, stampOf, compareStamps, toFederationEvent, mergeWorld, JOB_TTL_S, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from './settings-scopes-reference.mjs';
 import { WORLD } from './scripts/settings-scopes/world.mjs';
 
 const quiet = (fn) => {
@@ -44,10 +45,10 @@ const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const keyOf = (scope, key) => CATALOGUE.find((c) => c.scope === scope && c.key === key);
 
-test('the settings and fleet scopes contract validates, with 83 cases', () => {
+test('the settings and fleet scopes contract validates, with 84 cases', () => {
   const r = quiet(() => validateSettingsScopes());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 83);
+  assert.equal(r.cases, 84);
   assert.ok(r.cases >= 40);
 });
 
@@ -425,15 +426,40 @@ test('a writer must be able to read what they write, and a Fleet Owner reads a n
   assert.deepEqual(catalogueProblems(edit('device', 'display.brightness', { read: ['assigned_user', 'fleet_owner'], write: ['assigned_user_connected', 'fleet_owner'] })), []);
 });
 
-test('stamps order by lamport and then by instance id, by code point', () => {
-  assert.deepEqual(stampOf('12@peer-a'), { lamport: 12, origin: 'peer-a' });
-  assert.deepEqual(stampOf('1@a@b'), { lamport: 1, origin: 'a@b' });
-  assert.ok(compareStamps('2@peer-a', '1@peer-b') > 0);
-  assert.ok(compareStamps('10@peer-a', '9@peer-b') > 0, 'by number, not by text');
-  assert.ok(compareStamps('1@peer-a', '1@peer-b') < 0);
-  assert.ok(compareStamps('1@peer-b', '1@peer-a') > 0);
-  assert.ok(compareStamps('1@B', '1@a') < 0, 'by code point: upper case first');
-  assert.equal(compareStamps('3@peer-a', '3@peer-a'), 0);
+test('stamps are the federation stamps and order exactly as the federation contract orders them', () => {
+  assert.deepEqual(stampOf('12@peer-a:3'), { lamport: 12, origin: 'peer-a', origin_seq: 3 });
+  assert.ok(compareStamps('2@peer-a:1', '1@peer-b:1') > 0);
+  assert.ok(compareStamps('10@peer-a:1', '9@peer-b:1') > 0, 'by number, not by text');
+  assert.ok(compareStamps('1@peer-a:1', '1@peer-b:1') < 0);
+  assert.ok(compareStamps('1@peer-b:1', '1@peer-a:1') > 0);
+  assert.ok(compareStamps('1@B:1', '1@a:1') < 0, 'by code point: upper case first');
+  assert.ok(compareStamps('1@peer-a:2', '1@peer-a:1') > 0, 'then by sequence');
+  assert.equal(compareStamps('3@peer-a:1', '3@peer-a:1'), 0);
+  for (const bad of ['3@peer-a', '3@peer-a:', 'peer-a:1', '@peer-a:1', '3@peer a:1']) assert.throws(() => stampOf(bad), bad);
+  for (const [x, y] of [['2@a:1', '1@b:9'], ['1@a:1', '1@b:1'], ['1@a:2', '1@a:1'], ['5@Z:1', '5@a:1']]) assert.equal(Math.sign(compareStamps(x, y)), Math.sign(cmpStamp(stampOf(x), stampOf(y))), `${x} ${y}`);
+});
+
+test('for a concurrent pair the settings winner is the federation fold\'s winner, at both peers and in either order of arrival', () => {
+  for (const order of [0, 1]) {
+    const mk = (n) => new Deployment({ ...mergeWorld(WORLD, { features: { co_owners: true }, fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } }), instance: n });
+    const [a, b] = [mk('peer-a'), mk('peer-b')];
+    a.writeSetting('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'From A', expected_version: 0 });
+    b.writeSetting('u-owner-a2', 'fleet', 'fl-a', 'fleet.name', { value: 'From B', expected_version: 0 });
+    for (const ev of order ? [b.events[0]] : [a.events[0]]) (order ? a : b).receive(ev);
+    for (const ev of order ? [a.events[0]] : [b.events[0]]) (order ? b : a).receive(ev);
+    const fed = fold([toFederationEvent(a.events[0], a.id), toFederationEvent(b.events[0], a.id)], new Map(Object.entries(KINDS)));
+    const winner = fed.state.get('setting/fleet/fl-a/fleet.name').event;
+    for (const p of [a, b]) {
+      assert.equal(p.applied.get('fleet/fl-a/fleet.name'), `${winner.lamport}@${winner.origin}:${winner.origin_seq}`);
+      assert.equal(p.effective(keyOf('fleet', 'fleet.name'), 'fl-a'), winner.data.value);
+    }
+  }
+  const a = new Deployment({ ...mergeWorld(WORLD, {}), instance: 'peer-a' });
+  a.writeSetting('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A', expected_version: 0 });
+  assert.equal(a.events[0].stamp, '1@peer-a:1');
+  a.receive({ kind: 'setting', entity: 'fleet/fl-a/alerts.default_level', stamp: '7@peer-b:4', data: { scope: 'fleet', subject_id: 'fl-a', key: 'alerts.default_level', value: 'info', based_on: null } });
+  a.writeSetting('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A2', expected_version: 1 });
+  assert.equal(a.events[1].stamp, '8@peer-a:2', 'one clock: a put after a received one is stamped after it, and the sequence counts its own events');
 });
 
 test('a received put: once, from another peer only, any scope, a secret as its state; the later stamp decides; a conflict names ids and stamps, never a value', () => {
@@ -448,17 +474,17 @@ test('a received put: once, from another peer only, any scope, a secret as its s
   assert.equal(b.stored('fleet', 'fl-a', 'fleet.name').version, 1);
   assert.equal(b.lamport, 1);
   b.writeSetting('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'B', expected_version: 1 });
-  assert.equal(b.events[0].stamp, '2@peer-b', 'a receiver stamps after what it has seen');
-  assert.equal(b.events[0].data.based_on, '1@peer-a');
+  assert.equal(b.events[0].stamp, '2@peer-b:1', 'a receiver stamps after what it has seen');
+  assert.equal(b.events[0].data.based_on, '1@peer-a:1');
   // an older put arrives late: it loses, and it is a conflict
-  const old = { kind: 'setting', entity: 'fleet/fl-a/fleet.name', stamp: '1@peer-c', data: { scope: 'fleet', subject_id: 'fl-a', key: 'fleet.name', value: 'C', based_on: null } };
+  const old = { kind: 'setting', entity: 'fleet/fl-a/fleet.name', stamp: '1@peer-c:1', data: { scope: 'fleet', subject_id: 'fl-a', key: 'fleet.name', value: 'C', based_on: null } };
   assert.deepEqual(b.receive(old), { received: true, conflict: true, applied: false });
   assert.equal(b.effective(keyOf('fleet', 'fleet.name'), 'fl-a'), 'B');
   const entry = b.audit.at(-1);
-  assert.deepEqual([entry.action, entry.actor_id, entry.stamp, entry.applied_stamp, entry.keys], ['setting_conflict', 'peer-c', '1@peer-c', '2@peer-b', ['fleet.name']]);
+  assert.deepEqual([entry.action, entry.actor_id, entry.stamp, entry.applied_stamp, entry.keys], ['setting_conflict', 'peer-c', '1@peer-c:1', '2@peer-b:1', ['fleet.name']]);
   assert.equal(JSON.stringify(entry).includes('"C"'), false);
   // a put based on exactly what is held is not a conflict, and wins
-  const next = { ...old, stamp: '5@peer-c', data: { ...old.data, value: 'D', based_on: '2@peer-b' } };
+  const next = { ...old, stamp: '5@peer-c:2', data: { ...old.data, value: 'D', based_on: '2@peer-b:1' } };
   assert.deepEqual(b.receive(next), { received: true, conflict: false, applied: true });
   assert.equal(b.effective(keyOf('fleet', 'fleet.name'), 'fl-a'), 'D');
   // a secret arrives as its state only
@@ -496,12 +522,35 @@ test('a job is delivered by its owner only, once, and only with the connection',
   assert.equal(a.jobs[1].peer_id, 'peer-a');
 });
 
+test('an owned job that stayed queued for the job lifetime expires when it is swept or when delivery is asked, is audited once, and is never delivered', () => {
+  const a = new Deployment({ ...mergeWorld(WORLD, {}), instance: 'peer-a' });
+  const p = a.previewChanges('u-owner-a', 'device', 'dev-1', { changes: [{ key: 'sound.enabled', value: false }] });
+  a.applyChanges('u-owner-a', p.body.preview_id, { idempotency_key: 'k' });
+  a.now += JOB_TTL_S - 1;
+  assert.deepEqual(a.sweepJobs(), { expired: 0 });
+  a.now += 1;
+  assert.deepEqual(a.deliver('job-1'), { delivered: false, reason: 'expired' });
+  assert.deepEqual(a.sweepJobs(), { expired: 0 });
+  assert.equal(a.audit.filter((e) => e.action === 'job_expired').length, 1);
+  const e = a.audit.at(-1);
+  assert.deepEqual([e.actor_id, e.scope, e.subject_id, e.keys, e.target_id, e.fleet_id], ['peer-a', 'device', 'dev-1', ['sound.enabled'], 'job-1', 'fl-a']);
+  const q = a.previewChanges('u-owner-a', 'device', 'dev-1', { changes: [{ key: 'sound.enabled', value: false }] });
+  assert.equal(q.body.changes[0].effect, 'set', 'the value was never delivered, so it is a change again');
+  const r = a.applyChanges('u-owner-a', q.body.preview_id, { idempotency_key: 'k2' });
+  assert.deepEqual(a.deliver(r.body.results[0].job_id), { delivered: true });
+  const sent = a.previewChanges('u-owner-a', 'device', 'dev-1', { changes: [{ key: 'sound.enabled', value: false }] });
+  assert.equal(sent.body.changes[0].effect, 'unchanged');
+  a.now += 10 * JOB_TTL_S;
+  assert.deepEqual(a.sweepJobs(), { expired: 0 }, 'a job that was sent does not expire');
+});
+
 test('the codes are the statuses the document declares', () => {
   assert.deepEqual(Object.values(ERRORS).filter((s) => s < 400 || s > 599), []);
   assert.equal(Object.keys(ERRORS).length, 27);
   assert.equal(MAX_SECRET_LENGTH, 256);
   assert.equal(PREVIEW_TTL_S, 300);
   assert.equal(INVITATION_TTL_S, 604800);
+  assert.equal(JOB_TTL_S, 604800);
   assert.equal(PRINCIPALS.length, 5);
   const w = world();
   assert.equal(w.fail('unavailable').error.retryable, true);
@@ -600,6 +649,7 @@ test('the validator refuses an answer, an event or an audit entry that does not 
   refuses(each((d) => { for (const c of d.cases) c.steps = JSON.parse(JSON.stringify(c.steps).replaceAll('setting_conflict', 'setting_changed')); }), /no case asserts a setting_conflict/, 'a conflict nobody asserts');
   refuses((r, w) => { const f = r('cases/peers.json'); findCase(f, 'peer-05').steps.find((s) => s.do === 'deliver').expect = { delivered: true }; w('cases/peers.json', f); }, /expected \{"delivered":true\}/, 'a wrong delivery');
   refuses((r, w) => { const f = r('cases/peers.json'); findCase(f, 'peer-01').steps.find((s) => s.do === 'sync').expect = { delivered: 5 }; w('cases/peers.json', f); }, /expected \{"delivered":5\}/, 'a wrong sync');
+  refuses((r, w) => { const f = r('cases/device.json'); findCase(f, 'dv-20').steps.find((s) => s.do === 'sweep' && s.expect.expired === 1).expect = { expired: 3 }; w('cases/device.json', f); }, /expected \{"expired":3\}/, 'a wrong sweep');
   refuses((r, w) => { const f = r('cases/access.json'); findCase(f, 'acc-02').steps[0].schema_invalid = true; w('cases/access.json', f); }, /schema_invalid on a step with no request body/, 'schema_invalid on a read');
   refuses((r, w) => { const f = r('cases/discovery.json'); findCase(f, 'cap-04').steps[1].expect.subject_keys['device.name'].write = true; w('cases/discovery.json', f); }, /subject key device.name/, 'a wrong subject key');
   refuses((r, w) => { const f = r('cases/audit.json'); findCase(f, 'aud-03').steps.find((x) => x.expect?.retryable === true).expect.retryable = false; w('cases/audit.json', f); }, /retryable true/, 'a wrong retryable');
@@ -633,7 +683,7 @@ test('every case file replays on a fresh context, and the shared context compile
   assert.ok(Object.keys(ctx.check).length >= 30);
   let n = 0;
   for (const f of Object.values(ctx.files)) for (const c of f.cases) { assert.deepEqual(replayCase(c, buildContext()), [], c.id); n++; }
-  assert.equal(n, 83);
+  assert.equal(n, 84);
   const c = clone(ctx.files['access.json'].cases[0]);
   c.steps[0].expect.status = 200;
   assert.ok(replayCase(c, buildContext()).length > 0);

@@ -18,32 +18,32 @@
  "setting_entity": {
   "kind": "setting",
   "entity": "fleet/fl-a/fleet.name",
-  "stamp": "3@peer-a",
+  "stamp": "3@peer-a:2",
   "data": {
    "scope": "fleet",
    "subject_id": "fl-a",
    "key": "fleet.name",
    "value": "Home",
-   "based_on": "2@peer-b"
+   "based_on": "2@peer-b:1"
   }
  },
  "setting_entity_reset": {
   "kind": "setting",
   "entity": "fleet/fl-a/fleet.name",
-  "stamp": "3@peer-a",
+  "stamp": "3@peer-a:2",
   "data": {
    "scope": "fleet",
    "subject_id": "fl-a",
    "key": "fleet.name",
    "value": "fleet",
-   "based_on": "2@peer-b",
+   "based_on": "2@peer-b:1",
    "removed": true
   }
  },
  "setting_entity_secret_state": {
   "kind": "setting",
   "entity": "fleet/fl-a/defaults.wifi.psk",
-  "stamp": "1@peer-a",
+  "stamp": "1@peer-a:1",
   "data": {
    "scope": "fleet",
    "subject_id": "fl-a",
@@ -149,7 +149,7 @@
   "setting_secret_with_a_value": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
@@ -165,20 +165,20 @@
   "setting_secret_as_a_field": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b",
+    "based_on": "2@peer-b:1",
     "secret": "x"
    }
   },
   "setting_without_subject": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "key": "fleet.name",
@@ -189,13 +189,13 @@
   "setting_entity_without_subject": {
    "kind": "setting",
    "entity": "fleet/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b"
+    "based_on": "2@peer-b:1"
    }
   },
   "setting_without_stamp": {
@@ -206,13 +206,13 @@
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b"
+    "based_on": "2@peer-b:1"
    }
   },
   "setting_without_based_on": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
@@ -223,13 +223,13 @@
   "setting_stamp_without_instance": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3",
+   "stamp": "3@peer-a",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b"
+    "based_on": "2@peer-b:1"
    }
   },
   "audit_stamp_not_a_stamp": {
@@ -251,38 +251,38 @@
   "setting_other_kind": {
    "kind": "membership",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b"
+    "based_on": "2@peer-b:1"
    }
   },
   "setting_removed_false": {
    "kind": "setting",
    "entity": "fleet/fl-a/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "fleet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b",
+    "based_on": "2@peer-b:1",
     "removed": false
    }
   },
   "setting_unknown_scope": {
    "kind": "setting",
    "entity": "planet/x/fleet.name",
-   "stamp": "3@peer-a",
+   "stamp": "3@peer-a:2",
    "data": {
     "scope": "planet",
     "subject_id": "fl-a",
     "key": "fleet.name",
     "value": "Home",
-    "based_on": "2@peer-b"
+    "based_on": "2@peer-b:1"
    }
   }
  }

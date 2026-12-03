@@ -9,7 +9,7 @@
   "properties": {
     "kind": {"const": "setting"},
     "entity": {"type": "string", "pattern": "^(user|application|device|fleet|deployment|infrastructure)/[A-Za-z0-9._-]{1,64}/[a-z0-9_]+(\\.[a-z0-9_]+)*$"},
-    "stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9._-]+$", "description": "The federation stamp, `<lamport>@<instance id>`: the higher lamport wins and an equal one goes to the higher instance id."},
+    "stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$", "description": "The federation stamp of the event that carries the put, `<lamport>@<origin>:<origin_seq>`, ordered as the federation contract orders it: the Lamport clock, then the origin by code point, then the sequence. There is no separate setting clock."},
     "data": {
       "type": "object",
       "required": ["scope", "subject_id", "key", "value", "based_on"],
@@ -24,7 +24,7 @@
             {"type": "object", "required": ["state"], "additionalProperties": false, "properties": {"state": {"enum": ["set", "unset"]}, "set_at": {"type": "integer", "minimum": 0}}}
           ]
         },
-        "based_on": {"type": ["string", "null"], "pattern": "^[0-9]+@[A-Za-z0-9._-]+$", "description": "The stamp of the version of this setting that the writer saw, or null if there was none. A put based on a version older than the one a receiver holds is recorded there as a conflict."},
+        "based_on": {"type": ["string", "null"], "pattern": "^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$", "description": "The federation stamp of the event of the version of this setting that the writer saw, or null if there was none. A put based on a version older than the one a receiver holds is recorded there as a conflict."},
         "removed": {"const": true}
       }
     }

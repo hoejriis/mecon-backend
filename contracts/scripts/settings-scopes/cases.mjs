@@ -24,6 +24,7 @@ const bad = (step) => ({ ...step, schema_invalid: true });
 const at = (peer, step) => ({ ...step, peer });
 const sync = (from, to, expect) => ({ do: 'sync', from, to, ...(expect ? { expect } : {}) });
 const deliver = (peer, job, expect) => ({ do: 'deliver', peer, job, expect });
+const sweep = (peer, expect) => ({ do: 'sweep', peer, expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const ack = (device, key) => ({ do: 'ack', device, key });
 const world = (op, o = {}) => ({ do: 'world', op, ...o });
@@ -338,6 +339,30 @@ const device = file('device', [
     preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', reset: true }], e(200), 'p2'),
     apply('u-owner-a', '$p2', 'k-2', e(200)),
     read('u-owner-a', 'device', 'dev-1', e(200, null, { views: { 'radio.preset': { value: 'preset-a', source: 'default', version: 2, acknowledged: 'preset-b' } } })),
+  ]),
+  c('dv-20', 'A job that stayed queued for seven days expires, is audited and never delivered; the owner sees it and applies again', ['ss-job-expiry', 'ss-job-owner'], [
+    world('device', { device: 'dev-1', set: { connection_peer: 'peer-b' } }),
+    preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', value: 'preset-b' }], e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(200, null, { body: { results: [{ key: 'radio.preset', result: 'queued', job_id: 'job-1', peer_id: 'peer-a' }] } })),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'no_connection' }),
+    tick(604799),
+    sweep('peer-a', { expired: 0 }),
+    read('u-owner-a', 'device', 'dev-1', e(200, null, { views: { 'radio.preset': { value: 'preset-b', acknowledged: null, job: { id: 'job-1', peer_id: 'peer-a', state: 'queued' } } } })),
+    tick(1),
+    sweep('peer-a', { expired: 1 }),
+    sweep('peer-a', { expired: 0 }),
+    read('u-owner-a', 'device', 'dev-1', e(200, null, { views: { 'radio.preset': { value: 'preset-b', acknowledged: null, job: { id: 'job-1', peer_id: 'peer-a', state: 'expired' } } } })),
+    world('device', { device: 'dev-1', set: { connection_peer: 'peer-a' } }),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'expired' }),
+    audit('u-owner-a', 'device', 'dev-1', e(200, null, { body: { entries: [{ action: 'changes_applied' }, { action: 'job_expired', actor_id: 'peer-a', keys: ['radio.preset'], target_id: 'job-1', scope: 'device', subject_id: 'dev-1', fleet_id: 'fl-a' }] } })),
+    preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', value: 'preset-b' }], e(200, null, { body: { changes: [{ key: 'radio.preset', effect: 'set', before: 'preset-b', after: 'preset-b' }] } }), 'p2'),
+    apply('u-owner-a', '$p2', 'k-2', e(200, null, { body: { results: [{ key: 'radio.preset', result: 'queued', job_id: 'job-2', peer_id: 'peer-a', version: 2 }] } })),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    read('u-owner-a', 'device', 'dev-1', e(200, null, { views: { 'radio.preset': { job: { id: 'job-2', state: 'sent' } } } })),
+    preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', value: 'preset-b' }], e(200, null, { body: { changes: [{ key: 'radio.preset', effect: 'unchanged' }] } })),
+    tick(604800),
+    sweep('peer-a', { expired: 0 }),
+    peek('jobs', { count: 2, items: [{ id: 'job-1', state: 'expired' }, { id: 'job-2', state: 'sent' }] }),
   ]),
   c('dv-14', 'A preview that changes nothing says so, and applying it writes nothing: no version, no audit entry, no event, no job', ['ss-preview', 'ss-apply', 'ss-audit-write'], [
     preview('u-owner-a', 'device', 'dev-1', [brightness(50)], e(200, null, { body: { changes: [{ key: 'display.brightness', effect: 'unchanged', before: 50, after: 50, requires_confirmation: false, delivery: 'device_job' }] } }), 'p1'),
@@ -852,11 +877,11 @@ const peersFile = file('peers', [
     sync('peer-b', 'peer-a', { delivered: 1, conflicts: 1 }),
     at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, winnerName('From B')))),
     at('peer-b', read('u-owner-a2', 'fleet', 'fl-a', e(200, null, winnerName('From B')))),
-    at('peer-a', audit('u-owner-a', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a' }, { action: 'setting_conflict', actor_id: 'peer-b', keys: ['fleet.name'], stamp: '1@peer-b', applied_stamp: '1@peer-a', scope: 'fleet', subject_id: 'fl-a' }] } }))),
-    at('peer-b', audit('u-owner-a2', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a2' }, { action: 'setting_conflict', actor_id: 'peer-a', keys: ['fleet.name'], stamp: '1@peer-a', applied_stamp: '1@peer-b' }] } }))),
+    at('peer-a', audit('u-owner-a', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a' }, { action: 'setting_conflict', actor_id: 'peer-b', keys: ['fleet.name'], stamp: '1@peer-b:1', applied_stamp: '1@peer-a:1', scope: 'fleet', subject_id: 'fl-a' }] } }))),
+    at('peer-b', audit('u-owner-a2', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a2' }, { action: 'setting_conflict', actor_id: 'peer-a', keys: ['fleet.name'], stamp: '1@peer-a:1', applied_stamp: '1@peer-b:1' }] } }))),
     at('peer-a', audit('u-user-1', 'fleet', 'fl-a', e(403, 'forbidden'))),
-    at('peer-a', peek('events', { count: 1, items: [{ stamp: '1@peer-a', data: { value: 'From A', based_on: null } }] })),
-    at('peer-b', peek('events', { count: 1, items: [{ stamp: '1@peer-b', data: { value: 'From B', based_on: null } }] })),
+    at('peer-a', peek('events', { count: 1, items: [{ stamp: '1@peer-a:1', data: { value: 'From A', based_on: null } }] })),
+    at('peer-b', peek('events', { count: 1, items: [{ stamp: '1@peer-b:1', data: { value: 'From B', based_on: null } }] })),
   ], { ...TWO, ...COWNERS }),
   c('peer-03', 'A put based on the version a peer already holds is no conflict, and the later write wins without a trace in the audit', ['ss-version-peers', 'ss-conflict-visible'], [
     at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'One', expected_version: 0 }, e(200))),
@@ -866,7 +891,7 @@ const peersFile = file('peers', [
     at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, winnerName('Two')))),
     at('peer-a', peek('audit', { count: 1 })),
     at('peer-b', peek('audit', { count: 1 })),
-    at('peer-b', peek('events', { count: 1, items: [{ stamp: '2@peer-b', data: { value: 'Two', based_on: '1@peer-a' } }] })),
+    at('peer-b', peek('events', { count: 1, items: [{ stamp: '2@peer-b:1', data: { value: 'Two', based_on: '1@peer-a:1' } }] })),
   ], { ...TWO, ...COWNERS }),
   c('peer-04', 'A put received late and based on an older version loses to the one held, is recorded as a conflict, and its value stays in the log', ['ss-version-peers', 'ss-conflict-visible'], [
     at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A1', expected_version: 0 }, e(200))),

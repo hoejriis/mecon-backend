@@ -1,6 +1,6 @@
 // Generates profile.json: the contract's data, with the catalogue and the numbers taken from the reference. Run by gen-settings-scopes.mjs.
 import { emit } from './common.mjs';
-import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH } from '../../settings-scopes-reference.mjs';
+import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, MAX_SECRET_LENGTH } from '../../settings-scopes-reference.mjs';
 
 const rules = [
   ['ss-session', 'A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written.'],
@@ -47,6 +47,7 @@ const rules = [
   ['ss-version-peers', 'Every federated `setting` put carries `based_on`, the federation stamp of the version of the setting its writer saw (null when there was none), and its own stamp, `<lamport>@<instance id>`. The later stamp wins, and an equal lamport goes to the higher instance id; the losing value stays in the federation log. `expected_version` can be checked only against what a peer holds, so two writes made at two peers that are not in contact can both pass and both be answered 200: this is a residual risk of federation, which keeps one of them and loses the other, and it is not hidden (`ss-conflict-visible`).'],
   ['ss-conflict-visible', 'A peer that receives a put whose `based_on` is older than the stamp it already holds for that setting (or null while it holds one) writes a `setting_conflict` audit entry: the key name, the stamp received and the stamp held, and the id of the peer the put came from, never a value. It is read by whoever may read the audit of that subject, and the later stamp still decides the value.'],
   ['ss-job-owner', 'The peer that accepted an apply of a device field owns its job, and the answer says so (`peer_id`, with `queued`). Only that peer delivers it, and only while it holds a connection to the device; it is never forwarded to another peer and no other peer makes or delivers a copy, whatever the federation shows it. A job whose owner holds no connection stays queued. This is the rule the cross-peer sends contract applies to attempts.'],
+  ['ss-job-expiry', 'An owned device job that has stayed queued for the job lifetime (7 days, the invitation lifetime, a reference value) becomes `expired` on its owner, with a `job_expired` audit entry of the key names and the job id, and is never delivered afterwards. The owner sees the state in the read of the key, and may preview and apply again, which makes a new job; nothing revives the old one. A job that was sent is not expired.'],
   ['ss-capabilities', 'The capabilities list the subjects the caller has a standing in with whether they may read and write them, and the features with their state; for one subject they list its keys with read, write and availability. A subject the caller has no relation to is `not_found`.'],
 ].map(([id, text]) => ({ id, text }));
 
@@ -77,7 +78,7 @@ const profile = {
   invitation_kinds: INVITATION_KINDS,
   audit_actions: AUDIT_ACTIONS,
   errors: ERRORS,
-  parameters: { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, max_secret_length: MAX_SECRET_LENGTH },
+  parameters: { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, max_secret_length: MAX_SECRET_LENGTH },
   catalogue: CATALOGUE.map((c) => ({
     scope: c.scope, key: c.key, type: c.type, class: c.cls, read: c.read, write: c.readonly ? [] : c.write, secret: c.secret, read_only: c.readonly, confirm: c.confirm, held_on_device: c.device,
     ...(c.default !== undefined ? { default: c.default } : {}), ...(c.values ? { values: c.values } : {}), ...(c.min !== undefined ? { min: c.min } : {}), ...(c.max !== undefined ? { max: c.max } : {}), ...(c.pattern ? { pattern: c.pattern } : {}),
@@ -91,7 +92,7 @@ const profile = {
     permissions: 'No role gains a permission. The roles and permissions, access model and the three workspace documents are the source, and a case asserts each refusal the table implies.',
   },
   needs_from_other_contracts: [
-    { contract: 'federation/v1', need: 'Carry a `setting` entity per scope, subject and key. The federation contract names a setting by its scope and key and lets the data carry other fields; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that in a later version. Each put also carries its own stamp and `based_on`. Every event the reference makes is checked against the federation schema of the `setting` data. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.' },
+    { contract: 'federation/v1', need: 'Carry a `setting` entity per scope, subject and key. The federation contract names a setting by its scope and key and lets the data carry other fields; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that in a later version. Each put also carries the federation stamp of its event (the Lamport clock, the origin by code point, the sequence, as federation orders them; this contract has no clock of its own) and `based_on`, the stamp of the event of the version its writer saw. Every event the reference makes is checked against the federation schema of the `setting` data. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.' },
     { contract: 'device dispatch and job lifecycle, across peers', need: 'A device job is owned by the peer that accepted the apply and delivered by it when it holds the connection to the device (`ss-job-owner`). Those contracts say how a peer that does not hold the connection hands the device a command; this contract says only that it is never another peer that delivers this job. How an owner that never regains the connection ends the job is theirs to state.' },
     { contract: 'Device Management API (not yet written)', need: 'Apply a fleet\'s defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract\'s preview, confirmation and audit as stated here, and are not specified here.' },
     { contract: 'Admin API (not yet written)', need: 'Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here.' },
@@ -100,6 +101,7 @@ const profile = {
     'A preview is checked against the state of the subject, not against the state of the device: an apply that is answered queued says only that a job was made. A device that is offline or that refuses the value leaves `acknowledged` behind `value`, and the contract makes that visible and does not hide it.',
     'The subject revision changes with every write to the subject, so two owners editing different keys of one fleet make each other\'s previews stale. That is a cost, accepted for the sake of an apply that can never act on a state the owner did not see.',
     'Two owners editing different keys of one fleet at two peers make each other\'s previews stale as soon as the puts are exchanged, and until then neither knows.',
+    'A device job whose owner never regains the connection stays queued until it expires after 7 days; until then the value the owner set is desired and not acknowledged, and the read says so. It is not retried by another peer, because that could deliver it twice.',
     'Two writes against one version at two peers that are not in contact both pass. Federation keeps the later stamp and loses the other write; the writer of the loser was told 200. The conflict is recorded at both peers and the losing value stays in the federation log, but nothing undoes the answer already given.',
     'An audit that is down stops every write. It is the price of "no change without an entry".',
     'The confirmation token proves that the preview was shown to its maker and that the apply is the preview\'s, not that a person read it.',

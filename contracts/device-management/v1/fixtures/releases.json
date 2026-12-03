@@ -1,0 +1,37 @@
+{
+ "device_id": "dev-1",
+ "current_version": "0.3.20",
+ "releases": [
+  {
+   "release_id": "rel-3",
+   "version": "0.3.21",
+   "methods": [
+    "ota",
+    "serial_dfu"
+   ]
+  },
+  {
+   "release_id": "rel-5",
+   "version": "0.3.19",
+   "methods": [
+    "ota",
+    "serial_dfu"
+   ]
+  },
+  {
+   "release_id": "rel-8",
+   "version": "0.3.24",
+   "methods": [
+    "serial_dfu"
+   ]
+  },
+  {
+   "release_id": "rel-9",
+   "version": "0.3.20",
+   "methods": [
+    "ota",
+    "serial_dfu"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,2425 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "enrol",
+ "cases": [
+  {
+   "id": "enr-01",
+   "title": "A Fleet Owner enrols a Companion of their own: open, bound over the direct connection, then confirmed by the device; the device joins the fleet and is assigned to the owner by default",
+   "rules": [
+    "dm-enrol-open",
+    "dm-enrol-bind",
+    "dm-enrol-bound-to",
+    "dm-job-states"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201,
+      "fixture": "enrolment-open",
+      "body": {
+       "enrolment_id": "enr-1",
+       "fleet_id": "fl-a",
+       "enrolee_id": "u-owner-a",
+       "state": "open",
+       "device_id": null,
+       "job": {
+        "id": "job-1",
+        "operation": "device.enrol",
+        "state": "accepted",
+        "expires_at": 1000900,
+        "peer_id": "peer-a"
+       }
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted",
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0001",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "fixture": "enrolment-bound",
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101",
+       "provisioning": {
+        "ref": "prov-enr-1"
+       },
+       "job": {
+        "state": "dispatched"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0001",
+      "proof": "pf_ff402dc3b87212cd83a0b9c2"
+     },
+     "expect": {
+      "status": 200,
+      "fixture": "enrolment-completed",
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101",
+       "job": {
+        "state": "succeeded",
+        "outcome": {
+         "reason": "device_final",
+         "device_status": "provisioned"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-101",
+       "fleet_id": "fl-a",
+       "role": "companion",
+       "assigned_user_id": "u-owner-a",
+       "firmware_version": "0.3.18",
+       "online": true
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "assignment",
+        "entity": "dev-101",
+        "data": {
+         "device_id": "dev-101",
+         "fleet_id": "fl-a",
+         "user_id": "u-owner-a"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "enrolment_created",
+         "actor_id": "u-owner-a",
+         "fleet_id": "fl-a",
+         "enrolment_id": "enr-1",
+         "job_id": "job-1",
+         "target_user_id": "u-owner-a"
+        },
+        {
+         "id": "aud-2",
+         "action": "enrolment_bound",
+         "fleet_id": "fl-a",
+         "enrolment_id": "enr-1",
+         "job_id": "job-1"
+        },
+        {
+         "id": "aud-3",
+         "action": "enrolment_completed",
+         "fleet_id": "fl-a",
+         "device_id": "dev-101",
+         "enrolment_id": "enr-1",
+         "job_id": "job-1",
+         "target_user_id": "u-owner-a"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-02",
+   "title": "A Device User pairs their first Companion over a USB connection: the Fleet Owner opens the enrolment for them, they bind and confirm it, and the device is theirs and in the owner's fleet",
+   "rules": [
+    "dm-enrol-bound-to",
+    "dm-enrol-bind",
+    "dm-federate",
+    "dm-job-scope"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolee_id": "u-user-4",
+       "job": {
+        "caller_id": "u-owner-a",
+        "args": {
+         "role": "companion",
+         "enrolee_id": "u-user-4"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0002",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.19",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0002",
+      "proof": "pf_22bbc42c1cafc2e56fbcf6b6"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "job": {
+        "state": "succeeded"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-4",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-4",
+       "fleet_id": "fl-a",
+       "firmware_version": "0.3.19"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-4"
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-101"
+      ],
+      "devices": {
+       "dev-101": {
+        "principals": [
+         "assigned_user"
+        ],
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "caller_id": "u-owner-a"
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "caller_id": "u-owner-a",
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-1",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "assignment",
+        "entity": "dev-101",
+        "data": {
+         "device_id": "dev-101",
+         "fleet_id": "fl-a",
+         "user_id": "u-user-4"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-03",
+   "title": "Holding the device and the connection is not an authorization: only the account the enrolment names may bind or confirm it, and everyone else, its creator included, is told not_found",
+   "rules": [
+    "dm-enrol-bind"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-1",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0003",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0003",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-outsider",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0003",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-9",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0003",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-1",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0003",
+      "proof": "pf_22bced39115ba9709c4e16ee"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2"
+      ]
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0003",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-04",
+   "title": "Only a Fleet Owner of the fleet opens an enrolment, for an account of that fleet, and a Repeater is assigned to nobody",
+   "rules": [
+    "dm-enrol-open",
+    "dm-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-3"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-gone"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater",
+      "assign_to": "u-user-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 604801
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "phone"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-05",
+   "title": "A device that is already enrolled, here or elsewhere, is refused, and so is a bind that names a fleet other than the enrolment's, a device of another role, or a record that is not usable; the enrolment stays open",
+   "rules": [
+    "dm-enrol-refusals",
+    "dm-enrol-state"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "provisioned",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-aaaa-0001",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-bbbb-0005",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-b",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "wrong_fleet"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "repeater",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_mismatch"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "corrupt",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "wifi"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0004",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-06",
+   "title": "The device is enrolled only when its own answer proves it: a wrong proof, another fingerprint or none changes nothing, and the right one enrols it",
+   "rules": [
+    "dm-enrol-proof"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0005",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0005",
+      "proof": "pf_000000000000000000000000"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0006",
+      "proof": "pf_bf4bd2242469940b0c565c0b"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0005"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0005",
+      "proof": "pf_5ea6ac33890cab87461e98af"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-07",
+   "title": "A device that does not take the provisioning ends the enrolment failed, with no device and no assignment, and the enrolment cannot be used again",
+   "rules": [
+    "dm-enrol-state",
+    "dm-job-states"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0007",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "none",
+      "identity_fingerprint": "fp-new-0007"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "job": {
+        "state": "failed",
+        "outcome": {
+         "reason": "device_final",
+         "device_status": "none"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0007",
+      "proof": "pf_56b5c6cf8c2a8a65021c2d3b"
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0007",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "enrolment_bound"
+        },
+        {
+         "action": "enrolment_failed"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-08",
+   "title": "An enrolment that is not bound before it expires is expired, the second before its time and not the second after",
+   "rules": [
+    "dm-enrol-state",
+    "dm-job-expiry"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 100
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "job": {
+        "expires_at": 1000100
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 99
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "outcome": {
+        "reason": "expiry"
+       }
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0008",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "job_expired",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-09",
+   "title": "No one is assigned more than five devices: refused when the enrolment is opened, and again at the bind when a fifth was assigned meanwhile",
+   "rules": [
+    "dm-enrol-limit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-3",
+     "set": {
+      "assigned": "u-user-4"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0009",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "expect": {
+      "status": 201
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-10",
+   "title": "An enrolment is cancelled by its creator before it is bound and not after, and only by the one who made it",
+   "rules": [
+    "dm-enrol-state",
+    "dm-update-cancel"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-user-1",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "outcome": {
+        "reason": "caller_before_dispatch"
+       }
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0010",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0010",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 409,
+      "code": "not_cancellable"
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-11",
+   "title": "A Repeater is enrolled by a Fleet Owner and assigned to nobody; no assignment operation then applies to it",
+   "rules": [
+    "dm-enrol-bound-to",
+    "dm-unsupported"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "role": "repeater",
+       "enrolee_id": "u-owner-a"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0011",
+       "hardware": "hw-a",
+       "role": "repeater",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0011",
+      "proof": "pf_4bd0b07dd1951b2b1ce5f699"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "role": "repeater",
+       "assigned_user_id": null
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "assignment",
+        "data": {
+         "user_id": null
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-12",
+   "title": "A device that was bound and not confirmed within the 900 seconds of its provisioning is not left open: the job ends unknown and the enrolment cannot be confirmed afterwards",
+   "rules": [
+    "dm-job-abandon",
+    "dm-enrol-state"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0012",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 899
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline"
+       }
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0012",
+      "proof": "pf_5b3dd0178ca8677378c61d09"
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-13",
+   "title": "Two enrolments bound for one account that holds four devices cannot both be confirmed: the second is refused at the confirmation, and the account ends with five, not six",
+   "rules": [
+    "dm-enrol-limit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0031",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0032",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-102"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0031",
+      "proof": "pf_a5aa2bc273835539f04775be"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0032",
+      "proof": "pf_a4f44126b1ce8a636b2afaf7"
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-102",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched"
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-l1",
+       "dev-l2",
+       "dev-l3",
+       "dev-l4",
+       "dev-101"
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-14",
+   "title": "An enrolment is void when the owner who opened it was demoted before the bind: the bind is refused, the job is refused on authority, and the confirmation that follows is refused too",
+   "rules": [
+    "dm-enrol-open",
+    "dm-revoke-now",
+    "dm-job-states"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0033",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       }
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0033",
+      "proof": "pf_d2376e8ff959ee0e297033ec"
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0033",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a2",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "job_refused",
+         "job_id": "job-1",
+         "enrolment_id": "enr-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-15",
+   "title": "An enrolment bound before the owner who opened it was demoted is not confirmed either: the confirmation is refused and the device is not enrolled",
+   "rules": [
+    "dm-enrol-open",
+    "dm-revoke-now"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0034",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0034",
+      "proof": "pf_230612ff909dce33ce113b6c"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a2",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a2",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-16",
+   "title": "An enrolment whose creator was disabled is void as well, and an audit that is down refuses the answer instead of leaving the job open",
+   "rules": [
+    "dm-enrol-open",
+    "dm-audit-fail-closed"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0035",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0035",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

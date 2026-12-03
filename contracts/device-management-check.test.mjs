@@ -1,0 +1,1186 @@
+// Tests of the Device Management API contract checks: that the shipped contract passes, that the authorization of the
+// reference agrees, for every account and every device, with an oracle written from the roles and permissions tables, that
+// the helpers behave (a version comparison, the merge of a world), that a job only moves along the moves of the job lifecycle
+// under a random walk of operations, that nothing a device reported is in the audit, and that the validator refuses what it
+// must (a vacuous case, an unexercised rule, a permission the allowlist widens, a fixture that is not what a case produces,
+// a private name). The mutation script (scripts/mutation-device-management.mjs) breaks the reference and the checks one rule
+// at a time and requires a test here to fail for each.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { validateDeviceManagement, replayCase, buildContext, allowlistProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
+import { fold, KINDS } from './federation-reference.mjs';
+import {
+  Backend, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, proofFor, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
+  MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
+} from './device-management-reference.mjs';
+import { WORLD } from './scripts/device-management/world.mjs';
+
+const quiet = (fn) => {
+  const e = console.error;
+  const l = console.log;
+  console.error = () => {};
+  console.log = () => {};
+  try { return fn(); } finally { console.error = e; console.log = l; }
+};
+/** Runs the validator on an edited copy of the contract directory; returns its failure count and its messages. */
+const withCopy = (edit) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dm-'));
+  const messages = [];
+  const e = console.error;
+  try {
+    cpSync('device-management/v1', dir, { recursive: true });
+    edit((p) => JSON.parse(readFileSync(join(dir, p), 'utf8')), (p, v) => writeFileSync(join(dir, p), `${JSON.stringify(v)}\n`), dir);
+    console.error = (...a) => messages.push(a.join(' '));
+    const l = console.log;
+    console.log = () => {};
+    let r;
+    try { r = validateDeviceManagement(dir); } finally { console.log = l; }
+    return { failures: r.failures, messages: messages.join('\n') };
+  } finally { console.error = e; rmSync(dir, { recursive: true, force: true }); }
+};
+const refuses = (edit, re, why) => { const r = withCopy(edit); assert.ok(r.failures > 0 && re.test(r.messages), `${why}: ${r.messages.slice(0, 600)}`); };
+const world = (patch) => new Backend(mergeWorld(WORLD, patch ?? {}));
+const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name}.json`, 'utf8'));
+const findCase = (f, id) => f.cases.find((c) => c.id === id);
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+test('the Device Management API contract validates, with 74 cases', () => {
+  const r = quiet(() => validateDeviceManagement());
+  assert.equal(r.failures, 0);
+  assert.equal(r.cases, 74);
+  assert.ok(r.cases >= 40);
+});
+
+test('the generated files are what the generators produce', () => {
+  const r = spawnSync('node', ['scripts/gen-device-management.mjs', '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+});
+
+// ---- an oracle written from the roles and permissions tables, in terms of roles and not of principals
+const facts = (w, actor) => ({
+  admin: w.users[actor]?.admin === true,
+  owns: (f) => w.fleets[f]?.owners.includes(actor) === true,
+  member: (f) => w.fleets[f]?.members.includes(actor) === true,
+});
+/** What the documents say of one account and one device: whether they may know it exists, and whether they may ask for each operation. */
+const oracle = (w, actor, deviceId) => {
+  const f = facts(w, actor);
+  const dev = w.devices[deviceId];
+  const assigned = dev.assigned === actor;
+  const owner = f.owns(dev.fleet);
+  return {
+    related: assigned || owner || f.member(dev.fleet) || f.admin,
+    ops: { 'device.read': assigned || owner, 'health.read': assigned || owner, 'diagnostics.read': owner, 'logs.read': owner, 'releases.list': owner, 'audit.read': owner, 'firmware.update': owner, 'device.assign': owner, 'device.unassign': owner },
+  };
+};
+
+test('for every account and every device, what the reference lets be asked is what the documents say, and nothing else', () => {
+  let combos = 0;
+  const base = mergeWorld(WORLD, { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  for (const actor of Object.keys(base.users)) {
+    for (const deviceId of Object.keys(base.devices)) {
+      const w = new Backend(base);
+      const o = oracle(w, actor, deviceId);
+      const label = `${actor} on ${deviceId}`;
+      const dev = w.devices[deviceId];
+      const caps = w.capabilities(actor, { device_id: deviceId });
+      const answers = {
+        'device.read': w.getDevice(actor, deviceId),
+        'health.read': new Backend(base).startRead(actor, deviceId, { operation: 'health.read' }, { idempotency_key: 'k' }),
+        'diagnostics.read': new Backend(base).startRead(actor, deviceId, { operation: 'diagnostics.read' }, { idempotency_key: 'k' }),
+        'logs.read': new Backend(base).startRead(actor, deviceId, { operation: 'logs.read' }, { idempotency_key: 'k' }),
+        'releases.list': w.listReleases(actor, { device_id: deviceId }),
+        'audit.read': w.readAudit(actor, { device_id: deviceId }),
+        'firmware.update': w.previewOperation(actor, deviceId, { operation: 'firmware.update', release_id: 'rel-3' }),
+        'device.assign': w.previewOperation(actor, deviceId, { operation: 'device.assign', user_id: 'u-user-4' }),
+        'device.unassign': w.previewOperation(actor, deviceId, { operation: 'device.unassign' }),
+      };
+      if (w.users[actor].disabled) { for (const a of Object.values(answers)) assert.equal(a.status, 401, label); assert.equal(caps.status, 401, label); continue; }
+      if (!o.related) {
+        for (const [op, a] of Object.entries(answers)) assert.equal(a.status, 404, `${label} ${op}`);
+        assert.equal(caps.status, 404, label);
+        continue;
+      }
+      for (const [op, a] of Object.entries(answers)) {
+        if (o.ops[op]) assert.ok(a.status !== 403 && a.status !== 404 && a.status !== 401, `${label} ${op} must be allowed: ${JSON.stringify(a)}`);
+        else assert.equal(a.status, 403, `${label} ${op} must be refused`);
+      }
+      assert.equal(caps.status, 200, label);
+      const listed = caps.body.devices[0].operations.map((x) => x.operation).sort();
+      assert.deepEqual(listed, Object.keys(o.ops).filter((k) => o.ops[k]).sort(), `${label} capabilities`);
+      // an operation the device cannot do is listed as unsupported and answered 501, never given a job
+      for (const x of caps.body.devices[0].operations) {
+        const a = answers[x.operation];
+        if (x.availability === 'unsupported' && ['health.read', 'diagnostics.read', 'logs.read', 'firmware.update', 'device.assign', 'device.unassign'].includes(x.operation)) assert.equal(a.status, 501, `${label} ${x.operation} unsupported`);
+        else if (['health.read', 'diagnostics.read', 'logs.read'].includes(x.operation)) assert.equal(a.status, 202, `${label} ${x.operation}`);
+      }
+      void dev;
+      combos++;
+    }
+  }
+  assert.ok(combos >= 40, `${combos} combinations`);
+});
+
+test('an Instance Admin who does not own the fleet holds no operation of any device, and a Device User only the two of the device assigned to them', () => {
+  const w = world();
+  for (const id of Object.keys(w.devices)) {
+    const admin = w.capabilities('u-admin', { device_id: id });
+    if (admin.status === 200) assert.deepEqual(admin.body.devices[0].operations, [], id);
+  }
+  const user = w.capabilities('u-user-1', { device_id: 'dev-1' });
+  assert.deepEqual(user.body.devices[0].operations.map((o) => o.operation), ['device.read', 'health.read']);
+  assert.deepEqual(world().capabilities('u-admin').body.devices, []);
+});
+
+test('the allowlist: no row grants more than the documents allow, and a widened table is refused', () => {
+  assert.deepEqual(allowlistProblems(), []);
+  const table = () => clone(OPERATIONS);
+  const bad = (edit, re) => { const t = table(); edit(t); const p = allowlistProblems(t); assert.ok(p.some((m) => re.test(m)), `${re}: ${JSON.stringify(p)}`); };
+  bad((t) => { t['firmware.update'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['firmware.update'].allow.push('assigned_user'); }, /changes nothing of the device/);
+  bad((t) => { t['diagnostics.read'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['logs.read'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['device.read'].allow.push('instance_admin'); }, /Instance Admin who does not own the fleet operates no device/);
+  bad((t) => { t['audit.read'].allow.push('instance_admin'); }, /wider than the documents allow/);
+  bad((t) => { t['enrolment.create'].allow.push('enrolee'); }, /the enrolee completes an enrolment and does nothing else/);
+  bad((t) => { t['enrolment.complete'].allow.push('fleet_owner'); }, /wider than the documents allow/);
+  bad((t) => { t['health.read'].allow.push('nobody'); }, /not a principal/);
+  bad((t) => { t['health.read'].allow = []; }, /nobody may ask for it/);
+  bad((t) => { t['health.read'].allow.push('fleet_owner'); }, /listed twice/);
+  bad((t) => { delete t['health.read'].capability; }, /names the capability/);
+  bad((t) => { t['device.assign'].capability = 'x'; }, /only a read names a capability/);
+  bad((t) => { t['device.assign'].allow = ['assigned_user']; }, /changes nothing|Fleet Owner's alone/);
+  bad((t) => { t['device.assign'].allow = ['fleet_owner', 'assigned_user']; }, /Fleet Owner's alone/);
+  bad((t) => { t['device.read'].kind = 'weird'; }, /kind weird/);
+  bad((t) => { delete t['audit.read']; }, /missing from the table/);
+  bad((t) => { t['made.up'] = { allow: ['fleet_owner'], kind: 'direct' }; }, /not an operation of the contract/);
+  assert.deepEqual(Object.keys(CEILING).sort(), Object.keys(OPERATIONS).sort());
+});
+
+test('the helpers: a version comparison, the merge of a world, a stamp and a proof', () => {
+  assert.equal(cmpVersion('0.3.20', '0.3.21'), -1);
+  assert.equal(cmpVersion('0.3.21', '0.3.20'), 1);
+  assert.equal(cmpVersion('0.3.20', '0.3.20'), 0);
+  assert.equal(cmpVersion('0.10.0', '0.9.9'), 1);
+  assert.equal(cmpVersion('1.0.0', '0.99.99'), 1);
+  assert.equal(cmpVersion('0.3.9', '0.3.10'), -1);
+  assert.deepEqual(mergeWorld({ a: { b: 1, c: [1, 2] } }, { a: { c: [3] }, d: 4 }), { a: { b: 1, c: [3] }, d: 4 });
+  assert.deepEqual(mergeWorld({ a: 1 }, 5), 5);
+  assert.deepEqual(stampOf('3@peer-a:2'), { lamport: 3, origin: 'peer-a', origin_seq: 2 });
+  assert.ok(compareStamps('2@peer-a:1', '3@peer-a:2') < 0);
+  assert.ok(compareStamps('3@peer-a:1', '3@peer-b:1') < 0);
+  assert.ok(compareStamps('3@peer-b:1', '3@peer-a:1') > 0);
+  assert.equal(compareStamps('3@peer-a:1', '3@peer-a:1'), 0);
+  assert.match(proofFor('enr-1', 'fp-x-0001', 'dep-1'), /^pf_[0-9a-f]{24}$/);
+  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-2', 'fp-x-0001', 'dep-1'));
+  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-1', 'fp-x-0002', 'dep-1'));
+  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-1', 'fp-x-0001', 'dep-2'));
+  assert.ok(subset({ a: [1, { b: 2 }] }, { a: [1, { b: 2, c: 3 }], d: 4 }));
+  assert.ok(!subset({ a: [1] }, { a: [1, 2] }));
+  assert.ok(!subset({ a: 1 }, { a: 2 }));
+  assert.ok(!subset({ a: 1 }, null));
+});
+
+test('the numbers of the contract are what the profile and the README say', () => {
+  assert.equal(JOB_TTL_S, 7 * 86400);
+  assert.equal(PREVIEW_TTL_S, 300);
+  assert.equal(ENROLMENT_TTL_S, 900);
+  assert.equal(READ_TTL_S, 600);
+  assert.equal(ABANDON_S, 3600);
+  assert.equal(MAX_DEVICES_PER_USER, 5);
+  assert.equal(MAX_OPEN_READS, 3);
+  assert.equal(LOG_LINES_MAX, 200);
+  const settings = 'settings-scopes/v1/profile.json';
+  assert.ok(existsSync(settings), 'the settings and fleet scopes contract this one builds on');
+  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).parameters.job_ttl_s, JOB_TTL_S, 'the job lifetime of the settings and fleet scopes contract');
+  assert.equal(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).builds_on.settings_scopes, 'settings-scopes/v1');
+});
+
+test('the moves of a job are those of the job lifecycle contract, and every terminal state has reasons', () => {
+  assert.deepEqual(Object.keys(TRANSITIONS), ['accepted', 'dispatched', 'running']);
+  assert.deepEqual(TERMINAL, JOB_STATES.filter((s) => !(s in TRANSITIONS)));
+  for (const t of TERMINAL) assert.ok(OUTCOME_REASONS[t].length > 0, t);
+  for (const to of Object.values(TRANSITIONS).flat()) assert.ok(JOB_STATES.includes(to), to);
+  assert.ok(UPDATE_PHASES.indexOf('offered') < UPDATE_PHASES.indexOf('transferring'));
+  assert.deepEqual(TRANSITIONS.accepted, ['dispatched', 'cancelled', 'expired', 'refused']);
+  assert.ok(!TRANSITIONS.running.includes('refused'));
+  assert.ok(!TRANSITIONS.running.includes('expired'));
+});
+
+// ---- boundaries the cases exercise at one value, here at both sides
+const upd = (w, actor = 'u-owner-a', dev = 'dev-1', rel = 'rel-3', method) => {
+  const p = w.previewOperation(actor, dev, { operation: 'firmware.update', release_id: rel, ...(method ? { method } : {}) });
+  assert.equal(p.status, 200, JSON.stringify(p));
+  return w.applyPreview(actor, p.body.preview_id, { idempotency_key: `k-${p.body.preview_id}`, confirm_token: p.body.confirm_token });
+};
+
+test('a job is expired at its expiry and not a second before, whatever its kind; the abandon deadline is exact', () => {
+  for (const [make, ttl] of [[(w) => w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }), READ_TTL_S], [(w) => upd(w), JOB_TTL_S], [(w) => w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }), ENROLMENT_TTL_S]]) {
+    const w = world();
+    const r = make(w);
+    const id = r.body.job.id;
+    w.now += ttl - 1;
+    assert.equal(w.getJob('u-owner-a', id).body.state, 'accepted');
+    w.now += 1;
+    assert.equal(w.getJob('u-owner-a', id).body.state, 'expired');
+  }
+  const w = world();
+  const id = w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  assert.equal(w.deliver(id).delivered, true);
+  w.now += ABANDON_S - 1;
+  assert.equal(w.getJob('u-owner-a', id).body.state, 'dispatched');
+  w.now += 1;
+  const j = w.getJob('u-owner-a', id).body;
+  assert.equal(j.state, 'unknown');
+  assert.equal(j.outcome.reason, 'abandon_deadline');
+  // a job that was sent is not expired, even past its expiry
+  const w2 = world();
+  const id2 = w2.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  w2.deliver(id2);
+  w2.now += READ_TTL_S + 1;
+  assert.equal(w2.getJob('u-owner-a', id2).body.state, 'dispatched');
+  // a request for a longer life than seven days is refused, for exactly seven days it is accepted
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: ENROLMENT_TTL_S + 1 }).status, 422);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: ENROLMENT_TTL_S }).status, 201);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: JOB_TTL_S }).status, 422);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 0 }).status, 422);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 1.5 }).status, 422);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 1 }).status, 201);
+});
+
+test('a preview is valid until its expiry and not at it', () => {
+  for (const [dt, status] of [[PREVIEW_TTL_S - 1, 202], [PREVIEW_TTL_S, 409]]) {
+    const w = world();
+    const p = w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' });
+    w.now += dt;
+    const r = w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k', confirm_token: p.body.confirm_token });
+    assert.equal(r.status, status);
+    if (status === 409) assert.equal(r.error.code, 'preview_expired');
+  }
+});
+
+test('no one holds more than five devices, at the enrolment, at the bind and at the assignment', () => {
+  const devs = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`dev-l${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-l-000${i}`, assigned: 'u-user-4' }]));
+  assert.equal(world({ devices: devs(4) }).createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }).status, 201);
+  assert.equal(world({ devices: devs(5) }).createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }).error.code, 'assignment_limit');
+  assert.equal(world({ devices: devs(4) }).previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-4' }).status, 200);
+  assert.equal(world({ devices: devs(5) }).previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-4' }).error.code, 'assignment_limit');
+  // an owner's own enrolment is limited too, and a Repeater is not assigned to anyone
+  assert.equal(world({ devices: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`dev-o${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-o-000${i}`, assigned: 'u-owner-a' }])) }).createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }).error.code, 'assignment_limit');
+  assert.equal(world({ devices: devs(5) }).createEnrolment('u-owner-a', 'fl-a', { role: 'repeater' }).status, 201);
+});
+
+test('three reads are open at once on one device and the fourth is not; a read of another device is not counted', () => {
+  const w = world();
+  for (let i = 0; i < MAX_OPEN_READS; i++) assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: `k${i}` }).status, 202);
+  assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k9' }).error.code, 'device_busy');
+  assert.equal(w.startRead('u-owner-a', 'dev-6', { operation: 'health.read' }, { idempotency_key: 'k9' }).status, 202);
+  // an update is not a read and is not counted
+  assert.equal(upd(w, 'u-owner-a', 'dev-1').status, 202);
+});
+
+test('a log read names 1 to 200 lines and no other read names any', () => {
+  const w = world();
+  const ask = (body) => world().startRead('u-owner-a', 'dev-1', body, { idempotency_key: 'k' });
+  assert.equal(ask({ operation: 'logs.read', lines: 1 }).status, 202);
+  assert.equal(ask({ operation: 'logs.read', lines: LOG_LINES_MAX }).status, 202);
+  for (const lines of [0, LOG_LINES_MAX + 1, 1.5, '5', -1, null]) assert.equal(ask({ operation: 'logs.read', lines }).error.code, 'invalid_value', String(lines));
+  assert.equal(ask({ operation: 'health.read', lines: 5 }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'diagnostics.read', lines: 5 }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'logs.read' }).body.job.args.lines, 50);
+  assert.equal(ask({}).error.code, 'invalid_value');
+  assert.equal(ask(undefined).error.code, 'invalid_value');
+  void w;
+});
+
+test('an enrolment binds the device it was shown and no other: the body, the fleet, the role, the record and the known fingerprint are each checked', () => {
+  const hello = (o = {}) => ({ identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'], ...o });
+  const body = (o = {}, dev = {}) => ({ fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello(dev), ...o });
+  const trial = (b) => { const w = world(); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', b); };
+  assert.equal(trial(body()).status, 200);
+  assert.equal(trial(body({ connection: { transport: 'usb' } })).status, 200);
+  for (const [b, code] of [
+    [body({ connection: { transport: 'wifi' } }), 'invalid_value'], [body({ connection: undefined }), 'invalid_value'], [body({ device: undefined }), 'invalid_value'], [body({ fleet_id: undefined }), 'invalid_value'],
+    [body({}, { identity_fingerprint: 'nope' }), 'invalid_value'], [body({}, { hardware: 'bad hw' }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
+    [body({}, { firmware_version: 'v3' }), 'invalid_value'], [body({}, { capabilities: 'x' }), 'invalid_value'], [body({}, { capabilities: [1] }), 'invalid_value'],
+    [body({ fleet_id: 'fl-b' }), 'wrong_fleet'], [body({}, { deployment_state: 'provisioned' }), 'already_enrolled'], [body({}, { identity_fingerprint: 'fp-aaaa-0001' }), 'already_enrolled'],
+    [body({}, { deployment_state: 'corrupt' }), 'invalid_value'], [body({}, { role: 'repeater' }), 'role_mismatch'],
+  ]) assert.equal(trial(b).error?.code, code, JSON.stringify(b));
+  // the order of the refusals: the body is read first, then the fleet, then what the device is, then its role
+  assert.equal(trial(body({ fleet_id: 'fl-b' }, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'wrong_fleet');
+  assert.equal(trial(body({}, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'already_enrolled');
+  assert.equal(trial(body({}, { deployment_state: 'corrupt', role: 'repeater' })).error.code, 'invalid_value');
+  // an enrolment is bound once
+  const w = world();
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', body()).status, 200);
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', body()).error.code, 'enrolment_state');
+  // what a device told at the bind is what the Backend records, and the confirmation needs the fingerprint that was bound
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0002', proof: proofFor('enr-1', 'fp-new-0002', w.id) }).error.code, 'proof_invalid');
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'weird', identity_fingerprint: 'fp-new-0001' }).error.code, 'invalid_value');
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', undefined).error.code, 'invalid_value');
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', 'another-deployment') }).error.code, 'proof_invalid');
+  const done = w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) });
+  assert.equal(done.status, 200);
+  const d = w.devices[done.body.device_id];
+  assert.deepEqual([d.fleet, d.role, d.hardware, d.assigned, d.fingerprint, d.firmware, d.capabilities, d.online], ['fl-a', 'companion', 'hw-a', 'u-owner-a', 'fp-new-0001', '0.3.18', ['health.read'], true]);
+});
+
+test('an update is refused for each reason with its own answer, and the first that applies wins', () => {
+  const ask = (patch, dev, body) => world(patch).previewOperation('u-owner-a', dev, { operation: 'firmware.update', ...body });
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-3' }).status, 200);
+  assert.equal(ask({}, 'dev-1', { release_id: 5 }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-3', method: 'tftp' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-2', { release_id: 'rel-3', method: 'serial_dfu' }).error.code, 'unsupported');
+  assert.equal(ask({}, 'dev-7', { release_id: 'rel-3', method: 'ota' }).error.code, 'unsupported');
+  assert.equal(ask({}, 'dev-7', { release_id: 'rel-3' }).error.code, 'not_reachable');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-6' }).error.code, 'release_incompatible');
+  assert.equal(ask({ releases: { 'rel-3': { roles: ['repeater'] } } }, 'dev-1', { release_id: 'rel-3' }).error.code, 'release_incompatible');
+  assert.equal(ask({}, 'dev-2', { release_id: 'rel-8' }).error.code, 'release_incompatible');
+  assert.equal(ask({}, 'dev-2', { release_id: 'rel-8', method: 'ota' }).error.code, 'release_incompatible');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-8', method: 'ota' }).error.code, 'release_incompatible');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-8', method: 'serial_dfu' }).body.change.method, 'serial_dfu');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-3', method: 'serial_dfu' }).body.change.route, 'hold');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-3', method: 'ota' }).body.change.route, 'broker');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-3' }).body.change.method, 'ota');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-5' }).error.code, 'not_enabled');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-9' }).error.code, 'invalid_value');
+  assert.equal(ask({ devices: { 'dev-1': { needs_recovery: true } } }, 'dev-1', { release_id: 'rel-4' }).error.code, 'needs_recovery');
+  assert.equal(ask({ devices: { 'dev-1': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }, 'dev-1', { release_id: 'rel-4' }).error.code, 'device_busy');
+  assert.equal(ask({ devices: { 'dev-4': { needs_recovery: true } } }, 'dev-4', { release_id: 'rel-6' }).error.code, 'unsupported');
+  assert.equal(ask({}, 'dev-1', { release_id: 'rel-4' }).error.code, 'release_not_published');
+  assert.equal(ask({ releases: { 'rel-3': { state: 'archived' } } }, 'dev-1', { release_id: 'rel-3' }).error.code, 'release_not_published');
+  // the releases offered
+  const r = world().listReleases('u-owner-a', { device_id: 'dev-1' });
+  assert.deepEqual(r.body.releases.map((x) => x.release_id), ['rel-3', 'rel-5', 'rel-8', 'rel-9']);
+  assert.deepEqual(world().listReleases('u-owner-a', { device_id: 'dev-6' }).body.releases.map((x) => x.release_id), ['rel-3', 'rel-5', 'rel-8', 'rel-9']);
+  assert.deepEqual(world({ releases: { 'rel-3': { roles: ['repeater'] } } }).listReleases('u-owner-a', { device_id: 'dev-1' }).body.releases.map((x) => x.release_id), ['rel-5', 'rel-8', 'rel-9']);
+});
+
+test('an assignment is refused for each reason with its own answer', () => {
+  const ask = (patch, dev, body) => world(patch).previewOperation('u-owner-a', dev, body);
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).status, 200);
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign', user_id: 'u-owner-a' }).status, 200);
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign', user_id: 5 }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign', user_id: 'bad id' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.assign', user_id: 'u-user-3' }).error.code, 'user_not_in_fleet');
+  assert.equal(ask({ users: { 'u-user-1': { disabled: true } } }, 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).error.code, 'user_not_in_fleet');
+  assert.equal(ask({}, 'dev-1', { operation: 'device.assign', user_id: 'u-user-2' }).error.code, 'device_assigned');
+  assert.equal(ask({}, 'dev-1', { operation: 'device.assign', user_id: 'u-user-1' }).error.code, 'device_assigned');
+  assert.equal(ask({}, 'dev-6', { operation: 'device.assign', user_id: 'u-user-1' }).error.code, 'unsupported');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.unassign' }).error.code, 'not_assigned');
+  assert.equal(ask({}, 'dev-1', { operation: 'device.unassign' }).body.change.authorization_revoked_for[0], 'u-user-1');
+  assert.equal(ask({}, 'dev-6', { operation: 'device.unassign' }).error.code, 'unsupported');
+  assert.equal(ask({ devices: { 'dev-1': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }, 'dev-1', { operation: 'device.unassign' }).error.code, 'device_busy');
+  assert.equal(ask({ devices: { 'dev-3': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }, 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).error.code, 'device_busy');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.reboot' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', undefined).error.code, 'invalid_value');
+  // the confirmation token is bound to the preview, the caller, the operation and what it names
+  const w = world();
+  const a = w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
+  const b = w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-2' }).body;
+  assert.notEqual(a.confirm_token, b.confirm_token);
+  assert.equal(w.applyPreview('u-owner-a', a.preview_id, { idempotency_key: 'k', confirm_token: b.confirm_token }).error.code, 'confirmation_invalid');
+  assert.equal(w.applyPreview('u-owner-a', a.preview_id, { idempotency_key: 'k', confirm_token: a.confirm_token }).status, 202);
+  assert.equal(w.devices['dev-3'].assigned, 'u-user-1');
+});
+
+test('the order of an apply: authorization, then the replay of a key, then the preview, then the confirmation', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  const p = w.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
+  const ok = w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token });
+  assert.equal(ok.status, 202);
+  // the same key again after the preview was used and the device changed: the first answer, not stale and not consumed
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).status, 200);
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k' }).status, 200);
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k2', confirm_token: p.confirm_token }).error.code, 'preview_consumed');
+  // expired before stale before the confirmation
+  const q = w.previewOperation('u-owner-a', 'dev-6', { operation: 'firmware.update', release_id: 'rel-3' }).body;
+  w.bump('dev-6');
+  assert.equal(w.applyPreview('u-owner-a', q.preview_id, { idempotency_key: 'k3' }).error.code, 'stale_preview');
+  w.now += PREVIEW_TTL_S;
+  assert.equal(w.applyPreview('u-owner-a', q.preview_id, { idempotency_key: 'k3' }).error.code, 'preview_expired');
+  // an unsupported device before anything of the preview
+  const r = w.previewOperation('u-owner-a', 'dev-6', { operation: 'firmware.update', release_id: 'rel-3' }).body;
+  w.devices['dev-6'].capabilities = [];
+  assert.equal(w.applyPreview('u-owner-a', r.preview_id, { idempotency_key: 'k4' }).error.code, 'unsupported');
+  // a consumed preview is not found by another account and is a stranger's
+  assert.equal(w.applyPreview('u-owner-a2', p.preview_id, { idempotency_key: 'k5', confirm_token: p.confirm_token }).error.code, 'preview_not_found');
+  assert.equal(w.applyPreview('u-owner-a', 'prv-999', { idempotency_key: 'k5' }).error.code, 'preview_not_found');
+  // no key at all
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id, {}).error.code, 'bad_request');
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: '' }).error.code, 'bad_request');
+  assert.equal(w.applyPreview('u-owner-a', p.preview_id).error.code, 'bad_request');
+});
+
+test('a read job is the creator\'s: its result is theirs while they hold the right and withheld after; nobody else reads it', () => {
+  const w = world();
+  const j = w.startRead('u-user-1', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  w.deliver(j);
+  w.deviceEvent(j, { kind: 'result', data: { kind: 'health', battery_pct: 50 } });
+  assert.deepEqual(w.getJob('u-user-1', j).body.result, { kind: 'health', battery_pct: 50 });
+  assert.equal(w.getJob('u-owner-a', j).status, 404);
+  w.devices['dev-1'].assigned = null;
+  const after = w.getJob('u-user-1', j).body;
+  assert.equal(after.result, null);
+  assert.equal(after.result_withheld, true);
+  assert.equal(after.state, 'succeeded');
+  // an update's own result is the owner's, and an enrolment job has none to withhold
+  const e = world();
+  e.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal('result' in e.getJob('u-owner-a', 'job-1').body, false);
+  // a result of the wrong kind is ignored, the right kind is kept
+  const w2 = world();
+  const j2 = w2.startRead('u-owner-a', 'dev-1', { operation: 'diagnostics.read' }, { idempotency_key: 'k' }).body.job.id;
+  w2.deliver(j2);
+  assert.equal(w2.deviceEvent(j2, { kind: 'result', data: { kind: 'health' } }).reason, 'wrong_result');
+  assert.equal(w2.deviceEvent(j2, { kind: 'result', data: { kind: 'logs' } }).reason, 'wrong_result');
+  assert.equal(w2.deviceEvent(j2, { kind: 'result', data: { kind: 'diagnostics', counters: { a: 1 } } }).applied, true);
+});
+
+test('only the peer that accepted a job delivers it, and a job is delivered once, at any peer', () => {
+  const a = new Backend({ ...mergeWorld(WORLD, {}), instance: 'peer-a' });
+  const b = new Backend({ ...mergeWorld(WORLD, {}), instance: 'peer-b' });
+  const id = a.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  assert.equal(b.deliver(id).reason, 'not_owner');
+  assert.equal(b.deviceEvent(id, { kind: 'open' }).reason, 'not_owner');
+  assert.equal(b.getJob('u-owner-a', id).status, 404);
+  assert.equal(a.deliver(id).delivered, true);
+  assert.equal(a.deliver(id).reason, 'already_sent');
+  assert.equal(a.jobs[0].deliveries, 1);
+  assert.equal(a.jobs[0].peer_id, 'peer-a');
+  // a device held by another peer is not delivered to by this one
+  a.devices['dev-2'].connection_peer = 'peer-b';
+  const id2 = a.startRead('u-owner-a', 'dev-2', { operation: 'health.read' }, { idempotency_key: 'k2' }).body.job.id;
+  assert.equal(a.deliver(id2).reason, 'no_connection');
+});
+
+test('for a concurrent pair of assignments the winner is the federation fold\'s winner, at both peers and in either order of arrival', () => {
+  for (const order of [0, 1]) {
+    const mk = (n) => new Backend({ ...mergeWorld(WORLD, {}), instance: n });
+    const [a, b] = [mk('peer-a'), mk('peer-b')];
+    for (const [x, u] of [[a, 'u-user-1'], [b, 'u-user-2']]) {
+      const p = x.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: u }).body;
+      assert.equal(x.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).status, 202);
+    }
+    for (const ev of order ? [b.events[0]] : [a.events[0]]) (order ? a : b).receive(ev);
+    for (const ev of order ? [a.events[0]] : [b.events[0]]) (order ? b : a).receive(ev);
+    const fed = fold([toFederationEvent(a.events[0], a.id), toFederationEvent(b.events[0], a.id)], new Map(Object.entries(KINDS)));
+    const winner = fed.state.get('assignment/dev-3').event;
+    for (const p of [a, b]) {
+      assert.equal(p.applied.get('dev-3'), `${winner.lamport}@${winner.origin}:${winner.origin_seq}`);
+      assert.equal(p.devices['dev-3'].assigned, winner.data.user_id);
+    }
+    // the later stamp wins, and an equal lamport goes to the higher instance id
+    assert.equal(a.devices['dev-3'].assigned, 'u-user-2');
+  }
+  const mk = (n) => new Backend({ ...mergeWorld(WORLD, {}), instance: n });
+  const [a, b] = [mk('peer-a'), mk('peer-b')];
+  for (const [x, u] of [[a, 'u-user-1'], [b, 'u-user-2']]) {
+    const p = x.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: u }).body;
+    x.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token });
+  }
+  // a put received twice changes nothing, one of the peer's own changes nothing, and one for a device a peer does not know changes nothing
+  assert.equal(a.receive(a.events[0]).received, false);
+  assert.equal(a.receive(b.events[0]).received, true);
+  assert.equal(a.receive(b.events[0]).received, false);
+  const c = mk('peer-c');
+  delete c.devices['dev-3'];
+  assert.deepEqual(c.receive(a.events[0]), { received: true, applied: false, reason: 'unknown_device' });
+  // an older put does not win over a newer one and does not change the revision
+  const d = mk('peer-d');
+  d.lamport = 10;
+  const p = d.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-4' }).body;
+  d.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token });
+  const rev = d.revOf('dev-3');
+  assert.equal(d.receive(a.events[0]).applied, false);
+  assert.equal(d.devices['dev-3'].assigned, 'u-user-4');
+  assert.equal(d.revOf('dev-3'), rev);
+  // a received put moves the clock past it, so what the peer sends next is stamped after
+  const e = mk('peer-e');
+  e.receive({ kind: 'assignment', entity: 'dev-3', stamp: '7@peer-b:4', data: { device_id: 'dev-3', fleet_id: 'fl-a', user_id: 'u-user-1' } });
+  const q = e.previewOperation('u-owner-a', 'dev-6', { operation: 'firmware.update', release_id: 'rel-3' }).body;
+  e.applyPreview('u-owner-a', q.preview_id, { idempotency_key: 'k', confirm_token: q.confirm_token });
+  const un = e.previewOperation('u-owner-a', 'dev-3', { operation: 'device.unassign' }).body;
+  e.applyPreview('u-owner-a', un.preview_id, { idempotency_key: 'k2', confirm_token: un.confirm_token });
+  assert.equal(e.events[0].stamp, '8@peer-e:1');
+  assert.equal(stampOf(e.events[0].stamp).origin_seq, 1);
+});
+
+test('the sweep of expired and abandoned jobs reports what it did and does nothing twice', () => {
+  const w = world();
+  w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k1' });
+  const sent = w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k2' }).body.job.id;
+  w.deliver(sent);
+  w.now += READ_TTL_S;
+  assert.deepEqual(w.sweepJobs(), { expired: 1, abandoned: 0 });
+  assert.deepEqual(w.sweepJobs(), { expired: 0, abandoned: 0 });
+  w.now += ABANDON_S;
+  assert.deepEqual(w.sweepJobs(), { expired: 0, abandoned: 1 });
+  assert.deepEqual(w.sweepJobs(), { expired: 0, abandoned: 0 });
+  assert.equal(w.audit.filter((e) => e.action === 'job_expired').length, 1);
+});
+
+test('what a device reported is in no audit entry, no event, no preview and no error, whatever the cases plant', () => {
+  const w = world();
+  const j = w.startRead('u-owner-a', 'dev-1', { operation: 'logs.read', lines: 3 }, { idempotency_key: 'k' }).body.job.id;
+  w.deliver(j);
+  w.deviceEvent(j, { kind: 'result', data: { kind: 'logs', lines: ['PLANTED-LINE-ZZ9'] } });
+  assert.deepEqual(w.invariants(['PLANTED-LINE-ZZ9']), []);
+  assert.ok(JSON.stringify(w.getJob('u-owner-a', j).body).includes('PLANTED-LINE-ZZ9'));
+  w.audit.push({ id: 'aud-99', at: 0, actor_id: 'x', action: 'job_requested', note: 'PLANTED-LINE-ZZ9', request_id: 'req-99' });
+  assert.ok(w.invariants(['PLANTED-LINE-ZZ9']).length > 0);
+});
+
+test('the invariants hold of a correct world and fail of a broken one', () => {
+  const w = world();
+  assert.deepEqual(w.invariants([]), []);
+  const j = w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  const job = w.jobs.find((x) => x.id === j);
+  const broken = (edit, re) => { const x = world(); const id = x.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id; edit(x, x.jobs.find((y) => y.id === id)); const m = x.invariants([]); assert.ok(m.some((s) => re.test(s)), `${re}: ${JSON.stringify(m)}`); };
+  broken((x, y) => { y.history.push('running'); y.state = 'running'; y.history.push('accepted'); }, /moved from/);
+  broken((x, y) => { y.expires_at = y.created_at + JOB_TTL_S + 1; }, /outlives/);
+  broken((x, y) => { y.state = 'succeeded'; y.history.push('dispatched', 'succeeded'); y.outcome = { reason: 'expiry' }; }, /ended succeeded for the reason/);
+  broken((x, y) => { y.peer_id = 'peer-z'; }, /did not accept it/);
+  broken((x, y) => { y.deliveries = 2; }, /delivered 2 times/);
+  broken((x) => { x.devices['dev-1'].update = { job_id: 'job-1' }; }, /disagrees with its jobs about an open update/);
+  broken((x) => { for (let i = 0; i < 6; i++) x.devices[`dev-x${i}`] = { ...x.devices['dev-3'], assigned: 'u-user-1' }; }, /more than 5 devices/);
+  broken((x) => { x.audit.push({ id: 'aud-9', at: 0, actor_id: 'a', action: 'made_up', request_id: 'req-9' }); }, /not in the contract/);
+  broken((x) => { const u1 = upd(x, 'u-owner-a', 'dev-6'); x.jobs.find((y) => y.id === u1.body.job.id).state = 'accepted'; x.devices['dev-6'].update = null; x.jobs.push({ ...x.jobs.at(-1), id: 'job-90', state: 'running', history: ['accepted', 'dispatched', 'running'] }); }, /updates open|disagrees/);
+  void job;
+});
+
+// ---- a random walk of operations: whatever order a caller and a device act in, the invariants hold after every step
+const rng = (seed) => { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; };
+test('a random walk of operations never breaks an invariant, and every job it makes ends in a state of the contract', () => {
+  const actors = ['u-owner-a', 'u-owner-a2', 'u-user-1', 'u-user-2', 'u-user-4', 'u-admin', 'u-outsider', 'u-owner-b', null];
+  const devices = ['dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8', 'dev-5'];
+  const kinds = ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery', 'bogus'];
+  let steps = 0;
+  const seenStates = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    const r = rng(seed);
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+    const previews = [];
+    let n = 0;
+    for (let i = 0; i < 120; i++) {
+      const actor = pick(actors);
+      const dev = pick(devices);
+      const roll = r();
+      if (roll < 0.14) {
+        const body = pick([{ operation: 'firmware.update', release_id: pick(['rel-3', 'rel-4', 'rel-5', 'rel-8', 'rel-9', 'rel-6']), ...(r() < 0.3 ? { method: pick(['ota', 'serial_dfu']) } : {}) }, { operation: 'device.assign', user_id: pick(['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a']) }, { operation: 'device.unassign' }]);
+        const p = w.previewOperation(actor, dev, body);
+        if (p.status === 200) previews.push({ actor, ...p.body });
+      } else if (roll < 0.28 && previews.length) {
+        const p = pick(previews);
+        w.applyPreview(r() < 0.8 ? p.actor : actor, p.preview_id, { idempotency_key: `k${n++ % 7}`, ...(r() < 0.9 ? { confirm_token: p.confirm_token } : {}) });
+      } else if (roll < 0.40) w.startRead(actor, dev, { operation: pick(['health.read', 'diagnostics.read', 'logs.read']) }, { idempotency_key: `r${n++ % 9}` });
+      else if (roll < 0.48 && w.jobs.length) w.cancelJob(pick(actors), pick(w.jobs).id);
+      else if (roll < 0.60 && w.jobs.length) w.deliver(pick(w.jobs).id);
+      else if (roll < 0.78 && w.jobs.length) {
+        const kind = pick(kinds);
+        const job = pick(w.jobs);
+        const ev = kind === 'phase' ? { kind, phase: pick(UPDATE_PHASES), percent: Math.floor(r() * 100) } : kind === 'hello' ? { kind, firmware_version: pick(['0.3.20', '0.3.21', '0.3.99']) } : kind === 'result' ? { kind, data: { kind: pick(['health', 'diagnostics', 'logs', 'identity']) } } : { kind };
+        w.deviceEvent(job.id, ev);
+      } else if (roll < 0.84) w.now += pick([1, 59, 300, 601, 3600, 86400, JOB_TTL_S]);
+      else if (roll < 0.88) w.deviceHello(dev, { firmware_version: pick(['0.3.20', '0.3.21']) });
+      else if (roll < 0.94) {
+        const en = w.createEnrolment(actor, 'fl-a', { role: pick(['companion', 'repeater']), ...(r() < 0.3 ? { assign_to: pick(['u-user-1', 'u-user-4']) } : {}) });
+        if (en.status === 201) {
+          const fp = `fp-new-${String(n++).padStart(4, '0')}`;
+          const b = w.bindEnrolment(r() < 0.8 ? actor : pick(actors), en.body.enrolment_id, { fleet_id: 'fl-a', connection: { transport: 'usb' }, device: { identity_fingerprint: fp, hardware: 'hw-a', role: en.body.role, deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'] } });
+          if (b.status === 200) w.confirmEnrolment(actor, en.body.enrolment_id, { deployment_state: 'provisioned', identity_fingerprint: fp, proof: proofFor(en.body.enrolment_id, fp, w.id) });
+        }
+      } else if (roll < 0.97) w.sweepJobs();
+      else if (roll < 0.99) w.devices[dev].online = r() < 0.5;
+      else w.auditDown = !w.auditDown;
+      steps++;
+      const bad = w.invariants([]);
+      assert.deepEqual(bad, [], `seed ${seed} step ${i}`);
+      for (const j of w.jobs) seenStates.add(j.state);
+    }
+  }
+  assert.ok(steps >= 4800);
+  for (const s of ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'expired', 'cancelled']) assert.ok(seenStates.has(s), `the walk never reached ${s}`);
+});
+
+// ---- what a job does at each edge: the phases, the progress, the cancel, the sweep, the right at delivery
+const running = (w, dev = 'dev-1', method) => {
+  const r = upd(w, 'u-owner-a', dev, 'rel-3', method);
+  const id = r.body.job.id;
+  assert.equal(w.deliver(id).delivered, true);
+  return id;
+};
+
+test('a progress report rises, stays a whole percentage up to 100, and a phase is reported once and in order', () => {
+  const w = world();
+  const id = running(w);
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'offered' }).applied, true);
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'offered' }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: 0 }).applied, true);
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: 0 }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: 50.5 }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: 101 }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: '60' }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring' }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'transferring', percent: 100 }).applied, true);
+  assert.equal(w.getJob('u-owner-a', id).body.update.percent, 100);
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'rebooting', percent: 7 }).applied, true);
+  assert.equal(w.getJob('u-owner-a', id).body.update.percent, 7);
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'warp' }).reason, 'out_of_order');
+  assert.equal(w.deviceEvent(id, { kind: 'phase', phase: 'queued' }).reason, 'out_of_order');
+  // a phase on a read job is of the wrong kind, and a result on an update is too
+  const r = world();
+  const rid = r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  r.deliver(rid);
+  assert.equal(r.deviceEvent(rid, { kind: 'phase', phase: 'offered' }).reason, 'wrong_result');
+  assert.equal(r.deviceEvent(rid, { kind: 'hello', firmware_version: '0.3.21' }).reason, 'wrong_result');
+  assert.equal(r.deviceEvent(rid, { kind: 'needs_recovery' }).reason, 'wrong_result');
+  const u = world();
+  const uid = running(u);
+  assert.equal(u.deviceEvent(uid, { kind: 'result', data: { kind: 'health' } }).reason, 'wrong_result');
+  // an update by OTA has no fetching and no ready
+  assert.equal(u.deviceEvent(uid, { kind: 'phase', phase: 'ready' }).reason, 'out_of_order');
+  assert.equal(u.deviceEvent(uid, { kind: 'phase', phase: 'fetching' }).reason, 'out_of_order');
+  // the device is not told it is writing before it is; a hello with no reboot is out of order
+  assert.equal(u.deviceEvent(uid, { kind: 'hello', firmware_version: '0.3.21' }).reason, 'out_of_order');
+});
+
+test('an update can be cancelled in each phase before the device writes and in none after, and a cancel is recorded, not made', () => {
+  assert.deepEqual(CANCELLABLE_PHASES, ['queued', 'offered', 'fetching', 'ready']);
+  for (const phase of UPDATE_PHASES) {
+    const w = world();
+    const id = running(w, 'dev-1', 'serial_dfu');
+    for (const ph of UPDATE_PHASES.slice(1, UPDATE_PHASES.indexOf(phase) + 1)) w.deviceEvent(id, { kind: 'phase', phase: ph });
+    const r = w.cancelJob('u-owner-a', id);
+    if (CANCELLABLE_PHASES.includes(phase)) {
+      assert.equal(r.status, 202, phase);
+      assert.equal(r.body.state, w.jobs[0].state);
+      assert.equal(r.body.cancel_requested_at, w.now);
+      assert.equal(w.deviceEvent(id, { kind: 'cancelled' }).state, 'cancelled');
+    } else assert.equal(r.error.code, 'not_cancellable', phase);
+  }
+  // before the device is dispatched: at once, and the device is free again
+  const w = world();
+  const id = upd(w).body.job.id;
+  const r = w.cancelJob('u-owner-a', id);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.state, 'cancelled');
+  assert.equal(w.devices['dev-1'].update, null);
+  assert.equal(w.cancelJob('u-owner-a', id).error.code, 'not_cancellable');
+  // an update that has expired is not cancellable, even before anyone swept it
+  const x = world();
+  const xid = upd(x).body.job.id;
+  x.now += JOB_TTL_S;
+  assert.equal(x.cancelJob('u-owner-a', xid).error.code, 'not_cancellable');
+  const y = world();
+  const yid = y.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  y.now += READ_TTL_S;
+  assert.equal(y.listJobs('u-owner-a').body.jobs[0].state, 'expired');
+  assert.equal(y.cancelJob('u-owner-a', yid).error.code, 'not_cancellable');
+});
+
+test('a job is delivered only to a device that is online and held, and delivery sweeps what has expired first', () => {
+  const w = world();
+  const id = w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  w.now += READ_TTL_S;
+  assert.equal(w.deliver(id).reason, 'expired');
+  const e = world();
+  e.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal(e.deliver('job-1').reason, 'not_deliverable');
+  assert.equal(e.deliver('job-9').reason, 'not_owner');
+  assert.equal(e.deviceEvent('job-9', { kind: 'open' }).reason, 'not_owner');
+  const o = world({ devices: { 'dev-1': { online: false } } });
+  const oid = o.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  assert.equal(o.deliver(oid).reason, 'no_connection');
+  o.devices['dev-1'].online = true;
+  o.devices['dev-1'].connection_peer = 'peer-b';
+  assert.equal(o.deliver(oid).reason, 'no_connection');
+  o.devices['dev-1'].connection_peer = 'peer-a';
+  assert.equal(o.deliver(oid).delivered, true);
+});
+
+test('the caller\'s right is checked again at delivery: a lost role, a disabled account and a device moved to another fleet refuse the job, and an assignment step is not stopped by it', () => {
+  const lose = (edit) => { const w = world(); const id = upd(w).body.job.id; edit(w); return [w, id]; };
+  let [w, id] = lose((x) => { x.fleets['fl-a'].owners = []; x.fleets['fl-a'].members.push('u-owner-a'); });
+  assert.equal(w.deliver(id).reason, 'authority');
+  assert.equal(w.getJob('u-owner-a', id).body.state, 'refused');
+  assert.equal(w.devices['dev-1'].update, null);
+  assert.equal(w.audit.at(-1).action, 'job_refused');
+  [w, id] = lose((x) => { x.users['u-owner-a'].disabled = true; });
+  assert.equal(w.deliver(id).reason, 'authority');
+  [w, id] = lose((x) => { x.devices['dev-1'].fleet = 'fl-b'; });
+  assert.equal(w.deliver(id).reason, 'authority');
+  [w, id] = lose(() => {});
+  assert.equal(w.deliver(id).delivered, true);
+  // an assignment step goes out although the right that made it is gone, and its job is the owner's for seven days
+  const a = world();
+  const p = a.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
+  const j = a.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).body.job;
+  assert.equal(j.expires_at, a.now + JOB_TTL_S);
+  a.fleets['fl-a'].owners = [];
+  assert.equal(a.deliver(j.id).delivered, true);
+  const u = world();
+  const q = u.previewOperation('u-owner-a', 'dev-1', { operation: 'device.unassign' }).body;
+  const uj = u.applyPreview('u-owner-a', q.preview_id, { idempotency_key: 'k', confirm_token: q.confirm_token }).body.job;
+  assert.equal(uj.expires_at, u.now + JOB_TTL_S);
+  assert.equal(uj.operation, 'device.unassign');
+  assert.deepEqual(uj.args, { user_id: 'u-user-1' });
+  const p2 = u.previewOperation('u-owner-a', 'dev-6', { operation: 'firmware.update', release_id: 'rel-3' }).body;
+  assert.equal(u.applyPreview('u-owner-a', p2.preview_id, { idempotency_key: 'k2', confirm_token: p2.confirm_token }).body.job.expires_at, u.now + JOB_TTL_S);
+});
+
+test('reads in flight count against the bound, expired ones do not, and a read of another device is not counted', () => {
+  const w = world();
+  const ids = [0, 1, 2].map((i) => w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: `k${i}` }).body.job.id);
+  assert.equal(w.deliver(ids[0]).delivered, true);
+  w.deviceEvent(ids[1], { kind: 'open' });
+  w.deliver(ids[1]);
+  w.deviceEvent(ids[1], { kind: 'open' });
+  assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k3' }).error.code, 'device_busy');
+  w.now += READ_TTL_S;
+  assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k4' }).status, 202, 'the one that expired is not open any more, the two that were sent still are');
+  assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k5' }).error.code, 'device_busy');
+  assert.equal(w.getJob('u-owner-a', ids[2]).body.state, 'expired');
+});
+
+test('an enrolment asks for an account by its id and for the right fields, and the owner is the default assignee of whoever opens it', () => {
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 5 }).error.code, 'invalid_value');
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: null }).error.code, 'invalid_value');
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', undefined).error.code, 'invalid_value');
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'repeater' }).body.enrolee_id, 'u-owner-a');
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  assert.equal(w.createEnrolment('u-owner-a2', 'fl-a', { role: 'companion' }).body.enrolee_id, 'u-owner-a2');
+  assert.equal(w.createEnrolment('u-owner-a2', 'fl-a', { role: 'repeater' }).body.enrolee_id, 'u-owner-a2');
+  assert.equal(w.createEnrolment('u-owner-a2', 'fl-a', { role: 'companion', assign_to: 'u-owner-a' }).body.enrolee_id, 'u-owner-a');
+  // the account a bind comes from must still be in the fleet, and the confirmation must name the device that was bound
+  const e = world();
+  e.createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' });
+  e.fleets['fl-a'].members = [];
+  const hello = { identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: [] };
+  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 404);
+  e.fleets['fl-a'].members = ['u-user-4'];
+  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 200);
+  e.fleets['fl-a'].members = [];
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).status, 404);
+  e.fleets['fl-a'].members = ['u-user-4'];
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0009', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).error.code, 'proof_invalid');
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'none' }).error.code, 'invalid_value');
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).status, 200);
+  // an enrolment cannot be completed by the account that opened it for another
+  const f = world();
+  f.createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' });
+  assert.equal(f.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 404);
+  assert.equal(f.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'none', identity_fingerprint: 'fp-new-0001' }).status, 404);
+  // an enrolment that was not bound cannot be confirmed
+  assert.equal(f.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'none', identity_fingerprint: 'fp-new-0001' }).error.code, 'enrolment_state');
+});
+
+test('a device marked as needing recovery says hello and is free, and a hello of a device that is not known records nothing', () => {
+  const w = world({ devices: { 'dev-1': { needs_recovery: true } } });
+  assert.equal(w.deviceHello('dev-1', { firmware_version: '0.3.30' }).recorded, true);
+  assert.equal(w.devices['dev-1'].needs_recovery, false);
+  assert.equal(w.devices['dev-1'].firmware, '0.3.30');
+  assert.equal(w.revOf('dev-1'), 1);
+  assert.equal(w.audit.at(-1).action, 'recovery_cleared');
+  assert.equal(w.deviceHello('dev-nobody', { firmware_version: '0.3.30' }).recorded, false);
+  const off = world({ devices: { 'dev-8': { online: false } } });
+  off.deviceHello('dev-8', { firmware_version: '0.3.20' });
+  assert.equal(off.devices['dev-8'].online, true);
+  assert.equal(off.audit.length, 0);
+});
+
+test('the invariants name an update left open twice and a succeeded update the device did not confirm', () => {
+  const w = world();
+  const id = running(w);
+  w.deviceEvent(id, { kind: 'phase', phase: 'rebooting' });
+  w.deviceEvent(id, { kind: 'hello', firmware_version: '0.3.21' });
+  assert.deepEqual(w.invariants([]), []);
+  w.devices['dev-1'].firmware = '0.3.20';
+  assert.ok(w.invariants([]).some((m) => /did not confirm the version of its succeeded update/.test(m)));
+  const x = world();
+  const a = upd(x).body.job;
+  x.jobs.push({ ...x.jobs[0], id: 'job-90', state: 'accepted' });
+  assert.ok(x.invariants([]).some((m) => /2 updates open/.test(m)), JSON.stringify(x.invariants([])));
+  void a;
+});
+
+test('the coverage of the cases: each thing the cases must show is named when it is missing', () => {
+  const ctx = buildContext();
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) replayCase(c, ctx);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  const fresh = () => ({ seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] });
+  assert.deepEqual(coverageGaps(fresh()), []);
+  const gap = (edit, re) => { const g = fresh(); edit(g); const m = coverageGaps(g); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  gap((g) => g.cited.delete('dm-session'), /no case exercises the rule dm-session/);
+  gap((g) => g.seen.codes.delete('proof_invalid'), /no case asserts the error code proof_invalid/);
+  gap((g) => g.seen.ops.delete('listJobs'), /no case calls listJobs/);
+  gap((g) => g.seen.statuses.delete('applyPreview:202'), /applyPreview declares 202 and no case produces it/);
+  gap((g) => g.seen.states.delete('refused'), /no case shows a job in the state refused/);
+  gap((g) => g.seen.phases.delete('needs_recovery'), /no case shows an update in the phase needs_recovery/);
+  gap((g) => g.seen.phases.delete('queued'), /no case shows an update in the phase queued/);
+  gap((g) => g.seen.reasons.delete('agent_reported'), /no case shows a job ended for the reason agent_reported/);
+  gap((g) => g.seen.actions.delete('recovery_cleared'), /no case writes the audit action recovery_cleared/);
+  gap((g) => g.seen.featureStates.delete('not_enabled'), /no case shows a feature as not_enabled/);
+  gap((g) => g.seen.featureStates.delete('available'), /no case shows a feature as available/);
+  gap((g) => g.seen.availability.delete('unsupported'), /no case shows an operation as unsupported/);
+  gap((g) => g.seen.availability.delete('available'), /no case shows an operation as available/);
+  for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority']) gap((g) => g.seen.deliveries.delete(r), new RegExp(`delivery refusal ${r}`));
+  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
+  for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) gap((g) => g.seen.events.delete(k), new RegExp(`device event of the kind ${k}`));
+  for (const k of ['events', 'jobs', 'audit', 'previews']) gap((g) => g.seen.peeks.delete(k), new RegExp(`reads the ${k}`));
+  gap((g) => { g.planted.length = 0; }, /no literal a device reported is planted/);
+});
+
+test('the replay checks every answer and every audit entry against its schema, and an event against the federation contract', () => {
+  const stub = (name, re, caseFile, id) => {
+    const ctx = buildContext();
+    const orig = ctx.check[name];
+    ctx.check[name] = Object.assign(() => false, { errors: [{ message: 'stub' }] });
+    const m = replayCase(findCase(doc(caseFile), id), ctx);
+    ctx.check[name] = orig;
+    assert.ok(m.some((x) => re.test(x)), `${name}: ${JSON.stringify(m.slice(0, 2))}`);
+  };
+  stub('Error', /error body/, 'access', 'acc-01');
+  stub('AuditEntry', /does not match AuditEntry/, 'assign', 'asg-01');
+  stub('AuditStandalone', /does not match schemas\/audit-entry/, 'audit', 'aud-01');
+  stub('FederationAssignment', /does not match the assignment entity/, 'assign', 'asg-01');
+  for (const [name, file, id] of [['Capabilities', 'discovery', 'cap-01'], ['DeviceView', 'access', 'acc-04'], ['ReleaseList', 'update', 'upd-02'], ['EnrolmentResult', 'enrol', 'enr-01'], ['BindResult', 'enrol', 'enr-01'], ['Preview', 'assign', 'asg-01'], ['ApplyResult', 'assign', 'asg-01'], ['ReadResult', 'reads', 'rd-01'], ['Job', 'reads', 'rd-01'], ['JobList', 'jobs', 'job-01'], ['AuditPage', 'audit', 'aud-01']]) stub(name, /answer does not match/, file, id);
+  for (const [name, file, id] of [['CreateEnrolmentRequest', 'enrol', 'enr-01'], ['BindRequest', 'enrol', 'enr-01'], ['ConfirmRequest', 'enrol', 'enr-01'], ['PreviewRequest', 'assign', 'asg-01'], ['ApplyRequest', 'assign', 'asg-01'], ['StartReadRequest', 'reads', 'rd-01']]) stub(name, /request body does not match/, file, id);
+  // the device list, the device map and the feature map a case may assert
+  const ctx = buildContext();
+  const c = clone(findCase(doc('discovery'), 'cap-01'));
+  c.steps[0].expect.device_ids = ['dev-1'];
+  assert.ok(replayCase(c, ctx).some((m) => /devices \[/.test(m)));
+  const d = clone(findCase(doc('discovery'), 'cap-01'));
+  d.steps[0].expect.devices['dev-1'].principals = ['assigned_user'];
+  assert.ok(replayCase(d, buildContext()).some((m) => /device dev-1 is/.test(m)));
+  const e = clone(findCase(doc('discovery'), 'cap-01'));
+  e.steps[0].expect.features.downgrade.state = 'available';
+  assert.ok(replayCase(e, buildContext()).some((m) => /feature downgrade is/.test(m)));
+  const f = clone(findCase(doc('jobs'), 'job-07'));
+  f.steps.find((s) => s.expect?.retryable === true).expect.retryable = false;
+  assert.ok(replayCase(f, buildContext()).some((m) => /retryable/.test(m)));
+  const g = clone(findCase(doc('access'), 'acc-01'));
+  g.steps[0].expect.status = 401;
+  g.steps[0].expect.code = 'forbidden';
+  assert.ok(replayCase(g, buildContext()).some((m) => /error unauthenticated, expected forbidden/.test(m)));
+  const h = clone(findCase(doc('access'), 'acc-01'));
+  h.steps[0].expect = { status: 200 };
+  assert.ok(replayCase(h, buildContext()).some((m) => /status 401, expected 200/.test(m)));
+  const k = clone(findCase(doc('enrol'), 'enr-01'));
+  k.steps[0].expect.code = 'forbidden';
+  assert.ok(replayCase(k, buildContext()).some((m) => /expected error forbidden, got 201/.test(m)));
+  const n = clone(findCase(doc('enrol'), 'enr-01'));
+  n.steps[0].expect.status = 202;
+  assert.ok(replayCase(n, buildContext()).some((m) => /status 201, expected 202/.test(m)));
+  const o = clone(findCase(doc('enrol'), 'enr-01'));
+  o.steps[0].do = 'jobs';
+  assert.ok(replayCase(o, buildContext()).some((m) => /is not declared for listJobs/.test(m) || /status 200/.test(m)));
+});
+
+test('the replay refuses a request to an operation the document does not hold, and a fixture mark that is not a fixture the document references', () => {
+  const ctx = buildContext();
+  delete ctx.ops.getCapabilities;
+  assert.ok(replayCase(findCase(doc('discovery'), 'cap-01'), ctx).some((m) => /is not in the document/.test(m)));
+  const ctx2 = buildContext();
+  ctx2.ops.getCapabilities.statuses = [401];
+  assert.ok(replayCase(findCase(doc('discovery'), 'cap-01'), ctx2).some((m) => /is not declared for getCapabilities/.test(m)));
+  const ctx3 = buildContext();
+  const rs = replayCase(findCase(doc('discovery'), 'cap-01'), ctx3);
+  assert.deepEqual(rs, []);
+  assert.ok('capabilities' in ctx3.fixtures);
+});
+
+test('survivors of the first mutation run: each edge the first tests left open', () => {
+  // a device enrolled here is held by this peer
+  const w = world();
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  const hello = (fp) => ({ identity_fingerprint: fp, hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'] });
+  w.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello('fp-new-0001') });
+  const done = w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) });
+  assert.equal(done.body.device_id, 'dev-101');
+  const rj = w.startRead('u-owner-a', 'dev-101', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  assert.equal(w.deliver(rj).delivered, true);
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-2', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello('fp-new-0002') }).body.device_id, 'dev-102');
+  // one key, one read: another device is another read
+  const r = world();
+  assert.equal(r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).status, 202);
+  assert.equal(r.startRead('u-owner-a', 'dev-6', { operation: 'health.read' }, { idempotency_key: 'k' }).error.code, 'idempotency_conflict');
+  // an open update is not a read
+  const u = world();
+  upd(u);
+  for (let i = 0; i < MAX_OPEN_READS; i++) assert.equal(u.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: `k${i}` }).status, 202);
+  // every end of an update frees the device, and a change of the device changes its revision
+  for (const [kind, ev] of [['failed', { kind: 'failed' }], ['refused', { kind: 'refused' }], ['unknown', { kind: 'unknown' }]]) {
+    const x = world();
+    const id = running(x);
+    const rev = x.revOf('dev-1');
+    x.deviceEvent(id, ev);
+    assert.equal(x.devices['dev-1'].update, null, kind);
+    assert.equal(x.revOf('dev-1'), rev + 1, kind);
+    assert.equal(x.getJob('u-owner-a', id).body.state, kind);
+  }
+  const ab = world();
+  const abid = running(ab);
+  const rev = ab.revOf('dev-1');
+  ab.now += ABANDON_S;
+  ab.sweepJobs();
+  assert.equal(ab.devices['dev-1'].update.phase, 'unknown', 'the device stays busy: the Backend does not know what it did');
+  assert.equal(ab.revOf('dev-1'), rev + 1);
+  assert.equal(ab.getJob('u-owner-a', abid).body.update.phase, 'unknown');
+  assert.equal(ab.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' }).error.code, 'device_busy');
+  ab.deviceHello('dev-1', { firmware_version: '0.3.20' });
+  assert.equal(ab.devices['dev-1'].update, null);
+  // a failed assignment step says so
+  const f = world();
+  const p = f.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
+  const fj = f.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).body.job.id;
+  f.deliver(fj);
+  f.deviceEvent(fj, { kind: 'failed' });
+  assert.equal(f.devices['dev-3'].identity_sync, 'failed');
+  // a device that moved to another fleet of the same owner is not delivered to
+  const m = world({ fleets: { 'fl-b': { owners: ['u-owner-a', 'u-owner-b'] } } });
+  const mid = upd(m).body.job.id;
+  m.devices['dev-1'].fleet = 'fl-b';
+  assert.equal(m.deliver(mid).reason, 'authority');
+  // progress is reported only in the transfer
+  const g = world();
+  const gid = running(g);
+  g.deviceEvent(gid, { kind: 'phase', phase: 'offered' });
+  assert.equal(g.deviceEvent(gid, { kind: 'phase', phase: 'offered', percent: 5 }).reason, 'out_of_order');
+  // a cancel after dispatch is audited, and the history of a job is the states it was in
+  const c = world();
+  const cid = running(c);
+  c.cancelJob('u-owner-a', cid);
+  assert.equal(c.audit.at(-1).action, 'job_cancelled');
+  assert.deepEqual(c.jobs[0].history, ['accepted', 'dispatched']);
+  c.deviceEvent(cid, { kind: 'cancelled' });
+  assert.deepEqual(c.jobs[0].history, ['accepted', 'dispatched', 'cancelled']);
+  // the audit of a fleet holds that fleet's entries only; the revision counts every change
+  const a = world();
+  a.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' });
+  a.startRead('u-owner-b', 'dev-5', { operation: 'health.read' }, { idempotency_key: 'k' });
+  assert.equal(a.readAudit('u-owner-a', { fleet_id: 'fl-a' }).body.entries.length, 1);
+  assert.equal(a.readAudit('u-owner-b', { fleet_id: 'fl-b' }).body.entries.length, 1);
+  const b = world();
+  b.bump('dev-1');
+  b.bump('dev-1');
+  assert.equal(b.revOf('dev-1'), 2);
+  // what a device reported is searched for in the events and in the previews too
+  const s = world();
+  s.events.push({ kind: 'assignment', entity: 'x', stamp: '1@a:1', data: { note: 'PLANTED-X' } });
+  assert.ok(s.invariants(['PLANTED-X']).length > 0);
+  const t = world();
+  const tp = t.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
+  t.previews.get(tp.preview_id).note = 'PLANTED-Y';
+  assert.ok(t.invariants(['PLANTED-Y']).length > 0);
+  // the replay names an error that carries what a device reported, and a reference invariant that breaks
+  const e1 = buildContext();
+  e1.planted.push('device assigned');
+  assert.ok(replayCase(findCase(doc('assign'), 'asg-02'), e1).some((m) => /an audit page or an error/.test(m)));
+  const e2 = buildContext();
+  e2.planted.push('job_requested');
+  assert.ok(replayCase(findCase(doc('reads'), 'rd-04'), e2).some((m) => /a device-reported literal is in the audit/.test(m)));
+});
+
+test('survivors of the review run: a Repeater is not counted, an open is a report, and a hello does not free a device that is being updated', () => {
+  const full = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`dev-o${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-o-000${i}`, assigned: 'u-owner-a' }]));
+  const w = world({ devices: full });
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'repeater' });
+  const dev = { identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'repeater', deployment_state: 'none', firmware_version: '0.3.18', capabilities: [] };
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'usb' }, device: dev }).status, 200);
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) }).status, 200);
+  // an open reported at 3000 seconds keeps the job for another 3600
+  const r = world();
+  const id = r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  r.deliver(id);
+  r.now += 3000;
+  r.deviceEvent(id, { kind: 'open' });
+  r.now += 3000;
+  assert.deepEqual(r.sweepJobs(), { expired: 0, abandoned: 0 });
+  r.now += 600;
+  assert.deepEqual(r.sweepJobs(), { expired: 0, abandoned: 1 });
+  // a device that says hello while it is being updated is not free of it
+  const u = world();
+  running(u);
+  u.deviceHello('dev-1', { firmware_version: '0.3.20' });
+  assert.notEqual(u.devices['dev-1'].update, null);
+  assert.equal(u.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' }).error.code, 'device_busy');
+});
+
+// ---- the validator refuses what it must
+test('the validator refuses a case that proves nothing, and a case that cites nothing it exercises', () => {
+  refuses((read, write) => { const f = read('cases/access.json'); delete f.cases[0].steps[0].expect; write('cases/access.json', f); }, /a request with no expectation/, 'no expectation');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].steps.push({ do: 'tick', seconds: 1 }); write('cases/access.json', f); }, /does not end on an assertion/, 'ends on an action');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].rules = ['dm-nothing']; write('cases/access.json', f); }, /cites a rule that does not exist/, 'a rule that does not exist');
+  refuses((read, write) => { const f = read('cases/reads.json'); f.cases = f.cases.filter((c) => c.id !== 'rd-06'); write('cases/reads.json', f); }, /no case exercises the rule dm-read-bound/, 'an unexercised rule');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].steps[0].expect.status = 200; write('cases/access.json', f); }, /status 401, expected 200/, 'a wrong status');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[1].steps[0].expect.code = 'forbidden'; write('cases/access.json', f); }, /error not_found, expected forbidden/, 'a wrong code');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[3].steps[5].expect.body.assigned_user_id = 'u-nobody'; write('cases/access.json', f); }, /expected/, 'a wrong body');
+  refuses((read, write) => { const f = read('cases/jobs.json'); delete findCase(f, 'job-02').steps[1].expect; write('cases/jobs.json', f); }, /a delivery that asserts nothing/, 'a delivery that asserts nothing');
+  refuses((read, write) => { const f = read('cases/jobs.json'); findCase(f, 'job-02').steps[1].expect.reason = 'expired'; write('cases/jobs.json', f); }, /expected/, 'a wrong delivery');
+  refuses((read, write) => { const f = read('cases/reads.json'); delete findCase(f, 'rd-08').steps[1].expect; write('cases/reads.json', f); }, /an event that asserts nothing/, 'an event that asserts nothing');
+  refuses((read, write) => { const f = read('cases/reads.json'); findCase(f, 'rd-08').steps[1].expect.reason = 'terminal'; write('cases/reads.json', f); }, /expected/, 'a wrong event answer');
+  refuses((read, write) => { const f = read('cases/update.json'); delete findCase(f, 'upd-15').steps[4].expect; write('cases/update.json', f); }, /a sweep that asserts nothing/, 'a sweep that asserts nothing');
+  refuses((read, write) => { const f = read('cases/update.json'); findCase(f, 'upd-15').steps[4].expect.expired = 4; write('cases/update.json', f); }, /expected/, 'a wrong sweep');
+  refuses((read, write) => { const f = read('cases/assign.json'); delete findCase(f, 'asg-01').steps[1].expect; write('cases/assign.json', f); }, /a peek that asserts nothing/, 'a peek that asserts nothing');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-01').steps[1].expect.count = 9; write('cases/assign.json', f); }, /jobs, expected 9/, 'a wrong peek count');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-01').steps.at(-2).expect.items[0].kind = 'setting'; write('cases/assign.json', f); }, /events\[0\]/, 'a wrong peek item');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-08').steps[4].expect.delivered = 3; write('cases/assign.json', f); }, /expected/, 'a wrong sync');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-08').steps[4].to = 'peer-z'; write('cases/assign.json', f); }, /unknown peer/, 'an unknown peer');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-08').steps[0].peer = 'peer-z'; write('cases/assign.json', f); }, /is not in the case/, 'a step at a peer that is not there');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-05').steps[1].op = 'explode'; write('cases/assign.json', f); }, /unknown world action/, 'an unknown world action');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-01').steps[1].what = 'weather'; write('cases/assign.json', f); }, /unknown peek/, 'an unknown peek');
+  refuses((read, write) => { const f = read('cases/assign.json'); findCase(f, 'asg-01').steps[0].do = 'fly'; write('cases/assign.json', f); }, /cases\/assign\.json:/, 'a step the schema does not know');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[3].steps[0].do = 'device'; f.cases[3].steps[0].actor = 'u-user-4'; delete f.cases[3].steps[0].schema_invalid; f.cases[3].steps[2].schema_invalid = true; write('cases/access.json', f); }, /schema_invalid/, 'a request marked invalid that the schema accepts');
+  refuses((read, write) => { const f = read('cases/enrol.json'); delete findCase(f, 'enr-04').steps[5].schema_invalid; write('cases/enrol.json', f); }, /request body does not match CreateEnrolmentRequest/, 'a request body the schema refuses');
+  refuses((read, write) => { const f = read('cases/audit.json'); findCase(f, 'aud-01').steps.at(-1).schema_invalid = true; write('cases/audit.json', f); }, /schema_invalid on a step with no request body/, 'schema_invalid on a step with no body');
+  refuses((read, write) => { const f = read('cases/enrol.json'); findCase(f, 'enr-01').steps[0].expect.body.job.id = 'job-9'; write('cases/enrol.json', f); }, /expected/, 'an answer that is not what the case says');
+});
+
+test('the validator refuses a case that is claimed to cover what it does not', () => {
+  refuses((read, write) => { for (const n of ['access', 'enrol', 'assign', 'update', 'reads', 'jobs', 'discovery', 'audit']) { const f = read(`cases/${n}.json`); for (const c of f.cases) for (const s of c.steps) if (s.expect?.code === 'proof_invalid') s.expect.code = 'invalid_value'; write(`cases/${n}.json`, f); } }, /expected|no case asserts the error code proof_invalid/, 'an error code no case asserts');
+  refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => c.id !== 'upd-09'); write('cases/update.json', f); }, /no case shows an update in the phase needs_recovery/, 'a recovery no case shows');
+  refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => c.id !== 'upd-09'); write('cases/update.json', f); }, /no case shows a job ended for the reason agent_reported/, 'a reason no case shows');
+  refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => !['upd-09', 'upd-17'].includes(c.id)); write('cases/update.json', f); }, /no case writes the audit action recovery_flagged/, 'an audit action no case writes');
+  refuses((read, write) => { const f = read('cases/reads.json'); f.cases = f.cases.filter((c) => c.id !== 'rd-08'); write('cases/reads.json', f); }, /no case asserts the ignored answer (wrong_result|unknown_event|not_dispatched)/, 'ignored answers no case shows');
+});
+
+test('the validator refuses a document that differs from the reference', () => {
+  const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.1', 'version: 1.0.0-draft.2')), /version 1\.0\.0-draft\.2 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
+  refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
+  refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
+  refuses(yaml((t) => t.replace('enum: [ota, serial_dfu]', 'enum: [ota]')), /update methods differ/, 'methods');
+  refuses(yaml((t) => t.replace('enum: [health.read, diagnostics.read, logs.read]', 'enum: [health.read, diagnostics.read]')), /reads differ/, 'reads');
+  refuses(yaml((t) => t.replace('maximum: 900 }', 'maximum: 901 }')), /longer than its default lifetime/, 'a longer enrolment');
+  refuses(yaml((t) => t.replace('maximum: 200 }', 'maximum: 201 }')), /log bound differs/, 'the log bound');
+  refuses(yaml((t) => t.replace('enum: [enrolment_created,', 'enum: [enrolment_made,')), /audit actions differ/, 'audit actions');
+  refuses(yaml((t) => t.replace('enum: [enrolment, assignment,', 'enum: [enrol, assignment,')), /features differ/, 'features');
+  refuses(yaml((t) => t.replace('enum: [available, not_enabled, unsupported]', 'enum: [available, unsupported]')), /feature states differ/, 'feature states');
+  refuses(yaml((t) => t.replace('enum: [open, bound, completed, failed, cancelled, expired]', 'enum: [open, bound, completed, failed, cancelled]')), /enrolment states differ/, 'enrolment states');
+  refuses(yaml((t) => t.replace('enum: [device_final, agent_reported,', 'enum: [device_final,')), /outcome reasons differ/, 'reasons');
+  refuses(yaml((t) => t.replace('enum: [queued, offered, fetching, ready,', 'enum: [queued, offered, ready,')), /update phases differ/, 'phases');
+  refuses(yaml((t) => t.replace('enum: [enrolment.create, enrolment.complete,', 'enum: [enrolment.complete,')), /operations differ/, 'operations');
+  refuses(yaml((t) => t.replace('enum: [device.enrol, device.assign,', 'enum: [device.assign,')), /job operations differ/, 'job operations');
+  refuses(yaml((t) => t.replace("        '401': { $ref: '#/components/responses/Unauthenticated' }\n        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:", "        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:")), /no 401 declared/, 'no 401');
+  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments/{enrolment_id}/bind:", "\n  /enrolments/{enrolment_id}/bind:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
+  refuses(yaml((t) => `${t}\n`.replace("'422': { $ref: '#/components/responses/Unprocessable' }\n        '501'", "'422': { $ref: '#/components/responses/Unprocessable' }\n        '418': { $ref: '#/components/responses/Unprocessable' }\n        '501'")), /declares 418 and no case produces it/, 'a declared status no case produces');
+});
+
+test('the validator refuses a profile that differs from the reference', () => {
+  const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
+  refuses(prof((p) => { p.version = '1.0.0'; }), /profile\.json version/, 'version');
+  refuses(prof((p) => { p.principals.push('x'); }), /principals differ/, 'principals');
+  refuses(prof((p) => { p.job_states.pop(); }), /job_states differ/, 'job states');
+  refuses(prof((p) => { p.transitions.running.push('accepted'); }), /transitions differ/, 'transitions');
+  refuses(prof((p) => { p.outcome_reasons.failed.pop(); }), /outcome_reasons differ/, 'reasons');
+  refuses(prof((p) => { p.update_phases.pop(); }), /update_phases differ/, 'phases');
+  refuses(prof((p) => { p.cancellable_phases.push('transferring'); }), /cancellable_phases differ/, 'cancellable phases');
+  refuses(prof((p) => { delete p.errors.not_found; }), /errors differ/, 'errors');
+  refuses(prof((p) => { p.parameters.job_ttl_s = 1; }), /parameters differ/, 'parameters');
+  refuses(prof((p) => { p.audit_actions.pop(); }), /audit_actions differ/, 'audit actions');
+  refuses(prof((p) => { p.terminal_states.pop(); }), /terminal_states differ/, 'terminal states');
+  refuses(prof((p) => { p.job_operations.pop(); }), /job_operations differ/, 'job operations');
+  refuses(prof((p) => { p.update_methods.pop(); }), /update_methods differ/, 'methods');
+  refuses(prof((p) => { p.update_final_phases.pop(); }), /update_final_phases differ/, 'final phases');
+  refuses(prof((p) => { p.enrolment_states.pop(); }), /enrolment_states differ/, 'enrolment states');
+  refuses(prof((p) => { p.features.pop(); }), /features differ/, 'features');
+  refuses(prof((p) => { p.feature_states.pop(); }), /feature_states differ/, 'feature states');
+  refuses(prof((p) => { p.operations.pop(); }), /another number of operations/, 'operations');
+  refuses(prof((p) => { p.operations.find((o) => o.operation === 'firmware.update').allow.push('assigned_user'); }), /allowlist: profile\.json: firmware\.update: assigned_user is wider than the documents allow/, 'a widened operation');
+  refuses(prof((p) => { p.operations.find((o) => o.operation === 'firmware.update').kind = 'direct'; }), /differs from the reference/, 'a kind');
+  refuses(prof((p) => { delete p.operations.find((o) => o.operation === 'health.read').capability; }), /differs from the reference|names the capability/, 'a capability');
+  refuses(prof((p) => { p.operations.find((o) => o.operation === 'logs.read').operation = 'logs.tail'; }), /lacks the operation logs\.read/, 'an operation renamed');
+  refuses(prof((p) => { p.builds_on.x = 'nowhere/v1'; }), /is not a contract directory/, 'a contract that is not there');
+  refuses(prof((p) => { p.rules.push({ ...p.rules[0] }); }), /rule id repeats/, 'a repeated rule');
+  refuses(prof((p) => { p.decisions[0].rules = ['dm-nothing']; }), /cites a rule that does not exist/, 'a decision citing nothing');
+  refuses(prof((p) => { p.rules.push({ id: 'dm-extra', text: 'A rule the README does not state and no case exercises.' }); }), /README\.md does not state the rule dm-extra/, 'a rule the README omits');
+  refuses(prof((p) => { p.decisions.push({ id: 'dc-extra', by: 'the coder', decision: 'A decision the README does not state.', rules: ['dm-session'] }); }), /README\.md does not state the decision dc-extra/, 'a decision the README omits');
+  const choice = (question, options, recommendation) => (p) => { p.open_choices.push({ id: 'oc-extra', question, options, recommendation }); };
+  refuses(prof(choice('A question the README does not state?', ['Who may ask for what', 'Who may ask for what'], 'Who may ask for what')), /does not state the open choice oc-extra/, 'an open choice the README omits');
+  refuses(prof(choice('Who may ask for what', ['An option the README does not state', 'Who may ask for what'], 'Who may ask for what')), /does not state the open choice oc-extra/, 'an option the README omits');
+  refuses(prof(choice('Who may ask for what', ['Who may ask for what', 'Who may ask for what'], 'A recommendation the README does not state')), /does not state the open choice oc-extra/, 'a recommendation the README omits');
+  refuses(prof((p) => { p.decided.push({ id: 'dd-x', date: '2026-12-03', question: 'A question?', answer: 'Yes', effect: 'none', by: 'owner' }); }), /does not state the decision dd-x/, 'a decision the README omits with its answer');
+  refuses(prof((p) => { delete p.rules; }), /does not match profile\.schema\.json/, 'a profile that is not the schema');
+});
+
+test('the validator refuses an example, a fixture and a README that is not what it must be', () => {
+  refuses((read, write) => { const f = read('fixtures/examples.json'); f.invalid.audit_with_a_version = f.audit_entry; write('fixtures/examples.json', f); }, /the schema must refuse audit_with_a_version/, 'an invalid example the schema accepts');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); f.invalid.audit_with_a_version = f.audit_entry; write('fixtures/examples.json', f); }, /the document's AuditEntry must refuse audit_with_a_version/, 'an invalid example the document accepts');
+  refuses((read, write) => { const f = read('cases/enrol.json'); delete findCase(f, 'enr-01').steps[0].expect.fixture; write('cases/enrol.json', f); }, /no case produces the fixture enrolment-open/, 'a fixture no case produces');
+  refuses((read, write) => { const f = read('cases/enrol.json'); findCase(f, 'enr-01').steps[0].expect.fixture = 'ghost'; write('cases/enrol.json', f); }, /a case produces the fixture ghost/, 'a fixture the document does not reference');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); delete f.audit_entry.actor_id; write('fixtures/examples.json', f); }, /does not match both audit schemas/, 'a golden entry the schema refuses');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); delete f.audit_entry_assignment.request_id; write('fixtures/examples.json', f); }, /does not match both audit schemas/, 'a second golden entry the schema refuses');
+  refuses((read, write) => { const f = read('fixtures/capabilities.json'); f.caller.is_admin = 'yes'; write('fixtures/capabilities.json', f); }, /fixtures\/capabilities\.json does not match the schema/, 'a fixture the schema refuses');
+  refuses((read, write) => { const f = read('fixtures/capabilities.json'); f.caller.user_id = 'u-other'; write('fixtures/capabilities.json', f); }, /is not the body the case produces/, 'a fixture that is not what a case produces');
+  refuses((read, write, dir) => { rmSync(join(dir, 'fixtures/device.json')); }, /which does not exist/, 'a fixture that is gone');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'fixtures/orphan.json'), '{}\n'); }, /fixture not referenced by any operation: orphan\.json/, 'a fixture nobody references');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replaceAll('`dm-session`', 'dm-session')); }, /does not state the rule dm-session/, 'a README that omits a rule');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`fixtures/device.json`', 'fixtures/device.json')); }, /does not reference fixtures\/device\.json/, 'a README that omits a file');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('`dc-placement`', 'dc-placement')); }, /does not state the decision dc-placement/, 'a README that omits a decision');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('## Open choices for the owner', '## Choices')); }, /no "Open choices for the owner" section/, 'a README with no open choices section');
+  refuses((read, write) => { const f = read('cases/world.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/world.json', f); }, /cases\/world\.json names/, 'a world of another contract');
+  refuses((read, write) => { const f = read('cases/access.json'); f.contract = 'mecon-device-management/9.9.9'; write('cases/access.json', f); }, /cases\/access\.json names/, 'a case file of another contract');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].id = 'acc-02'; write('cases/access.json', f); }, /id repeats/, 'a case id used twice');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].extra = 1; write('cases/access.json', f); }, /cases\/access\.json:/, 'a case file the schema refuses');
+});
+
+test('the validator refuses a private name, an issue number, a reserved-host breach and a token, in each file it scans', () => {
+  // the names are written in pieces so that this file carries none of them
+  const j = (...parts) => parts.join('');
+  const names = { a: j('dei', 'mos'), b: j('F', '2'), c: j('os', 'lo'), d: j('/Us', 'ers/someone/x'), e: j('v3', 'test'), f: j('mecon', '.cloud'), g: j('aar', 'hus'), h: j('bil', 'bo'), i: j('no', 'madic'), k: j('e', 'dc'), l: j('wio', 'test') };
+  const cases = [
+    ['README.md', `the ${names.a} Backend`, /private name/], ['README.md', `see ${j('#', '123')} for it`, /issue-style number/], ['README.md', 'host example.com here', /host name that is not reserved/], ['README.md', 'Authorization: Bearer abcdefghijkl', /literal token/],
+    ['README.md', `on ${names.b} only`, /private name/], ['README.md', `the board ${names.c}`, /private name/], ['README.md', `at ${names.d}`, /private name/], ['README.md', `a ${names.e} board`, /private name/], ['README.md', names.f, /private name/],
+  ];
+  for (const [file, add, re] of cases) refuses((read, write, dir) => { writeFileSync(join(dir, file), `${readFileSync(join(dir, file), 'utf8')}\n${add}\n`); }, re, `${add} in ${file}`);
+  refuses((read, write) => { const p = read('profile.json'); p.status += ` see ${j('#', '5')}`; write('profile.json', p); }, /profile\.json: contains an issue-style number/, 'a number in the profile');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'openapi.yaml'), `${readFileSync(join(dir, 'openapi.yaml'), 'utf8')}\n# see ${names.g}\n`); }, /openapi\.yaml: contains a private name/, 'a name in the document');
+  refuses((read, write) => { const f = read('cases/world.json'); f.note += ` ${names.h}`; write('cases/world.json', f); }, /cases\/world\.json: contains a private name/, 'a name in the world');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); f.note += ` ${names.i}`; write('fixtures/examples.json', f); }, /fixtures\/examples\.json: contains a private name/, 'a name in the examples');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.k}`; write('cases/access.json', f); }, /cases\/access\.json: contains a private name/, 'a name in a case file');
+  refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
+});
+
+test('no choice is open: the five questions are decided by the owner, and the README says so', () => {
+  const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
+  assert.deepEqual(profile.open_choices, []);
+  assert.equal(profile.decided.length, 5);
+  for (const d of profile.decided) { assert.equal(d.by, 'owner'); assert.equal(d.date, '2026-12-03'); assert.match(d.effect, /^Decided by the owner, 2026-12-03\./); }
+  const readme = readFileSync('device-management/v1/README.md', 'utf8');
+  assert.match(readme, /## Open choices for the owner\n\nNone\./);
+  for (const d of profile.decided) assert.ok(readme.includes(d.question) && readme.includes(`"${d.answer}"`));
+});
+
+test('the planted literals: a case that reports one is replayed and an audit page that shows it is refused', () => {
+  const ctx = buildContext();
+  assert.ok(ctx.planted.length >= 1);
+  assert.ok(ctx.planted.every((s) => s.includes('PLANTED')));
+  const f = clone(doc('reads'));
+  const c = findCase(f, 'rd-04');
+  assert.deepEqual(replayCase(c, buildContext()), []);
+  c.steps.find((s) => s.do === 'audit').expect.body.entries[0].job_id = 'job-1';
+  // an audit page that carried a planted line would be refused: simulate by planting a literal the audit does hold
+  const bad = buildContext();
+  bad.planted.push('job_requested');
+  assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
+});
+
+test('the case files are what the README says: seventy-four cases, in eight files', () => {
+  const ctx = buildContext();
+  assert.equal(ctx.caseFiles.length, 8);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 74);
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
+  assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
+  assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
+});

@@ -124,7 +124,8 @@
      "expect": {
       "status": 200,
       "same_deployment": true,
-      "catalogue_version": 2,
+      "catalogue_version": 1048577,
+      "marker_ok": true,
       "root_chain_length": 1,
       "retired_instances": [
        "peer-a",
@@ -144,7 +145,7 @@
      "peer": "peer-r",
      "expect": {
       "profile": "local_only",
-      "version": 2,
+      "version": 1048577,
       "instances": [
        "peer-r"
       ],
@@ -278,7 +279,7 @@
      "expect": {
       "status": 200,
       "same_deployment": true,
-      "catalogue_version": 1,
+      "catalogue_version": 1048576,
       "restored_entries": 0,
       "retired_instances": [],
       "backup_used": false,
@@ -1050,7 +1051,7 @@
      ],
      "expect": {
       "status": 200,
-      "catalogue_version": 2
+      "catalogue_version": 1048577
      }
     },
     {
@@ -1094,7 +1095,7 @@
      "expect": {
       "status": 200,
       "verified": true,
-      "catalogue_version": 2,
+      "catalogue_version": 1048577,
       "code_sent_to": []
      }
     },
@@ -1114,7 +1115,7 @@
      "admin": "admin-1",
      "expect": {
       "status": 200,
-      "catalogue_version": 3
+      "catalogue_version": 1048578
      }
     },
     {
@@ -1140,7 +1141,7 @@
      "do": "catalogue",
      "peer": "peer-r",
      "expect": {
-      "version": 3,
+      "version": 1048578,
       "instances": [
        "n1",
        "peer-r"
@@ -1148,6 +1149,555 @@
       "root_chain_length": 1,
       "id_from_genesis": true,
       "same_deployment": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-10",
+   "title": "A recovery numbers its catalogue 2^20 above the backup's, or at the owner's floor if that is higher, and carries a recovery record signed by the genesis key",
+   "rules": [
+    "jr-recovery-version",
+    "jr-recovery-fresh"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/retention_days",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 30
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk1",
+     "expect": {
+      "status": 200,
+      "has_secret_field": false
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/after_backup",
+     "data": {
+      "scope": "deployment",
+      "key": "after_backup",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "backup": "bk1",
+     "floor": 5,
+     "confirmations": [
+      {
+       "by": "holder-1"
+      },
+      {
+       "by": "holder-2"
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "catalogue_version": 1048577,
+      "marker_ok": true
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-r",
+     "expect": {
+      "version": 1048577
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-11",
+   "title": "The owner's floor wins when it is higher than the backup's version plus 2^20, with or without a backup",
+   "rules": [
+    "jr-recovery-version"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "floor": 3000000,
+     "confirmations": [
+      {
+       "by": "holder-1"
+      },
+      {
+       "by": "holder-2"
+      }
+     ],
+     "known": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "status": 200,
+      "catalogue_version": 3000000,
+      "marker_ok": true
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-r",
+     "expect": {
+      "version": 3000000,
+      "revoked": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-12",
+   "title": "A peer that was unreachable at the recovery lives on as a rival chain, yet a client that holds no root takes the recovered catalogue over even a much higher version of the old chain, and over any version if it has seen the recovery",
+   "note": "A client that has seen only the old chain has nothing to prefer: the first choose shows it. The marker helps once the client has seen the recovery.",
+   "rules": [
+    "jr-recovery-marker",
+    "jr-recovery-guard",
+    "jr-recovery-void"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/retention_days",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 30
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk1",
+     "expect": {
+      "status": 200,
+      "has_secret_field": false
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/after_backup",
+     "data": {
+      "scope": "deployment",
+      "key": "after_backup",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "backup": "bk1",
+     "confirmations": [
+      {
+       "by": "holder-1"
+      },
+      {
+       "by": "holder-2"
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "up",
+     "peer": "peer-a"
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2
+     }
+    },
+    {
+     "do": "choose",
+     "candidates": [
+      "peer-a"
+     ],
+     "expect": {
+      "chosen": "peer-a",
+      "reason": "highest_version"
+     }
+    },
+    {
+     "do": "choose",
+     "candidates": [
+      "peer-a",
+      "peer-r"
+     ],
+     "expect": {
+      "chosen": "peer-r",
+      "reason": "recovery_marker"
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "newer_old"
+    },
+    {
+     "do": "choose",
+     "candidates": [
+      "peer-a",
+      "peer-r"
+     ],
+     "expect": {
+      "chosen": "peer-r",
+      "reason": "recovery_marker",
+      "dropped": []
+     }
+    },
+    {
+     "do": "choose",
+     "candidates": [
+      "peer-a"
+     ],
+     "expect": {
+      "chosen": "peer-a",
+      "reason": "highest_version"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rec-13",
+   "title": "A recovery marker that does not verify is refused: a newcomer will not enrol against it and a client drops the catalogue",
+   "rules": [
+    "jr-recovery-marker",
+    "jr-prove-catalogue"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "local"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/retention_days",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 30
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "as": "bk1",
+     "expect": {
+      "status": 200,
+      "has_secret_field": false
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/after_backup",
+     "data": {
+      "scope": "deployment",
+      "key": "after_backup",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "down",
+     "peer": "peer-b"
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "kind": "local",
+     "backup": "bk1",
+     "confirmations": [
+      {
+       "by": "holder-1"
+      },
+      {
+       "by": "holder-2"
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-r",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "forge",
+     "peer": "peer-r",
+     "kind": "bad_marker"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-r",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "bad_recovery_marker",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "choose",
+     "candidates": [
+      "peer-r"
+     ],
+     "expect": {
+      "chosen": null,
+      "reason": "none",
+      "dropped": [
+       {
+        "id": "peer-r",
+        "reason": "bad_recovery_marker"
+       }
+      ]
+     }
+    },
+    {
+     "do": "unforge",
+     "peer": "peer-r"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-r",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
      }
     }
    ]

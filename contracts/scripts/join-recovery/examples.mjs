@@ -13,7 +13,7 @@ const present = { deployment_id: inv.invitation.deployment_id, code_id: inv.invi
 const req = { ...present, code: inv.pairing_code, proof: 'sig:00000000000000000000000000000000' };
 n.present({ code: inv.pairing_code });
 const pending = [...a.pending.values()][0];
-a.approve(pending.join_id, 'admin-1');
+a.approve(pending.join_id, 'admin-1', { fingerprint: pending.fingerprint });
 const approval = a.fed.value('peer', 'peer-n').approval;
 const report = w.peers['peer-b'].vectorReport();
 const pkg = makePackage({ doc: a.doc, passphrase: 'correct horse', id: 'pkg-1', now: 0, endpoints: a.doc.endpoints.map((e) => e.origin).slice(0, 2) });
@@ -29,6 +29,7 @@ const golden = {
   present: req,
   pending: { ...pending },
   approval,
+  approve_request: { join_id: pending.join_id, fingerprint: pending.fingerprint.toLowerCase().replaceAll('-', ' ') },
   vector_report: report,
   package: pkg,
   wipe_report: wipeReport,
@@ -53,6 +54,10 @@ const invalid = {
   pending_in_a_state_that_does_not_exist: bad('pending', { ...pending, state: 'waiting' }),
   approval_with_another_action: bad('approval', { ...approval, action: 'approve' }),
   approval_without_administrator: bad('approval', without(approval, 'by')),
+  approve_without_fingerprint: bad('approve_request', { join_id: pending.join_id }),
+  approve_with_an_empty_fingerprint: bad('approve_request', { join_id: pending.join_id, fingerprint: '' }),
+  pending_with_a_32_bit_fingerprint: bad('pending', { ...pending, fingerprint: 'ABCD-EF01' }),
+  approval_without_fingerprint: bad('approval', without(approval, 'fingerprint')),
   approval_with_signer_as_text: bad('approval', { ...approval, signer: 'yes' }),
   report_without_signature: bad('vector_report', without(report, 'signature')),
   report_with_a_negative_count: bad('vector_report', { ...report, vector: { 'peer-a': -1 } }),

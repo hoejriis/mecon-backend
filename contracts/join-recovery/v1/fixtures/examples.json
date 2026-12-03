@@ -82,6 +82,7 @@
    "via": "code",
    "signer": true,
    "presented_at": 0,
+   "fingerprint": "11F8-A9E3-7DD8-4259",
    "state": "approved"
   },
   "approval": {
@@ -89,7 +90,12 @@
    "at": 0,
    "action": "approve_join",
    "join_id": "join-peer-a-1",
-   "signer": true
+   "signer": true,
+   "fingerprint": "11F8-A9E3-7DD8-4259"
+  },
+  "approve_request": {
+   "join_id": "join-peer-a-1",
+   "fingerprint": "11f8 a9e3 7dd8 4259"
   },
   "vector_report": {
    "instance_id": "peer-b",
@@ -450,6 +456,7 @@
     "via": "code",
     "signer": true,
     "presented_at": 0,
+    "fingerprint": "11F8-A9E3-7DD8-4259",
     "state": "waiting"
    }
   },
@@ -460,12 +467,52 @@
     "at": 0,
     "action": "approve",
     "join_id": "join-peer-a-1",
-    "signer": true
+    "signer": true,
+    "fingerprint": "11F8-A9E3-7DD8-4259"
    }
   },
   "approval_without_administrator": {
    "schema": "approval",
    "doc": {
+    "at": 0,
+    "action": "approve_join",
+    "join_id": "join-peer-a-1",
+    "signer": true,
+    "fingerprint": "11F8-A9E3-7DD8-4259"
+   }
+  },
+  "approve_without_fingerprint": {
+   "schema": "approve_request",
+   "doc": {
+    "join_id": "join-peer-a-1"
+   }
+  },
+  "approve_with_an_empty_fingerprint": {
+   "schema": "approve_request",
+   "doc": {
+    "join_id": "join-peer-a-1",
+    "fingerprint": ""
+   }
+  },
+  "pending_with_a_32_bit_fingerprint": {
+   "schema": "pending",
+   "doc": {
+    "join_id": "join-peer-a-1",
+    "instance_id": "peer-n",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "code_id": "inv-peer-a-1",
+    "via": "code",
+    "signer": true,
+    "presented_at": 0,
+    "fingerprint": "ABCD-EF01",
+    "state": "approved"
+   }
+  },
+  "approval_without_fingerprint": {
+   "schema": "approval",
+   "doc": {
+    "by": "admin-1",
     "at": 0,
     "action": "approve_join",
     "join_id": "join-peer-a-1",
@@ -479,7 +526,8 @@
     "at": 0,
     "action": "approve_join",
     "join_id": "join-peer-a-1",
-    "signer": "yes"
+    "signer": "yes",
+    "fingerprint": "11F8-A9E3-7DD8-4259"
    }
   },
   "report_without_signature": {

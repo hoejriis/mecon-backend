@@ -19,7 +19,9 @@
   "max_endpoints": 8,
   "max_chain": 16,
   "max_pending": 5,
-  "recovery_confirmations": 2
+  "recovery_confirmations": 2,
+  "recovery_version_step": 1048576,
+  "hello_per_min": 20
  },
  "code": {
   "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
@@ -235,6 +237,13 @@
    "a peer's unseen data, which stays on that peer"
   ]
  },
+ "before_recovery": [
+  "Every host of the old Deployment is switched off, destroyed or cut from its network by something the owner controls (a provider console, a power switch), and not only unreachable from the new host.",
+  "No scheduled job, renewal or deployment can start an old peer again, and no administrator is still using one.",
+  "The owner states the highest catalogue version known to have been signed, from any old peer, a client or a note, as the floor.",
+  "The backup is the newest one the owner has, and its digest is the one the owner recorded.",
+  "Two holders are present to confirm, and each can say what the recovery will revoke and what it will not give back."
+ ],
  "refusals": [
   "unreachable",
   "foreign_deployment",
@@ -260,6 +269,10 @@
   "bad_instance_id",
   "instance_id_taken",
   "key_in_use",
+  "fingerprint_required",
+  "fingerprint_mismatch",
+  "rate_limited",
+  "bad_recovery_marker",
   "proxy_needs_local",
   "bad_possession_proof",
   "too_many_pending",
@@ -312,7 +325,7 @@
   },
   {
    "id": "jr-code-attempts",
-   "text": "A presentation with a wrong code counts as an attempt and answers wrong_code with the attempts left. After 5 attempts the invitation is locked (code_locked) and refuses even the right code. A presentation refused for another reason (a bad proof, a taken id) is not a guess and is not counted."
+   "text": "A presentation with a wrong code counts as an attempt and answers wrong_code with the attempts left. After 5 attempts the invitation is locked (code_locked) and refuses even the right code. A presentation refused for another reason (a bad proof, a taken id) is not a guess and is not counted. The lock is also a cheap denial: anyone who knows the invitation id can spend the five attempts, and a new invitation is the remedy."
   },
   {
    "id": "jr-code-binding",
@@ -335,6 +348,10 @@
    "text": "The new peer holds only the Deployment id of the invitation. It accepts the catalogue the other side answers with only by the checks of endpoint discovery: the document names that id; the id is the first 32 hex digits of the SHA-256 of the genesis public key in it; the chain leads from the genesis key to the root key that signed it; the signature verifies; the document is not expired; a version below the invitation's lowest is refused catalogue_stale. A document that fails is refused catalogue_rejected with the reason. A peer of another Deployment answers a request naming the invitation's Deployment foreign_deployment and says nothing else."
   },
   {
+   "id": "jr-hello-rate",
+   "text": "A hello is unauthenticated and makes a challenge, so a peer answers one source at most 20 hellos in any 60 seconds and then 429 rate_limited, until the oldest is a minute old. How a source is told apart (an address, a prefix, a token a Proxy forwards) is the deployment's."
+  },
+  {
    "id": "jr-prove-inviter",
    "text": "The other side also proves it is the inviting instance: the catalogue lists that instance and its key, and the answer to the new peer's nonce is signed by that key (identity_unproven otherwise, with reason not_listed or bad_answer). Contacting any other instance for this invitation is refused wrong_inviting_instance."
   },
@@ -355,8 +372,12 @@
    "text": "A presented join is pending. A pending join has no key in the catalogue, no registry entry and no standing: the new peer cannot read federation, receives no catalogue and is told approval_required when it asks. Only an approval changes that."
   },
   {
+   "id": "jr-approve-fingerprint",
+   "text": "Approval binds the key, not only the join. The new peer shows, on its own screen, the fingerprint of the instance public key it asks to be listed under: the first 64 bits of the SHA-256 of the key's 32 raw bytes, as 16 upper-case hex digits in four groups of four. The inviting peer shows the administrator the same fingerprint of the key that presented the code. An approval must carry the fingerprint the administrator read from the new peer (case, spaces and hyphens ignored): none is refused fingerprint_required, and one that is not the presenter's is refused fingerprint_mismatch, which cancels the join. Whoever presents a leaked code first spends it, but cannot be approved as the real peer: the real peer is told code_used and the administrator, reading the real peer's fingerprint, refuses the other. The same holds for a join from a package, which has no code at all."
+  },
+  {
    "id": "jr-approve-admin",
-   "text": "A join is approved or rejected by an authorized instance administrator at a peer that holds the root key (root_not_held otherwise). The approval is recorded in the registry event of the new peer: who (`by`), when (`at`), the action `approve_join`, the join and whether the peer is a signer. A user who is not an administrator, is unknown or is disabled is refused not_admin; a join that is not pending is refused join_not_pending."
+   "text": "A join is approved or rejected by an authorized instance administrator at a peer that holds the root key (root_not_held otherwise), with the fingerprint of `jr-approve-fingerprint`. The approval is recorded in the registry event of the new peer: who (`by`), when (`at`), the action `approve_join`, the join and whether the peer is a signer. A user who is not an administrator, is unknown or is disabled is refused not_admin; a join that is not pending is refused join_not_pending."
   },
   {
    "id": "jr-approve-window",
@@ -456,7 +477,7 @@
   },
   {
    "id": "jr-recovery-guard",
-   "text": "A recovery on a new host is refused unless every check passes, in this order: the recovery key is given and hashes to the Deployment id; the backup, if any, names the same Deployment (recovery_backup_foreign) and its digest holds (backup_tampered); no instance the backup's catalogue or the owner names answers (recovery_not_needed, because a surviving trusted peer means join, and two roots must never exist); the confirmations suffice; and the new instance id has not been used (instance_id_taken)."
+   "text": "A recovery on a new host is refused unless every check passes, in this order: the recovery key is given and hashes to the Deployment id; the backup, if any, names the same Deployment (recovery_backup_foreign) and its digest holds (backup_tampered); no instance the backup's catalogue or the owner names answers from the new host (recovery_not_needed, because a surviving trusted peer means join, and two roots must never exist: this is a test of reachability from the new host and cannot show that a peer is gone, so the owner makes the checks of `before_recovery` first); the confirmations suffice; and the new instance id has not been used (instance_id_taken)."
   },
   {
    "id": "jr-recovery-confirmations",
@@ -464,7 +485,15 @@
   },
   {
    "id": "jr-recovery-fresh",
-   "text": "A recovery makes one new instance with a new key, a new root key and a one-link chain from the genesis key, and a catalogue of the same Deployment id that lists that instance alone, one version above the backup's (version 1 without a backup), with every instance the backup or the owner names in `revoked_instances`. It does not continue the old chain: a peer or client pinned to the old root refuses it (unknown_root) and enrols again."
+   "text": "A recovery makes one new instance with a new key, a new root key and a one-link chain from the genesis key, and a catalogue of the same Deployment id that lists that instance alone, numbered by `jr-recovery-version`, with every instance the backup or the owner names in `revoked_instances`. It does not continue the old chain: a peer or client pinned to the old root refuses it (unknown_root) and enrols again."
+  },
+  {
+   "id": "jr-recovery-version",
+   "text": "The recovered catalogue's version is the larger of the backup's version plus 1048576 (2^20; 1048576 alone without a backup) and a floor the owner states, normally the highest catalogue version the owner knows of. The old chain has very likely signed versions newer than the backup, and a step this large makes it very unlikely that any of them is above the recovered one."
+  },
+  {
+   "id": "jr-recovery-marker",
+   "text": "The recovered catalogue carries a `recovery` marker: the time of the recovery and a recovery record signed by the genesis key over the Deployment id, the new root key, the version and the time. The record must name the root the chain's first link leads to, and the version it names may not be above the catalogue's; a marker that does not verify makes the catalogue refused (catalogue_rejected, bad_recovery_marker). The marker stays in every later version. A client that holds no root and has seen a verified marker prefers the catalogue that carries one (the latest) over any catalogue without one, whatever the version; a client that has seen only the old chain has nothing to prefer. This needs endpoint discovery to read the marker (see the needs)."
   },
   {
    "id": "jr-recovery-state",
@@ -501,6 +530,15 @@
     "jr-approve-required",
     "jr-code-single-use",
     "jr-code-attempts"
+   ]
+  },
+  {
+   "id": "dc-approval-binds-the-key",
+   "by": "contract author, after a peer review",
+   "decision": "The administrator approves a key, not a join id: the new peer shows its key's fingerprint on its own screen and the approval must carry it. A leaked code then buys an attacker nothing, because the one who presents first is told apart from the real peer by a value only the real peer's screen shows. The fingerprint is 64 bits, enough against a person guessing and not against an attacker who can grind a key to match one fingerprint, which the residual risks say.",
+   "rules": [
+    "jr-approve-fingerprint",
+    "jr-code-single-use"
    ]
   },
   {
@@ -594,9 +632,18 @@
    ]
   },
   {
+   "id": "dc-recovery-version-jump",
+   "by": "contract author, after a peer review",
+   "decision": "The recovered catalogue is numbered 2^20 above the backup's, or at the owner's floor, and carries a genesis-signed marker. A root-less client compares versions across two chains from one genesis key, and \"one above the backup\" would equal or lose to versions the old chain already signed; a jump and a marker make the recovery win without trusting that the old chain stopped.",
+   "rules": [
+    "jr-recovery-version",
+    "jr-recovery-marker"
+   ]
+  },
+  {
    "id": "dc-no-recovery-beside-a-peer",
    "by": "contract author",
-   "decision": "A recovery is refused while any listed peer answers: a surviving trusted peer means join, and a recovery beside a live peer makes two roots for one Deployment.",
+   "decision": "A recovery is refused while any listed peer answers from the new host: a surviving trusted peer means join, and a recovery beside a live peer makes two roots for one Deployment. The test is reachability from the new host only, and the owner's checks before recovering cover what it cannot.",
    "rules": [
     "jr-recovery-guard"
    ]
@@ -630,7 +677,11 @@
  "needs_from_other_contracts": [
   {
    "contract": "endpoint-discovery/v1",
-   "need": "A way for a client that holds no root to refuse a catalogue signed by a root that a recovery retired: a recovery marker in the signed document, or a pinned lowest root. Today the invitation's lowest version and the origin it names over TLS are the only defence."
+   "need": "The catalogue schema must allow the optional `recovery` marker (`at` and a `record` with `root_key`, `version` and a genesis-signed `signature`), and a client must read it: verify the record under the genesis key, drop a catalogue whose marker does not verify, and prefer a genesis-signed recovery over any version from before it, whatever the number, so that root-less clients do not split between the old chain and the recovered one. Until it does, the invitation's lowest version and the origin it names over TLS are the only defence."
+  },
+  {
+   "contract": "endpoint-discovery/v1 and the Proxy",
+   "need": "A per-source rate limit on the unauthenticated hello (20 in 60 seconds here), as for endpoint discovery's identity route, and a way for the Proxy to forward the source it saw."
   },
   {
    "contract": "federation/v1",
@@ -648,7 +699,10 @@
  "residual_risks": [
   "A stolen root key is the Deployment's identity, short of the genesis key: whoever holds it can sign a catalogue that lists their own peer, and can rotate to a root only they hold. Peers that follow the chain accept it. The remedy is a cold recovery, which needs the recovery key and ends every session.",
   "The recovery key is also the one key that can start a rival chain for the Deployment id. Whoever steals it and its passphrase can build a second Deployment under the same id; peers and clients that already pinned the real root refuse it, new ones cannot tell. Losing it means no recovery. Wrapping and two holders reduce both and remove neither.",
-  "A catalogue signed by a retired root still verifies from the genesis key for a client that holds no root. An invitation names the lowest version it accepts and the origin to ask over TLS, which defeat a stale document and a stranger, not an attacker who controls the named origin and holds an old root.",
+  "A catalogue signed by a retired root still verifies from the genesis key for a client that holds no root. An invitation names the lowest version it accepts and the origin to ask over TLS, which defeat a stale document and a stranger, not an attacker who controls the named origin and holds an old root. The recovery marker settles this only for a client that has seen the recovery and only once endpoint discovery reads it.",
+  "The recovery guard is reachability from the new host. It cannot tell a peer that is gone from one that is down for an hour, behind a closed network or cut off, so a recovery can fork the chain beside a live peer: a rival chain that goes on until it is revoked, and which a client that has seen only that chain still believes. The owner must check, before recovering, what `before_recovery` lists.",
+  "A leaked code costs, at worst, a pending request that the administrator's fingerprint check refuses, and the real peer must be given a new invitation. The 64-bit fingerprint does not stop an attacker who can grind a key whose fingerprint matches one the administrator is about to read, which needs about 2^64 work per target; a longer fingerprint is a cheap change in a later draft.",
+  "The 5-attempt lock is a cheap denial of a join: anyone who knows an invitation id, or the first part of the code, can spend the attempts, and the remedy is a new invitation. It costs nothing else.",
   "Between a rotation and the moment a peer takes in the new catalogue, that peer accepts a catalogue signed by the old root, which a retired peer may still hold.",
   "A signer that is compromised exposes the root key. Having few signers limits this and also limits who can approve a join when one is down.",
   "Approval is by one administrator. A compromised administrator session can admit a peer; the contract does not require a second approver.",

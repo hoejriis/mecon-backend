@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  JoinWorld, Joiner, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_PATTERN, CODE_ALPHABET, FULL_KINDS, ACTIONS, MOVES, profileOf, makePackage, openPackage, invitationFromPackage, pub, deploymentIdOf, canon,
+  JoinWorld, Joiner, chooseCatalogue, recoveryMarkerOk, fingerprintOf, FINGERPRINT_PATTERN, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_PATTERN, CODE_ALPHABET, FULL_KINDS, ACTIONS, MOVES, profileOf, makePackage, openPackage, invitationFromPackage, pub, deploymentIdOf, canon,
 } from './join-recovery-reference.mjs';
 import { subset } from './validate-broker.mjs';
 import { sha } from './endpoint-discovery-reference.mjs';
@@ -71,11 +71,11 @@ export function replayCase(c) {
       case 'hello': {
         const inv = lookup(st.invitation).invitation;
         const j = asJoiner(st.joiner);
-        r = { ...j.hello({ ...inv, ...(st.set ?? {}) }, st.to, { unchecked: st.unchecked === true }), code_sent_to: [...j.codeSentTo] };
+        r = { ...j.hello({ ...inv, ...(st.set ?? {}) }, st.to, { unchecked: st.unchecked === true, source: st.source }), code_sent_to: [...j.codeSentTo] };
         break;
       }
-      case 'present': { const j = asJoiner(st.joiner); r = { ...present(st, st.code ?? 'right'), code_sent_to: [...j.codeSentTo] }; break; }
-      case 'approve': { const p = peer(st.peer); const rec = [...p.pending.values()].find((x) => x.instance_id === st.joiner); r = p.approve(rec?.join_id ?? 'none', st.admin, { signer: st.signer }); break; }
+      case 'present': { const j = asJoiner(st.joiner); const x = present(st, st.code ?? 'right'); const { fingerprint: shown, ...rest } = x; r = { ...rest, ...(shown ? { fingerprint_shown: true, fingerprint_format_ok: FINGERPRINT_PATTERN.test(shown), fingerprint_is_of_presenter_key: shown === j.fingerprint() } : {}), code_sent_to: [...j.codeSentTo] }; break; }
+      case 'approve': { const p = peer(st.peer); const rec = [...p.pending.values()].find((x) => x.instance_id === st.joiner); const fp = st.fingerprint === undefined ? asJoiner(st.joiner)?.fingerprint() : st.fingerprint === 'none' ? undefined : st.fingerprint.startsWith('of:') ? asJoiner(st.fingerprint.slice(3)).fingerprint() : st.fingerprint; r = p.approve(rec?.join_id ?? 'none', st.admin, { signer: st.signer, fingerprint: fp }); break; }
       case 'reject': { const p = peer(st.peer); const rec = [...p.pending.values()].find((x) => x.instance_id === st.joiner); r = p.reject(rec?.join_id ?? 'none', st.admin); break; }
       case 'complete': r = asJoiner(st.joiner).complete(st.approver); break;
       case 'pull': { const p = peer(st.peer); r = { ...p.pull(st.from), serving: p.serving }; delete r.outcomes; delete r.codes; break; }
@@ -112,6 +112,7 @@ export function replayCase(c) {
       case 'grant': { world.vars[st.as] = peer(st.from).signGrant(st.to, st.user); r = { issued: true }; break; }
       case 'accept_grant': r = peer(st.peer).acceptGrant(lookup(st.grant)); break;
       case 'sign_in': r = peer(st.peer).signIn(st.user); break;
+      case 'choose': r = chooseCatalogue(st.candidates.map((id) => ({ id, doc: peer(id).forged?.doc ?? peer(id).doc })), { deployment_id: world.depId, now: world.now }); break;
       case 'plan': { const m = MOVES[`${st.from}>${st.to}`]; r = m ? { found: true, join: m.join, proxy: m.proxy, retire: m.retire } : { found: false }; break; }
       case 'package': {
         const p = peer(st.peer);
@@ -136,8 +137,8 @@ export function replayCase(c) {
         break;
       }
       case 'recover': {
-        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, confirmations: st.confirmations, known: st.known });
-        if (r.status === 200) r = { ...r, serving: peer(st.host).serving, authz_age_s: peer(st.host).fed.authzAge() };
+        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, confirmations: st.confirmations, known: st.known, floor: st.floor });
+        if (r.status === 200) r = { ...r, serving: peer(st.host).serving, authz_age_s: peer(st.host).fed.authzAge(), marker_ok: peer(st.host).doc.recovery !== undefined && recoveryMarkerOk(peer(st.host).doc), recovery_at: peer(st.host).doc.recovery.at };
         break;
       }
       default: errors.push(`${at(i, st)}: unknown step`); return;
@@ -220,6 +221,7 @@ export function validateJoinRecovery(dir = 'join-recovery/v1') {
     present: compile('join.schema.json', 'present'),
     pending: compile('join.schema.json', 'pending'),
     approval: compile('join.schema.json', 'approval'),
+    approve_request: compile('join.schema.json', 'approve_request'),
     vector_report: compile('join.schema.json', 'vector_report'),
     package: compile('package.schema.json'),
     wipe_report: compile('retirement.schema.json', 'wipe_report'),

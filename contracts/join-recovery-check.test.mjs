@@ -7,13 +7,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateJoinRecovery, replayCase } from './validate-join-recovery.mjs';
 import {
   JoinWorld, Joiner, JPeer, CONTRACT_VERSION, PARAMS, REFUSALS, CODE_ALPHABET, CODE_PATTERN, INSTANCE_ID_PATTERN, FULL_KINDS, ACTIONS, MOVES, profileOf, buildCatalogue, link, seal, unseal,
-  makePackage, openPackage, invitationFromPackage, pub, sign, verifySig, deploymentIdOf, contractOf,
+  makePackage, openPackage, invitationFromPackage, fingerprintOf, FINGERPRINT_PATTERN, chooseCatalogue, recoveryMarkerOk, pub, sign, verifySig, deploymentIdOf, contractOf,
 } from './join-recovery-reference.mjs';
 import { checkCatalogue } from './endpoint-discovery-reference.mjs';
 
@@ -62,17 +63,23 @@ const joined = (w, at = 'peer-a', id = 'n1', o = {}) => {
   return { inv, j, p, a, c };
 };
 const TWO = [{ by: 'holder-1' }, { by: 'holder-2' }];
+// The administrator reads the fingerprint from the new peer's own screen: the tests do the same unless a test says otherwise.
+const approveRaw = JPeer.prototype.approve;
+JPeer.prototype.approve = function approveWithFingerprint(joinId, admin, o = {}) {
+  return approveRaw.call(this, joinId, admin, 'fingerprint' in o ? o : { ...o, fingerprint: fingerprintOf(this.pending.get(joinId)?.instance_key ?? pub('ik:none')) });
+};
+const STEP = PARAMS.recovery_version_step;
 
-test('the join and recovery contract validates, with 47 cases', () => {
+test('the join and recovery contract validates, with 54 cases', () => {
   const r = quiet(() => validateJoinRecovery());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 47);
-  assert.equal(r.steps, 580);
+  assert.equal(r.cases, 54);
+  assert.equal(r.steps, 681);
 });
 
 test('the numbers and the tables of the reference are the ones the profile states', () => {
   assert.equal(CONTRACT_VERSION, '1.0.0-draft.1');
-  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_confirmations: 2 });
+  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_confirmations: 2, recovery_version_step: 1048576, hello_per_min: 20 });
   assert.equal(CODE_ALPHABET.length, 32);
   assert.equal(new Set(CODE_ALPHABET).size, 32);
   for (const c of 'ILOU') assert.equal(CODE_ALPHABET.includes(c), false);
@@ -361,7 +368,7 @@ test('approval makes the next catalogue version and a registry event, and the ne
   assert.equal(pa.doc.endpoints[2].kind, 'local');
   assert.deepEqual(checkCatalogue(pa.doc, { pinned: { deployment_id: w.depId, root_key: pa.doc.root_key, version: 1, digests: {} }, now: 0 }), { ok: true });
   const reg = pa.fed.value('peer', 'n1');
-  assert.deepEqual(reg, { state: 'active', approval: { by: ADMIN, at: 0, action: 'approve_join', join_id: 'join-peer-a-1', signer: true } });
+  assert.deepEqual(reg, { state: 'active', approval: { by: ADMIN, at: 0, action: 'approve_join', join_id: 'join-peer-a-1', signer: true, fingerprint: fingerprintOf(pub('ik:n1')) } });
   const n = w.peers.n1;
   assert.equal(n.serving, false);
   assert.equal(n.signIn('user-1').code, 'not_converged');
@@ -740,7 +747,7 @@ test('a recovery makes a new instance and chain, restores the snapshot, retires 
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
   const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO });
-  assert.deepEqual([r.status, r.same_deployment, r.catalogue_version, r.root_chain_length, r.revoked_credentials, r.backup_used], [200, true, 2, 1, 1, true]);
+  assert.deepEqual([r.status, r.same_deployment, r.catalogue_version, r.root_chain_length, r.revoked_credentials, r.backup_used], [200, true, STEP + 1, 1, 1, true]);
   assert.deepEqual(r.retired_instances, ['peer-a', 'peer-b']);
   assert.deepEqual(r.instances, ['peer-r']);
   assert.equal(r.restored_entries > 0, true);
@@ -754,7 +761,7 @@ test('a recovery makes a new instance and chain, restores the snapshot, retires 
   assert.equal(d.genesis_key, w.peers['peer-a'].doc.genesis_key);
   assert.deepEqual(d.endpoints.map((e) => e.instance_id), ['peer-r']);
   assert.deepEqual(d.revoked_instances, ['peer-a', 'peer-b']);
-  assert.equal(d.version, 2);
+  assert.equal(d.version, STEP + 1);
   assert.equal(n.canSign(), true);
   assert.equal(n.serving, true);
   assert.equal(n.fed.authzAge(), 0);
@@ -783,7 +790,7 @@ test('a recovery from the key alone makes an empty Deployment, and an old peer t
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
   const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', confirmations: TWO, known: ['peer-a', 'peer-b'] });
-  assert.deepEqual([r.status, r.catalogue_version, r.restored_entries, r.backup_used, r.retired_instances], [200, 1, 0, false, []]);
+  assert.deepEqual([r.status, r.catalogue_version, r.restored_entries, r.backup_used, r.retired_instances], [200, STEP, 0, false, []]);
   const n = w.peers['peer-r'];
   assert.equal(n.fed.value('user', 'user-1'), undefined);
   assert.equal(n.signIn('user-1').code, 'user_not_authorized');
@@ -807,7 +814,7 @@ test('a newcomer enrols after a recovery from the Deployment id alone, and an ol
   w.fed.downSet.delete('peer-a');
   const inv = w.peers['peer-r'].createInvitation({ admin: ADMIN });
   assert.equal(inv.status, 201);
-  assert.equal(inv.invitation.min_catalogue_version, 2);
+  assert.equal(inv.invitation.min_catalogue_version, STEP + 1);
   const j = new Joiner(w, { id: 'n1' });
   assert.equal(j.hello({ ...inv.invitation, inviting_instance: 'peer-a' }, 'peer-a').code, 'catalogue_stale');
   assert.equal(j.hello(inv.invitation, 'peer-r').verified, true);
@@ -1111,5 +1118,160 @@ test('the case files are what the generator writes, and each group is the file i
     assert.equal(f.contract, 'mecon-join-recovery/1.0.0-draft.1');
     for (const c of f.cases) assert.match(c.id, /^[a-z]+-[0-9]{2}$/);
   }
-  assert.deepEqual([doc('invitation'), doc('proof'), doc('approval'), doc('continuity'), doc('retire'), doc('recovery')].map((f) => f.cases.length), [8, 6, 11, 8, 5, 9]);
+  assert.deepEqual([doc('invitation'), doc('proof'), doc('approval'), doc('continuity'), doc('retire'), doc('recovery')].map((f) => f.cases.length), [8, 6, 14, 8, 5, 13]);
+});
+
+test('an approval is bound to the key: the fingerprint is the first 64 bits of the SHA-256 of the key, and a leaked code buys nothing', () => {
+  const key = pub('ik:real');
+  const expect = createHash('sha256').update(Buffer.from(key, 'base64url')).digest('hex').slice(0, 16).toUpperCase();
+  const fp = fingerprintOf(key);
+  assert.equal(fp.replaceAll('-', ''), expect);
+  assert.match(fp, FINGERPRINT_PATTERN);
+  assert.equal(fp.split('-').length, 4);
+  assert.notEqual(fingerprintOf(pub('ik:other')), fp);
+  assert.equal(new Joiner(one(), { id: 'real' }).fingerprint(), fp);
+  const w = one();
+  const a = w.peers['peer-a'];
+  const inv = a.createInvitation({ admin: ADMIN });
+  const attacker = new Joiner(w, { id: 'attacker' });
+  attacker.hello(inv.invitation, 'peer-a');
+  const shown = attacker.present({ code: inv.pairing_code });
+  assert.equal(shown.fingerprint, attacker.fingerprint());
+  const real = new Joiner(w, { id: 'real' });
+  real.hello(inv.invitation, 'peer-a');
+  assert.equal(real.present({ code: inv.pairing_code }).code, 'code_used');
+  assert.equal(approveRaw.call(a, 'join-peer-a-1', ADMIN, {}).code, 'fingerprint_required');
+  assert.equal(approveRaw.call(a, 'join-peer-a-1', ADMIN, { fingerprint: '' }).code, 'fingerprint_required');
+  assert.equal(a.pending.get('join-peer-a-1').state, 'pending');
+  const bad = approveRaw.call(a, 'join-peer-a-1', ADMIN, { fingerprint: real.fingerprint() });
+  assert.deepEqual([bad.status, bad.code], [403, 'fingerprint_mismatch']);
+  assert.equal(a.pending.get('join-peer-a-1').state, 'rejected');
+  assert.equal(a.doc.version, 1);
+  assert.equal(approveRaw.call(a, 'join-peer-a-1', ADMIN, { fingerprint: attacker.fingerprint() }).code, 'join_not_pending');
+  // the right fingerprint, written as the administrator might type it
+  const w2 = one();
+  const r = ready(w2);
+  r.j.present({ code: r.inv.pairing_code });
+  const typed = r.j.fingerprint().toLowerCase().replaceAll('-', ' ');
+  assert.equal(approveRaw.call(w2.peers['peer-a'], 'join-peer-a-1', ADMIN, { fingerprint: typed }).status, 200);
+  assert.equal(w2.peers['peer-a'].fed.value('peer', 'n1').approval.fingerprint, r.j.fingerprint());
+  // one character off is a mismatch
+  const w3 = one();
+  const q = ready(w3);
+  q.j.present({ code: q.inv.pairing_code });
+  const off = q.j.fingerprint().replace(/.$/, (c) => (c === '0' ? '1' : '0'));
+  assert.equal(approveRaw.call(w3.peers['peer-a'], 'join-peer-a-1', ADMIN, { fingerprint: off }).code, 'fingerprint_mismatch');
+  // a package join is bound the same way
+  const w4 = one();
+  const pk = invitationFromPackage(openPackage(makePackage({ doc: w4.peers['peer-a'].doc, passphrase: 'pp', id: 'p', now: 0, endpoints: [] }), 'pp', 0).package);
+  const a1 = new Joiner(w4, { id: 'n1' });
+  a1.hello(pk, 'peer-a');
+  a1.present({ code: undefined });
+  assert.equal(approveRaw.call(w4.peers['peer-a'], 'join-peer-a-1', ADMIN, { fingerprint: fingerprintOf(pub('ik:n9')) }).code, 'fingerprint_mismatch');
+});
+
+test('a hello is limited to 20 in a minute for one source', () => {
+  const w = one();
+  const a = w.peers['peer-a'];
+  const inv = a.createInvitation({ admin: ADMIN }).invitation;
+  const hello = (source) => a.serveHello({ deployment_id: w.depId, nonce: 'n', audience: 'x', source });
+  for (let k = 0; k < PARAMS.hello_per_min; k++) assert.equal(hello('s1').status, 200);
+  const r = hello('s1');
+  assert.deepEqual([r.status, r.code], [429, 'rate_limited']);
+  assert.equal(hello('s2').status, 200);
+  assert.equal(a.serveHello({ deployment_id: w.depId, nonce: 'n', audience: 's3' }).status, 200);
+  w.advance(59);
+  assert.equal(hello('s1').code, 'rate_limited');
+  w.advance(1);
+  assert.equal(hello('s1').status, 200);
+  void inv;
+  const j = new Joiner(w, { id: 'n1' });
+  for (let k = 0; k < PARAMS.hello_per_min; k++) j.hello(inv, 'peer-a', { source: 'z' });
+  assert.equal(j.hello(inv, 'peer-a', { source: 'z' }).code, 'rate_limited');
+  assert.equal(j.hello(inv, 'peer-a').status, 200);
+});
+
+test('a recovered catalogue is numbered 2^20 above the backup or at the floor, and carries a marker the genesis key signed', () => {
+  assert.equal(STEP, 2 ** 20);
+  const mk = (extra = {}) => {
+    const w = two();
+    w.backup('peer-a', 'bk1');
+    w.fed.downSet.add('peer-a');
+    w.fed.downSet.add('peer-b');
+    const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO, ...extra });
+    return { w, r, d: w.peers['peer-r']?.doc };
+  };
+  assert.equal(mk().r.catalogue_version, STEP + 1);
+  assert.equal(mk({ floor: 5 }).r.catalogue_version, STEP + 1);
+  assert.equal(mk({ floor: STEP + 1 }).r.catalogue_version, STEP + 1);
+  assert.equal(mk({ floor: STEP + 2 }).r.catalogue_version, STEP + 2);
+  assert.equal(mk({ floor: 3000000 }).d.version, 3000000);
+  const { d, w } = mk();
+  assert.equal(d.recovery.at, 0);
+  assert.equal(d.recovery.record.version, d.version);
+  assert.equal(d.recovery.record.root_key, d.root_key);
+  assert.equal(d.recovery.record.root_key, d.root_chain[0].to);
+  assert.equal(verifySig(d.genesis_key, { deployment_id: d.deployment_id, root_key: d.root_key, version: d.version, at: 0 }, d.recovery.record.signature), true);
+  assert.equal(recoveryMarkerOk(d), true);
+  assert.equal(recoveryMarkerOk({ ...d, recovery: undefined }), true);
+  assert.equal(recoveryMarkerOk({ ...d, recovery: { ...d.recovery, at: 1 } }), false);
+  assert.equal(recoveryMarkerOk({ ...d, recovery: { ...d.recovery, record: { ...d.recovery.record, root_key: pub('R9') } } }), false);
+  assert.equal(recoveryMarkerOk({ ...d, version: d.version - 1 }), false);
+  assert.equal(recoveryMarkerOk({ ...d, recovery: { at: 0 } }), false);
+  assert.equal(recoveryMarkerOk({ ...d, recovery: { ...d.recovery, at: 'x' } }), false);
+  assert.equal(recoveryMarkerOk({ ...d, root_chain: [{ ...d.root_chain[0], to: pub('R9') }] }), false);
+  assert.equal(deploymentIdOf(d.genesis_key), d.deployment_id);
+  // the marker stays when the catalogue changes
+  const p = w.peers['peer-r'];
+  p.registerProxy({ admin: ADMIN, instance: 'peer-r', host: 'p.example.org' });
+  assert.deepEqual(p.doc.recovery, d.recovery);
+  p.rotateRoot();
+  assert.deepEqual(p.doc.recovery, d.recovery);
+  assert.equal(recoveryMarkerOk(p.doc), true);
+});
+
+test('a client with no root prefers a verified recovery over any version, and drops a catalogue whose marker or checks fail', () => {
+  const w = two();
+  w.backup('peer-a', 'bk1');
+  w.fed.downSet.add('peer-a');
+  w.fed.downSet.add('peer-b');
+  w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO });
+  w.fed.downSet.clear();
+  const ctx = { deployment_id: w.depId, now: 0 };
+  const cand = (id) => ({ id, doc: w.peers[id].forged?.doc ?? w.peers[id].doc });
+  assert.deepEqual(chooseCatalogue([cand('peer-a'), cand('peer-b')], ctx), { chosen: 'peer-a', reason: 'highest_version', dropped: [] });
+  assert.equal(chooseCatalogue([cand('peer-a'), cand('peer-r')], ctx).chosen, 'peer-r');
+  w.peers['peer-a'].forged = w.forge('newer_old', w.peers['peer-a'].doc);
+  assert.equal(w.peers['peer-a'].forged.doc.version, 5000000);
+  const c = chooseCatalogue([cand('peer-a'), cand('peer-r')], ctx);
+  assert.deepEqual([c.chosen, c.reason, c.dropped], ['peer-r', 'recovery_marker', []]);
+  assert.equal(chooseCatalogue([cand('peer-a')], ctx).chosen, 'peer-a');
+  assert.equal(chooseCatalogue([], ctx).chosen, null);
+  // a later recovery beats an earlier one
+  const later = { id: 'x', doc: { ...w.peers['peer-r'].doc } };
+  const e = { ...later.doc, recovery: { ...later.doc.recovery, at: 5 }, version: later.doc.version };
+  assert.equal(recoveryMarkerOk(e), false);
+  const pa = w.peers['peer-r'].doc;
+  const higher = buildCatalogue({ depId: w.depId, genesisLabel: 'G', rootLabel: 'RC3', chain: pa.root_chain, version: pa.version + 10, now: 0, endpoints: [{ id: 'peer-r', kind: 'local' }], recovery: pa.recovery });
+  assert.equal(chooseCatalogue([{ id: 'r', doc: pa }, { id: 'h', doc: higher }], ctx).chosen, 'h');
+  assert.equal(chooseCatalogue([{ id: 'h', doc: higher }, { id: 'r', doc: pa }], ctx).chosen, 'h');
+  // of two recoveries the later wins, whatever the versions
+  const rec = (root, at, version) => buildCatalogue({ depId: w.depId, genesisLabel: 'G', rootLabel: root, chain: [link('G', root)], version, now: at, endpoints: [{ id: 'peer-r', kind: 'local' }], recovery: { at, record: { root_key: pub(root), version, signature: sign('G', { deployment_id: w.depId, root_key: pub(root), version, at }) } } });
+  const early = { id: 'early', doc: rec('RC7', 1, 9000000) };
+  const late = { id: 'late', doc: rec('RC8', 5, 2000000) };
+  assert.equal(recoveryMarkerOk(early.doc) && recoveryMarkerOk(late.doc), true);
+  assert.equal(chooseCatalogue([early, late], ctx).chosen, 'late');
+  assert.equal(chooseCatalogue([late, early], ctx).chosen, 'late');
+  // a marker that does not verify, or a document that fails the checks, is dropped
+  w.peers['peer-r'].forged = w.forge('bad_marker', w.peers['peer-r'].doc);
+  const bad = chooseCatalogue([cand('peer-r')], ctx);
+  assert.deepEqual([bad.chosen, bad.reason, bad.dropped], [null, 'none', [{ id: 'peer-r', reason: 'bad_recovery_marker' }]]);
+  w.peers['peer-r'].forged = w.forge('bad_signature', w.peers['peer-r'].doc);
+  assert.equal(chooseCatalogue([cand('peer-r')], ctx).dropped[0].reason, 'bad_signature');
+  w.peers['peer-r'].forged = null;
+  const inv = w.peers['peer-r'].createInvitation({ admin: ADMIN }).invitation;
+  w.peers['peer-r'].forged = w.forge('bad_marker', w.peers['peer-r'].doc);
+  const j = new Joiner(w, { id: 'n1' });
+  const h = j.hello(inv, 'peer-r');
+  assert.deepEqual([h.code, h.reason, j.codeSentTo.length], ['catalogue_rejected', 'bad_recovery_marker', 0]);
 });

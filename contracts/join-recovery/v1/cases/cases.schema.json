@@ -235,6 +235,7 @@
       "accept_grant",
       "sign_in",
       "plan",
+      "choose",
       "package",
       "tamper_package",
       "open_package",

@@ -9,6 +9,7 @@
 // endpoint discovery (a key is a name, a public key is a hash of the name, a signature is a hash of the public key and the
 // payload): it proves the checks run, not that the scheme is secure. "Sealing" to a key is a stand-in too: the sealed value
 // can be opened only by the holder of the private key of the public key it names.
+import { createHash } from 'node:crypto';
 import { canon, sha, pub, sign, verifySig, deploymentIdOf, checkCatalogue, digestOf as docDigest } from './endpoint-discovery-reference.mjs';
 import { World as FedWorld, Peer as FedPeer, CONFIRMATION_ACTION, isSecretName } from './federation-reference.mjs';
 
@@ -29,6 +30,8 @@ export const PARAMS = {
   max_chain: 16,
   max_pending: 5,
   recovery_confirmations: 2,
+  recovery_version_step: 1048576,
+  hello_per_min: 20,
 };
 /** The code alphabet is Crockford's base32 (no I, L, O or U); a code is 12 characters, written 4-4-4, 60 bits. */
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -41,7 +44,7 @@ export const ACTIONS = { approve: 'approve_join', create: 'create', recover: 'co
 export const REFUSALS = [
   'unreachable', 'foreign_deployment', 'bad_kind', 'ttl_too_long', 'not_admin', 'authorization_stale', 'not_converged', 'unknown_code', 'wrong_code', 'bad_code_format', 'code_expired', 'code_used',
   'code_locked', 'code_revoked', 'wrong_inviting_instance', 'kind_mismatch', 'stale_challenge', 'catalogue_rejected', 'catalogue_stale', 'identity_unproven', 'verify_first', 'bad_instance_id',
-  'instance_id_taken', 'key_in_use', 'proxy_needs_local', 'bad_possession_proof', 'too_many_pending', 'approval_required', 'approval_expired', 'join_rejected', 'join_not_pending', 'root_not_held',
+  'instance_id_taken', 'key_in_use', 'fingerprint_required', 'fingerprint_mismatch', 'rate_limited', 'bad_recovery_marker', 'proxy_needs_local', 'bad_possession_proof', 'too_many_pending', 'approval_required', 'approval_expired', 'join_rejected', 'join_not_pending', 'root_not_held',
   'too_many_endpoints', 'not_listed', 'report_stale', 'package_passphrase', 'package_tampered', 'package_expired', 'no_remaining_peer', 'last_signer', 'retire_not_complete',
   'report_missing', 'bad_report', 'chain_full', 'recovery_key_required', 'recovery_key_wrong', 'recovery_backup_foreign', 'backup_tampered', 'recovery_confirmations_short',
   'recovery_not_needed', 'instance_revoked', 'unknown_root', 'unknown_session', 'confirmation_required', 'unreplicated_events', 'unknown_instance',
@@ -67,6 +70,36 @@ export const MOVES = {
   'many_local_cloud_proxy>local_only': { join: [], proxy: 'remove', retire: ['cloud', 'local'], note: 'Retire the cloud peer and all but one local peer, and remove the Proxy endpoints.' },
 };
 
+/** The fingerprint of an instance public key: the first 64 bits of the SHA-256 of its 32 raw bytes, as 16 upper-case hex digits in four groups of four. */
+export const fingerprintOf = (publicKey) => createHash('sha256').update(Buffer.from(publicKey, 'base64url')).digest('hex').slice(0, 16).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
+export const FINGERPRINT_PATTERN = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/;
+const normFingerprint = (f) => String(f ?? '').toUpperCase().replace(/[\s-]/g, '').replace(/(.{4})(?=.)/g, '$1-');
+/** Whether a catalogue's recovery marker is a recovery record signed by the genesis key for the root the chain starts with. A catalogue with no marker has none to check. */
+export const recoveryMarkerOk = (doc) => {
+  const m = doc.recovery;
+  if (m === undefined) return true;
+  return Boolean(m && Number.isInteger(m.at) && m.record && m.record.root_key === doc.root_chain[0]?.to && doc.version >= m.record.version
+    && verifySig(doc.genesis_key, { deployment_id: doc.deployment_id, root_key: m.record.root_key, version: m.record.version, at: m.at }, m.record.signature));
+};
+/** What a client that holds no root does with catalogues it is shown: it drops one that fails the checks of endpoint discovery or whose recovery marker does not verify, prefers a recovery over everything from before it whatever the version, and otherwise takes the highest version. */
+export function chooseCatalogue(candidates, ctx) {
+  const dropped = [];
+  const ok = [];
+  for (const c of candidates) {
+    const r = checkCatalogue(c.doc, { pinned: null, invitation: { deployment_id: ctx.deployment_id }, now: ctx.now });
+    if (!r.ok) { dropped.push({ id: c.id, reason: r.reason }); continue; }
+    if (!recoveryMarkerOk(c.doc)) { dropped.push({ id: c.id, reason: 'bad_recovery_marker' }); continue; }
+    ok.push(c);
+  }
+  const marked = ok.filter((c) => c.doc.recovery !== undefined);
+  const pool = marked.length ? marked : ok;
+  const best = pool.reduce((a, b) => {
+    if (!a) return b;
+    const d = ((b.doc.recovery?.at ?? 0) - (a.doc.recovery?.at ?? 0)) || (b.doc.version - a.doc.version);
+    return d > 0 ? b : a;
+  }, null);
+  return { chosen: best ? best.id : null, reason: !best ? 'none' : marked.length ? 'recovery_marker' : 'highest_version', dropped };
+}
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const strip = (doc) => { const { signature, ...rest } = doc; void signature; return rest; };
 export const seal = (recipientKey, secret) => ({ sealed_to: recipientKey, check: sha(`${recipientKey}:${secret}`).slice(0, 16), secret_label: secret });
@@ -74,12 +107,13 @@ export const seal = (recipientKey, secret) => ({ sealed_to: recipientKey, check:
 export const unseal = (ownLabel, env) => (env && pub(ownLabel) === env.sealed_to && env.check === sha(`${env.sealed_to}:${env.secret_label}`).slice(0, 16) ? env.secret_label : null);
 
 /** Makes and signs a catalogue document, as the signer of a Deployment does. `chain` is the list of links already signed. */
-export function buildCatalogue({ depId, genesisLabel, rootLabel, chain, version, now, endpoints, revoked = [] }) {
+export function buildCatalogue({ depId, genesisLabel, rootLabel, chain, version, now, endpoints, revoked = [], recovery }) {
   const body = {
     contract: 'mecon-endpoint-discovery/1.0.0-draft.1', deployment_id: depId, form: 'full', genesis_key: pub(genesisLabel), root_key: pub(rootLabel), root_chain: clone(chain), version,
     issued_at: now, expires_at: now + PARAMS.catalogue_validity_s,
     endpoints: endpoints.map((e) => ({ id: e.endpoint ?? `ep-${e.id}`, kind: e.kind, instance_id: e.id, instance_key: pub(`ik:${e.id}`), origin: e.origin ?? `https://${e.id}.example.org`, tls: { mode: 'public_ca' } })),
     revoked_instances: [...revoked],
+    ...(recovery === undefined ? {} : { recovery }),
   };
   return { ...body, signature: sign(rootLabel, body) };
 }
@@ -110,6 +144,7 @@ export class JPeer {
     this.challenges = new Map();
     this.counters = { invite: 0, join: 0, challenge: 0 };
     this.codesSeen = [];
+    this.helloLog = new Map();
     this.sessions = new Map();
     this.wiped = false;
     this.forged = null;
@@ -168,6 +203,9 @@ export class JPeer {
   /** Answers a new peer's hello with the catalogue and a signature of the instance key over the new peer's nonce. */
   serveHello(req) {
     if (!this.up) return { status: 0, code: 'unreachable' };
+    const seen = (this.helloLog.get(req.source ?? req.audience) ?? []).filter((t) => this.now() - t < 60);
+    if (seen.length >= PARAMS.hello_per_min) { this.helloLog.set(req.source ?? req.audience, seen); return { status: 429, code: 'rate_limited' }; }
+    this.helloLog.set(req.source ?? req.audience, [...seen, this.now()]);
     if (this.forged) return { status: 200, doc: clone(this.forged.doc), identity: { instance_id: this.id, signature: sign(this.forged.identity_label ?? this.keyLabel, { instance_id: this.id, audience: req.audience, nonce: req.nonce, deployment_id: req.deployment_id }) }, challenge: this.issueChallenge() };
     if (req.deployment_id !== this.world.depId) return { status: 403, code: 'foreign_deployment' };
     if (!this.doc) return { status: 0, code: 'unreachable' };
@@ -219,22 +257,24 @@ export class JPeer {
     if (!verifySig(req.instance_key, signed, proof)) return { status: 401, code: 'bad_possession_proof' };
     if (inv) inv.used = true;
     this.counters.join += 1;
-    const rec = { join_id: `join-${this.id}-${this.counters.join}`, instance_id: req.instance_id, kind: req.kind, instance_key: req.instance_key, code_id: inv?.code_id ?? null, via: req.via ?? 'code', signer: inv?.signer ?? false, presented_at: this.now(), state: 'pending' };
+    const rec = { join_id: `join-${this.id}-${this.counters.join}`, instance_id: req.instance_id, kind: req.kind, instance_key: req.instance_key, code_id: inv?.code_id ?? null, via: req.via ?? 'code', signer: inv?.signer ?? false, presented_at: this.now(), fingerprint: fingerprintOf(req.instance_key), state: 'pending' };
     this.pending.set(rec.join_id, rec);
-    return { status: 202, join_id: rec.join_id, state: 'pending' };
+    return { status: 202, join_id: rec.join_id, state: 'pending', fingerprint: rec.fingerprint };
   }
 
   // ---- approving ----
-  approve(joinId, admin, { signer } = {}) {
+  approve(joinId, admin, { signer, fingerprint } = {}) {
     const g = this.guard(admin);
     if (g) return g;
     const rec = this.pending.get(joinId);
     if (!rec || rec.state !== 'pending') return { status: 409, code: 'join_not_pending' };
     if (this.now() - rec.presented_at > PARAMS.approval_window_s) { rec.state = 'expired'; return { status: 410, code: 'approval_expired' }; }
+    if (typeof fingerprint !== 'string' || fingerprint === '') return { status: 400, code: 'fingerprint_required' };
+    if (normFingerprint(fingerprint) !== rec.fingerprint) { rec.state = 'rejected'; return { status: 403, code: 'fingerprint_mismatch' }; }
     if (!this.canSign()) return { status: 403, code: 'root_not_held' };
     if (this.doc.endpoints.length >= PARAMS.max_endpoints) return { status: 409, code: 'too_many_endpoints' };
     const isSigner = (signer ?? rec.signer) === true;
-    const approval = { by: admin, at: this.now(), action: ACTIONS.approve, join_id: rec.join_id, signer: isSigner };
+    const approval = { by: admin, at: this.now(), action: ACTIONS.approve, join_id: rec.join_id, signer: isSigner, fingerprint: rec.fingerprint };
     const r = this.fed.emit({ kind: 'peer', entity: rec.instance_id, data: { state: 'active', approval } });
     if (r.status !== 201) return r;
     rec.state = 'approved';
@@ -257,7 +297,7 @@ export class JPeer {
     let chain = doc.root_chain;
     if (rotate) { chain = [...chain, link(this.rootLabel, rotate)]; rootLabel = rotate; }
     const keep = recordsOf(doc).filter((e) => !remove.includes(e.id) && !removeEndpoints.includes(e.endpoint));
-    const next = buildCatalogue({ depId: doc.deployment_id, genesisLabel: this.world.genesisLabelOf(doc), rootLabel, chain, version: doc.version + 1, now: this.now(), endpoints: [...keep, ...add], revoked: [...doc.revoked_instances, ...revoke] });
+    const next = buildCatalogue({ depId: doc.deployment_id, genesisLabel: this.world.genesisLabelOf(doc), rootLabel, chain, version: doc.version + 1, now: this.now(), endpoints: [...keep, ...add], revoked: [...doc.revoked_instances, ...revoke], recovery: doc.recovery });
     this.doc = next;
     if (rotate) this.rootLabel = rotate;
     this.applyDoc();
@@ -453,6 +493,8 @@ export class Joiner {
     this.invitation = null;
     this.rootLabel = null;
   }
+  /** What the new peer shows on its own screen, for the administrator to read: the fingerprint of the key it asks to be listed under. */
+  fingerprint() { return fingerprintOf(pub(this.keyLabel)); }
   /** Opens a conversation with an instance and checks what it proves before anything is given to it. */
   hello(invitation, peerId, opt = {}) {
     const target = this.world.peers[peerId];
@@ -460,10 +502,11 @@ export class Joiner {
     this.invitation = invitation;
     this.nonceN += 1;
     const nonce = `jn-${this.id}-${this.nonceN}`;
-    const r = target.serveHello({ deployment_id: invitation.deployment_id, nonce, audience: this.id });
+    const r = target.serveHello({ deployment_id: invitation.deployment_id, nonce, audience: this.id, source: opt.source ?? this.id });
     if (r.status !== 200) return r;
     const ok = checkCatalogue(r.doc, { pinned: null, invitation: { deployment_id: invitation.deployment_id }, now: this.world.fed.now });
     if (!ok.ok) return { status: 0, code: 'catalogue_rejected', reason: ok.reason };
+    if (!recoveryMarkerOk(r.doc)) return { status: 0, code: 'catalogue_rejected', reason: 'bad_recovery_marker' };
     if (r.doc.version < invitation.min_catalogue_version) return { status: 0, code: 'catalogue_stale' };
     const inviting = invitation.inviting_instance ?? peerId;
     if (!opt.unchecked) {
@@ -539,6 +582,11 @@ export class JoinWorld {
   }
   get now() { return this.fed.now; }
   genesisLabelOf() { return this.genesisLabel; }
+  /** The label of the private root key of a catalogue, as a test harness that made every key can tell. */
+  rootLabelFor(doc) {
+    const names = [this.spec.root ?? 'R1', ...Array.from({ length: 20 }, (_, k) => `R${k + 2}`), ...Array.from({ length: 20 }, (_, k) => `RC${k + 1}`)];
+    return names.find((n) => pub(n) === doc.root_key);
+  }
   advance(s) { this.fed.advance(s); }
   /** Creates the federation peer of a joiner whose join was approved, with the catalogue it was given, linked to the approving peer. */
   attachFed(peer, doc, approverId) {
@@ -576,6 +624,8 @@ export class JoinWorld {
       case 'stale': { const b = { ...body, version: 0 }; return { doc: { ...b, signature: sign(this.spec.root ?? 'R1', b) }, identity_label: null }; }
       case 'expired': { const b = { ...body, issued_at: 0, expires_at: 1 }; return { doc: { ...b, signature: sign(this.spec.root ?? 'R1', b) }, identity_label: null }; }
       case 'old_root': { const r1 = this.spec.root ?? 'R1'; const b = { ...body, version: body.version + 5, root_key: pub(r1), root_chain: [link(this.genesisLabel, r1)] }; return { doc: { ...b, signature: sign(r1, b) }, identity_label: null }; }
+      case 'bad_marker': { const b = { ...body, recovery: { at: 1, record: { root_key: body.root_key, version: body.version, signature: 'sig:x' } } }; return { doc: { ...b, signature: sign(this.rootLabelFor(doc), b) }, identity_label: null }; }
+      case 'newer_old': { const r1 = this.rootLabelFor(doc); const b = { ...body, version: 5000000 }; return { doc: { ...b, signature: sign(r1, b) }, identity_label: null }; }
       case 'wrong_identity': return { doc: clone(base), identity_label: 'ik:thief' };
       default: throw new Error(`unknown forgery ${kind}`);
     }
@@ -601,7 +651,7 @@ export class JoinWorld {
    * lists that instance alone; it restores what the backup holds, retires the old instances and revokes the credentials it restored.
    */
   recover(spec) {
-    const { host, kind = 'local', deployment_id: asked, key, backup: bk, confirmations = [], known = [] } = spec;
+    const { host, kind = 'local', deployment_id: asked, key, backup: bk, confirmations = [], known = [], floor } = spec;
     if (key === null || key === undefined) return { status: 403, code: 'recovery_key_required' };
     const depId = asked ?? (bk ? this.owner.backups[bk]?.deployment_id : undefined);
     if (deploymentIdOf(pub(key)) !== depId) return { status: 403, code: 'recovery_key_wrong' };
@@ -620,8 +670,9 @@ export class JoinWorld {
     if (oldIds.includes(host) || !INSTANCE_ID_PATTERN.test(host)) return { status: 409, code: 'instance_id_taken' };
     const rootLabel = `RC${Object.keys(this.peers).length + 1}`;
     const fresh = [link(key, rootLabel)];
-    const version = (backup?.catalogue.version ?? 0) + 1;
-    const doc = buildCatalogue({ depId, genesisLabel: key, rootLabel, chain: fresh, version, now: this.now, endpoints: [{ id: host, kind }], revoked: [...new Set(oldIds)] });
+    const version = Math.max((backup?.catalogue.version ?? 0) + PARAMS.recovery_version_step, floor ?? 0);
+    const record = { root_key: pub(rootLabel), version, signature: sign(key, { deployment_id: depId, root_key: pub(rootLabel), version, at: this.now }) };
+    const doc = buildCatalogue({ depId, genesisLabel: key, rootLabel, chain: fresh, version, now: this.now, endpoints: [{ id: host, kind }], revoked: [...new Set(oldIds)], recovery: { at: this.now, record } });
     const jp = new JPeer(this, host, kind, { serving: true });
     jp.doc = doc;
     jp.rootLabel = rootLabel;

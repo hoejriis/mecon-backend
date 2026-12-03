@@ -37,7 +37,7 @@
     },
     "pending": {
       "type": "object",
-      "required": ["join_id", "instance_id", "kind", "instance_key", "code_id", "via", "signer", "presented_at", "state"],
+      "required": ["join_id", "instance_id", "kind", "instance_key", "code_id", "via", "signer", "presented_at", "fingerprint", "state"],
       "additionalProperties": false,
       "description": "The inviting peer's record of a presented join. It is that peer's own and is never federated.",
       "properties": {
@@ -49,12 +49,25 @@
         "via": {"enum": ["code", "package"]},
         "signer": {"type": "boolean", "description": "Whether the invitation asked for the new peer to be a signer."},
         "presented_at": {"type": "integer", "minimum": 0},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"},
         "state": {"enum": ["pending", "approved", "rejected", "expired"]}
+      }
+    },
+    "fingerprint": {"type": "string", "pattern": "^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", "description": "The first 64 bits of the SHA-256 of the instance public key's 32 raw bytes: 16 upper-case hex digits in four groups of four."},
+    "approve_request": {
+      "type": "object",
+      "required": ["join_id", "fingerprint"],
+      "additionalProperties": false,
+      "description": "What an administrator's approval carries: the join, and the fingerprint read from the new peer's own screen.",
+      "properties": {
+        "join_id": {"type": "string", "pattern": "^join-[a-z0-9-]+-[1-9][0-9]*$"},
+        "fingerprint": {"type": "string", "minLength": 1, "description": "Compared without regard to case, spaces or hyphens."},
+        "signer": {"type": "boolean"}
       }
     },
     "approval": {
       "type": "object",
-      "required": ["by", "at", "action", "join_id", "signer"],
+      "required": ["by", "at", "action", "join_id", "signer", "fingerprint"],
       "additionalProperties": false,
       "description": "Carried in the data of the `peer` event that makes the new instance active.",
       "properties": {
@@ -62,7 +75,8 @@
         "at": {"type": "integer", "minimum": 0},
         "action": {"const": "approve_join"},
         "join_id": {"type": "string", "pattern": "^join-[a-z0-9-]+-[1-9][0-9]*$"},
-        "signer": {"type": "boolean"}
+        "signer": {"type": "boolean"},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"}
       }
     },
     "vector_report": {

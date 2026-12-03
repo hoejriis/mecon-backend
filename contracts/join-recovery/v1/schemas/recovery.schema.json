@@ -14,7 +14,7 @@
         "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
         "taken_at": {"type": "integer", "minimum": 0},
         "taken_from": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"},
-        "catalogue": {"$ref": "urn:mecon:endpoint-discovery:v1:catalogue"},
+        "catalogue": {"type": "object", "required": ["deployment_id", "version", "endpoints", "root_chain", "signature"], "description": "The catalogue the peer held: a document of endpoint discovery, which may carry the optional recovery marker."},
         "entries": {"type": "array", "items": {"$ref": "urn:mecon:federation:v1:event"}, "description": "The compacted log of the peer: the winner of each entity, the first tombstone, every held event."},
         "vector": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "Per origin, the highest sequence held with no gap below it."},
         "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

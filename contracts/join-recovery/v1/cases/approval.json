@@ -1363,6 +1363,648 @@
    ]
   },
   {
+   "id": "apv-12",
+   "title": "A leaked code does not buy a peer: the attacker presents first with its own key and the real peer is told the code is spent, but the administrator approves the key read on the real peer's own screen, so the attacker is refused and cancelled, and the real peer joins on a new invitation",
+   "rules": [
+    "jr-approve-fingerprint",
+    "jr-code-single-use",
+    "jr-approve-required"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "attacker"
+    },
+    {
+     "do": "joiner",
+     "id": "real"
+    },
+    {
+     "do": "hello",
+     "joiner": "attacker",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "attacker",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending",
+      "fingerprint_shown": true,
+      "fingerprint_format_ok": true,
+      "fingerprint_is_of_presenter_key": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "real",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "real",
+     "invitation": "i1",
+     "expect": {
+      "status": 410,
+      "code": "code_used"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "attacker",
+     "admin": "admin-1",
+     "fingerprint": "of:real",
+     "expect": {
+      "status": 403,
+      "code": "fingerprint_mismatch"
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "attacker",
+     "approver": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "join_rejected"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "attacker",
+     "admin": "admin-1",
+     "expect": {
+      "status": 409,
+      "code": "join_not_pending"
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 1,
+      "instances": [
+       "peer-a"
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "real",
+     "invitation": "i2",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "real",
+     "invitation": "i2",
+     "expect": {
+      "status": 202,
+      "state": "pending",
+      "fingerprint_is_of_presenter_key": true
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "real",
+     "admin": "admin-1",
+     "fingerprint": "none",
+     "expect": {
+      "status": 400,
+      "code": "fingerprint_required"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "real",
+     "admin": "admin-1",
+     "fingerprint": "4108 86f4 498c 9508",
+     "expect": {
+      "status": 200,
+      "catalogue_version": 2
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 2,
+      "instances": [
+       "peer-a",
+       "real"
+      ]
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "peer",
+     "entity": "real",
+     "expect": {
+      "found": true,
+      "value": {
+       "approval": {
+        "by": "admin-1",
+        "fingerprint": "4108-86F4-498C-9508"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "apv-13",
+   "title": "A join from a continuity package, which has no code, is bound to the key too: a fingerprint that is not the presenter's refuses and cancels it, and the right one approves",
+   "rules": [
+    "jr-approve-fingerprint",
+    "jr-package"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "package",
+     "peer": "peer-a",
+     "passphrase": "correct horse",
+     "as": "pkg1",
+     "expect": {
+      "sealed": true,
+      "rendezvous": 2,
+      "has_secret_field": false
+     }
+    },
+    {
+     "do": "open_package",
+     "package": "pkg1",
+     "passphrase": "correct horse",
+     "as": "inv-p",
+     "expect": {
+      "status": 200,
+      "via": "package"
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "inv-p",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "inv-p",
+     "code": "none",
+     "expect": {
+      "status": 202,
+      "state": "pending",
+      "fingerprint_is_of_presenter_key": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "inv-p",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "inv-p",
+     "code": "none",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "fingerprint": "of:n2",
+     "expect": {
+      "status": 403,
+      "code": "fingerprint_mismatch"
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "n1",
+     "approver": "peer-a",
+     "expect": {
+      "status": 403,
+      "code": "join_rejected"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-a",
+     "joiner": "n2",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "catalogue_version": 2
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 2,
+      "instances": [
+       "n2",
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "apv-14",
+   "title": "A peer answers a source at most 20 hellos in a minute and then 429 rate_limited; another source is not held back, and the minute is a minute",
+   "rules": [
+    "jr-hello-rate",
+    "jr-prove-challenge"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 429,
+      "code": "rate_limited"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "source": "another",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 59
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 429,
+      "code": "rate_limited"
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    }
+   ]
+  },
+  {
    "id": "apv-10",
    "title": "A continuity package carries a new peer to the Deployment and nothing more: the passphrase, its integrity and its lifetime are checked, no code is sent, and approval is still required",
    "rules": [

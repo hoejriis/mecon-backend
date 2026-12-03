@@ -1,7 +1,10 @@
 // Generates cases/*.json: the replayable cases of the join and recovery contract, with the cases schema. Run by gen-join-recovery.mjs.
 // A case is a setup (peers, links, administrators, users) and steps; every step but a few actions asserts what it returned.
 import { emit } from './common.mjs';
-import { CONTRACT_VERSION, PARAMS } from '../../join-recovery-reference.mjs';
+import { CONTRACT_VERSION, PARAMS, fingerprintOf, pub } from '../../join-recovery-reference.mjs';
+
+const STEP = PARAMS.recovery_version_step;
+const FP_REAL = fingerprintOf(pub('ik:real'));
 
 const contract = `mecon-join-recovery/${CONTRACT_VERSION}`;
 const ADMIN = 'admin-1';
@@ -20,7 +23,7 @@ const invite = (peer, as, o = {}, expect = { status: 201, code_shown: true }) =>
 const joiner = (id, kind = 'local') => ({ do: 'joiner', id, ...(kind === 'local' ? {} : { kind }) });
 const hello = (j, invitation, to, expect = { status: 200, verified: true }, o = {}) => ({ do: 'hello', joiner: j, invitation, to, ...o, expect });
 const present = (j, invitation, expect, o = {}) => ({ do: 'present', joiner: j, invitation, ...o, expect });
-const approve = (peer, j, expect = { status: 200 }, o = {}) => ({ do: 'approve', peer, joiner: j, admin: o.admin ?? ADMIN, ...(o.signer === undefined ? {} : { signer: o.signer }), expect });
+const approve = (peer, j, expect = { status: 200 }, o = {}) => ({ do: 'approve', peer, joiner: j, admin: o.admin ?? ADMIN, ...(o.signer === undefined ? {} : { signer: o.signer }), ...(o.fingerprint === undefined ? {} : { fingerprint: o.fingerprint }), expect });
 const complete = (j, approver, expect) => ({ do: 'complete', joiner: j, approver, expect });
 const pull = (peer, from, expect = { status: 200, converged: true }) => ({ do: 'pull', peer, from, expect });
 const catalogue = (peer, expect) => ({ do: 'catalogue', peer, expect });
@@ -363,6 +366,51 @@ const approval = file('approval', [
     { do: 'sync' },
     { do: 'agree', peers: ['peer-home', 'peer-cloud'], expect: { equal: true } },
   ], 'Registering the Proxy with its scoped pairing credential is the Proxy contract\'s; this step only lists its address.'),
+  C('apv-12', 'A leaked code does not buy a peer: the attacker presents first with its own key and the real peer is told the code is spent, but the administrator approves the key read on the real peer\'s own screen, so the attacker is refused and cancelled, and the real peer joins on a new invitation', ['jr-approve-fingerprint', 'jr-code-single-use', 'jr-approve-required'], A, [
+    invite('peer-a', 'i1'),
+    joiner('attacker'),
+    joiner('real'),
+    hello('attacker', 'i1', 'peer-a'),
+    present('attacker', 'i1', { status: 202, state: 'pending', fingerprint_shown: true, fingerprint_format_ok: true, fingerprint_is_of_presenter_key: true }),
+    hello('real', 'i1', 'peer-a'),
+    present('real', 'i1', { status: 410, code: 'code_used' }),
+    approve('peer-a', 'attacker', { status: 403, code: 'fingerprint_mismatch' }, { fingerprint: 'of:real' }),
+    complete('attacker', 'peer-a', { status: 403, code: 'join_rejected' }),
+    approve('peer-a', 'attacker', { status: 409, code: 'join_not_pending' }),
+    catalogue('peer-a', { version: 1, instances: ['peer-a'] }),
+    invite('peer-a', 'i2'),
+    hello('real', 'i2', 'peer-a'),
+    present('real', 'i2', { status: 202, state: 'pending', fingerprint_is_of_presenter_key: true }),
+    approve('peer-a', 'real', { status: 400, code: 'fingerprint_required' }, { fingerprint: 'none' }),
+    approve('peer-a', 'real', { status: 200, catalogue_version: 2 }, { fingerprint: FP_REAL.toLowerCase().replaceAll('-', ' ') }),
+    catalogue('peer-a', { version: 2, instances: ['peer-a', 'real'] }),
+    { do: 'state', peer: 'peer-a', kind: 'peer', entity: 'real', expect: { found: true, value: { approval: { by: ADMIN, fingerprint: FP_REAL } } } },
+  ]),
+  C('apv-13', 'A join from a continuity package, which has no code, is bound to the key too: a fingerprint that is not the presenter\'s refuses and cancels it, and the right one approves', ['jr-approve-fingerprint', 'jr-package'], AB, [
+    ...packageSteps('pkg1', 'peer-a'),
+    { do: 'open_package', package: 'pkg1', passphrase: 'correct horse', as: 'inv-p', expect: { status: 200, via: 'package' } },
+    joiner('n1'),
+    joiner('n2'),
+    hello('n1', 'inv-p', 'peer-a'),
+    present('n1', 'inv-p', { status: 202, state: 'pending', fingerprint_is_of_presenter_key: true }, { code: 'none' }),
+    hello('n2', 'inv-p', 'peer-a'),
+    present('n2', 'inv-p', { status: 202, state: 'pending' }, { code: 'none' }),
+    approve('peer-a', 'n1', { status: 403, code: 'fingerprint_mismatch' }, { fingerprint: 'of:n2' }),
+    complete('n1', 'peer-a', { status: 403, code: 'join_rejected' }),
+    approve('peer-a', 'n2', { status: 200, catalogue_version: 2 }),
+    catalogue('peer-a', { version: 2, instances: ['n2', 'peer-a', 'peer-b'] }),
+  ]),
+  C('apv-14', 'A peer answers a source at most 20 hellos in a minute and then 429 rate_limited; another source is not held back, and the minute is a minute', ['jr-hello-rate', 'jr-prove-challenge'], A, [
+    invite('peer-a', 'i1'),
+    joiner('n1'),
+    ...Array.from({ length: PARAMS.hello_per_min }, () => hello('n1', 'i1', 'peer-a')),
+    hello('n1', 'i1', 'peer-a', { status: 429, code: 'rate_limited' }),
+    hello('n1', 'i1', 'peer-a', { status: 200, verified: true }, { source: 'another' }),
+    { do: 'advance', seconds: 59 },
+    hello('n1', 'i1', 'peer-a', { status: 429, code: 'rate_limited' }),
+    { do: 'advance', seconds: 1 },
+    hello('n1', 'i1', 'peer-a'),
+  ]),
   C('apv-10', 'A continuity package carries a new peer to the Deployment and nothing more: the passphrase, its integrity and its lifetime are checked, no code is sent, and approval is still required', ['jr-package'], AB, [
     ...packageSteps('pkg1', 'peer-a'),
     { do: 'open_package', package: 'pkg1', passphrase: 'wrong', as: 'inv-p', expect: { status: 403, code: 'package_passphrase' } },
@@ -570,8 +618,8 @@ const recovery = file('recovery', [
   C('rec-01', 'Cold recovery from the recovery key and a backup: the same Deployment, one new instance, a new root linked from the genesis key, the state of the backup, its credentials revoked and its old instances retired; what came after the backup is gone', ['jr-recovery-key', 'jr-recovery-matrix', 'jr-recovery-fresh', 'jr-recovery-state', 'jr-backup'], rsetup, [
     { do: 'owner', expect: { holds_recovery_key: true, any_peer_holds_genesis_key: false, backups: [] } },
     ...RBASE,
-    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200, same_deployment: true, catalogue_version: 2, root_chain_length: 1, retired_instances: ['peer-a', 'peer-b'], revoked_credentials: 1, instances: ['peer-r'], serving: true, authz_age_s: 0, backup_used: true } },
-    catalogue('peer-r', { profile: 'local_only', version: 2, instances: ['peer-r'], revoked: ['peer-a', 'peer-b'], root_chain_length: 1, same_deployment: true, id_from_genesis: true, can_sign: true }),
+    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200, same_deployment: true, catalogue_version: STEP + 1, marker_ok: true, root_chain_length: 1, retired_instances: ['peer-a', 'peer-b'], revoked_credentials: 1, instances: ['peer-r'], serving: true, authz_age_s: 0, backup_used: true } },
+    catalogue('peer-r', { profile: 'local_only', version: STEP + 1, instances: ['peer-r'], revoked: ['peer-a', 'peer-b'], root_chain_length: 1, same_deployment: true, id_from_genesis: true, can_sign: true }),
     { do: 'state', peer: 'peer-r', kind: 'user', entity: 'user-1', expect: { found: true } },
     { do: 'state', peer: 'peer-r', kind: 'credential', entity: 'cred-1', expect: { found: true, value: { state: 'revoked' } } },
     { do: 'state', peer: 'peer-r', kind: 'setting', entity: 'deployment/retention_days', expect: { found: true, value: { value: 30 } } },
@@ -582,7 +630,7 @@ const recovery = file('recovery', [
   C('rec-02', 'Cold recovery from the recovery key alone rebuilds the identity and an empty Deployment: no users, no state, and the old instances revoked only when the owner names them', ['jr-recovery-matrix', 'jr-recovery-fresh'], rsetup, [
     { do: 'down', peer: 'peer-a' },
     { do: 'down', peer: 'peer-b' },
-    { do: 'recover', host: 'peer-r', kind: 'local', confirmations: TWO, known: ['peer-a', 'peer-b'], expect: { status: 200, same_deployment: true, catalogue_version: 1, restored_entries: 0, retired_instances: [], backup_used: false, instances: ['peer-r'] } },
+    { do: 'recover', host: 'peer-r', kind: 'local', confirmations: TWO, known: ['peer-a', 'peer-b'], expect: { status: 200, same_deployment: true, catalogue_version: STEP, restored_entries: 0, retired_instances: [], backup_used: false, instances: ['peer-r'] } },
     catalogue('peer-r', { profile: 'local_only', revoked: ['peer-a', 'peer-b'], id_from_genesis: true, same_deployment: true }),
     { do: 'state', peer: 'peer-r', kind: 'user', entity: 'user-1', expect: { found: false } },
     { do: 'sign_in', peer: 'peer-r', user: 'user-1', expect: { status: 403, code: 'user_not_authorized' } },
@@ -639,17 +687,50 @@ const recovery = file('recovery', [
   ]),
   C('rec-08', 'After a recovery a newcomer enrols from the Deployment id alone and verifies the new chain from the genesis key, an administrator restored from the backup invites it, and a catalogue older than the invitation is refused', ['jr-recovery-reenrol', 'jr-prove-catalogue'], rsetup, [
     ...RBASE,
-    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200, catalogue_version: 2 } },
+    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200, catalogue_version: STEP + 1 } },
     invite('peer-r', 'i1', { signer: false }),
     joiner('n1'),
     { do: 'up', peer: 'peer-a' },
     hello('n1', 'i1', 'peer-a', { status: 0, code: 'catalogue_stale', code_sent_to: [] }, { set: { inviting_instance: 'peer-a' } }),
-    hello('n1', 'i1', 'peer-r', { status: 200, verified: true, catalogue_version: 2, code_sent_to: [] }),
+    hello('n1', 'i1', 'peer-r', { status: 200, verified: true, catalogue_version: STEP + 1, code_sent_to: [] }),
     present('n1', 'i1', { status: 202, state: 'pending' }),
-    approve('peer-r', 'n1', { status: 200, catalogue_version: 3 }),
+    approve('peer-r', 'n1', { status: 200, catalogue_version: STEP + 2 }),
     complete('n1', 'peer-r', { status: 200, state: 'joining' }),
     pull('n1', 'peer-r', { status: 200, converged: true, serving: true }),
-    catalogue('peer-r', { version: 3, instances: ['n1', 'peer-r'], root_chain_length: 1, id_from_genesis: true, same_deployment: true }),
+    catalogue('peer-r', { version: STEP + 2, instances: ['n1', 'peer-r'], root_chain_length: 1, id_from_genesis: true, same_deployment: true }),
+  ]),
+  C('rec-10', 'A recovery numbers its catalogue 2^20 above the backup\'s, or at the owner\'s floor if that is higher, and carries a recovery record signed by the genesis key', ['jr-recovery-version', 'jr-recovery-fresh'], rsetup, [
+    ...RBASE,
+    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', floor: 5, confirmations: TWO, expect: { status: 200, catalogue_version: STEP + 1, marker_ok: true } },
+    catalogue('peer-r', { version: STEP + 1 }),
+  ]),
+  C('rec-11', 'The owner\'s floor wins when it is higher than the backup\'s version plus 2^20, with or without a backup', ['jr-recovery-version'], rsetup, [
+    { do: 'down', peer: 'peer-a' },
+    { do: 'down', peer: 'peer-b' },
+    { do: 'recover', host: 'peer-r', kind: 'local', floor: 3000000, confirmations: TWO, known: ['peer-a', 'peer-b'], expect: { status: 200, catalogue_version: 3000000, marker_ok: true } },
+    catalogue('peer-r', { version: 3000000, revoked: ['peer-a', 'peer-b'] }),
+  ]),
+  C('rec-12', 'A peer that was unreachable at the recovery lives on as a rival chain, yet a client that holds no root takes the recovered catalogue over even a much higher version of the old chain, and over any version if it has seen the recovery', ['jr-recovery-marker', 'jr-recovery-guard', 'jr-recovery-void'], rsetup, [
+    ...RBASE,
+    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200 } },
+    { do: 'up', peer: 'peer-a' },
+    { do: 'rotate', peer: 'peer-a', expect: { status: 200, version: 2 } },
+    { do: 'choose', candidates: ['peer-a'], expect: { chosen: 'peer-a', reason: 'highest_version' } },
+    { do: 'choose', candidates: ['peer-a', 'peer-r'], expect: { chosen: 'peer-r', reason: 'recovery_marker' } },
+    { do: 'forge', peer: 'peer-a', kind: 'newer_old' },
+    { do: 'choose', candidates: ['peer-a', 'peer-r'], expect: { chosen: 'peer-r', reason: 'recovery_marker', dropped: [] } },
+    { do: 'choose', candidates: ['peer-a'], expect: { chosen: 'peer-a', reason: 'highest_version' } },
+  ], 'A client that has seen only the old chain has nothing to prefer: the first choose shows it. The marker helps once the client has seen the recovery.'),
+  C('rec-13', 'A recovery marker that does not verify is refused: a newcomer will not enrol against it and a client drops the catalogue', ['jr-recovery-marker', 'jr-prove-catalogue'], rsetup, [
+    ...RBASE,
+    { do: 'recover', host: 'peer-r', kind: 'local', backup: 'bk1', confirmations: TWO, expect: { status: 200 } },
+    invite('peer-r', 'i1'),
+    joiner('n1'),
+    { do: 'forge', peer: 'peer-r', kind: 'bad_marker' },
+    hello('n1', 'i1', 'peer-r', { status: 0, code: 'catalogue_rejected', reason: 'bad_recovery_marker', code_sent_to: [] }),
+    { do: 'choose', candidates: ['peer-r'], expect: { chosen: null, reason: 'none', dropped: [{ id: 'peer-r', reason: 'bad_recovery_marker' }] } },
+    { do: 'unforge', peer: 'peer-r' },
+    hello('n1', 'i1', 'peer-r', { status: 200, verified: true, code_sent_to: [] }),
   ]),
   C('rec-09', 'Recovery from the key alone revokes only the instances the owner names: an old instance left out is still not listed, so what it signed is refused as unknown', ['jr-recovery-matrix', 'jr-recovery-void'], rsetup, [
     { do: 'down', peer: 'peer-a' },
@@ -707,7 +788,7 @@ const schema = {
       type: 'object',
       required: ['do'],
       properties: {
-        do: { enum: ['advance', 'cut', 'heal', 'down', 'up', 'sync', 'joiner', 'forge', 'unforge', 'invite', 'list_invites', 'cancel_invite', 'hello', 'present', 'approve', 'reject', 'complete', 'pull', 'refresh', 'deliver_root', 'register_proxy', 'remove_proxy', 'rotate', 'retire', 'finish', 'wipe', 'remove', 'emit', 'registry', 'state', 'agree', 'catalogue', 'owner', 'holds', 'session', 'check_session', 'grant', 'accept_grant', 'sign_in', 'plan', 'package', 'tamper_package', 'open_package', 'backup', 'forge_backup', 'recover'] },
+        do: { enum: ['advance', 'cut', 'heal', 'down', 'up', 'sync', 'joiner', 'forge', 'unforge', 'invite', 'list_invites', 'cancel_invite', 'hello', 'present', 'approve', 'reject', 'complete', 'pull', 'refresh', 'deliver_root', 'register_proxy', 'remove_proxy', 'rotate', 'retire', 'finish', 'wipe', 'remove', 'emit', 'registry', 'state', 'agree', 'catalogue', 'owner', 'holds', 'session', 'check_session', 'grant', 'accept_grant', 'sign_in', 'plan', 'choose', 'package', 'tamper_package', 'open_package', 'backup', 'forge_backup', 'recover'] },
         expect: { type: 'object', minProperties: 1 },
       },
     },

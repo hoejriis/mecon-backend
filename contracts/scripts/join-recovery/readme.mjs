@@ -23,15 +23,16 @@ const proofRows = P.proofs.map((p) => `| ${p.side} | ${p.proves} | ${p.how} |`).
 const moveRows = P.moves.map((m) => `| ${m.from_to.replaceAll('_', ' ')} | ${m.join.join(', ') || 'none'} | ${m.proxy} | ${m.retire.join(', ') || 'none'} | ${m.note} |`).join('\n');
 const holdRows = P.owner_holds.map((h) => `| ${h.item} | ${h.what} | ${h.why} | ${h.kept} |`).join('\n');
 const matrixRows = P.recovery_matrix.map((m) => `| ${m.held} | ${m.possible} | ${m.not_possible} |`).join('\n');
+const before = P.before_recovery.map((b) => `- ${b}`).join('\n');
 const can = P.recoverable.can.map((c) => `- ${c}`).join('\n');
 const cannot = P.recoverable.cannot.map((c) => `- ${c}`).join('\n');
 const caseRows = [
   ['invitation.json', 'the code (its form, shown once, lifetime at its edge, single use, wrong guesses and the lock, what it binds), who may make, list and cancel one, an isolated peer'],
   ['proof.json', 'the new peer verifying before it sends the code, a peer or catalogue of another Deployment, six forged catalogues, the inviting instance\'s proof, the new peer\'s proof of its key, a taken id or key, a challenge used twice or too late'],
-  ['approval.json', 'a join then converge, an unapproved join and the window at its edge, who may approve, rejection, the catalogue version and its refresh, rollback and conflict, a ninth endpoint, the root key and its delivery, a Proxy address, a continuity package and the limit on undecided ones'],
+  ['approval.json', 'a leaked code presented first and the fingerprint that refuses it, a package join bound to the key, the limit on hellos, a join then converge, an unapproved join and the window at its edge, who may approve, rejection, the catalogue version and its refresh, rollback and conflict, a ninth endpoint, the root key and its delivery, a Proxy address, a continuity package and the limit on undecided ones'],
   ['continuity.json', 'a move from Cloud Only to Local Only keeping the Deployment id, to Local + Proxy, to many peers and a Proxy, and to Local Only; root key rotation, the chain\'s limit, a Proxy replaced, the last peer'],
   ['retire.json', 'retirement in order, a peer retired while unreachable that returns with and without events nobody else has, removal from the catalogue, the signed report, the owner\'s revocation, the root rotated'],
-  ['recovery.json', 'recovery from the key and a backup, from the key alone, refused without the key, with a wrong key, a foreign or altered backup, too few holders, beside a live peer; what the old peers can no longer do; enrolling after a recovery'],
+  ['recovery.json', 'recovery from the key and a backup, from the key alone, refused without the key, with a wrong key, a foreign or altered backup, too few holders, beside a live peer; what the old peers can no longer do; the version and marker of the recovered catalogue, a rival chain and a marker that does not verify; enrolling after a recovery'],
 ].map(([f, t]) => `| \`cases/${f}\` | ${counts[f]} cases: ${t}. |`).join('\n');
 
 const md = `# Join and recovery contract v1 (draft)
@@ -88,7 +89,7 @@ A join goes in this order (\`jr-prove-first\`, \`dc-verify-before-code\`):
 1. An administrator at an existing peer makes an invitation (\`jr-invite-admin\`) and shows the code to the person who will type it, once (\`jr-code-once\`). The invitation names the Deployment id, the inviting instance, the kind, the lowest catalogue version and the origin to ask.
 2. The new peer asks the origin for the catalogue with a nonce. It accepts the answer only if the Deployment id is the hash of the genesis key in it, the chain and the signature verify, the version is not below the invitation's and the inviting instance signed its nonce (\`jr-prove-catalogue\`, \`jr-prove-inviter\`). It has no trust on first use: nothing but the id of the invitation is taken on faith, and the address is the invitation's.
 3. Only then does it present the code with its instance id, kind and key, signed by that key, bound to the other side's one-use challenge (\`jr-prove-possession\`, \`jr-prove-challenge\`, \`jr-id-form\`). The code is counted, locked after ${P.parameters.code_attempts} wrong attempts, and spent once it passes (\`jr-code-attempts\`, \`jr-code-single-use\`). The join is **pending** (\`jr-approve-required\`): the new peer has no key in the catalogue and no standing.
-4. An administrator approves within ${P.parameters.approval_window_s} seconds at a peer that holds the root key (\`jr-approve-admin\`, \`jr-approve-window\`), or rejects (\`jr-approve-reject\`). The approving peer makes the \`peer\` event of the new instance, active, carrying who approved and when (\`jr-registry-active\`), and the next catalogue version, signed by the root and listing the new peer (\`jr-catalogue-bump\`).
+4. An administrator approves within ${P.parameters.approval_window_s} seconds at a peer that holds the root key (\`jr-approve-admin\`, \`jr-approve-window\`), or rejects (\`jr-approve-reject\`). The new peer shows the **fingerprint** of its key on its own screen (the first 64 bits of the SHA-256 of the key's 32 raw bytes, sixteen hex digits in four groups), the inviting peer shows the fingerprint of the key that presented the code, and the approval must carry the one the administrator read from the new peer. A mismatch is refused and cancels the join (\`jr-approve-fingerprint\`), so a leaked code that someone else presents first buys that person nothing. The approving peer makes the \`peer\` event of the new instance, active, carrying who approved and when (\`jr-registry-active\`), and the next catalogue version, signed by the root and listing the new peer (\`jr-catalogue-bump\`).
 5. The new peer asks for the decision, verifies the catalogue that lists it, and starts as a peer that has not converged. It reads the approving peer's snapshot and events through federation (\`jr-initial-sync\`) and serves nothing until it has (\`jr-serve-after-converge\`). Other peers take in the new catalogue version by refreshing it from any peer, checking it against the root and version they hold (\`jr-catalogue-refresh\`); until they do, they refuse the new peer.
 6. If the administrator named it a signer, a signer gives it the root key, sealed to its listed key, once its signed report shows it holds everything the signer holds (\`jr-root-delivery\`).
 
@@ -147,6 +148,16 @@ Not recovered:
 ${cannot}
 
 **Old peers, sessions and grants are void** (\`jr-recovery-void\`). Sessions belong to an instance and are not federated, so the new peer knows none. What an old instance signed is refused as revoked, or as unknown if the owner did not name it. An old peer that returns cannot read the new peer, cannot follow its catalogue because it holds a root the new chain does not continue, and is never told it is retired, so it does not wipe and keeps what it holds, events after the backup included. Every peer and client that pinned the old root enrols again from the Deployment id alone (\`jr-recovery-reenrol\`).
+
+### Before recovering
+
+The guard of a recovery is a test of reachability from the new host, and it cannot show that an old peer is gone (\`jr-recovery-guard\`). Before recovering, the owner checks:
+
+${before}
+
+### The recovered catalogue
+
+Its version is the larger of the backup's plus ${P.parameters.recovery_version_step} (2^20) and a floor the owner states (\`jr-recovery-version\`), and it carries a recovery marker signed by the genesis key (\`jr-recovery-marker\`). A client that holds no root and has seen the marker prefers it over any catalogue without one, whatever the version; endpoint discovery must read the marker, which is listed under the needs.
 
 ### Limits
 

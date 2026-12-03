@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:settings-scopes:v1:cases",
+  "title": "Settings and fleet scopes conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-settings-scopes/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^ss-[a-z-]+$"}},
+        "setup": {"type": "object", "description": "A patch of cases/world.json applied before the first step: objects merge, arrays are replaced."},
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["read", "write", "preview", "apply", "secret", "provision", "capabilities", "invite", "invitations", "accept", "revoke", "owners", "audit", "tick", "ack", "world", "peek", "sync", "deliver", "sweep"]},
+        "peer": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "The peer the step is made at; peer-a when absent. A case names more than one in setup.peers."},
+        "actor": {"type": ["string", "null"], "description": "The account the request is made as; null is a request with no session."},
+        "schema_invalid": {"const": true, "description": "The request body is one the schema refuses; the reference answers it all the same, as a server that does not validate the schema would."},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+ "entries": [
+  {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "setting_changed",
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "keys": [
+    "fleet.name"
+   ],
+   "request_id": "req-1",
+   "fleet_id": "fl-a"
+  },
+  {
+   "id": "aud-2",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "secret_provisioned",
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "keys": [
+    "defaults.wifi.psk"
+   ],
+   "request_id": "req-2",
+   "fleet_id": "fl-a"
+  },
+  {
+   "id": "aud-3",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "keys": [
+    "alerts.default_level"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a"
+  }
+ ]
+}

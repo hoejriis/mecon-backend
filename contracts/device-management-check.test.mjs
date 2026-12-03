@@ -195,7 +195,9 @@ test('the numbers of the contract are what the profile and the README say', () =
   assert.equal(MAX_OPEN_READS, 3);
   assert.equal(LOG_LINES_MAX, 200);
   const settings = 'settings-scopes/v1/profile.json';
-  if (existsSync(settings)) assert.equal(JSON.parse(readFileSync(settings, 'utf8')).parameters.job_ttl_s, JOB_TTL_S, 'the job lifetime of the settings and fleet scopes contract');
+  assert.ok(existsSync(settings), 'the settings and fleet scopes contract this one builds on');
+  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).parameters.job_ttl_s, JOB_TTL_S, 'the job lifetime of the settings and fleet scopes contract');
+  assert.equal(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).builds_on.settings_scopes, 'settings-scopes/v1');
 });
 
 test('the moves of a job are those of the job lifecycle contract, and every terminal state has reasons', () => {

@@ -1,0 +1,874 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "peers",
+ "cases": [
+  {
+   "id": "peer-01",
+   "title": "A put received from another peer changes the state of its subject, so a preview made before it is stale at apply",
+   "rules": [
+    "ss-stale",
+    "ss-peer-receive"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "fleet.name",
+       "value": "Home"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 0
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "critical",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 1
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 0
+      },
+      "views": {
+       "alerts.default_level": {
+        "value": "warning",
+        "version": 0
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 0
+     }
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 0
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 1
+      },
+      "views": {
+       "alerts.default_level": {
+        "value": "critical",
+        "version": 1
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "fleet.name",
+       "value": "Home"
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 1
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "peer-02",
+   "title": "Two writes made at two peers against the same version both pass; the later stamp wins at both, and each peer records the conflict where whoever reads that audit can see it",
+   "rules": [
+    "ss-version-peers",
+    "ss-conflict-visible",
+    "ss-federate"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "From A",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 1
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "From B",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 1
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 1
+     }
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 1
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "From B"
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "From B"
+       }
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "setting_changed",
+         "actor_id": "u-owner-a"
+        },
+        {
+         "action": "setting_conflict",
+         "actor_id": "peer-b",
+         "keys": [
+          "fleet.name"
+         ],
+         "stamp": "1@peer-b:1",
+         "applied_stamp": "1@peer-a:1",
+         "scope": "fleet",
+         "subject_id": "fl-a"
+        }
+       ]
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "setting_changed",
+         "actor_id": "u-owner-a2"
+        },
+        {
+         "action": "setting_conflict",
+         "actor_id": "peer-a",
+         "keys": [
+          "fleet.name"
+         ],
+         "stamp": "1@peer-a:1",
+         "applied_stamp": "1@peer-b:1"
+        }
+       ]
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "stamp": "1@peer-a:1",
+        "data": {
+         "value": "From A",
+         "based_on": null
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "stamp": "1@peer-b:1",
+        "data": {
+         "value": "From B",
+         "based_on": null
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "peer-03",
+   "title": "A put based on the version a peer already holds is no conflict, and the later write wins without a trace in the audit",
+   "rules": [
+    "ss-version-peers",
+    "ss-conflict-visible"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "One",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 0
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Two",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 2
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 0
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "Two"
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "stamp": "2@peer-b:1",
+        "data": {
+         "value": "Two",
+         "based_on": "1@peer-a:1"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "peer-04",
+   "title": "A put received late and based on an older version loses to the one held, is recorded as a conflict, and its value stays in the log",
+   "rules": [
+    "ss-version-peers",
+    "ss-conflict-visible"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "A1",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "A2",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "B1",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "conflicts": 1
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "A2"
+       }
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "delivered": 2,
+      "conflicts": 2
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "A2"
+       }
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 2
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "data": {
+         "value": "B1"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "peer-05",
+   "title": "The peer that accepted an apply owns the device job and delivers it when it holds the connection; no other peer delivers or duplicates it",
+   "rules": [
+    "ss-job-owner",
+    "ss-job"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "radio.preset",
+         "result": "queued",
+         "job_id": "job-1",
+         "peer_id": "peer-a",
+         "version": 1
+        }
+       ]
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "delivered": 1
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-b",
+        "acknowledged": null
+       }
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "not_owner"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "already_sent"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "id": "job-1",
+        "peer_id": "peer-a",
+        "state": "sent"
+       }
+      ]
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "peer-06",
+   "title": "A peer that does not hold the connection to the device keeps the job queued, and does not hand it to a peer that does",
+   "rules": [
+    "ss-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "radio.preset",
+         "result": "queued",
+         "job_id": "job-1",
+         "peer_id": "peer-b"
+        }
+       ]
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "not_owner"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "state": "queued",
+        "peer_id": "peer-b"
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  }
+ ]
+}

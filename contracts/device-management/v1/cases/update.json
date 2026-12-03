@@ -2370,6 +2370,475 @@
      }
     }
    ]
+  },
+  {
+   "id": "upd-16",
+   "title": "An update that is still reporting is not abandoned at 60 minutes from its dispatch but at 60 minutes from its last report; once unknown it keeps the device busy until the device says hello",
+   "rules": [
+    "dm-job-abandon",
+    "dm-update-single",
+    "dm-job-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3540
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "fetching"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "ready"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "transferring",
+      "percent": 40
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 60
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 0
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "running",
+       "update": {
+        "phase": "transferring",
+        "percent": 40
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3539
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 0
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline",
+        "device_status": null
+       },
+       "update": {
+        "phase": "unknown",
+        "percent": 40
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": {
+        "job_id": "job-1",
+        "phase": "unknown"
+       },
+       "firmware_version": "0.3.20"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "rebooting"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "hello",
+     "device": "dev-1",
+     "version": "0.3.20"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-17",
+   "title": "An update whose transfer was cut, reported by its agent after the job ended unknown, marks the device as needing recovery and frees it of the wait",
+   "rules": [
+    "dm-job-abandon",
+    "dm-update-recovery"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "phase",
+      "phase": "offered"
+     },
+     "expect": {
+      "applied": true
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "needs_recovery",
+      "sent": 5,
+      "total": 10
+     },
+     "expect": {
+      "applied": true,
+      "state": "unknown"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null,
+       "needs_recovery": true
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "update": {
+        "phase": "unknown",
+        "recovery": {
+         "required": true,
+         "method": "uf2_copy"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "needs_recovery"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "update_started"
+        },
+        {
+         "action": "recovery_flagged",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-18",
+   "title": "The route is checked again at the apply: a hold that no longer declares serial DFU refuses the apply, and the same preview applies when it does again",
+   "rules": [
+    "dm-order",
+    "dm-update-method"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3",
+      "method": "serial_dfu"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "method": "serial_dfu",
+        "route": "hold"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-1",
+     "set": {
+      "hold": null
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-1",
+     "set": {
+      "hold": {
+       "serial_dfu": true
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "args": {
+         "method": "serial_dfu"
+        }
+       }
+      }
+     }
+    }
+   ]
   }
  ]
 }

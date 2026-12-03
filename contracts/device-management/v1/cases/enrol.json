@@ -211,7 +211,8 @@
    "rules": [
     "dm-enrol-bound-to",
     "dm-enrol-bind",
-    "dm-federate"
+    "dm-federate",
+    "dm-job-scope"
    ],
    "steps": [
     {
@@ -352,6 +353,42 @@
     {
      "do": "job",
      "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "caller_id": "u-owner-a",
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "jobs",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "jobs": [
+        {
+         "id": "job-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-1",
      "job": "job-1",
      "expect": {
       "status": 404,
@@ -1664,7 +1701,7 @@
   },
   {
    "id": "enr-12",
-   "title": "A device that was bound and never confirmed is not left open: the job ends unknown at the abandon deadline and the enrolment cannot be confirmed afterwards",
+   "title": "A device that was bound and not confirmed within the 900 seconds of its provisioning is not left open: the job ends unknown and the enrolment cannot be confirmed afterwards",
    "rules": [
     "dm-job-abandon",
     "dm-enrol-state"
@@ -1708,7 +1745,7 @@
     },
     {
      "do": "tick",
-     "seconds": 3599
+     "seconds": 899
     },
     {
      "do": "job",
@@ -1760,6 +1797,626 @@
      "expect": {
       "status": 404,
       "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-13",
+   "title": "Two enrolments bound for one account that holds four devices cannot both be confirmed: the second is refused at the confirmation, and the account ends with five, not six",
+   "rules": [
+    "dm-enrol-limit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0031",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0032",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-102"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0031",
+      "proof": "pf_a5aa2bc273835539f04775be"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-2",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0032",
+      "proof": "pf_a4f44126b1ce8a636b2afaf7"
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-102",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched"
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-l1",
+       "dev-l2",
+       "dev-l3",
+       "dev-l4",
+       "dev-101"
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-14",
+   "title": "An enrolment is void when the owner who opened it was demoted before the bind: the bind is refused, the job is refused on authority, and the confirmation that follows is refused too",
+   "rules": [
+    "dm-enrol-open",
+    "dm-revoke-now",
+    "dm-job-states"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0033",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       }
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0033",
+      "proof": "pf_d2376e8ff959ee0e297033ec"
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0033",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a2",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "job_refused",
+         "job_id": "job-1",
+         "enrolment_id": "enr-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-15",
+   "title": "An enrolment bound before the owner who opened it was demoted is not confirmed either: the confirmation is refused and the device is not enrolled",
+   "rules": [
+    "dm-enrol-open",
+    "dm-revoke-now"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0034",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0034",
+      "proof": "pf_230612ff909dce33ce113b6c"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a2",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a2",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-16",
+   "title": "An enrolment whose creator was disabled is void as well, and an audit that is down refuses the answer instead of leaving the job open",
+   "rules": [
+    "dm-enrol-open",
+    "dm-audit-fail-closed"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0035",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0035",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-user-4",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused"
+      }
      }
     }
    ]

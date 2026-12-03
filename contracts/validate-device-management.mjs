@@ -112,7 +112,7 @@ export function replayCase(c, ctx) {
       case 'world': {
         if (st.op === 'fleet') Object.assign(d.fleets[st.fleet], st.set);
         else if (st.op === 'device') { Object.assign(d.devices[st.device], st.set); d.bump(st.device); } else if (st.op === 'user') Object.assign(d.users[st.user], st.set);
-        else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
+        else if (st.op === 'route') Object.assign(d.devices[st.device], st.set); else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
         else errors.push(`${where}: unknown world action ${st.op}`);
         break;
       }
@@ -290,7 +290,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.UpdateView.properties.phase.enum, [...UPDATE_PHASES, ...UPDATE_FINAL_PHASES])) fail('openapi.yaml update phases differ from the reference');
   if (!sameSet(S.Outcome.properties.reason.enum, [...new Set(Object.values(OUTCOME_REASONS).flat())])) fail('openapi.yaml outcome reasons differ from the reference');
   if (!same(S.EnrolmentView.properties.state.enum, ENROLMENT_STATES)) fail('openapi.yaml enrolment states differ from the reference');
-  if (S.CreateEnrolmentRequest.properties.ttl_s.maximum !== JOB_TTL_S) fail('openapi.yaml: an enrolment may live longer than the job lifetime');
+  if (S.CreateEnrolmentRequest.properties.ttl_s.maximum !== ENROLMENT_TTL_S) fail('openapi.yaml: an enrolment may live longer than its default lifetime');
   if (S.StartReadRequest.properties.lines.maximum !== LOG_LINES_MAX) fail('openapi.yaml: the log bound differs from the reference');
   if (!same(S.StartReadRequest.properties.operation.enum, Object.entries(OPERATIONS).filter(([, o]) => o.kind === 'read').map(([n]) => n))) fail('openapi.yaml reads differ from the reference');
   for (const [name, o] of Object.entries(ops)) if (!o.op.responses['401'] && name !== 'x') fail(`${name}: no 401 declared`);

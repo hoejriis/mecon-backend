@@ -1061,6 +1061,381 @@
      "peer": "peer-b"
     }
    ]
+  },
+  {
+   "id": "asg-09",
+   "title": "Two assignments previewed while an account holds four devices cannot both be applied: the second is refused at the apply, and the account ends with five",
+   "rules": [
+    "dm-enrol-limit",
+    "dm-order"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "asg-10",
+   "title": "An enrolment confirmed between an assignment's preview and its apply takes the account's fifth place: the apply is refused, and the device is not assigned",
+   "rules": [
+    "dm-enrol-limit",
+    "dm-order"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "identity_fingerprint": "fp-new-0036",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "body": {
+      "deployment_state": "provisioned",
+      "identity_fingerprint": "fp-new-0036",
+      "proof": "pf_a4c1d894098579c15403ace1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "device_rev": 0
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-l1",
+       "dev-l2",
+       "dev-l3",
+       "dev-l4",
+       "dev-101"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "asg-11",
+   "title": "The account an assignment names must still be in the fleet and enabled at the apply",
+   "rules": [
+    "dm-order",
+    "dm-assign"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
   }
  ]
 }

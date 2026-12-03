@@ -192,7 +192,8 @@
   "reverted",
   "failed",
   "needs_recovery",
-  "cancelled"
+  "cancelled",
+  "unknown"
  ],
  "cancellable_phases": [
   "queued",
@@ -312,7 +313,7 @@
   },
   {
    "id": "dm-enrol-open",
-   "text": "A Fleet Owner of the fleet opens an enrolment of one device into it, by name of the role (`companion` or `repeater`) and, for a Companion, of the account of the fleet it is for (the owner's own by default). The account must be an enabled owner or member of the fleet and must hold fewer than five devices; a Repeater is assigned to nobody and an assignee named for it is refused. The enrolment is a job, `accepted` while it waits."
+   "text": "A Fleet Owner of the fleet opens an enrolment of one device into it, by name of the role (`companion` or `repeater`) and, for a Companion, of the account of the fleet it is for (the owner's own by default). The account must be an enabled owner or member of the fleet and must hold fewer than five devices; a Repeater is assigned to nobody and an assignee named for it is refused. The enrolment is a job, `accepted` while it waits. It is the opening owner's authority: when that owner no longer owns the fleet (or is disabled) at the bind or at the confirmation, the enrolment is void, its job is `refused` with the reason `authority`, nothing is bound and the answer is `forbidden`."
   },
   {
    "id": "dm-enrol-bind",
@@ -332,11 +333,11 @@
   },
   {
    "id": "dm-enrol-limit",
-   "text": "No account is assigned more than five devices. It is checked when an enrolment is opened for the account and again when it is bound, and an assignment is refused at its preview for the same reason (`assignment_limit`)."
+   "text": "No account is assigned more than five devices. It is checked when an enrolment is opened for the account, when it is bound and again when it is confirmed (after the proof), and an assignment is refused for the same reason (`assignment_limit`) at its preview and again at its apply, together with whether the account is still in the fleet: another device assigned meanwhile does not change this device's revision, so the revision cannot show it."
   },
   {
    "id": "dm-enrol-state",
-   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once. It lives 900 seconds unless the request asks for less, and never more than the job lifetime. Its creator cancels it before it is bound and not after. A bound enrolment that is never confirmed ends `unknown` at the abandon deadline and cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
+   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once. It lives 900 seconds unless the request asks for less, and never more: it is the authority for a physical act. The provisioning a bind hands out lives 900 seconds too, and that is the confirmation window. Its creator cancels it before it is bound and not after. A bound enrolment that is not confirmed within 900 seconds of the bind ends `unknown` and cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
   },
   {
    "id": "dm-assign",
@@ -368,7 +369,7 @@
   },
   {
    "id": "dm-order",
-   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release as it is now, the confirmation, and the audit. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
+   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a withdrawn release, a method the device or the release no longer has, a hold that no longer declares serial DFU), for an assignment that the account is still in the fleet and holds fewer than five devices, the confirmation, and the audit. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
   },
   {
    "id": "dm-release-published",
@@ -404,7 +405,7 @@
   },
   {
    "id": "dm-update-single",
-   "text": "Only one update is open on a device, and while it is open the device is `device_busy` for another update and for an assignment or an unassignment."
+   "text": "Only one update is open on a device, and while it is open the device is `device_busy` for another update and for an assignment or an unassignment. An update that ended `unknown` keeps the device busy: the Backend does not know what the device did, so it is freed only when the device says hello or its agent reports that the transfer was cut (which then marks it as needing recovery)."
   },
   {
    "id": "dm-read-ops",
@@ -436,15 +437,15 @@
   },
   {
    "id": "dm-job-expiry",
-   "text": "A job that has stayed `accepted` for its lifetime becomes `expired` on its owner, with a `job_expired` audit entry, and is never delivered afterwards. The lifetime is at most seven days (604800 seconds, the job lifetime of the settings and fleet scopes contract): 7 days for an update and an assignment, 900 seconds for an enrolment and 600 seconds for a read unless the request asks for less. A request for more is refused. A job that was sent is not expired. Nothing revives the old job: a new request makes a new one."
+   "text": "A job that has stayed `accepted` for its lifetime becomes `expired` on its owner, with a `job_expired` audit entry, and is never delivered afterwards. The lifetime is at most seven days (604800 seconds, the job lifetime of the settings and fleet scopes contract): 7 days for an update and an assignment, 600 seconds for a read unless the request asks for less, and 900 seconds at most for an enrolment. A request for more is refused. A job that was sent is not expired. Nothing revives the old job: a new request makes a new one."
   },
   {
    "id": "dm-job-abandon",
-   "text": "A job that was sent and that no answer settled within 3600 seconds of its dispatch ends `unknown`, never `failed`: `failed` is only ever the device's own word or an agent's report."
+   "text": "A job that was sent and that nothing settled for 3600 seconds ends `unknown`, never `failed`: `failed` is only ever the device's own word or an agent's report. The 3600 seconds run from the last thing the device reported about the job (an open, a phase), and from the dispatch when it reported nothing, so an update that is still progressing is not abandoned. A bound enrolment has the 900 seconds of its provisioning from the bind instead."
   },
   {
    "id": "dm-job-scope",
-   "text": "A caller reads, lists and cancels only the jobs they made. Any other job, a malformed id and a missing one are all `not_found`."
+   "text": "A caller reads, lists and cancels only the jobs they made. Any other job, a malformed id and a missing one are all `not_found`. The one exception is an enrolment's job, which the account the enrolment names reads and lists as well, because it is the one that binds and confirms it; only the owner who opened it cancels it."
   },
   {
    "id": "dm-authority-recheck",
@@ -492,7 +493,7 @@
   {
    "id": "dc-roles-from-docs",
    "by": "decided by the coder, from the roles and permissions, access model and fleet owner documents",
-   "decision": "Each row of the allowlist is taken from those documents and none widens them: ownership and assignment are the Fleet Owner's, the assigned user uses the device, an Instance Admin who does not own the fleet is no principal. Where they are silent the contract chooses the narrower reading and lists the question as an open choice for the owner.",
+   "decision": "Each row of the allowlist is taken from those documents and none widens them: ownership and assignment are the Fleet Owner's, the assigned user uses the device, an Instance Admin who does not own the fleet is no principal. Where they are silent the contract chose the narrower reading and asked the owner, whose answers are in the decided list.",
    "rules": [
     "dm-allowlist",
     "dm-no-widen",
@@ -521,7 +522,7 @@
   {
    "id": "dc-enrolment-by-owner",
    "by": "decided by the coder, the most conservative reading of the fleet owner document (\"enrollment\" is the owner's)",
-   "decision": "A Device User gets their first Companion through an enrolment the Fleet Owner opens for them and not on their own. Whether a Device User may start it themselves is an open choice, drafted to the first, narrower, option.",
+   "decision": "A Device User gets their first Companion through an enrolment the Fleet Owner opens for them and not on their own. The owner confirmed on 2026-12-03 that a Device User does not start it themselves.",
    "rules": [
     "dm-enrol-open",
     "dm-enrol-bind"
@@ -738,55 +739,47 @@
   "Two peers in the cases are two instances of one reference exchanging events by a step; no real transport, ordering or loss is modelled, and the stamp is a Lamport counter and an instance id, not the federation contract's signed stamp.",
   "The cases replay one reference; no second implementation has run them."
  ],
- "decided": [],
- "open_choices": [
+ "decided": [
   {
-   "id": "oc-update-by-user",
+   "by": "owner",
+   "id": "dd-update-by-fleet-owner",
+   "date": "2026-12-03",
    "question": "May a Device User start a firmware update on their own assigned device, or only the Fleet Owner?",
-   "options": [
-    "Only the Fleet Owner (drafted)",
-    "The assigned Device User may start an update of their own device, to a published release their Fleet Owner has approved, while they hold its direct connection",
-    "The assigned Device User may start any published update of their own device"
-   ],
-   "recommendation": "Only the Fleet Owner: an update of a device in the field can strand it, and the fleet owner document makes supported updates the owner's."
+   "answer": "Only the Fleet Owner",
+   "effect": "Decided by the owner, 2026-12-03. Starting an update is the Fleet Owner's alone; the assigned Device User is not a principal of the operation, and the validator's ceiling refuses a table that adds them (`dm-allowlist`)."
   },
   {
-   "id": "oc-first-companion",
+   "by": "owner",
+   "id": "dd-first-companion-by-owner",
+   "date": "2026-12-03",
    "question": "May a Device User enrol their own first Companion without a Fleet Owner opening the enrolment?",
-   "options": [
-    "No: the Fleet Owner opens it for them (drafted)",
-    "Yes, a first Companion only, into a fleet they already belong to",
-    "Yes, any Companion, up to five devices"
-   ],
-   "recommendation": "No for now: it keeps enrolment, which makes a device part of a fleet, the owner's, and the first version can be relaxed later without breaking a client."
+   "answer": "No, the owner opens the enrolment",
+   "effect": "Decided by the owner, 2026-12-03. A Fleet Owner opens every enrolment, for the account it is for; a Device User only binds and confirms the one that names them (`dm-enrol-open`, `dm-enrol-bind`)."
   },
   {
-   "id": "oc-user-diagnostics",
+   "by": "owner",
+   "id": "dd-user-reads-health-only",
+   "date": "2026-12-03",
    "question": "May an assigned Device User read the diagnostics and the log of their own device?",
-   "options": [
-    "Health only (drafted)",
-    "Health and diagnostics",
-    "Health, diagnostics and log"
-   ],
-   "recommendation": "Health only: a log is the device's own text and may hold more than the user expects to share with a fleet."
+   "answer": "Health only",
+   "effect": "Decided by the owner, 2026-12-03. The assigned user reads the device and asks for its health; diagnostics and the log are the Fleet Owner's (`dm-allowlist`, `dm-device-user`)."
   },
   {
-   "id": "oc-downgrade",
+   "by": "owner",
+   "id": "dd-no-downgrade",
+   "date": "2026-12-03",
    "question": "May a Fleet Owner install an older published release than the one a device runs?",
-   "options": [
-    "No (drafted)",
-    "Yes, with a second confirmation that names the downgrade"
-   ],
-   "recommendation": "No: an older release may lack a fix, and the field recovery of a stranded device is a UF2 copy."
+   "answer": "No downgrade",
+   "effect": "Decided by the owner, 2026-12-03. An older release is `not_enabled` and the feature `downgrade` is listed as such (`dm-downgrade`)."
   },
   {
-   "id": "oc-owner-completes",
+   "by": "owner",
+   "id": "dd-only-the-named-account",
+   "date": "2026-12-03",
    "question": "May the Fleet Owner who opened an enrolment for another account bind and confirm it themselves, when it is the owner who holds the device?",
-   "options": [
-    "No, only the account it names (drafted)",
-    "Yes, the owner who opened it may complete it and the device is then assigned to the named account"
-   ],
-   "recommendation": "No: the owner can open the enrolment for themselves and assign the device afterwards, and the account the device is for is then never an account that did not act."
+   "answer": "No, only the named account completes an enrolment",
+   "effect": "Decided by the owner, 2026-12-03. Only the account the enrolment names binds or confirms it, its creator included; the owner who holds the device opens the enrolment for themselves and assigns the device afterwards (`dm-enrol-bind`)."
   }
- ]
+ ],
+ "open_choices": []
 }

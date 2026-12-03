@@ -48,10 +48,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 64 cases', () => {
+test('the Device Management API contract validates, with 74 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 64);
+  assert.equal(r.cases, 74);
   assert.ok(r.cases >= 40);
 });
 
@@ -242,8 +242,9 @@ test('a job is expired at its expiry and not a second before, whatever its kind;
   w2.now += READ_TTL_S + 1;
   assert.equal(w2.getJob('u-owner-a', id2).body.state, 'dispatched');
   // a request for a longer life than seven days is refused, for exactly seven days it is accepted
-  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: JOB_TTL_S + 1 }).status, 422);
-  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: JOB_TTL_S }).status, 201);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: ENROLMENT_TTL_S + 1 }).status, 422);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: ENROLMENT_TTL_S }).status, 201);
+  assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: JOB_TTL_S }).status, 422);
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 0 }).status, 422);
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 1.5 }).status, 422);
   assert.equal(world().createEnrolment('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 1 }).status, 201);
@@ -930,9 +931,12 @@ test('survivors of the first mutation run: each edge the first tests left open',
   const rev = ab.revOf('dev-1');
   ab.now += ABANDON_S;
   ab.sweepJobs();
-  assert.equal(ab.devices['dev-1'].update, null);
+  assert.equal(ab.devices['dev-1'].update.phase, 'unknown', 'the device stays busy: the Backend does not know what it did');
   assert.equal(ab.revOf('dev-1'), rev + 1);
-  assert.equal(ab.getJob('u-owner-a', abid).body.update.phase, 'failed');
+  assert.equal(ab.getJob('u-owner-a', abid).body.update.phase, 'unknown');
+  assert.equal(ab.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' }).error.code, 'device_busy');
+  ab.deviceHello('dev-1', { firmware_version: '0.3.20' });
+  assert.equal(ab.devices['dev-1'].update, null);
   // a failed assignment step says so
   const f = world();
   const p = f.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
@@ -985,6 +989,31 @@ test('survivors of the first mutation run: each edge the first tests left open',
   assert.ok(replayCase(findCase(doc('reads'), 'rd-04'), e2).some((m) => /a device-reported literal is in the audit/.test(m)));
 });
 
+test('survivors of the review run: a Repeater is not counted, an open is a report, and a hello does not free a device that is being updated', () => {
+  const full = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`dev-o${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-o-000${i}`, assigned: 'u-owner-a' }]));
+  const w = world({ devices: full });
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'repeater' });
+  const dev = { identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'repeater', deployment_state: 'none', firmware_version: '0.3.18', capabilities: [] };
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'usb' }, device: dev }).status, 200);
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) }).status, 200);
+  // an open reported at 3000 seconds keeps the job for another 3600
+  const r = world();
+  const id = r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
+  r.deliver(id);
+  r.now += 3000;
+  r.deviceEvent(id, { kind: 'open' });
+  r.now += 3000;
+  assert.deepEqual(r.sweepJobs(), { expired: 0, abandoned: 0 });
+  r.now += 600;
+  assert.deepEqual(r.sweepJobs(), { expired: 0, abandoned: 1 });
+  // a device that says hello while it is being updated is not free of it
+  const u = world();
+  running(u);
+  u.deviceHello('dev-1', { firmware_version: '0.3.20' });
+  assert.notEqual(u.devices['dev-1'].update, null);
+  assert.equal(u.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' }).error.code, 'device_busy');
+});
+
 // ---- the validator refuses what it must
 test('the validator refuses a case that proves nothing, and a case that cites nothing it exercises', () => {
   refuses((read, write) => { const f = read('cases/access.json'); delete f.cases[0].steps[0].expect; write('cases/access.json', f); }, /a request with no expectation/, 'no expectation');
@@ -1019,7 +1048,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
   refuses((read, write) => { for (const n of ['access', 'enrol', 'assign', 'update', 'reads', 'jobs', 'discovery', 'audit']) { const f = read(`cases/${n}.json`); for (const c of f.cases) for (const s of c.steps) if (s.expect?.code === 'proof_invalid') s.expect.code = 'invalid_value'; write(`cases/${n}.json`, f); } }, /expected|no case asserts the error code proof_invalid/, 'an error code no case asserts');
   refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => c.id !== 'upd-09'); write('cases/update.json', f); }, /no case shows an update in the phase needs_recovery/, 'a recovery no case shows');
   refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => c.id !== 'upd-09'); write('cases/update.json', f); }, /no case shows a job ended for the reason agent_reported/, 'a reason no case shows');
-  refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => c.id !== 'upd-09'); write('cases/update.json', f); }, /no case writes the audit action recovery_flagged/, 'an audit action no case writes');
+  refuses((read, write) => { const f = read('cases/update.json'); f.cases = f.cases.filter((c) => !['upd-09', 'upd-17'].includes(c.id)); write('cases/update.json', f); }, /no case writes the audit action recovery_flagged/, 'an audit action no case writes');
   refuses((read, write) => { const f = read('cases/reads.json'); f.cases = f.cases.filter((c) => c.id !== 'rd-08'); write('cases/reads.json', f); }, /no case asserts the ignored answer (wrong_result|unknown_event|not_dispatched)/, 'ignored answers no case shows');
 });
 
@@ -1031,7 +1060,7 @@ test('the validator refuses a document that differs from the reference', () => {
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
   refuses(yaml((t) => t.replace('enum: [ota, serial_dfu]', 'enum: [ota]')), /update methods differ/, 'methods');
   refuses(yaml((t) => t.replace('enum: [health.read, diagnostics.read, logs.read]', 'enum: [health.read, diagnostics.read]')), /reads differ/, 'reads');
-  refuses(yaml((t) => t.replace('maximum: 604800', 'maximum: 604801')), /longer than the job lifetime/, 'a longer enrolment');
+  refuses(yaml((t) => t.replace('maximum: 900 }', 'maximum: 901 }')), /longer than its default lifetime/, 'a longer enrolment');
   refuses(yaml((t) => t.replace('maximum: 200 }', 'maximum: 201 }')), /log bound differs/, 'the log bound');
   refuses(yaml((t) => t.replace('enum: [enrolment_created,', 'enum: [enrolment_made,')), /audit actions differ/, 'audit actions');
   refuses(yaml((t) => t.replace('enum: [enrolment, assignment,', 'enum: [enrol, assignment,')), /features differ/, 'features');
@@ -1075,9 +1104,10 @@ test('the validator refuses a profile that differs from the reference', () => {
   refuses(prof((p) => { p.decisions[0].rules = ['dm-nothing']; }), /cites a rule that does not exist/, 'a decision citing nothing');
   refuses(prof((p) => { p.rules.push({ id: 'dm-extra', text: 'A rule the README does not state and no case exercises.' }); }), /README\.md does not state the rule dm-extra/, 'a rule the README omits');
   refuses(prof((p) => { p.decisions.push({ id: 'dc-extra', by: 'the coder', decision: 'A decision the README does not state.', rules: ['dm-session'] }); }), /README\.md does not state the decision dc-extra/, 'a decision the README omits');
-  refuses(prof((p) => { p.open_choices[0].question = 'A different question?'; }), /does not state the open choice/, 'an open choice the README omits');
-  refuses(prof((p) => { p.open_choices[0].options[0] = 'A different option'; }), /does not state the open choice/, 'an option the README omits');
-  refuses(prof((p) => { p.open_choices[0].recommendation = 'A different recommendation'; }), /does not state the open choice/, 'a recommendation the README omits');
+  const choice = (question, options, recommendation) => (p) => { p.open_choices.push({ id: 'oc-extra', question, options, recommendation }); };
+  refuses(prof(choice('A question the README does not state?', ['Who may ask for what', 'Who may ask for what'], 'Who may ask for what')), /does not state the open choice oc-extra/, 'an open choice the README omits');
+  refuses(prof(choice('Who may ask for what', ['An option the README does not state', 'Who may ask for what'], 'Who may ask for what')), /does not state the open choice oc-extra/, 'an option the README omits');
+  refuses(prof(choice('Who may ask for what', ['Who may ask for what', 'Who may ask for what'], 'A recommendation the README does not state')), /does not state the open choice oc-extra/, 'a recommendation the README omits');
   refuses(prof((p) => { p.decided.push({ id: 'dd-x', date: '2026-12-03', question: 'A question?', answer: 'Yes', effect: 'none', by: 'owner' }); }), /does not state the decision dd-x/, 'a decision the README omits with its answer');
   refuses(prof((p) => { delete p.rules; }), /does not match profile\.schema\.json/, 'a profile that is not the schema');
 });
@@ -1120,6 +1150,16 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
 });
 
+test('no choice is open: the five questions are decided by the owner, and the README says so', () => {
+  const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
+  assert.deepEqual(profile.open_choices, []);
+  assert.equal(profile.decided.length, 5);
+  for (const d of profile.decided) { assert.equal(d.by, 'owner'); assert.equal(d.date, '2026-12-03'); assert.match(d.effect, /^Decided by the owner, 2026-12-03\./); }
+  const readme = readFileSync('device-management/v1/README.md', 'utf8');
+  assert.match(readme, /## Open choices for the owner\n\nNone\./);
+  for (const d of profile.decided) assert.ok(readme.includes(d.question) && readme.includes(`"${d.answer}"`));
+});
+
 test('the planted literals: a case that reports one is replayed and an audit page that shows it is refused', () => {
   const ctx = buildContext();
   assert.ok(ctx.planted.length >= 1);
@@ -1134,10 +1174,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: sixty-four cases, in eight files', () => {
+test('the case files are what the README says: seventy-four cases, in eight files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 64);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 74);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);

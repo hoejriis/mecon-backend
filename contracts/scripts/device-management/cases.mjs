@@ -44,6 +44,9 @@ const confirmBody = (n, fp) => ({ deployment_state: 'provisioned', identity_fing
 const BAD_TOKEN = 'ct_00000000000000000000000000000000';
 const COOWNERS = { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } };
 const TWO = { peers: ['peer-a', 'peer-b'] };
+/** n Companions, all assigned to u-user-4, in the fleet of the world: the account is that many devices towards its five. */
+const devs = (n) => ({ devices: Object.fromEntries(Array.from({ length: n }, (_, i) => [`dev-l${i + 1}`, { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-4', fingerprint: `fp-l-000${i + 1}`, firmware: '0.3.20', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null }])) });
+const DEMOTE_A = { fleet: 'fl-a', set: { owners: ['u-owner-a2'], members: ['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a'] } };
 /** The whole update of dev-1 by owner-a, up to and including its apply: the preview is `prv-<n>`, the job `job-<n>`. */
 const startUpdate = (n, rel = 'rel-3', method, dev = 'dev-1') => [
   preview('u-owner-a', dev, UPDATE(rel, method), e(200), `p${n}`),
@@ -161,7 +164,7 @@ const enrolment = file('enrol', [
       { id: 'aud-3', action: 'enrolment_completed', fleet_id: 'fl-a', device_id: 'dev-101', enrolment_id: 'enr-1', job_id: 'job-1', target_user_id: 'u-owner-a' },
     ] } })),
   ]),
-  c('enr-02', 'A Device User pairs their first Companion over a USB connection: the Fleet Owner opens the enrolment for them, they bind and confirm it, and the device is theirs and in the owner\'s fleet', ['dm-enrol-bound-to', 'dm-enrol-bind', 'dm-federate'], [
+  c('enr-02', 'A Device User pairs their first Companion over a USB connection: the Fleet Owner opens the enrolment for them, they bind and confirm it, and the device is theirs and in the owner\'s fleet', ['dm-enrol-bound-to', 'dm-enrol-bind', 'dm-federate', 'dm-job-scope'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201, null, { body: { enrolee_id: 'u-user-4', job: { caller_id: 'u-owner-a', args: { role: 'companion', enrolee_id: 'u-user-4' } } } })),
     bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0002', { firmware_version: '0.3.19' }, 'usb'), e(200, null, { body: { state: 'bound', device_id: 'dev-101' } })),
     confirm('u-user-4', 'enr-1', confirmBody(1, 'fp-new-0002'), e(200, null, { body: { state: 'completed', job: { state: 'succeeded' } } })),
@@ -169,7 +172,10 @@ const enrolment = file('enrol', [
     device('u-owner-a', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-user-4' } })),
     caps('u-user-4', e(200, null, { device_ids: ['dev-101'], devices: { 'dev-101': { principals: ['assigned_user'], operations: [{ operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'health.read', allowed: true, availability: 'available' }] } } })),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', caller_id: 'u-owner-a' } })),
-    job('u-user-4', 'job-1', e(404, 'not_found')),
+    job('u-user-4', 'job-1', e(200, null, { body: { state: 'succeeded', caller_id: 'u-owner-a', enrolment_id: 'enr-1' } })),
+    jobs('u-user-4', e(200, null, { body: { jobs: [{ id: 'job-1' }] } })),
+    cancel('u-user-4', 'job-1', e(404, 'not_found')),
+    job('u-user-1', 'job-1', e(404, 'not_found')),
     peek('events', { count: 1, items: [{ kind: 'assignment', entity: 'dev-101', data: { device_id: 'dev-101', fleet_id: 'fl-a', user_id: 'u-user-4' } }] }),
   ]),
   c('enr-03', 'Holding the device and the connection is not an authorization: only the account the enrolment names may bind or confirm it, and everyone else, its creator included, is told not_found', ['dm-enrol-bind'], [
@@ -261,15 +267,57 @@ const enrolment = file('enrol', [
     preview('u-owner-a', 'dev-101', ASSIGN('u-user-1'), e(501, 'unsupported')),
     peek('events', { count: 1, items: [{ kind: 'assignment', data: { user_id: null } }] }),
   ]),
-  c('enr-12', 'A device that was bound and never confirmed is not left open: the job ends unknown at the abandon deadline and the enrolment cannot be confirmed afterwards', ['dm-job-abandon', 'dm-enrol-state'], [
+  c('enr-12', 'A device that was bound and not confirmed within the 900 seconds of its provisioning is not left open: the job ends unknown and the enrolment cannot be confirmed afterwards', ['dm-job-abandon', 'dm-enrol-state'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fp-new-0012'), e(200)),
-    tick(3599),
+    tick(899),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'dispatched' } })),
     tick(1),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', outcome: { reason: 'abandon_deadline' } } })),
     confirm('u-owner-a', 'enr-1', confirmBody(1, 'fp-new-0012'), e(409, 'enrolment_state')),
     device('u-owner-a', 'dev-101', e(404, 'not_found')),
+  ]),
+  c('enr-13', 'Two enrolments bound for one account that holds four devices cannot both be confirmed: the second is refused at the confirmation, and the account ends with five, not six', ['dm-enrol-limit'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0031'), e(200, null, { body: { device_id: 'dev-101' } })),
+    bind('u-user-4', 'enr-2', bindBody('fl-a', 'fp-new-0032'), e(200, null, { body: { device_id: 'dev-102' } })),
+    confirm('u-user-4', 'enr-1', confirmBody(1, 'fp-new-0031'), e(200, null, { body: { state: 'completed' } })),
+    confirm('u-user-4', 'enr-2', confirmBody(2, 'fp-new-0032'), e(409, 'assignment_limit')),
+    device('u-owner-a', 'dev-102', e(404, 'not_found')),
+    job('u-user-4', 'job-2', e(200, null, { body: { state: 'dispatched' } })),
+    caps('u-user-4', e(200, null, { device_ids: ids('dev-l1', 'dev-l2', 'dev-l3', 'dev-l4', 'dev-101') })),
+    peek('events', { count: 1 }),
+  ], devs(4)),
+  c('enr-14', 'An enrolment is void when the owner who opened it was demoted before the bind: the bind is refused, the job is refused on authority, and the confirmation that follows is refused too', ['dm-enrol-open', 'dm-revoke-now', 'dm-job-states'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    world('fleet', DEMOTE_A),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0033'), e(403, 'forbidden')),
+    job('u-user-4', 'job-1', e(200, null, { body: { state: 'refused', outcome: { reason: 'authority' } } })),
+    confirm('u-user-4', 'enr-1', confirmBody(1, 'fp-new-0033'), e(409, 'enrolment_state')),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0033'), e(409, 'enrolment_state')),
+    device('u-owner-a2', 'dev-101', e(404, 'not_found')),
+    peek('events', { count: 0 }),
+    audit('u-owner-a2', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ action: 'enrolment_created' }, { action: 'job_refused', job_id: 'job-1', enrolment_id: 'enr-1' }] } })),
+  ], COOWNERS),
+  c('enr-15', 'An enrolment bound before the owner who opened it was demoted is not confirmed either: the confirmation is refused and the device is not enrolled', ['dm-enrol-open', 'dm-revoke-now'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0034'), e(200, null, { body: { state: 'bound' } })),
+    world('fleet', DEMOTE_A),
+    confirm('u-user-4', 'enr-1', confirmBody(1, 'fp-new-0034'), e(403, 'forbidden')),
+    job('u-user-4', 'job-1', e(200, null, { body: { state: 'refused', outcome: { reason: 'authority' } } })),
+    device('u-owner-a2', 'dev-101', e(404, 'not_found')),
+    world('user', { user: 'u-owner-a2', set: { disabled: true } }),
+    peek('events', { count: 0 }),
+  ], COOWNERS),
+  c('enr-16', 'An enrolment whose creator was disabled is void as well, and an audit that is down refuses the answer instead of leaving the job open', ['dm-enrol-open', 'dm-audit-fail-closed'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    world('user', { user: 'u-owner-a', set: { disabled: true } }),
+    world('audit', { down: true }),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0035'), e(503, 'unavailable')),
+    world('audit', { down: false }),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0035'), e(403, 'forbidden')),
+    job('u-user-4', 'job-1', e(200, null, { body: { state: 'refused' } })),
   ]),
 ]);
 
@@ -363,6 +411,30 @@ const assign = file('assign', [
     at('peer-b', peek('jobs', { count: 0 })),
     at('peer-b', peek('events', { count: 0 })),
   ], TWO),
+  c('asg-09', 'Two assignments previewed while an account holds four devices cannot both be applied: the second is refused at the apply, and the account ends with five', ['dm-enrol-limit', 'dm-order'], [
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-4'), e(200), 'p1'),
+    preview('u-owner-a', 'dev-8', ASSIGN('u-user-4'), e(200), 'p2'),
+    apply('u-owner-a', '$p1', 'k-1', e(202), '$p1'),
+    apply('u-owner-a', '$p2', 'k-2', e(409, 'assignment_limit'), '$p2'),
+    device('u-owner-a', 'dev-8', e(200, null, { body: { assigned_user_id: null } })),
+    peek('jobs', { count: 1 }),
+    peek('events', { count: 1 }),
+  ], devs(4)),
+  c('asg-10', 'An enrolment confirmed between an assignment\'s preview and its apply takes the account\'s fifth place: the apply is refused, and the device is not assigned', ['dm-enrol-limit', 'dm-order'], [
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-4'), e(200), 'p1'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201)),
+    bind('u-user-4', 'enr-1', bindBody('fl-a', 'fp-new-0036'), e(200)),
+    confirm('u-user-4', 'enr-1', confirmBody(1, 'fp-new-0036'), e(200, null, { body: { state: 'completed' } })),
+    apply('u-owner-a', '$p1', 'k-1', e(409, 'assignment_limit'), '$p1'),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null, device_rev: 0 } })),
+    caps('u-user-4', e(200, null, { device_ids: ids('dev-l1', 'dev-l2', 'dev-l3', 'dev-l4', 'dev-101') })),
+  ], devs(4)),
+  c('asg-11', 'The account an assignment names must still be in the fleet and enabled at the apply', ['dm-order', 'dm-assign'], [
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-1'), e(200), 'p1'),
+    world('fleet', { fleet: 'fl-a', set: { members: ['u-user-2', 'u-user-4'] } }),
+    apply('u-owner-a', '$p1', 'k-1', e(422, 'user_not_in_fleet'), '$p1'),
+    peek('jobs', { count: 0 }),
+  ]),
 ]);
 
 const update = file('update', [
@@ -564,6 +636,50 @@ const update = file('update', [
     preview('u-owner-a', 'dev-8', UPDATE('rel-3'), e(200)),
     audit('u-owner-a', { device: 'dev-8' }, e(200, null, { body: { entries: [{ action: 'update_started' }, { action: 'job_expired', job_id: 'job-1' }] } })),
   ]),
+  c('upd-16', 'An update that is still reporting is not abandoned at 60 minutes from its dispatch but at 60 minutes from its last report; once unknown it keeps the device busy until the device says hello', ['dm-job-abandon', 'dm-update-single', 'dm-job-states'], [
+    ...startUpdate(1, 'rel-3', 'serial_dfu'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    tick(3540),
+    event('job-1', { kind: 'phase', phase: 'offered' }, { applied: true }),
+    event('job-1', { kind: 'phase', phase: 'fetching' }, { applied: true }),
+    event('job-1', { kind: 'phase', phase: 'ready' }, { applied: true }),
+    event('job-1', { kind: 'phase', phase: 'transferring', percent: 40 }, { applied: true }),
+    tick(60),
+    sweep({ abandoned: 0 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'running', update: { phase: 'transferring', percent: 40 } } })),
+    tick(3539),
+    sweep({ abandoned: 0 }),
+    tick(1),
+    sweep({ abandoned: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', outcome: { reason: 'abandon_deadline', device_status: null }, update: { phase: 'unknown', percent: 40 } } })),
+    preview('u-owner-a', 'dev-1', UPDATE('rel-3'), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-1', UNASSIGN, e(409, 'device_busy')),
+    device('u-owner-a', 'dev-1', e(200, null, { body: { update: { job_id: 'job-1', phase: 'unknown' }, firmware_version: '0.3.20' } })),
+    event('job-1', { kind: 'phase', phase: 'rebooting' }, { applied: false, reason: 'terminal' }),
+    hello('dev-1', '0.3.20'),
+    device('u-owner-a', 'dev-1', e(200, null, { body: { update: null } })),
+    preview('u-owner-a', 'dev-1', UPDATE('rel-3'), e(200)),
+  ]),
+  c('upd-17', 'An update whose transfer was cut, reported by its agent after the job ended unknown, marks the device as needing recovery and frees it of the wait', ['dm-job-abandon', 'dm-update-recovery'], [
+    ...startUpdate(1, 'rel-3', 'serial_dfu'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'phase', phase: 'offered' }, { applied: true }),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    event('job-1', { kind: 'needs_recovery', sent: 5, total: 10 }, { applied: true, state: 'unknown' }),
+    device('u-owner-a', 'dev-1', e(200, null, { body: { update: null, needs_recovery: true } })),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', update: { phase: 'unknown', recovery: { required: true, method: 'uf2_copy' } } } })),
+    preview('u-owner-a', 'dev-1', UPDATE('rel-3'), e(409, 'needs_recovery')),
+    audit('u-owner-a', { device: 'dev-1' }, e(200, null, { body: { entries: [{ action: 'update_started' }, { action: 'recovery_flagged', job_id: 'job-1' }] } })),
+  ]),
+  c('upd-18', 'The route is checked again at the apply: a hold that no longer declares serial DFU refuses the apply, and the same preview applies when it does again', ['dm-order', 'dm-update-method'], [
+    preview('u-owner-a', 'dev-1', UPDATE('rel-3', 'serial_dfu'), e(200, null, { body: { change: { method: 'serial_dfu', route: 'hold' } } }), 'p1'),
+    world('route', { device: 'dev-1', set: { hold: null } }),
+    apply('u-owner-a', '$p1', 'k-1', e(409, 'not_reachable'), '$p1'),
+    peek('jobs', { count: 0 }),
+    world('route', { device: 'dev-1', set: { hold: { serial_dfu: true } } }),
+    apply('u-owner-a', '$p1', 'k-2', e(202, null, { body: { job: { args: { method: 'serial_dfu' } } } }), '$p1'),
+  ]),
 ]);
 
 const reads = file('reads', [
@@ -746,9 +862,10 @@ const jobsCases = file('jobs', [
     read('u-owner-a', 'dev-1', DIAG, 'k-2', e(202)),
     confirm('u-owner-a', 'enr-1', confirmBody(1, 'fp-new-0020'), e(200, null, { body: { state: 'completed' } })),
   ]),
-  c('job-08', 'A job lives at most seven days, whatever a request asks for: an enrolment of the longest life expires exactly then', ['dm-job-expiry'], [
-    enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 604800 }, e(201, null, { body: { job: { expires_at: 1604800 } } })),
-    tick(604799),
+  c('job-08', 'A job lives at most as long as its kind allows, whatever a request asks for: an enrolment of the longest life, 900 seconds, expires exactly then, and a request for more is refused', ['dm-job-expiry'], [
+    bad(enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 901 }, e(422, 'invalid_value'))),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 900 }, e(201, null, { body: { job: { expires_at: 1000900 } } })),
+    tick(899),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'accepted' } })),
     tick(1),
     sweep({ expired: 1 }),

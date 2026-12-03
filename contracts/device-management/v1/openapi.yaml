@@ -122,7 +122,8 @@ paths:
       description: |
         A Fleet Owner of the fleet opens it, for a Companion that goes to one account of the fleet (the owner's own by
         default) or for a Repeater, which is assigned to nobody. It is a job: `accepted` while it waits for the person who
-        holds the device. It lives 900 seconds unless `ttl_s` asks for less, or for more up to seven days.
+        holds the device. It lives 900 seconds unless `ttl_s` asks for less; it never lives longer, because it is the authority for a physical act,
+        and the provisioning a bind hands out lives as long. The creator must still own the fleet at the bind and at the confirmation.
       security:
         - sessionCookie: []
       parameters:
@@ -178,6 +179,7 @@ paths:
               examples:
                 bound: { externalValue: fixtures/enrolment-bound.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
@@ -212,6 +214,7 @@ paths:
               examples:
                 completed: { externalValue: fixtures/enrolment-completed.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
@@ -260,7 +263,8 @@ paths:
       description: |
         Carries an `Idempotency-Key` and the preview's confirmation token. It checks again, in this order: the session, that
         the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same
-        key, that the preview is unused, unexpired and not stale, the release as it is now, the confirmation, and the audit.
+        key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (for an
+        assignment, that the account is still in the fleet and holds fewer than five devices), the confirmation, and the audit.
         It answers 202 with the job, which the caller's peer now owns. An assignment or unassignment is in force at once in
         the Backend; its job is the device-side step. Only one update is open on a device.
       security:
@@ -362,7 +366,8 @@ paths:
       operationId: getJob
       summary: One job the caller made
       description: |
-        Any other job, a malformed id and a missing one are all `not_found`. A job's result is its creator's while they still
+        Any other job, a malformed id and a missing one are all `not_found`; the one exception is an enrolment's job, which the
+        account the enrolment names reads as well as the owner who opened it (only the owner cancels it). A job's result is its creator's while they still
         hold the right to the device; after that it is withheld and the job says so.
       security:
         - sessionCookie: []
@@ -492,7 +497,7 @@ components:
       description: 'No session, or the session of a disabled account (`unauthenticated`).'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Forbidden:
-      description: 'The caller has a relation to the device or the fleet and no permission for this (`forbidden`).'
+      description: 'The caller has a relation to the device or the fleet and no permission for this, or the enrolment they hold was void because the owner who opened it no longer owns the fleet (`forbidden`).'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-forbidden.json } } } }
     NotFound:
       description: 'The device, fleet, enrolment or job does not exist, or the caller has no relation to it (`not_found`; the same answer), or the preview is not the caller''s or does not exist (`preview_not_found`).'
@@ -664,7 +669,7 @@ components:
         from_version: { $ref: '#/components/schemas/Version' }
         to_version: { $ref: '#/components/schemas/Version' }
         method: { $ref: '#/components/schemas/UpdateMethod' }
-        phase: { type: string, enum: [queued, offered, fetching, ready, transferring, rebooting, installed_pending_hello, confirmed, reverted, failed, needs_recovery, cancelled] }
+        phase: { type: string, enum: [queued, offered, fetching, ready, transferring, rebooting, installed_pending_hello, confirmed, reverted, failed, needs_recovery, cancelled, unknown] }
         percent: { type: [integer, 'null'], minimum: 0, maximum: 100 }
         recovery:
           oneOf:
@@ -723,7 +728,7 @@ components:
       properties:
         role: { $ref: '#/components/schemas/Role' }
         assign_to: { $ref: '#/components/schemas/Id' }
-        ttl_s: { type: integer, minimum: 1, maximum: 604800 }
+        ttl_s: { type: integer, minimum: 1, maximum: 900 }
 
     EnrolmentView:
       type: object

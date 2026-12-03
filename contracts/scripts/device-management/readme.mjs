@@ -69,17 +69,17 @@ The table is \`operations\` of \`profile.json\`, and it is the whole allowlist: 
 | --- | --- | --- | --- |
 ${matrix}
 
-An Instance Admin who does not own the fleet is in none of the rows (\`dm-no-widen\`). A Device User reads the device assigned to them and asks for its health, and nothing else (\`dm-device-user\`); on a device of their fleet that is not theirs they are told \`forbidden\`. Owner choices that would widen a row are listed at the end, and the contract is drafted to the narrower option of each.
+An Instance Admin who does not own the fleet is in none of the rows (\`dm-no-widen\`). A Device User reads the device assigned to them and asks for its health, and nothing else (\`dm-device-user\`); on a device of their fleet that is not theirs they are told \`forbidden\`. The owner decided on 2026-12-03 that no row is widened: only the Fleet Owner starts an update, a Device User's health is the only read of their device, and nothing widens without a new version (see Decided).
 
 ## Enrolment and the first Companion
 
 Enrolling a device puts it in a fleet and, for a Companion, gives it to one account. It takes three steps and a person holding the device:
 
-1. \`createEnrolment\`: a Fleet Owner of the fleet opens an enrolment, for a Companion of the account that is to have it (their own by default) or for a Repeater (\`dm-enrol-open\`). The enrolment is a job, \`accepted\`, and lives 900 seconds unless asked for less (\`dm-enrol-state\`).
+1. \`createEnrolment\`: a Fleet Owner of the fleet opens an enrolment, for a Companion of the account that is to have it (their own by default) or for a Repeater (\`dm-enrol-open\`). The enrolment is a job, \`accepted\`, and lives 900 seconds unless asked for less, never more (\`dm-enrol-state\`). It is the opening owner's authority: if that owner no longer owns the fleet at the bind or the confirmation, the enrolment is void and its job \`refused\` (\`dm-enrol-open\`).
 2. \`bindEnrolment\`: the account the enrolment names, on a Reader that holds a direct BLE or USB connection to the device, sends the fleet it was shown and what the device itself reported (its identity fingerprint, hardware, role, firmware version, advertised capabilities and whether it already has a Deployment record). The Backend answers with the id it now knows the device by and a reference to the provisioning that the Reader writes to the device over the same connection. The connection authorizes nothing: another account, the owner who opened the enrolment included, is told \`not_found\`, and so is anyone who only holds the cable (\`dm-enrol-bind\`). The job is \`dispatched\`. A device that already has a record, or is known in any fleet, is \`already_enrolled\`; a fleet other than the enrolment's is \`wrong_fleet\`; another role is \`role_mismatch\`; and the enrolment stays open (\`dm-enrol-refusals\`).
 3. \`confirmEnrolment\`: the Reader asks the device again and reports its answer (\`deployment.get\`, \`provisioned\`) with the proof the device gave. Only the right proof for this enrolment and this device enrols it (\`dm-enrol-proof\`): the device joins the fleet, is assigned (to the owner by default, as the decision register says) and the job is \`succeeded\`; the assignment is one federated \`assignment\` put (\`dm-enrol-bound-to\`, \`dm-federate\`). A device that says it has no record ends the job \`failed\`.
 
-A Device User's first Companion is the case in which the enrolment names the Device User, and they bind and confirm it from their own Reader (\`dm-enrol-bound-to\`). Whether a Device User may start the enrolment themselves is an open choice (\`dm-enrol-limit\` holds the limit of five devices in every case).
+A Device User's first Companion is the case in which the enrolment names the Device User, and they bind and confirm it from their own Reader (\`dm-enrol-bound-to\`). A Device User does not open an enrolment themselves: the owner decided that the Fleet Owner does (\`dm-enrol-limit\` holds the limit of five devices in every case).
 
 ## Assignment and unassignment
 
@@ -103,7 +103,7 @@ A Device User's first Companion is the case in which the enrolment names the Dev
 
 ## Jobs
 
-\`getJob\`, \`listJobs\` and \`cancelJob\` are the caller's own: any other job is \`not_found\` (\`dm-job-scope\`).
+\`getJob\`, \`listJobs\` and \`cancelJob\` are the caller's own: any other job is \`not_found\`; the one exception is an enrolment's job, which the account the enrolment names reads as well (\`dm-job-scope\`).
 
 | From | To |
 | --- | --- |
@@ -115,7 +115,7 @@ A terminal state never changes, and a late answer is ignored and counted (\`dm-l
 | --- | --- |
 ${reasons}
 
-The peer that accepted a request owns the job, and only it delivers it, while it holds the connection to the device and the device is online (\`dm-job-owner\`). A job that stays \`accepted\` for its lifetime (at most ${P.parameters.job_ttl_s} seconds; ${P.parameters.enrolment_ttl_s} for an enrolment and ${P.parameters.read_ttl_s} for a read by default) becomes \`expired\` (\`dm-job-expiry\`); one that was sent and never settled ends \`unknown\` after ${P.parameters.abandon_s} seconds (\`dm-job-abandon\`). The caller's authority is checked again before delivery (\`dm-authority-recheck\`).
+The peer that accepted a request owns the job, and only it delivers it, while it holds the connection to the device and the device is online (\`dm-job-owner\`). A job that stays \`accepted\` for its lifetime (at most ${P.parameters.job_ttl_s} seconds; ${P.parameters.enrolment_ttl_s} at most for an enrolment and ${P.parameters.read_ttl_s} for a read by default) becomes \`expired\` (\`dm-job-expiry\`); one that was sent and that nothing settled for ${P.parameters.abandon_s} seconds, counted from the last thing the device reported, ends \`unknown\`, and an update that ends so keeps the device busy until it says hello or its agent reports (\`dm-job-abandon\`, \`dm-update-single\`). The caller's authority is checked again before delivery (\`dm-authority-recheck\`).
 
 ## Capability discovery and the unsupported state
 

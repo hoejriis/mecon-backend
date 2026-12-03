@@ -938,7 +938,7 @@
   },
   {
    "id": "job-08",
-   "title": "A job lives at most seven days, whatever a request asks for: an enrolment of the longest life expires exactly then",
+   "title": "A job lives at most as long as its kind allows, whatever a request asks for: an enrolment of the longest life, 900 seconds, expires exactly then, and a request for more is refused",
    "rules": [
     "dm-job-expiry"
    ],
@@ -949,20 +949,34 @@
      "fleet": "fl-a",
      "body": {
       "role": "companion",
-      "ttl_s": 604800
+      "ttl_s": 901
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 900
      },
      "expect": {
       "status": 201,
       "body": {
        "job": {
-        "expires_at": 1604800
+        "expires_at": 1000900
        }
       }
      }
     },
     {
      "do": "tick",
-     "seconds": 604799
+     "seconds": 899
     },
     {
      "do": "job",

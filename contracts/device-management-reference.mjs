@@ -19,7 +19,7 @@ export const JOB_TTL_S = 604800;
 export const ENROLMENT_TTL_S = 900;
 /** The default lifetime of a read job, in seconds (the job lifecycle default). */
 export const READ_TTL_S = 600;
-/** How long a dispatched job may stay unsettled, counted from its dispatch, before it ends `unknown` (the job lifecycle's abandon deadline). */
+/** How long a dispatched job may stay unsettled, counted from the last thing the device reported about it (its dispatch when it reported nothing), before it ends `unknown` (the job lifecycle's abandon deadline). An enrolment has the window of its provisioning instead: ENROLMENT_TTL_S from the bind. */
 export const ABANDON_S = 3600;
 export const MAX_DEVICES_PER_USER = 5;
 /** The most read jobs that may be open on one device at once. */
@@ -43,7 +43,7 @@ export const JOB_OPERATIONS = ['device.enrol', 'device.assign', 'device.unassign
 export const UPDATE_METHODS = ['ota', 'serial_dfu'];
 /** The phases of an update as the device (or the agent that holds it) reports them, in order. A phase never moves back. */
 export const UPDATE_PHASES = ['queued', 'offered', 'fetching', 'ready', 'transferring', 'rebooting', 'installed_pending_hello'];
-export const UPDATE_FINAL_PHASES = ['confirmed', 'reverted', 'failed', 'needs_recovery', 'cancelled'];
+export const UPDATE_FINAL_PHASES = ['confirmed', 'reverted', 'failed', 'needs_recovery', 'cancelled', 'unknown'];
 /** The phases in which an update can still be cancelled: nothing has been written to the device yet. */
 export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
@@ -212,7 +212,7 @@ export class Backend {
   makeJob(operation, actor, dev, deviceId, args, ttl) {
     const job = {
       id: this.next('job'), operation, device_id: deviceId, fleet_id: dev.fleet, caller: actor, state: 'accepted', created_at: this.now, updated_at: this.now,
-      expires_at: this.now + ttl, peer_id: this.instance, outcome: null, cancel_requested_at: null, args, deliveries: 0, dispatched_at: null, result: null, history: ['accepted'], progress: null, update: null,
+      expires_at: this.now + ttl, peer_id: this.instance, outcome: null, cancel_requested_at: null, args, deliveries: 0, dispatched_at: null, last_event_at: null, result: null, history: ['accepted'], progress: null, update: null,
     };
     this.jobs.push(job);
     return job;
@@ -249,10 +249,11 @@ export class Backend {
         if (job.operation === 'firmware.update') this.closeUpdate(job, 'cancelled');
         this.writeAudit(this.instance, 'job_expired', { job_id: job.id, device_id: job.device_id, fleet_id: job.fleet_id });
         expired++;
-      } else if ((job.state === 'dispatched' || job.state === 'running') && this.now >= job.dispatched_at + ABANDON_S) {
+      } else if ((job.state === 'dispatched' || job.state === 'running') && this.now >= (job.last_event_at ?? job.dispatched_at) + (job.enrolment_id ? ENROLMENT_TTL_S : ABANDON_S)) {
         this.move(job, 'unknown', 'abandon_deadline');
         if (job.enrolment_id) this.enrolments.get(job.enrolment_id).state = 'failed';
-        if (job.operation === 'firmware.update') this.closeUpdate(job, 'failed');
+        // the Backend does not know what the device did, so the device stays busy until it says hello or its agent reports
+        if (job.operation === 'firmware.update') { job.update.phase = 'unknown'; this.devices[job.device_id].update.phase = 'unknown'; this.bump(job.device_id); }
         abandoned++;
       }
     }
@@ -297,12 +298,22 @@ export class Backend {
     const job = this.jobs.find((j) => j.id === jobId);
     if (!job) return { applied: false, reason: 'not_owner' };
     const ignore = (reason) => { this.ignored++; return { applied: false, reason }; };
+    const dev = this.devices[job.device_id];
+    if (job.state === 'unknown' && job.operation === 'firmware.update' && dev.update?.job_id === job.id && ev.kind === 'needs_recovery') {
+      // an agent's report that the transfer was cut after the erase: the job stays unknown, the device is marked and is no longer waited for
+      job.update.recovery = { required: true, method: 'uf2_copy' };
+      dev.update = null;
+      dev.needs_recovery = true;
+      this.bump(job.device_id);
+      this.writeAudit(this.instance, 'recovery_flagged', { job_id: job.id, device_id: job.device_id, fleet_id: job.fleet_id });
+      return { applied: true, state: job.state };
+    }
     if (TERMINAL.includes(job.state)) return ignore('terminal');
     if (job.state === 'accepted') return ignore('not_dispatched');
-    const dev = this.devices[job.device_id];
     const settle = (to, reason) => { this.move(job, to, reason); if (job.outcome) job.outcome.device_status = ev.kind; };
     switch (ev.kind) {
       case 'open':
+        job.last_event_at = this.now;
         if (job.state === 'dispatched') this.move(job, 'running');
         return { applied: true, state: job.state };
       case 'result': {
@@ -338,6 +349,7 @@ export class Backend {
         if (to < 0 || (to <= at && !progress)) return ignore('out_of_order');
         if (job.args.method === 'ota' && (ev.phase === 'fetching' || ev.phase === 'ready')) return ignore('out_of_order');
         if (job.state === 'dispatched') this.move(job, 'running');
+        job.last_event_at = this.now;
         job.update.phase = ev.phase;
         job.update.percent = Number.isInteger(ev.percent) ? ev.percent : null;
         job.progress = { phase: ev.phase, percent: job.update.percent };
@@ -384,6 +396,7 @@ export class Backend {
     const dev = this.devices[deviceId];
     if (!dev) return { recorded: false };
     if (dev.needs_recovery) { dev.needs_recovery = false; this.writeAudit(this.instance, 'recovery_cleared', { device_id: deviceId, fleet_id: dev.fleet }); }
+    if (dev.update && this.jobs.find((j) => j.id === dev.update.job_id)?.state === 'unknown') dev.update = null;
     dev.firmware = version;
     dev.online = true;
     this.bump(deviceId);
@@ -444,7 +457,7 @@ export class Backend {
     const role = body?.role;
     if (!['companion', 'repeater'].includes(role) || (body.assign_to !== undefined && typeof body.assign_to !== 'string')) return this.fail('invalid_value');
     if (role === 'repeater' && body.assign_to !== undefined) return this.fail('invalid_value');
-    if (body.ttl_s !== undefined && (!Number.isInteger(body.ttl_s) || body.ttl_s < 1 || body.ttl_s > JOB_TTL_S)) return this.fail('invalid_value');
+    if (body.ttl_s !== undefined && (!Number.isInteger(body.ttl_s) || body.ttl_s < 1 || body.ttl_s > ENROLMENT_TTL_S)) return this.fail('invalid_value');
     const enrolee = body.assign_to ?? actor;
     if (role === 'companion') {
       if (!this.enabled(enrolee) || !(this.owns(enrolee, fleetId) || this.isMember(enrolee, fleetId))) return this.fail('user_not_in_fleet');
@@ -460,6 +473,16 @@ export class Backend {
     const audit_id = this.writeAudit(actor, 'enrolment_created', { fleet_id: fleetId, enrolment_id: id, job_id: job.id, target_user_id: enrolee });
     return this.ok(201, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
   }
+  /** An enrolment is the authority of the owner who opened it: when that owner no longer owns the fleet the enrolment is void, its job is refused and nothing is bound or confirmed. */
+  creatorLost(en) {
+    if (this.owns(en.created_by, en.fleet) && this.enabled(en.created_by)) return null;
+    if (this.auditDown) return this.fail('unavailable');
+    const job = this.jobs.find((j) => j.id === en.job_id);
+    this.move(job, 'refused', 'authority');
+    en.state = 'failed';
+    this.writeAudit(this.instance, 'job_refused', { job_id: job.id, fleet_id: en.fleet, enrolment_id: en.id });
+    return this.fail('forbidden');
+  }
   /** The Reader names the enrolment and shows what the device told it over its own direct connection. The connection proves nothing about who may enrol: the enrolment does. */
   bindEnrolment(actor, enrolmentId, body) {
     if (!this.session(actor)) return this.fail('unauthenticated');
@@ -467,6 +490,8 @@ export class Backend {
     if (!en || en.enrolee !== actor || !(this.owns(actor, en.fleet) || this.isMember(actor, en.fleet))) return this.fail('not_found');
     this.sweepJobs();
     if (en.state !== 'open') return this.fail('enrolment_state');
+    const lost = this.creatorLost(en);
+    if (lost) return lost;
     const d = body?.device;
     if (typeof body?.fleet_id !== 'string' || !['ble', 'usb'].includes(body?.connection?.transport) || !d || !FP.test(d.identity_fingerprint ?? '') || typeof d.hardware !== 'string' || !ID.test(d.hardware) || !['companion', 'repeater'].includes(d.role)
       || !['none', 'provisioned', 'corrupt'].includes(d.deployment_state) || !VERSION.test(d.firmware_version ?? '') || !Array.isArray(d.capabilities) || d.capabilities.some((c) => typeof c !== 'string')) return this.fail('invalid_value');
@@ -495,10 +520,14 @@ export class Backend {
     if (!en || en.enrolee !== actor || !(this.owns(actor, en.fleet) || this.isMember(actor, en.fleet))) return this.fail('not_found');
     this.sweepJobs();
     if (en.state !== 'bound') return this.fail('enrolment_state');
+    const lost = this.creatorLost(en);
+    if (lost) return lost;
     if (!body || !['provisioned', 'none', 'corrupt'].includes(body.deployment_state) || typeof body.identity_fingerprint !== 'string') return this.fail('invalid_value');
     const job = this.jobs.find((j) => j.id === en.job_id);
     if (body.deployment_state === 'provisioned') {
       if (body.identity_fingerprint !== en.fingerprint || body.proof !== proofFor(en.id, en.fingerprint, this.id)) return this.fail('proof_invalid');
+      // the limit is checked once more: another device may have been assigned to the account since the bind
+      if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     }
     if (this.auditDown) return this.fail('unavailable');
     if (body.deployment_state !== 'provisioned') {
@@ -598,6 +627,12 @@ export class Backend {
     if (this.revOf(p.device) !== p.rev) return this.fail('stale_preview');
     const now = p.operation === 'firmware.update' ? this.resolveUpdate(o.dev, { release_id: p.args.release_id, method: p.args.method }) : null;
     if (now?.err) return now.err;
+    if (p.operation === 'device.assign') {
+      // the account and its count are not the device's, so the revision does not show a change of them
+      const u = p.args.user_id;
+      if (!this.enabled(u) || !(this.owns(u, o.dev.fleet) || this.isMember(u, o.dev.fleet))) return this.fail('user_not_in_fleet');
+      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+    }
     if (token === undefined) return this.fail('confirmation_required');
     if (token !== p.confirm_token) return this.fail('confirmation_invalid');
     if (this.auditDown) return this.fail('unavailable');
@@ -661,17 +696,19 @@ export class Backend {
   }
 
   // ---- jobs: a caller reads and cancels only the jobs it made
+  /** A job is its creator's; the one exception is the enrolment job, which the account the enrolment names reads too, because it is the one that binds it. Only the creator cancels it. */
+  mayReadJob(actor, job) { return job.caller === actor || (job.enrolment_id !== undefined && this.enrolments.get(job.enrolment_id).enrolee === actor); }
   getJob(actor, jobId) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     this.sweepJobs();
     const job = this.jobs.find((j) => j.id === jobId);
-    if (!job || job.caller !== actor) return this.fail('not_found');
+    if (!job || !this.mayReadJob(actor, job)) return this.fail('not_found');
     return this.ok(200, this.jobView(job));
   }
   listJobs(actor, { device_id: deviceId } = {}) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     this.sweepJobs();
-    return this.ok(200, { jobs: this.jobs.filter((j) => j.caller === actor && (deviceId === undefined || j.device_id === deviceId)).map((j) => this.jobView(j)) });
+    return this.ok(200, { jobs: this.jobs.filter((j) => this.mayReadJob(actor, j) && (deviceId === undefined || j.device_id === deviceId)).map((j) => this.jobView(j)) });
   }
   cancelJob(actor, jobId) {
     if (!this.session(actor)) return this.fail('unauthenticated');
@@ -731,7 +768,8 @@ export class Backend {
     for (const [id, d] of Object.entries(this.devices)) {
       const open = this.jobs.filter((j) => j.device_id === id && j.operation === 'firmware.update' && ['accepted', 'dispatched', 'running'].includes(j.state));
       if (open.length > 1) bad.push(`device ${id} has ${open.length} updates open`);
-      if ((d.update === null || d.update === undefined) !== (open.length === 0)) bad.push(`device ${id} disagrees with its jobs about an open update`);
+      const waited = d.update && this.jobs.find((j) => j.id === d.update.job_id)?.state === 'unknown';
+      if ((d.update === null || d.update === undefined) !== (open.length === 0 && !waited)) bad.push(`device ${id} disagrees with its jobs about an open update`);
       for (const j of this.jobs.filter((x) => x.device_id === id && x.operation === 'firmware.update' && x.state === 'succeeded')) if (d.firmware !== j.update.to_version && !this.jobs.some((y) => y.device_id === id && y.operation === 'firmware.update' && y.state === 'succeeded' && y.created_at > j.created_at)) bad.push(`device ${id} did not confirm the version of its succeeded update`);
     }
     return bad;

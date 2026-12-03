@@ -206,6 +206,10 @@ class HoldBridge:
         self._hello_acc: dict | None = None  # the merged hello so far while later pages are being read
         self._hello_cursor: object = None  # the `next` of the last page: asked for as `hello {cursor}`
         self._hello_pages = 0
+        self._link_gen = 0  # counts the application links opened: a hello is kept with the link it was read on
+        self._hello_gen = -1  # the link the kept `_hello` was read on
+        self._hello_stale = False  # the device rebooted after `_hello` was read: it describes the boot before
+        self._hello_epoch: int | None = None  # the boot epoch the kept `_hello` was read in
         self._epoch: int | None = None
 
         # enrolment gate: relayed requests are carried only while the device says it holds a Deployment record
@@ -379,7 +383,7 @@ class HoldBridge:
         # Declare first: until iface_relay is sent the Backend never sends a request on this socket.
         if self._send(self._relay_frame()):
             self.m.inc("hold_relay_declared_total")
-        self._upload_hello()
+        self._upload_hello("socket_open")
         if self._dfu_phase in DFU_RECONNECT and self._dfu_last is not None:
             self._send(self._dfu_last)  # a new socket during a DFU: the Backend hears where the job is, once
 
@@ -643,8 +647,7 @@ class HoldBridge:
         acc = self._hello_acc
         if acc is None:
             if nxt is None:
-                self._hello = res
-                self._note_identity(res)
+                self._set_hello(res)
                 self._hello_paging_reset()
                 self._hello_done()
                 return
@@ -686,22 +689,43 @@ class HoldBridge:
             return False
         if why:
             self.log.warn("hello_paging_stopped", reason=why, pages=self._hello_pages)
-        self._hello = acc
-        self._note_identity(acc)
+        self._set_hello(acc)
         self._hello_paging_reset()
         self._hello_done()
         return True
+
+    def _set_hello(self, hello: dict) -> None:
+        """Keeps a hello just read on the current application link, in the current boot."""
+        self._hello = hello
+        self._hello_gen = self._link_gen
+        self._hello_stale = False
+        self._hello_epoch = self._epoch
+        self._note_identity(hello)
 
     def _note_identity(self, hello: dict) -> None:
         self._last_identity = hello_identity(hello)
 
     def _hello_done(self) -> None:
         self._need_hello = False
-        self._upload_hello()  # a fresh hello on an open hold (after a reboot) goes up at once
+        self._upload_hello("fresh_read")  # a fresh hello on an open hold (after a reboot) goes up at once
 
-    def _upload_hello(self) -> None:
-        if self._hello is not None and self._state == "connected" and self._dfu_phase != "resuming":
-            self._upload("iface_hello", "hello", {"hello": self._hello})
+    def _upload_hello(self, source: str) -> None:
+        """Uploads the kept hello. Only a hello read on the current application link, in the device's current boot,
+        goes up: after a serial DFU that is a hello read on the port that came back, never one kept from before.
+        `source` is `fresh_read` (just read) or why a kept hello is sent again (`socket_open`, `dfu_resumed`)."""
+        if self._hello is None or self._state != "connected":
+            return
+        if self._dfu_phase == "resuming" and source != "dfu_resumed":
+            return
+        fw = self._hello.get("mecon_firmware_version")
+        fields = {"firmware": fw if isinstance(fw, str) else None, "epoch": self._hello_epoch}
+        if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:
+            reason = "stale_boot" if self._hello_stale else "not_read_on_this_link"
+            self.m.inc("hold_hello_dropped_total", 1, reason)
+            self.log.warn("hello_dropped", reason=reason, source=source, **fields)
+            return
+        self.log.info("hello_uploaded", source=source, **fields)
+        self._upload("iface_hello", "hello", {"hello": self._hello})
 
     def _upload_text(self, payload: bytes, typ: str, kind: str, extra: dict) -> None:
         """One device message as one frame, its exact text. Dropped and counted if it cannot go."""
@@ -868,7 +892,9 @@ class HoldBridge:
         self._serial_note = None
         self._console_primed = False
         self._epoch = None
+        self._link_gen += 1
         self._hello = None
+        self._hello_stale = False
         self._hello_paging_reset()
         self._need_hello = True
         self._next_hello = now
@@ -1024,14 +1050,20 @@ class HoldBridge:
         if epoch is not None:
             if self._epoch is not None and epoch != self._epoch:
                 self._epoch = epoch
-                self._need_hello = True  # rebooted: read hello again and tell the Backend
-                self._hello_paging_reset()  # from the first page
-                self._next_hello = now
+                self._note_reboot(now)
                 self._close_gate("epoch_changed", now)
             self._epoch = epoch
         if self._gate_open and (obj is None or "usig" not in obj):
             self._close_gate("unsigned_uplink", now)
         self._route_upload(payload, obj, now)
+
+    def _note_reboot(self, now: float) -> None:
+        """The boot epoch changed: read hello again from the first page and tell the Backend. What is kept
+        describes the boot before, so it is not sent again meanwhile."""
+        self._need_hello = True
+        self._hello_stale = True
+        self._hello_paging_reset()
+        self._next_hello = now
 
     def _route_upload(self, payload: bytes, obj: dict | None, now: float) -> None:
         if obj is None:
@@ -1065,6 +1097,13 @@ class HoldBridge:
         self._slot = None
         epoch = _epoch_of(obj)
         if epoch is not None:
+            if self._epoch is not None and epoch != self._epoch:
+                # The device rebooted before this answer: what was read in the boot before is not its hello now.
+                self._note_reboot(now)
+                if kind == "hello":
+                    self._epoch = epoch
+                    self.m.inc("hold_hello_total", 1, "reboot")
+                    return  # a page of the new boot never joins pages of the old one; the first page is asked again
             self._epoch = epoch
         if kind == "hello":
             res = obj.get("result")
@@ -1454,7 +1493,7 @@ class HoldBridge:
         if self._state == "connected":
             if self._send(self._relay_frame()):
                 self.m.inc("hold_relay_declared_total")
-            self._upload_hello()
+            self._upload_hello("dfu_resumed")
 
     def _dfu_disarm(self, why: str) -> None:
         self.log.info("dfu_disarmed", job=self._dfu_job and self._dfu_job["job"], why=why)

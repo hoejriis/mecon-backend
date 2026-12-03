@@ -216,7 +216,8 @@ MUTANTS = [
 # Mutants of the WebSocket hold transport (hold.py, hold_transport.py, the hold config and exit status). They can
 # only change what the hold tests cover, so each runs just those files.
 HOLD_TESTS = ["tests/test_hold.py", "tests/test_hold_main.py", "tests/test_hold_contract_fixtures.py", "tests/test_hold_tls.py",
-              "tests/test_dfu.py", "tests/test_nordic_dfu.py", "tests/test_dfu_stop.py", "tests/test_dfu_uf2.py"]
+              "tests/test_dfu.py", "tests/test_nordic_dfu.py", "tests/test_dfu_stop.py", "tests/test_dfu_uf2.py",
+             "tests/test_hello_after_dfu.py"]
 HOLD_MUTANTS = [
     ("h1", "the wire is re-serialised before it reaches the device", "hold.py",
      [("if self._write_request(r.wire, now):", "if self._write_request(json.dumps(json.loads(r.wire)).encode(), now):")]),
@@ -291,7 +292,7 @@ HOLD_MUTANTS = [
     ("h27", "an uploaded text is re-serialised", "hold.py",
      [('            text = payload.decode("utf-8")', '            text = json.dumps(json.loads(payload.decode("utf-8")))')]),
     ("h28", "iface_hello is not sent after the relay", "hold.py",
-     [("            self.m.inc(\"hold_relay_declared_total\")\n        self._upload_hello()\n        if self._dfu_phase in DFU_RECONNECT",
+     [("            self.m.inc(\"hold_relay_declared_total\")\n        self._upload_hello(\"socket_open\")\n        if self._dfu_phase in DFU_RECONNECT",
        "            self.m.inc(\"hold_relay_declared_total\")\n        if self._dfu_phase in DFU_RECONNECT")]),
     ("h29", "an unknown frame type closes the socket", "hold.py",
      [('            self._ignored("unknown_type")  # a Backend may send other types; they are ignored, never a close', '            self._ignored("unknown_type")\n            self.transport.close(1000, "x")')]),
@@ -305,6 +306,30 @@ HOLD_MUTANTS = [
      [('            self._refused = reason if isinstance(reason, str) else "refused"', '            self._refused = "refused"')]),
     ("h34", "a late answer to a request that was not asked is uploaded", "hold.py",
      [('            else:\n                self.m.inc("upstream_dropped_total", 1, "unmatched")', '            else:\n                self._upload_text(payload, "iface_result", "result", {})')]),
+    # the hello after a serial DFU comes only from a hello read on the reopened port, in the device's current boot
+    ("hd1", "a hello kept from another application link is uploaded", "hold.py",
+     [("if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:", "if self._link is None or self._hello_stale:")]),
+    ("hd2", "a hello kept from before the device's last reboot is uploaded", "hold.py",
+     [("if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:", "if self._link is None or self._hello_gen != self._link_gen:")]),
+    ("hd3", "the guard does not apply to the hello sent with dfu_resumed", "hold.py",
+     [("if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:",
+       'if source != "dfu_resumed" and (self._link is None or self._hello_gen != self._link_gen or self._hello_stale):')]),
+    ("hd4", "a reboot seen in the device's answer to its enrolment probe is not noticed", "hold.py",
+     [("                self._note_reboot(now)\n                if kind == \"hello\":", "                if kind == \"hello\":")]),
+    ("hd5", "a hello page of a new boot is merged with pages of the boot before", "hold.py",
+     [("                    self.m.inc(\"hold_hello_total\", 1, \"reboot\")\n                    return", "                    self.m.inc(\"hold_hello_total\", 1, \"reboot\")")]),
+    ("hd6", "an uploaded hello is not logged", "hold.py",
+     [('        self.log.info("hello_uploaded", source=source, **fields)\n', "")]),
+    ("hd7", "a dropped hello is not logged", "hold.py",
+     [('            self.log.warn("hello_dropped", reason=reason, source=source, **fields)\n', "")]),
+    ("hd8", "the uploaded-hello log line carries the whole hello (keys and signatures)", "hold.py",
+     [('self.log.info("hello_uploaded", source=source, **fields)', 'self.log.info("hello_uploaded", source=source, hello=json.dumps(self._hello), **fields)')]),
+    ("hd9", "the uploaded-hello log line always says fresh_read", "hold.py",
+     [('self.log.info("hello_uploaded", source=source, **fields)', 'self.log.info("hello_uploaded", source="fresh_read", **fields)')]),
+    ("hd10", "the uploaded-hello log line carries no firmware version", "hold.py",
+     [('        fields = {"firmware": fw if isinstance(fw, str) else None, "epoch": self._hello_epoch}', '        fields = {"firmware": None, "epoch": self._hello_epoch}')]),
+    ("hd11", "the uploaded-hello log line carries the wrong epoch", "hold.py",
+     [('"epoch": self._hello_epoch}', '"epoch": 0}')]),
     # the bounded retry of a refusal right after the Connector's own close (contracts/connector-hold/v1 section 2.5)
     ("rr1", "a refusal is retried whatever its reason", "hold.py",
      [("        if reason != REFUSED_RETRY_REASON or self._own_close_at is None:", "        if self._own_close_at is None:")]),

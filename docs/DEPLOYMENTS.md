@@ -39,7 +39,7 @@ One complete Backend, Reader, SQLite files and broker on a cloud host.
 - **Broker provisioning:** the broker runs with the Backend and uses standard credentials and topic ACLs; the provisioning flow is not yet specified. No tunnel.
 - **Joining peers:** another peer can later join the same Deployment ([migration between profiles](#migrating-between-profiles)).
 - **Upgrades:** the Backend and its SQLite migrations are upgraded together; a documented, tested upgrade and rollback procedure is a public-installation acceptance item and does not exist yet.
-- **Backup and restore:** the operator backs up both SQLite files. A tested restore procedure is not yet written. Continuity material restores authority, not history.
+- **Backup and restore:** the operator backs up both SQLite files. A tested restore procedure is not yet written. Continuity material restores authority, not history. The draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) states what an owner must hold to rebuild a Deployment (a recovery key and a backup) and what that can and cannot give back, including the checks the owner makes before recovering because the guard cannot show that an old peer is gone; none of it is built.
 - **Failure behaviour:** see the [matrix](#failure-matrix). The cloud host is a single point of failure for MECON service; MeshCore RF is unaffected.
 - **Local and remote access:** Reader over the Internet only. A site's devices reach the broker over the Internet.
 
@@ -52,7 +52,7 @@ The same stack on a local host such as a Raspberry Pi, with no Internet dependen
 - **Network, DNS and TLS:** LAN name resolution and certificates the operator controls, for example a local certificate authority and mDNS; guidance is a public-installation acceptance item, not yet written.
 - **First-admin bootstrap:** not yet specified. Magic links need email, which a site with no Internet cannot rely on; the alternative first-login path is unresolved.
 - **Broker provisioning:** a local broker with TLS and topic ACLs; devices prefer it when the LAN is verified.
-- **Joining peers:** a second peer joins through an approved continuity flow, or the profile changes ([migration](#migrating-between-profiles)).
+- **Joining peers:** a second peer joins through an approved continuity flow, or the profile changes ([migration](#migrating-between-profiles)). The join, its proofs and its approval are stated in the draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md): interface only, not built.
 - **Upgrades, backup and restore:** as for Cloud Only; the operator owns both. Not yet documented as a tested procedure.
 - **Failure behaviour:** the host is the single point of failure for MECON service; RF is unaffected.
 - **Local and remote access:** Reader on the LAN only. No remote access by design in this profile.
@@ -81,9 +81,9 @@ N local full peers and one full cloud peer, plus a separate stateless Proxy, pre
 - **Network, DNS and TLS:** each local peer opens its own outbound tunnel; the cloud peer has its own public name and certificate; the Proxy has its own. Peer-to-peer traffic uses mutually authenticated instance keys, direct HTTPS first and MQTT fallback.
 - **First-admin bootstrap:** once, in the Deployment; further peers join rather than bootstrap.
 - **Broker provisioning:** each peer connects to the Internet brokers configured for it; a site's devices keep one active broker.
-- **Joining peers:** a short-lived pairing code made by one Backend and redeemed by the other, with mutually authenticated instance keys retained, or the approved continuity flow ([enrollment](#enrollment-and-continuity)). Convergence by versioned events and snapshots, with no copying of SQLite files.
+- **Joining peers:** a short-lived pairing code made by one Backend and redeemed by the other, with mutually authenticated instance keys retained, or the approved continuity flow ([enrollment](#enrollment-and-continuity)). Convergence by versioned events and snapshots, with no copying of SQLite files. The draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) states the code (12 characters, 900 seconds, single use, five guesses), what each side proves, the administrator's approval (bound to the fingerprint of the new peer's key, read from its own screen), the catalogue version that admits the peer and the first catch-up; it is interface only, and the owner's open choices on it are queued.
 - **Upgrades:** peers upgrade one at a time. Version compatibility between peers is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): released versions of one major read each other, a draft only the identical draft, a different major is not read, unknown fields are relayed intact and unknown kinds are held until the peer learns them.
-- **Backup and restore:** every peer holds its own copy, so a lost peer can rejoin and catch up from the others; a Deployment with no surviving trusted peer needs the separate cold Recovery. The catch-up procedure is not yet specified.
+- **Backup and restore:** every peer holds its own copy, so a lost peer can rejoin and catch up from the others; a Deployment with no surviving trusted peer needs the separate cold Recovery. The catch-up is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md) and the join and recovery in the draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md); neither is built.
 - **Failure behaviour:** [matrix](#failure-matrix). No peer is a primary, so no single peer's loss ends service while another peer is reachable.
 - **Local and remote access:** direct local, else the cloud peer, else a local peer via the Proxy.
 
@@ -115,7 +115,7 @@ A Deployment keeps its identity, users, fleets and authority when its profile ch
 | Local + Proxy to N × Local + Cloud + Proxy | Join further local peers and a cloud peer to the Deployment |
 | Any to Local Only | Retire the cloud peers and the Proxy; remote access ends |
 
-Retirement is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): an owner confirmation, then the retired peer's local data is wiped once every event it originated has been acknowledged by at least one remaining peer (owner decision, 2 December 2026). Unresolved: the exact join procedure and cold recovery, and how coverage data moves ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
+Retirement is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): an owner confirmation, then the retired peer's local data is wiped once every event it originated has been acknowledged by at least one remaining peer (owner decision, 2 December 2026); a peer retired while unreachable that returns holding events nobody else has is not wiped (owner decision, 3 December 2026). The draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) adds the rest of a move, still as interface only: a new peer is joined and converges before the old one is retired, a Proxy is a listed address of a Local Backend and not a new instance, the Deployment id, the genesis key and every federated entity stay, the root signing key is handed over and rotated, and a retired peer is removed from the catalogue and its key revoked. Unresolved: how coverage data moves, the first administrator of a new Deployment, and the six choices the owner has not yet answered ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
 
 ### Lowest-tier hosting feasibility
 
@@ -124,6 +124,8 @@ Not yet measured. The repository holds no measurement of long-lived connections,
 ## Enrollment and continuity
 
 When an existing trusted Backend survives, a new instance joins through an approved, authenticated continuity flow using protected canonical continuity material from an eligible Normal-posture Companion via USB and an approved peer/admin authorization; a pairing-code fallback exists. If no trusted Backend survives, use **separate cold Recovery**, not ordinary Join. Continuity material restores authority/rendezvous, **not** complete message history or SQLite database. Never publish secrets or private deployment exports.
+
+The draft [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) states both paths at the interface level, against fake peers only. Cold recovery needs the **recovery key** (the Deployment's genesis private key, held offline by the owner and by no Backend); with a backup it rebuilds the Deployment id, a new instance and catalogue and the state of the backup, and with the key alone an empty Deployment. Without the key, nothing is recovered. Everything after the last backup is lost, sessions and the old peers' grants are void, and every credential restored from the backup is revoked for re-issue. How many people hold the key and confirm a recovery is an open choice for the owner; the draft is written to the most conservative option.
 
 ## Public installation acceptance (later)
 

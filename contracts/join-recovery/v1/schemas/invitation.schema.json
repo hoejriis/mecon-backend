@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:invitation",
+  "title": "Invitation to join a Deployment",
+  "description": "What an administrator's peer shows next to the pairing code, and what a new peer holds before it presents anything. The code itself is not a field of it: it is shown once, on its own, and is never in a document, an event or a backup. A field that names a code, a key or a secret is refused.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "code_id", "inviting_instance", "origin", "kind", "min_catalogue_version", "expires_at"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-join-recovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$", "description": "The Deployment the invitation is for. The new peer checks the catalogue it is answered with against it."},
+    "code_id": {"type": "string", "pattern": "^inv-[a-z0-9-]{1,60}-[1-9][0-9]*$", "description": "Names the invitation at the inviting peer; it is not the code."},
+    "inviting_instance": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$", "description": "The only instance that takes the presentation."},
+    "origin": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", "description": "Where to ask: scheme, host and optional port."},
+    "kind": {"enum": ["cloud", "local"], "description": "The kind of instance the invitation admits. A Proxy is not an instance."},
+    "min_catalogue_version": {"type": "integer", "minimum": 1, "description": "The lowest catalogue version the new peer accepts."},
+    "expires_at": {"type": "integer", "minimum": 1, "description": "Unix seconds; at most 900 seconds after the invitation was made."}
+  }
+}

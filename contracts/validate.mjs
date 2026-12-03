@@ -159,7 +159,9 @@ import { validateEndpointDiscovery } from './validate-endpoint-discovery.mjs';
 import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
 // The federation contract: profile, schemas, fixtures, and every case replayed against the fake peers.
 import { validateFederation } from './validate-federation.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation()]) {
+// The join and recovery contract: profile, schemas, fixtures, and every case replayed against the fake world of peers, joiners and a new host.
+import { validateJoinRecovery } from './validate-join-recovery.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery()]) {
   checked += r.checked;
   failures += r.failures;
 }

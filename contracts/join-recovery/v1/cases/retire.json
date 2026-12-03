@@ -1,0 +1,742 @@
+{
+ "contract": "mecon-join-recovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "retire",
+ "cases": [
+  {
+   "id": "ret-01",
+   "title": "A peer is retired in order: only with the owner confirmation, completed only by a remaining peer that holds everything it made, wiped only once it has learned it, and the wipe leaves nothing and a signed report",
+   "rules": [
+    "jr-retire-federation",
+    "jr-retire-wipe-report"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/k",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "expect": {
+      "status": 400,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged",
+      "has_report": false
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "deployment/k",
+     "expect": {
+      "found": true,
+      "value": {
+       "value": 1
+      }
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "state": "retired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-02",
+   "title": "A peer retired while it was unreachable that returns holding events nobody else has is not wiped: it keeps its data, and the others never get the events",
+   "rules": [
+    "jr-retire-unreachable",
+    "jr-retire-federation"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/unseen",
+     "data": {
+      "scope": "deployment",
+      "key": "unseen",
+      "value": 7
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "unreplicated_events",
+      "has_report": false
+     }
+    },
+    {
+     "do": "holds",
+     "peer": "peer-a",
+     "id": "peer-a:5",
+     "expect": {
+      "holds": true
+     }
+    },
+    {
+     "do": "holds",
+     "peer": "peer-b",
+     "id": "peer-a:5",
+     "expect": {
+      "holds": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 409,
+      "code": "report_missing"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-03",
+   "title": "A peer retired while it was unreachable that returns with nothing unseen learns its retirement and is wiped",
+   "rules": [
+    "jr-retire-unreachable",
+    "jr-retire-wipe-report"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-04",
+   "title": "Removal from the catalogue needs a completed retirement and the retired peer's signed report: without them, with a forged report or for an instance that is not listed it is refused; with them the version rises, the key is revoked, the id is never reused and what the instance signed is void",
+   "rules": [
+    "jr-retire-remove",
+    "jr-retire-rotate",
+    "jr-id-form"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "session",
+     "peer": "peer-a",
+     "user": "user-1",
+     "as": "s1",
+     "expect": {
+      "issued": true
+     }
+    },
+    {
+     "do": "grant",
+     "from": "peer-a",
+     "to": "peer-b",
+     "user": "user-1",
+     "as": "g1",
+     "expect": {
+      "issued": true
+     }
+    },
+    {
+     "do": "accept_grant",
+     "peer": "peer-b",
+     "grant": "g1",
+     "expect": {
+      "status": 200,
+      "accepted": true
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 409,
+      "code": "retire_not_complete"
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-z",
+     "expect": {
+      "status": 404,
+      "code": "not_listed"
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": true,
+      "has_report": true
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "report": "none",
+     "expect": {
+      "status": 409,
+      "code": "report_missing"
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "report": "forged",
+     "expect": {
+      "status": 403,
+      "code": "bad_report"
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "revoked": true,
+      "rotated": true
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-b",
+     "expect": {
+      "version": 2,
+      "instances": [
+       "peer-b"
+      ],
+      "revoked": [
+       "peer-a"
+      ],
+      "root_chain_length": 2,
+      "id_from_genesis": true
+     }
+    },
+    {
+     "do": "accept_grant",
+     "peer": "peer-b",
+     "grant": "g1",
+     "expect": {
+      "status": 403,
+      "code": "instance_revoked"
+     }
+    },
+    {
+     "do": "deliver_root",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "status": 404,
+      "code": "not_listed"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-b",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "peer-a"
+    },
+    {
+     "do": "hello",
+     "joiner": "peer-a",
+     "invitation": "i1",
+     "to": "peer-b",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "peer-a",
+     "invitation": "i1",
+     "expect": {
+      "status": 409,
+      "code": "instance_id_taken"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-05",
+   "title": "The owner may revoke an unreachable retired peer's key outright: only an administrator with the right action, the peer keeps its data, it is refused when it returns, and the old root it holds signs nothing the others accept",
+   "rules": [
+    "jr-retire-owner-revoke",
+    "jr-retire-rotate",
+    "jr-retire-unreachable"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "deployment/unseen",
+     "data": {
+      "scope": "deployment",
+      "key": "unseen",
+      "value": 7
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "owner": {
+      "by": "user-1",
+      "action": "revoke_retired_key"
+     },
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "owner": {
+      "by": "admin-1",
+      "action": "wipe_after_convergence"
+     },
+     "expect": {
+      "status": 400,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "owner": {
+      "by": "admin-1",
+      "action": "revoke_retired_key"
+     },
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 2
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "instance_revoked"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged"
+     }
+    },
+    {
+     "do": "holds",
+     "peer": "peer-a",
+     "id": "peer-a:5",
+     "expect": {
+      "holds": true
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "old_root"
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 409,
+      "code": "catalogue_rejected",
+      "reason": "unknown_root"
+     }
+    }
+   ]
+  }
+ ]
+}

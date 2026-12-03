@@ -181,9 +181,12 @@ export function catalogueProblems(catalogue = CATALOGUE) {
     if (!c.secret && invalidValue(c, c.default)) bad.push(`${id}: its default is not a valid value`);
     // no widening: the principals each scope may name
     const allowed = {
-      user: ['self'], application: ['self'], device: ['assigned_user', 'assigned_user_connected', 'fleet_owner'], fleet: ['fleet_owner'], deployment: ['instance_admin'], infrastructure: ['instance_admin', 'fleet_owner'],
+      user: ['self'], application: ['self'], device: ['assigned_user', 'assigned_user_connected', 'fleet_owner'], fleet: ['fleet_owner', 'instance_admin'], deployment: ['instance_admin'], infrastructure: ['instance_admin', 'fleet_owner'],
     }[c.scope] ?? [];
     for (const p of [...c.read, ...c.write]) if (!allowed.includes(p)) bad.push(`${id}: ${p} is wider than the scope allows`);
+    // An Instance Admin who is not a Fleet Owner reads exactly the name, the owners and the sharing state of a fleet (owner's answer, 2026-12-03), and writes nothing of it.
+    if (c.scope === 'fleet' && c.write.includes('instance_admin')) bad.push(`${id}: an Instance Admin writes nothing of a fleet`);
+    if (c.scope === 'fleet' && c.read.includes('instance_admin') !== ['fleet.name', 'fleet.owners', 'sharing.observations'].includes(c.key)) bad.push(`${id}: an Instance Admin reads exactly the name, the owners and the sharing state of a fleet`);
     if (c.scope === 'infrastructure' && c.write.includes('fleet_owner')) bad.push(`${id}: a Fleet Owner may not write infrastructure`);
     if (c.scope === 'infrastructure' && c.read.includes('fleet_owner') && c.cls !== 'summary') bad.push(`${id}: a Fleet Owner reads only the summary of a node`);
     if (c.scope === 'device' && c.write.includes('assigned_user_connected') && c.cls !== 'personal') bad.push(`${id}: a Device User writes only personal device keys`);
@@ -305,7 +308,8 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   for (const r of profile.rules) if (!readme.includes(`\`${r.id}\``)) fail(`README.md does not state the rule ${r.id}`);
   for (const dc of profile.decisions) if (!readme.includes(`\`${dc.id}\``)) fail(`README.md does not state the decision ${dc.id}`);
   for (const o of profile.open_choices) if (!readme.includes(o.question)) fail(`README.md does not state the open choice ${o.id}`);
-  if (!/## Open choices for the owner\n\n(None|\|)/.test(readme)) fail('README.md has no "Open choices for the owner" section');
+  for (const d of profile.decided) if (!readme.includes(d.question) || !readme.includes(`"${d.answer}"`)) fail(`README.md does not state the decision ${d.id} with its answer`);
+  if (!/## Open choices for the owner\n\n(None|[^|\n]*\n\n\|)/.test(readme)) fail('README.md has no "Open choices for the owner" section');
   for (const [name, text] of [['README.md', readme], ['profile.json', JSON.stringify(profile)], ['openapi.yaml', readFileSync(join(dir, 'openapi.yaml'), 'utf8')], ['cases/world.json', JSON.stringify(worldFile)], ['fixtures/examples.json', JSON.stringify(ex)]]) scan(name, text, fail);
   ok('README.md references every file, rule, decision and open choice; no unreserved host name, issue number, private name or token');
 

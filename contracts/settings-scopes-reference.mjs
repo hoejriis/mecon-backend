@@ -44,6 +44,9 @@ const DEV_READ = ['assigned_user', 'fleet_owner'];
 const DEV_PERSONAL = ['assigned_user_connected', 'fleet_owner'];
 const OWN = ['fleet_owner'];
 const ADM = ['instance_admin'];
+/** What an Instance Admin who is not a Fleet Owner may read of a fleet (decided by the owner, 2026-12-03): its name, its owners and its sharing state, and nothing else. */
+export const ADMIN_FLEET_READ = ['fleet.name', 'fleet.owners', 'sharing.observations'];
+const OWN_OR_ADM = ['fleet_owner', 'instance_admin'];
 /** The allowlist. A key that is not here, in the scope named, is refused with field_not_allowed in every operation, whoever asks and whatever a device advertises. */
 export const CATALOGUE = [
   C('user', 'profile.display_name', 'string', { max: 64, default: '', read: U, write: U, cls: 'personal' }),
@@ -64,12 +67,13 @@ export const CATALOGUE = [
   C('device', 'wifi.psk', 'secret', { secret: true, read: OWN, write: OWN, device: true, cls: 'managed' }),
   C('device', 'firmware.version', 'string', { max: 32, default: '', read: DEV_READ, readonly: true, cls: 'status' }),
   C('device', 'identity.fingerprint', 'string', { max: 64, default: '', read: DEV_READ, readonly: true, cls: 'status' }),
-  C('fleet', 'fleet.name', 'string', { min: 1, max: 64, default: 'fleet', read: OWN, write: OWN }),
+  C('fleet', 'fleet.name', 'string', { min: 1, max: 64, default: 'fleet', read: OWN_OR_ADM, write: OWN }),
+  C('fleet', 'fleet.owners', 'string', { default: '', read: OWN_OR_ADM, readonly: true, cls: 'status' }),
   C('fleet', 'defaults.radio.preset', 'enum', { values: ['preset-a', 'preset-b'], default: 'preset-a', read: OWN, write: OWN }),
   C('fleet', 'defaults.radio.region', 'enum', { values: ['region-1', 'region-2'], default: 'region-1', read: OWN, write: OWN }),
   C('fleet', 'defaults.telemetry.mode', 'enum', { values: ['on', 'reduced', 'off'], default: 'reduced', read: OWN, write: OWN }),
   C('fleet', 'alerts.default_level', 'enum', { values: ['info', 'warning', 'critical'], default: 'warning', read: OWN, write: OWN }),
-  C('fleet', 'sharing.observations', 'bool', { default: false, read: OWN, write: OWN, confirm: 'always' }),
+  C('fleet', 'sharing.observations', 'bool', { default: false, read: OWN_OR_ADM, write: OWN, confirm: 'always' }),
   C('fleet', 'sharing.anonymous', 'bool', { default: false, read: OWN, write: OWN }),
   C('fleet', 'defaults.wifi.psk', 'secret', { secret: true, read: OWN, write: OWN }),
   C('fleet', 'channel.fleet_secret', 'secret', { secret: true, read: OWN, write: OWN }),
@@ -210,6 +214,7 @@ export class Deployment {
       exists = this.fleets[subject] !== undefined;
       related = exists && (this.owns(actor, subject) || this.isMember(actor, subject) || this.isAdmin(actor));
       if (this.owns(actor, subject)) held.add('fleet_owner');
+      if (this.isAdmin(actor)) held.add('instance_admin');
     } else if (scope === 'deployment') {
       exists = subject === this.id;
       related = exists;
@@ -241,6 +246,7 @@ export class Deployment {
   fleetOf(scope, subject) { return scope === 'device' ? this.devices[subject].fleet : scope === 'fleet' ? subject : null; }
   stored(scope, subject, key) { return this.store.get(`${scope}/${subject}/${key}`); }
   effective(spec, subject) {
+    if (spec.scope === 'fleet' && spec.key === 'fleet.owners') return this.fleets[subject].owners.join(',');
     const rec = this.stored(spec.scope, subject, spec.key);
     return rec && rec.removed !== true ? rec.value : spec.default;
   }
@@ -523,8 +529,10 @@ export class Deployment {
     if (body.kind === 'deployment_account' && this.users[body.invitee]) return this.fail('already_member');
     if (body.kind !== 'deployment_account') {
       const u = this.users[body.invitee];
-      if (!u || u.disabled === true) return this.fail('invalid_value');
-      if (this.owns(body.invitee, body.subject_id) || (body.kind === 'fleet_membership' && this.isMember(body.invitee, body.subject_id))) return this.fail('already_member');
+      // A Fleet Owner may invite a person who has no account straight into the fleet (decided by the owner, 2026-12-03). The role is the kind's and the fleet is the one named; a co-owner is always an existing account.
+      const newPerson = !u && body.kind === 'fleet_membership';
+      if (!newPerson && (!u || u.disabled === true)) return this.fail('invalid_value');
+      if (!newPerson && (this.owns(body.invitee, body.subject_id) || (body.kind === 'fleet_membership' && this.isMember(body.invitee, body.subject_id)))) return this.fail('already_member');
     }
     if ([...this.invitations.values()].some((i) => i.state === 'pending' && i.kind === body.kind && i.subject_id === body.subject_id && i.invitee === body.invitee)) return this.fail('invitation_state');
     if (this.auditDown) return this.fail('unavailable');
@@ -641,7 +649,7 @@ export class Deployment {
       const s = this.standing(actor, 'device', id);
       if (s.held.size > 0) scopes.push({ scope: 'device', subject_id: id, read: true, write: this.mayWriteAny(s.held, 'device') });
     }
-    for (const f of this.ownedFleets(actor)) scopes.push({ scope: 'fleet', subject_id: f, read: true, write: true });
+    for (const f of Object.keys(this.fleets)) if (this.owns(actor, f) || this.isAdmin(actor)) scopes.push({ scope: 'fleet', subject_id: f, read: true, write: this.owns(actor, f) });
     scopes.push({ scope: 'deployment', subject_id: this.id, read: this.isAdmin(actor), write: this.isAdmin(actor) });
     for (const id of Object.keys(this.nodes)) {
       const s = this.standing(actor, 'infrastructure', id);

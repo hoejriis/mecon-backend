@@ -191,6 +191,24 @@
          "write": true
         },
         {
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "read": true,
+         "write": false
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-b",
+         "read": true,
+         "write": false
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-c",
+         "read": true,
+         "write": false
+        },
+        {
          "scope": "deployment",
          "subject_id": "dep-sample-1",
          "read": true,
@@ -230,6 +248,18 @@
          "subject_id": "u-both",
          "read": true,
          "write": true
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "read": true,
+         "write": false
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-b",
+         "read": true,
+         "write": false
         },
         {
          "scope": "fleet",
@@ -398,6 +428,39 @@
         "read": true,
         "write": false,
         "availability": "available"
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject": {
+        "keys": [
+         {
+          "key": "fleet.name",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "fleet.owners",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "sharing.observations",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         }
+        ]
        }
       }
      }

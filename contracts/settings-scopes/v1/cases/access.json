@@ -216,6 +216,7 @@
       "status": 200,
       "keys": [
        "fleet.name",
+       "fleet.owners",
        "defaults.radio.preset",
        "defaults.radio.region",
        "defaults.telemetry.mode",
@@ -226,6 +227,10 @@
        "channel.fleet_secret"
       ],
       "views": {
+       "fleet.owners": {
+        "kind": "status",
+        "value": "u-owner-a"
+       },
        "sharing.observations": {
         "value": false,
         "source": "default"
@@ -254,6 +259,43 @@
      "actor": "u-admin",
      "scope": "fleet",
      "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "keys": [
+       "fleet.name",
+       "fleet.owners",
+       "sharing.observations"
+      ],
+      "views": {
+       "fleet.name": {
+        "value": "fleet"
+       },
+       "fleet.owners": {
+        "value": "u-owner-a"
+       },
+       "sharing.observations": {
+        "value": false
+       }
+      }
+     }
+    },
+    {
+     "do": "secret",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "defaults.wifi.psk",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "secret",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "channel.fleet_secret",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -377,6 +419,24 @@
        "value": "Family two"
       }
      }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "Family two",
+        "version": 2
+       },
+       "fleet.owners": {
+        "value": "u-owner-a,u-owner-a2"
+       }
+      }
+     }
     }
    ]
   },
@@ -412,8 +472,27 @@
      "scope": "fleet",
      "subject": "fl-c",
      "expect": {
-      "status": 403,
-      "code": "forbidden"
+      "status": 200,
+      "keys": [
+       "fleet.name",
+       "fleet.owners",
+       "sharing.observations"
+      ],
+      "views": {
+       "fleet.owners": {
+        "value": "u-both"
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
      }
     },
     {
@@ -431,6 +510,25 @@
      "actor": "u-both",
      "scope": "fleet",
      "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "keys": [
+       "fleet.name",
+       "fleet.owners",
+       "sharing.observations"
+      ]
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-both",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Mine",
+      "expected_version": 0
+     },
      "expect": {
       "status": 403,
       "code": "forbidden"

@@ -436,7 +436,8 @@
    "type": "string",
    "class": "config",
    "read": [
-    "fleet_owner"
+    "fleet_owner",
+    "instance_admin"
    ],
    "write": [
     "fleet_owner"
@@ -448,6 +449,22 @@
    "default": "fleet",
    "min": 1,
    "max": 64
+  },
+  {
+   "scope": "fleet",
+   "key": "fleet.owners",
+   "type": "string",
+   "class": "status",
+   "read": [
+    "fleet_owner",
+    "instance_admin"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": ""
   },
   {
    "scope": "fleet",
@@ -541,7 +558,8 @@
    "type": "bool",
    "class": "config",
    "read": [
-    "fleet_owner"
+    "fleet_owner",
+    "instance_admin"
    ],
    "write": [
     "fleet_owner"
@@ -925,7 +943,7 @@
   },
   {
    "id": "ss-hide",
-   "text": "A caller with no relation to a subject is told `not_found`, the answer for a subject that does not exist, whether the subject exists or not. A caller with a relation and no permission is told `forbidden`. The relation is: for a user, the user themselves and an Instance Admin; for an installation, its user only; for a device, its assigned user, whoever holds its direct connection (the one relation that comes from physical possession and not from a role: someone holding the cable of a device that is not theirs can see it exists and gets `forbidden`), the owners and members of its fleet and an Instance Admin; for a fleet, its owners, its members and an Instance Admin; for the Deployment, every authenticated account; for a node, an Instance Admin and the owners of the fleets it serves. The answer to a direct URL is the same as the answer to a button."
+   "text": "A caller with no relation to a subject is told `not_found`, the answer for a subject that does not exist, whether the subject exists or not. A caller with a relation and no permission is told `forbidden`. The relation is: for a user, the user themselves and an Instance Admin; for an installation, its user only; for a device, its assigned user, whoever holds its direct connection (the one relation that comes from physical possession and not from a role: someone holding the cable of a device that is not theirs can see it exists and gets `forbidden`), the owners and members of its fleet and an Instance Admin; for a fleet, its owners, its members and an Instance Admin (who then holds `instance_admin` toward it and reads three keys, `ss-no-widen`); for the Deployment, every authenticated account; for a node, an Instance Admin and the owners of the fleets it serves. The answer to a direct URL is the same as the answer to a button."
   },
   {
    "id": "ss-matrix",
@@ -937,7 +955,7 @@
   },
   {
    "id": "ss-no-widen",
-   "text": "An Instance Admin who does not own a fleet cannot read or write its settings, preview a change to its devices or provision its secrets. A Fleet Owner cannot read or write Deployment settings or the configuration of infrastructure, and sees only the summary of a node that serves one of their fleets. A Device User cannot read or write the settings of a fleet."
+   "text": "An Instance Admin who does not own a fleet reads its name, its owners and its sharing state and nothing else of its settings (the owner's answer of 2026-12-03), and cannot write them, preview a change to its devices or provision its secrets. A Fleet Owner cannot read or write Deployment settings or the configuration of infrastructure, and sees only the summary of a node that serves one of their fleets. A Device User cannot read or write the settings of a fleet."
   },
   {
    "id": "ss-co-equal",
@@ -1053,7 +1071,7 @@
   },
   {
    "id": "ss-invite-state",
-   "text": "An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A fleet kind names an existing, enabled account; one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`."
+   "text": "An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A `co_owner` invitation names an existing, enabled account; a `fleet_membership` invitation names an existing, enabled account or the address of a person who has no account yet (a Fleet Owner invites them directly, into their own fleet only, and the invitation grants that fleet role and never an instance role); one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`."
   },
   {
    "id": "ss-coowner-flag",
@@ -1258,17 +1276,44 @@
   "Two peers in the cases are two instances of one reference exchanging events by a step; no real transport, ordering or loss is modelled, and the stamp is a Lamport counter and an instance id, not the federation contract's signed stamp.",
   "The cases replay one reference; no second implementation has run them."
  ],
- "open_choices": [
+ "decided": [
   {
-   "id": "oc-admin-fleet-oversight",
-   "question": "May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? The documents give the Admin fleet oversight and ownership transfer, and say that device management needs a separate Fleet Owner grant.",
-   "options": [
-    "No: an Admin who is not an owner reads and writes no setting of a fleet (as drafted)",
-    "Read only the fleet's name, owners and sharing state",
-    "Read every non-secret fleet setting, write none"
-   ],
-   "recommendation": "No, as drafted. Oversight is served by the ownership transfers in the audit and by the Admin API's fleet list; widening is a decision for the owner."
+   "id": "dd-admin-fleet-oversight",
+   "date": "2026-12-03",
+   "question": "May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight?",
+   "answer": "Name, owners, sharing only",
+   "effect": "An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else of its settings; it writes none. The catalogue check allows exactly those three keys."
   },
+  {
+   "id": "dd-owner-new-account",
+   "date": "2026-12-03",
+   "question": "May a Fleet Owner start the invitation of a person who has no account yet?",
+   "answer": "Yes, directly",
+   "effect": "A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account."
+  },
+  {
+   "id": "dd-user-audit",
+   "date": "2026-12-03",
+   "question": "May a user read the audit of their own user and installation settings?",
+   "answer": "Not in version 1",
+   "effect": "As drafted: the entries are written and nobody reads them."
+  },
+  {
+   "id": "dd-device-personal-keys",
+   "date": "2026-12-03",
+   "question": "Which device fields may an ordinary Device User change on the device they hold the connection to?",
+   "answer": "Display, sound, Bluetooth",
+   "effect": "As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's."
+  },
+  {
+   "id": "dd-retention-bounds",
+   "date": "2026-12-03",
+   "question": "What are the default, the lowest and the highest retention of each data class?",
+   "answer": "Keep placeholders",
+   "effect": "As drafted: 365 days, a lowest of 1 day and no highest, as reference values."
+  }
+ ],
+ "open_choices": [
   {
    "id": "oc-grant-admin",
    "question": "Who may grant the Instance Admin role, and through which route?",
@@ -1278,45 +1323,6 @@
     "Only the Instance Owner, outside the API"
    ],
    "recommendation": "No one through this contract. It belongs to the Admin API, where its confirmation and audit can be stated with the rest of account lifecycle."
-  },
-  {
-   "id": "oc-owner-new-account",
-   "question": "May a Fleet Owner start the invitation of a person who has no account yet?",
-   "options": [
-    "No: only an Instance Admin invites a new account, and a Fleet Owner invites existing accounts only (as drafted)",
-    "A Fleet Owner may request it and an Instance Admin approves",
-    "A Fleet Owner may invite directly into their fleet"
-   ],
-   "recommendation": "No, as drafted. The design says a Fleet Owner invites or requests membership only through a scoped, authorized workflow; the request-and-approve option is the smallest step beyond it."
-  },
-  {
-   "id": "oc-user-audit",
-   "question": "May a user read the audit of their own user and installation settings?",
-   "options": [
-    "No: nobody reads it, though it is written (as drafted)",
-    "Yes, the user reads the entries about themselves",
-    "Yes, and an Instance Admin reads them too"
-   ],
-   "recommendation": "No in version 1, as drafted; the entries are kept so that the answer can change without a data gap."
-  },
-  {
-   "id": "oc-device-personal-keys",
-   "question": "Which device fields may an ordinary Device User change on the device they hold the connection to?",
-   "options": [
-    "Display brightness, sound and Bluetooth discoverability (as drafted: the design's proposed examples)",
-    "Fewer",
-    "More, named by the owner"
-   ],
-   "recommendation": "The three drafted. The design calls them proposed examples; any other field is a Fleet Owner's."
-  },
-  {
-   "id": "oc-retention-bounds",
-   "question": "What are the default, the lowest and the highest retention of each data class?",
-   "options": [
-    "Placeholders as drafted: 365 days, a lowest of 1 day, no highest",
-    "Policy values named by the owner"
-   ],
-   "recommendation": "Policy values named by the owner before the contract is finalized; the contract takes whatever they are."
   }
  ]
 }

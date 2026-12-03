@@ -78,7 +78,7 @@ const oracle = (w, actor, scope, subject, spec) => {
     const write = spec.readonly ? false : spec.cls === 'personal' ? (assigned && connected) || owner : owner;
     return { related, read, write: write && dev.capabilities.includes(spec.key) };
   }
-  if (scope === 'fleet') { const owner = f.owns(subject); return { related: owner || f.member(subject) || f.admin, read: owner, write: owner && !spec.readonly }; }
+  if (scope === 'fleet') { const owner = f.owns(subject); return { related: owner || f.member(subject) || f.admin, read: owner || (f.admin && ['fleet.name', 'fleet.owners', 'sharing.observations'].includes(spec.key)), write: owner && !spec.readonly }; }
   if (scope === 'deployment') return { related: true, read: f.admin, write: f.admin && !spec.readonly };
   const serving = w.nodes[subject].serves.some((x) => f.owns(x));
   return { related: f.admin || serving, read: f.admin || (serving && spec.cls === 'summary'), write: f.admin && !spec.readonly };
@@ -126,11 +126,12 @@ test('for every account and every subject, what the reference lets be read and w
 
 test('an Instance Admin holds no fleet principal, an owner none of the Deployment, an account that is both holds both', () => {
   const w = world();
-  assert.deepEqual([...w.standing('u-admin', 'fleet', 'fl-a').held], []);
+  assert.deepEqual([...w.standing('u-admin', 'fleet', 'fl-a').held], ['instance_admin']);
+  assert.deepEqual([...w.standing('u-both', 'fleet', 'fl-a').held], ['instance_admin']);
+  assert.deepEqual([...w.standing('u-both', 'fleet', 'fl-c').held].sort(), ['fleet_owner', 'instance_admin']);
   assert.deepEqual([...w.standing('u-admin', 'device', 'dev-1').held], []);
   assert.deepEqual([...w.standing('u-owner-a', 'deployment', w.id).held], []);
-  assert.deepEqual([...w.standing('u-both', 'fleet', 'fl-c').held], ['fleet_owner']);
-  assert.deepEqual([...w.standing('u-both', 'deployment', w.id).held], ['instance_admin']);
+    assert.deepEqual([...w.standing('u-both', 'deployment', w.id).held], ['instance_admin']);
   assert.deepEqual([...w.standing('u-owner-a', 'infrastructure', 'node-1').held], ['fleet_owner']);
   assert.deepEqual([...w.standing('u-owner-b', 'infrastructure', 'node-1').held], []);
   assert.deepEqual([...w.standing('u-user-1', 'device', 'dev-1').held].sort(), ['assigned_user', 'assigned_user_connected']);
@@ -155,8 +156,11 @@ test('the catalogue widens no permission, and the check that says so catches eac
   assert.deepEqual(catalogueProblems(), []);
   const edit = (scope, key, change) => CATALOGUE.map((c) => (c.scope === scope && c.key === key ? { ...c, ...change } : c));
   const has = (cat, re) => assert.ok(catalogueProblems(cat).some((m) => re.test(m)), JSON.stringify(catalogueProblems(cat)));
-  has(edit('fleet', 'fleet.name', { read: ['fleet_owner', 'instance_admin'] }), /wider than the scope/);
-  has(edit('fleet', 'fleet.name', { write: ['instance_admin'] }), /wider than the scope|may write what it may not read/);
+  has(edit('fleet', 'alerts.default_level', { read: ['fleet_owner', 'instance_admin'] }), /reads exactly the name, the owners and the sharing state/);
+  has(edit('fleet', 'fleet.name', { read: ['fleet_owner'] }), /reads exactly the name, the owners and the sharing state/);
+  has(edit('fleet', 'sharing.anonymous', { read: ['fleet_owner', 'instance_admin'] }), /reads exactly/);
+  has(edit('fleet', 'defaults.wifi.psk', { read: ['fleet_owner', 'instance_admin'] }), /reads exactly/);
+  has(edit('fleet', 'fleet.name', { write: ['fleet_owner', 'instance_admin'] }), /an Instance Admin writes nothing of a fleet/);
   has(edit('user', 'profile.display_name', { write: ['self', 'instance_admin'] }), /wider than the scope/);
   has(edit('deployment', 'deployment.name', { read: ['instance_admin', 'fleet_owner'] }), /wider than the scope/);
   has(edit('infrastructure', 'node.label', { write: ['instance_admin', 'fleet_owner'] }), /may not write infrastructure/);
@@ -609,7 +613,9 @@ test('the validator refuses a private name, an issue number, a host name and a l
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`ss-hide`', 'ss-hide')); }, /does not state the rule ss-hide/, 'a README that omits a rule');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`dc-hide`', 'dc-hide')); }, /does not state the decision dc-hide/, 'a README that omits a decision');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`cases/people.json`', 'people')); }, /does not reference cases\/people.json/, 'a README that omits a file');
-  refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replaceAll(pr.open_choices[0].question, 'omitted')); }, /does not state the open choice oc-admin-fleet-oversight/, 'a README that omits an open choice');
+  refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replaceAll(pr.decided[0].question, 'omitted')); }, /does not state the decision dd-admin-fleet-oversight with its answer/, 'a README that omits a decided question');
+  refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replace('"Name, owners, sharing only"', '"Name only"')); }, /does not state the decision dd-admin-fleet-oversight with its answer/, 'a README that changes the owner\'s answer');
+  refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replace(pr.open_choices[0].question, 'omitted')); }, /does not state the open choice oc-grant-admin/, 'a README that omits an open choice');
 });
 
 test('the validator refuses an OpenAPI document that drifts from the reference or declares what no case produces', () => {
@@ -637,7 +643,7 @@ test('the validator refuses an answer, an event or an audit entry that does not 
   refuses((r, w, dir) => { text('openapi.yaml', 'deviceUser: { externalValue: fixtures/capabilities.json }', 'deviceUser: { externalValue: fixtures/capabilities.json }\n                other: { externalValue: fixtures/zzz.json }')(r, w, dir); writeFileSync(join(dir, 'fixtures/zzz.json'), '{}\n'); }, /no case produces the fixture zzz/, 'a fixture no case produces');
   refuses(text('openapi.yaml', '              examples:\n                deviceUser: { externalValue: fixtures/capabilities.json }\n', ''), /a case produces the fixture capabilities, which the document does not reference/, 'a fixture the document does not reference');
   refuses((r, w) => { const p = r('profile.json'); p.version = '9.9.9'; w('profile.json', p); }, /profile.json version 9.9.9/, 'a profile of another version');
-  refuses((r, w) => { const p = r('profile.json'); p.catalogue.find((c) => c.key === 'fleet.name').read = ['fleet_owner', 'instance_admin']; w('profile.json', p); }, /catalogue: profile.json: .*wider than the scope/, 'a profile that widens a permission');
+  refuses((r, w) => { const p = r('profile.json'); p.catalogue.find((c) => c.key === 'alerts.default_level').read = ['fleet_owner', 'instance_admin']; w('profile.json', p); }, /catalogue: profile.json: .*reads exactly the name, the owners and the sharing state/, 'a profile that widens a permission');
   refuses((r, w) => { const f = r('cases/access.json'); f.contract = 'mecon-settings-scopes/9.9.9'; w('cases/access.json', f); }, /cases\/access.json names mecon-settings-scopes\/9.9.9/, 'a case file of another contract');
   refuses((r, w) => { const f = r('cases/people.json'); findCase(f, 'ppl-10').steps.shift(); w('cases/people.json', f); }, /no case asserts the error code self_grant/, 'an error code nobody asserts');
   refuses(each((d) => { for (const c of d.cases) c.steps = c.steps.map((s) => JSON.parse(JSON.stringify(s).replaceAll('ota.night_window_tz', 'ota.night_window_tzz'))); }), /no case names the key ota.night_window_tz/, 'a key nobody names');

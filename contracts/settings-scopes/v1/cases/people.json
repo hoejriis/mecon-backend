@@ -339,12 +339,83 @@
      "body": {
       "kind": "fleet_membership",
       "subject_id": "fl-a",
-      "invitee": "u-nobody",
+      "invitee": "new.person@example.org",
+      "role": "device_user"
+     },
+     "as": "i9",
+     "expect": {
+      "status": 201,
+      "body": {
+       "kind": "fleet_membership",
+       "role": "device_user",
+       "invitee": "new.person@example.org",
+       "state": "pending"
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "new.person@example.org",
       "role": "device_user"
      },
      "expect": {
-      "status": 422,
-      "code": "invalid_value"
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "other.person@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-user-1",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "other.person@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "other.person@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i9",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
      }
     },
     {
@@ -506,6 +577,48 @@
      "expect": {
       "status": 403,
       "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "new.person@example.org",
+      "role": "instance_admin"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "new.person@example.org",
+      "role": "fleet_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "new.person@example.org",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
      }
     },
     {
@@ -750,6 +863,20 @@
      },
      "expect": {
       "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "other.person@example.org",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
      }
     },
     {
@@ -1549,8 +1676,17 @@
      "scope": "fleet",
      "subject": "fl-a",
      "expect": {
-      "status": 403,
-      "code": "forbidden"
+      "status": 200,
+      "keys": [
+       "fleet.name",
+       "fleet.owners",
+       "sharing.observations"
+      ],
+      "views": {
+       "fleet.owners": {
+        "value": "u-owner-b"
+       }
+      }
      }
     },
     {

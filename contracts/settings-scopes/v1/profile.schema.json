@@ -23,7 +23,8 @@
     "needs_from_other_contracts",
     "residual_risks",
     "not_established",
-    "open_choices"
+    "open_choices",
+    "decided"
   ],
   "additionalProperties": false,
   "properties": {
@@ -324,6 +325,40 @@
             }
           },
           "recommendation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "decided": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "question",
+          "answer",
+          "effect"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^dd-[a-z-]+$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effect": {
             "type": "string"
           }
         }

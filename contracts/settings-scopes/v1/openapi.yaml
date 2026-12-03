@@ -288,7 +288,7 @@ paths:
       summary: Create an invitation scoped to the Deployment or to one fleet
       description: |
         `deployment_account` is an Instance Admin's, for an account that does not exist yet. `fleet_membership` is a Fleet
-        Owner's of that fleet, for an account that exists. `co_owner` is a Fleet Owner's of that fleet, for an account
+        Owner's of that fleet, for an account that exists or for a person who has none yet (the invitation grants that fleet role only). `co_owner` is a Fleet Owner's of that fleet, for an account
         that exists, and is `not_enabled` unless the capability says it is available. An invitation grants exactly the
         role of its kind; `instance_admin` and `fleet_owner` are never granted by an invitation.
       security:
@@ -785,7 +785,7 @@ components:
       properties:
         kind: { type: string, enum: [deployment_account, fleet_membership, co_owner] }
         subject_id: { $ref: '#/components/schemas/SubjectId' }
-        invitee: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$', description: 'An existing account id for a fleet kind; an opaque reference for a new account.' }
+        invitee: { type: string, pattern: '^[A-Za-z0-9._@+-]{1,128}$', description: 'An existing account id, or for a deployment_account or a fleet_membership the address of a person who has no account yet.' }
         role: { type: string, enum: [device_user, co_owner, fleet_owner, instance_admin], description: 'Must be the role of the kind; the other values exist so that a request for them is refused, not ignored.' }
 
     Invitation:

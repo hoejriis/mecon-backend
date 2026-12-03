@@ -102,12 +102,13 @@ The tables are the catalogue of `profile.json`. "Confirmed when" names the chang
 
 | Key | Type | Class | Read by | Written by | Confirmed when | Held on |
 | --- | --- | --- | --- | --- | --- | --- |
-| `fleet.name` | string | config | fleet owner | fleet owner |  | Backend |
+| `fleet.name` | string | config | fleet owner, instance admin | fleet owner |  | Backend |
+| `fleet.owners` | string | status | fleet owner, instance admin | nobody |  | Backend |
 | `defaults.radio.preset` | enum | config | fleet owner | fleet owner |  | Backend |
 | `defaults.radio.region` | enum | config | fleet owner | fleet owner |  | Backend |
 | `defaults.telemetry.mode` | enum | config | fleet owner | fleet owner |  | Backend |
 | `alerts.default_level` | enum | config | fleet owner | fleet owner |  | Backend |
-| `sharing.observations` | bool | config | fleet owner | fleet owner | always | Backend |
+| `sharing.observations` | bool | config | fleet owner, instance admin | fleet owner | always | Backend |
 | `sharing.anonymous` | bool | config | fleet owner | fleet owner |  | Backend |
 | `defaults.wifi.psk` | secret | config | fleet owner | fleet owner |  | Backend |
 | `channel.fleet_secret` | secret | config | fleet owner | fleet owner |  | Backend |
@@ -194,10 +195,10 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 ## Rules
 
 - `ss-session`: A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written.
-- `ss-hide`: A caller with no relation to a subject is told `not_found`, the answer for a subject that does not exist, whether the subject exists or not. A caller with a relation and no permission is told `forbidden`. The relation is: for a user, the user themselves and an Instance Admin; for an installation, its user only; for a device, its assigned user, whoever holds its direct connection (the one relation that comes from physical possession and not from a role: someone holding the cable of a device that is not theirs can see it exists and gets `forbidden`), the owners and members of its fleet and an Instance Admin; for a fleet, its owners, its members and an Instance Admin; for the Deployment, every authenticated account; for a node, an Instance Admin and the owners of the fleets it serves. The answer to a direct URL is the same as the answer to a button.
+- `ss-hide`: A caller with no relation to a subject is told `not_found`, the answer for a subject that does not exist, whether the subject exists or not. A caller with a relation and no permission is told `forbidden`. The relation is: for a user, the user themselves and an Instance Admin; for an installation, its user only; for a device, its assigned user, whoever holds its direct connection (the one relation that comes from physical possession and not from a role: someone holding the cable of a device that is not theirs can see it exists and gets `forbidden`), the owners and members of its fleet and an Instance Admin; for a fleet, its owners, its members and an Instance Admin (who then holds `instance_admin` toward it and reads three keys, `ss-no-widen`); for the Deployment, every authenticated account; for a node, an Instance Admin and the owners of the fleets it serves. The answer to a direct URL is the same as the answer to a button.
 - `ss-matrix`: Each key of the catalogue names the principals that may read it and the principals that may write it. A caller reads the keys whose readers include a principal they hold, and is refused when they may read none. The principals are `self`, `assigned_user`, `assigned_user_connected`, `fleet_owner` and `instance_admin`, and a caller holds a principal toward a subject only as the table in this document says. No operation grants more than the roles and permissions document.
 - `ss-composable`: Roles are composable and none implies another. An Instance Admin holds `instance_admin` and nothing a Fleet Owner holds; a Fleet Owner holds `fleet_owner` for the fleets they own and nothing of the Deployment; an account that is both holds both and is checked against each separately.
-- `ss-no-widen`: An Instance Admin who does not own a fleet cannot read or write its settings, preview a change to its devices or provision its secrets. A Fleet Owner cannot read or write Deployment settings or the configuration of infrastructure, and sees only the summary of a node that serves one of their fleets. A Device User cannot read or write the settings of a fleet.
+- `ss-no-widen`: An Instance Admin who does not own a fleet reads its name, its owners and its sharing state and nothing else of its settings (the owner's answer of 2026-12-03), and cannot write them, preview a change to its devices or provision its secrets. A Fleet Owner cannot read or write Deployment settings or the configuration of infrastructure, and sees only the summary of a node that serves one of their fleets. A Device User cannot read or write the settings of a fleet.
 - `ss-co-equal`: Every owner of a fleet holds the same principals toward it and its devices: a co-owner is checked exactly as the first owner is.
 - `ss-revoke-now`: Authorization is evaluated at every request and again at the apply of a preview, from the state the Backend holds then. An owner who has been removed, or an account that has been disabled, is refused at the next request.
 - `ss-allowlist`: A key that the catalogue does not list for the scope is answered 422 `field_not_allowed` by every operation, whoever asks, whatever a device advertises. The allowlist is checked after the authorization, so it cannot be used to learn what the catalogue holds. Nothing outside it is writable, and a field that is not named is never inferred.
@@ -226,7 +227,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - `ss-federate`: Every applied write of a non-secret key is one `setting` entity put, last writer wins by the federation stamp, with the scope, the subject, the key and the value; a reset is a put with `removed` true and the default. A secret is federated as its state and when it was set only. No event carries a secret.
 - `ss-invite-scope`: An invitation is scoped to one subject, the Deployment or one fleet, and grants exactly the role of its kind: `deployment_account` and `fleet_membership` the Device User role, `co_owner` the owner role of that fleet. A Deployment invitation is the Instance Admin's; a fleet invitation is an owner's of that fleet; a Device User, an Instance Admin who is not an owner and the owner of another fleet cannot.
 - `ss-invite-roles`: An invitation never grants `instance_admin` or `fleet_owner`, and a role that is not the kind's is 422 `role_not_grantable`.
-- `ss-invite-state`: An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A fleet kind names an existing, enabled account; one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`.
+- `ss-invite-state`: An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A `co_owner` invitation names an existing, enabled account; a `fleet_membership` invitation names an existing, enabled account or the address of a person who has no account yet (a Fleet Owner invites them directly, into their own fleet only, and the invitation grants that fleet role and never an instance role); one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`.
 - `ss-coowner-flag`: Co-owner invitation and owner removal are defined and answer 501 `not_enabled`, with a reason, until the capabilities advertise `co_owners` as `available`. A version that enables them changes nothing else of this contract.
 - `ss-last-owner`: A fleet has at least one owner at every moment. Removing the last owner is 409 `last_owner`, by anyone, after the authorization. The way to give a fleet away is the transfer.
 - `ss-owner-confirm`: An owner removal and a transfer are previewed first (`dry_run`), which names the owners before and after and a token, and executed with the preview and the token. An execution without a preview is 409 `preview_required`; a preview of another operation, fleet or arguments is not the preview (404 `preview_not_found`); a fleet that changed since is 409 `stale_preview`.
@@ -279,16 +280,23 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 
 ## Open choices for the owner
 
-None of these is decided. Each is drafted to the narrower option, so that nothing here widens an access, and is queued for the owner.
+One question has not been answered. It is drafted to the narrower option, so that nothing here widens an access, and is queued for the owner.
 
 | Question | Options | Recommendation |
 | --- | --- | --- |
-| May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? The documents give the Admin fleet oversight and ownership transfer, and say that device management needs a separate Fleet Owner grant. | 1. No: an Admin who is not an owner reads and writes no setting of a fleet (as drafted)<br>2. Read only the fleet's name, owners and sharing state<br>3. Read every non-secret fleet setting, write none | No, as drafted. Oversight is served by the ownership transfers in the audit and by the Admin API's fleet list; widening is a decision for the owner. |
 | Who may grant the Instance Admin role, and through which route? | 1. No one through this contract (as drafted: an invitation never grants `instance_admin`)<br>2. An Instance Admin, by an invitation with a role<br>3. Only the Instance Owner, outside the API | No one through this contract. It belongs to the Admin API, where its confirmation and audit can be stated with the rest of account lifecycle. |
-| May a Fleet Owner start the invitation of a person who has no account yet? | 1. No: only an Instance Admin invites a new account, and a Fleet Owner invites existing accounts only (as drafted)<br>2. A Fleet Owner may request it and an Instance Admin approves<br>3. A Fleet Owner may invite directly into their fleet | No, as drafted. The design says a Fleet Owner invites or requests membership only through a scoped, authorized workflow; the request-and-approve option is the smallest step beyond it. |
-| May a user read the audit of their own user and installation settings? | 1. No: nobody reads it, though it is written (as drafted)<br>2. Yes, the user reads the entries about themselves<br>3. Yes, and an Instance Admin reads them too | No in version 1, as drafted; the entries are kept so that the answer can change without a data gap. |
-| Which device fields may an ordinary Device User change on the device they hold the connection to? | 1. Display brightness, sound and Bluetooth discoverability (as drafted: the design's proposed examples)<br>2. Fewer<br>3. More, named by the owner | The three drafted. The design calls them proposed examples; any other field is a Fleet Owner's. |
-| What are the default, the lowest and the highest retention of each data class? | 1. Placeholders as drafted: 365 days, a lowest of 1 day, no highest<br>2. Policy values named by the owner | Policy values named by the owner before the contract is finalized; the contract takes whatever they are. |
+
+## Decided (2026-12-03)
+
+The owner's answers, quoted, and what each does here.
+
+| Question | Answer | Effect |
+| --- | --- | --- |
+| May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? | "Name, owners, sharing only" | An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else of its settings; it writes none. The catalogue check allows exactly those three keys. |
+| May a Fleet Owner start the invitation of a person who has no account yet? | "Yes, directly" | A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account. |
+| May a user read the audit of their own user and installation settings? | "Not in version 1" | As drafted: the entries are written and nobody reads them. |
+| Which device fields may an ordinary Device User change on the device they hold the connection to? | "Display, sound, Bluetooth" | As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's. |
+| What are the default, the lowest and the highest retention of each data class? | "Keep placeholders" | As drafted: 365 days, a lowest of 1 day and no highest, as reference values. |
 
 ## How an implementation replays the cases
 

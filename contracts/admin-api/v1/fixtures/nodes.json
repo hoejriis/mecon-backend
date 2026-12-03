@@ -1,0 +1,100 @@
+{
+ "nodes": [
+  {
+   "id": "node-1",
+   "kind": "backend",
+   "label": "Backend one",
+   "connectivity": "connected",
+   "version": "0.9.0",
+   "last_report_at": 999900,
+   "health": "ok",
+   "admin_state": "in_service",
+   "serves_count": 1
+  },
+  {
+   "id": "node-2",
+   "kind": "backend",
+   "label": "Backend two",
+   "connectivity": "connected",
+   "version": "0.9.0",
+   "last_report_at": 999950,
+   "health": "ok",
+   "admin_state": "in_service",
+   "serves_count": 2
+  },
+  {
+   "id": "node-3",
+   "kind": "broker",
+   "label": "Broker primary",
+   "connectivity": "connected",
+   "version": "2.0.0",
+   "last_report_at": 999990,
+   "health": "ok",
+   "admin_state": "in_service",
+   "serves_count": 0,
+   "credential": {
+    "state": "set",
+    "rotated_at": 500000
+   }
+  },
+  {
+   "id": "node-4",
+   "kind": "broker",
+   "label": "Broker secondary",
+   "connectivity": "unreachable",
+   "version": "2.0.0",
+   "last_report_at": 900000,
+   "health": "down",
+   "admin_state": "in_service",
+   "serves_count": 0,
+   "credential": {
+    "state": "set",
+    "rotated_at": 500000
+   }
+  },
+  {
+   "id": "node-5",
+   "kind": "connector",
+   "label": "Connector one",
+   "connectivity": "connected",
+   "version": "0.4.0",
+   "last_report_at": 990000,
+   "health": "stale",
+   "admin_state": "in_service",
+   "serves_count": 1,
+   "credential": {
+    "state": "set",
+    "rotated_at": 400000
+   }
+  },
+  {
+   "id": "node-6",
+   "kind": "proxy",
+   "label": "Proxy one",
+   "connectivity": "connected",
+   "version": "0.2.0",
+   "last_report_at": 999500,
+   "health": "ok",
+   "admin_state": "in_service",
+   "serves_count": 0,
+   "credential": {
+    "state": "set",
+    "rotated_at": 450000
+   }
+  },
+  {
+   "id": "node-7",
+   "kind": "connector",
+   "label": "Connector two",
+   "connectivity": "unknown",
+   "version": "0.4.0",
+   "last_report_at": 0,
+   "health": "unknown",
+   "admin_state": "in_service",
+   "serves_count": 0,
+   "credential": {
+    "state": "unset"
+   }
+  }
+ ]
+}

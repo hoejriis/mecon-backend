@@ -40,3 +40,20 @@ describe('api client', () => {
     await expect(client.getHealth()).rejects.toMatchObject({ status: 502, code: 'unknown' });
   });
 });
+
+describe('Retry-After on an error response', () => {
+  const failWith = async (headers: Record<string, string>) => {
+    const api = createApiClient({
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ code: 'rate_limited', message: 'x', request_id: 'r', retryable: true }), { status: 429, headers }),
+    });
+    return (await api.getSession().catch((e: unknown) => e)) as ApiError;
+  };
+  it('is read in seconds and exposed in milliseconds', async () => {
+    expect((await failWith({ 'Retry-After': '3' })).retryAfterMs).toBe(3000);
+  });
+  it('is null when absent or not a number', async () => {
+    expect((await failWith({})).retryAfterMs).toBeNull();
+    expect((await failWith({ 'Retry-After': 'soon' })).retryAfterMs).toBeNull();
+  });
+});

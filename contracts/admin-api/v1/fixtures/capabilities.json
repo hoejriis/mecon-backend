@@ -1,0 +1,78 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "caller": {
+  "user_id": "u-admin"
+ },
+ "actions": [
+  {
+   "action": "account.enable",
+   "target": "account",
+   "destructive": false
+  },
+  {
+   "action": "account.disable",
+   "target": "account",
+   "destructive": true
+  },
+  {
+   "action": "account.grant_admin",
+   "target": "account",
+   "destructive": true
+  },
+  {
+   "action": "account.revoke_admin",
+   "target": "account",
+   "destructive": true
+  },
+  {
+   "action": "source.pause",
+   "target": "source",
+   "destructive": false
+  },
+  {
+   "action": "source.resume",
+   "target": "source",
+   "destructive": false
+  },
+  {
+   "action": "source.retire",
+   "target": "source",
+   "destructive": true
+  },
+  {
+   "action": "node.drain",
+   "target": "node",
+   "destructive": false
+  },
+  {
+   "action": "node.resume",
+   "target": "node",
+   "destructive": false
+  },
+  {
+   "action": "node.restart",
+   "target": "node",
+   "destructive": true
+  },
+  {
+   "action": "node.rotate_credential",
+   "target": "node",
+   "destructive": true
+  },
+  {
+   "action": "node.remove",
+   "target": "node",
+   "destructive": true
+  },
+  {
+   "action": "backup.run",
+   "target": "deployment",
+   "destructive": false
+  }
+ ],
+ "limits": {
+  "preview_ttl_s": 300,
+  "page_default": 50,
+  "page_max": 100
+ }
+}

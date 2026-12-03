@@ -1,0 +1,7 @@
+{
+ "action": "account.disable",
+ "target_id": "u-user-1",
+ "result": "applied",
+ "audit_id": "aud-1",
+ "admin_rev": 1
+}

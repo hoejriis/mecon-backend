@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:admin-api:v1:cases",
+  "title": "Admin API conformance cases (synthetic)",
+  "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+  "type": "object",
+  "required": ["contract", "synthetic", "group", "cases"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-admin-api/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "synthetic": {"const": true},
+    "group": {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": ["id", "title", "rules", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z]+-[0-9]{2}$"},
+        "title": {"type": "string", "minLength": 1},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^ad-[a-z-]+$"}},
+        "setup": {"type": "object", "description": "A patch of cases/world.json applied before the first step: objects merge, arrays are replaced."},
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["do"],
+      "properties": {
+        "do": {"enum": ["call", "route", "tick", "sweep", "world", "peek"]},
+        "op": {"enum": ["getCapabilities", "listAccounts", "getAccount", "listFleets", "createFleet", "getFleet", "listSources", "createSource", "listNodes", "getNode", "runAction", "previewAction", "applyAction", "readAudit", "getBackup", "getRetention", "getFederationStatus", "getBrokerStatus", "getProxyStatus"], "description": "Of a call: the operationId."},
+        "change": {"enum": ["audit", "node", "source", "peer", "user", "backup", "retention", "fleet", "device"], "description": "Of a world step: what changes."},
+        "actor": {"type": ["string", "null"], "description": "The account the request is made as; null is a request with no session."},
+        "schema_invalid": {"const": true, "description": "The request body is one the schema refuses; the reference answers it all the same, as a server that does not validate the schema would."},
+        "expect": {"type": "object", "minProperties": 1}
+      }
+    }
+  }
+}

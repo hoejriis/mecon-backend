@@ -1,0 +1,745 @@
+{
+ "contract": "mecon-admin-api",
+ "version": "1.0.0-draft.1",
+ "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
+ "builds_on": {
+  "settings_scopes": "settings-scopes/v1",
+  "federation": "federation/v1",
+  "join_recovery": "join-recovery/v1",
+  "coverage_ingestion": "coverage-ingestion/v1",
+  "broker": "broker/v1",
+  "proxy": "proxy/v1",
+  "reader_api": "reader-api/v1",
+  "device_management": "device-management/v1"
+ },
+ "principal": "instance_admin",
+ "settings_principals": [
+  "self",
+  "assigned_user",
+  "assigned_user_connected",
+  "fleet_owner",
+  "instance_admin"
+ ],
+ "settings_scopes": [
+  "user",
+  "application",
+  "device",
+  "fleet",
+  "deployment",
+  "infrastructure"
+ ],
+ "admin_fleet_read": [
+  "fleet.name",
+  "fleet.owners",
+  "sharing.observations"
+ ],
+ "fleet_fields": {
+  "fleet.name": "name",
+  "fleet.owners": "owners",
+  "sharing.observations": "sharing_observations"
+ },
+ "actions": {
+  "account.enable": {
+   "target": "account",
+   "destructive": false,
+   "audit": "account_enabled"
+  },
+  "account.disable": {
+   "target": "account",
+   "destructive": true,
+   "audit": "account_disabled"
+  },
+  "account.grant_admin": {
+   "target": "account",
+   "destructive": true,
+   "audit": "admin_granted"
+  },
+  "account.revoke_admin": {
+   "target": "account",
+   "destructive": true,
+   "audit": "admin_revoked"
+  },
+  "source.pause": {
+   "target": "source",
+   "destructive": false,
+   "audit": "source_paused"
+  },
+  "source.resume": {
+   "target": "source",
+   "destructive": false,
+   "audit": "source_resumed"
+  },
+  "source.retire": {
+   "target": "source",
+   "destructive": true,
+   "audit": "source_retired"
+  },
+  "node.drain": {
+   "target": "node",
+   "destructive": false,
+   "audit": "node_drained"
+  },
+  "node.resume": {
+   "target": "node",
+   "destructive": false,
+   "audit": "node_resumed"
+  },
+  "node.restart": {
+   "target": "node",
+   "destructive": true,
+   "audit": "node_restart_requested"
+  },
+  "node.rotate_credential": {
+   "target": "node",
+   "destructive": true,
+   "audit": "node_credential_rotated"
+  },
+  "node.remove": {
+   "target": "node",
+   "destructive": true,
+   "audit": "node_removed"
+  },
+  "backup.run": {
+   "target": "deployment",
+   "destructive": false,
+   "audit": "backup_requested"
+  }
+ },
+ "node_action_kinds": {
+  "node.drain": [
+   "backend",
+   "broker"
+  ],
+  "node.resume": [
+   "backend",
+   "broker"
+  ],
+  "node.restart": [
+   "backend",
+   "broker",
+   "connector",
+   "proxy"
+  ],
+  "node.rotate_credential": [
+   "broker",
+   "connector",
+   "proxy"
+  ],
+  "node.remove": [
+   "broker",
+   "connector",
+   "proxy"
+  ]
+ },
+ "audit_actions": [
+  "fleet_created",
+  "source_created",
+  "account_purged",
+  "account_enabled",
+  "account_disabled",
+  "admin_granted",
+  "admin_revoked",
+  "source_paused",
+  "source_resumed",
+  "source_retired",
+  "node_drained",
+  "node_resumed",
+  "node_restart_requested",
+  "node_credential_rotated",
+  "node_removed",
+  "backup_requested"
+ ],
+ "audit_scopes": [
+  "account",
+  "source",
+  "node",
+  "fleet",
+  "deployment"
+ ],
+ "errors": {
+  "bad_request": 400,
+  "unauthenticated": 401,
+  "forbidden": 403,
+  "self_grant": 403,
+  "self_target": 403,
+  "not_found": 404,
+  "preview_not_found": 404,
+  "method_not_allowed": 405,
+  "preview_required": 409,
+  "stale_preview": 409,
+  "preview_expired": 409,
+  "preview_consumed": 409,
+  "confirmation_invalid": 409,
+  "idempotency_conflict": 409,
+  "invalid_state": 409,
+  "last_admin": 409,
+  "sole_owner": 409,
+  "last_backend": 409,
+  "node_unreachable": 409,
+  "retention_ended": 409,
+  "backup_running": 409,
+  "already_exists": 409,
+  "invalid_value": 422,
+  "action_not_applicable": 422,
+  "use_peer_retirement": 422,
+  "not_destructive": 422,
+  "confirmation_required": 428,
+  "unavailable": 503
+ },
+ "routes": [
+  [
+   "GET",
+   "/capabilities"
+  ],
+  [
+   "GET",
+   "/accounts"
+  ],
+  [
+   "GET",
+   "/accounts/{account_id}"
+  ],
+  [
+   "GET",
+   "/fleets"
+  ],
+  [
+   "POST",
+   "/fleets"
+  ],
+  [
+   "GET",
+   "/fleets/{fleet_id}"
+  ],
+  [
+   "GET",
+   "/sources"
+  ],
+  [
+   "POST",
+   "/sources"
+  ],
+  [
+   "GET",
+   "/nodes"
+  ],
+  [
+   "GET",
+   "/nodes/{node_id}"
+  ],
+  [
+   "POST",
+   "/actions"
+  ],
+  [
+   "POST",
+   "/actions/previews"
+  ],
+  [
+   "POST",
+   "/actions/previews/{preview_id}/apply"
+  ],
+  [
+   "GET",
+   "/audit"
+  ],
+  [
+   "GET",
+   "/backup"
+  ],
+  [
+   "GET",
+   "/retention"
+  ],
+  [
+   "GET",
+   "/status/federation"
+  ],
+  [
+   "GET",
+   "/status/brokers"
+  ],
+  [
+   "GET",
+   "/status/proxy"
+  ]
+ ],
+ "parameters": {
+  "preview_ttl_s": 300,
+  "retention_max_days": 365,
+  "marker_days": 30,
+  "disabled_account_days": 30,
+  "node_stale_after_s": 900,
+  "source_stale_after_s": 3600,
+  "isolated_after_s": 3600,
+  "page_default": 50,
+  "page_max": 100
+ },
+ "rules": [
+  {
+   "id": "ad-session",
+   "text": "A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written."
+  },
+  {
+   "id": "ad-admin-only",
+   "text": "Every route needs the `instance_admin` principal of the settings contract and no other. An account that is not an Instance Admin, whatever else it is (a Fleet Owner, a Device User, both), is answered 403 `forbidden` on every route and every method, before any id in the path or the body is looked at, so the answer is the same for an id that exists and one that does not."
+  },
+  {
+   "id": "ad-no-fleet-role",
+   "text": "An Instance Admin holds no fleet principal. An account that is an Instance Admin and also owns a fleet sees that fleet here exactly as it sees any other: a fleet is managed as an owner through the settings contract, never through this one."
+  },
+  {
+   "id": "ad-revoke-now",
+   "text": "Authorization is evaluated at every request, and again at the apply of a preview, from the state the Backend holds then. An account that has lost the Instance Admin role is told `forbidden` at its next request, and one that has been disabled `unauthenticated`; neither is ever told that a preview is stale."
+  },
+  {
+   "id": "ad-route",
+   "text": "A path that is not a route of this contract is 404 `not_found` whoever asks and whether or not they have a session; a route requested with a method it does not have is 405 `method_not_allowed`. There is no route that replaces or deletes anything."
+  },
+  {
+   "id": "ad-no-content",
+   "text": "No route, request or answer of this contract carries the content of a message, key material, or the value of a credential. There is no route to a message, an identity key, a conversation or a contact, and no schema has a field that could hold one; the validator refuses a schema that grows such a field and a route whose path names one."
+  },
+  {
+   "id": "ad-fleet-oversight",
+   "text": "A fleet is shown to an Instance Admin as its id, its name, its owners and its sharing state (`fleet.name`, `fleet.owners`, `sharing.observations`), which are exactly the keys of a fleet that an Instance Admin who is not its owner reads in the settings contract, and nothing else: no device, member, setting, observation or message, and no route that writes any of it. The Admin API creates a fleet and never changes one."
+  },
+  {
+   "id": "ad-fleet-create",
+   "text": "A fleet is created with a name of 1 to 64 characters and one owner, an existing, enabled account; anything else is 422 `invalid_value`. An Instance Admin who names themselves the owner is 403 `self_grant`, unless theirs is the only enabled account of the Deployment. The creation is audited and federated, and answers 201 with the fleet as an Instance Admin sees it."
+  },
+  {
+   "id": "ad-accounts",
+   "text": "The accounts are listed with their login address, whether they are active or disabled, whether they hold the Instance Admin role, the ids of the fleets they own and how many devices are assigned to them; a disabled account also shows when its data is deleted. An unknown account is 404 `not_found`. Nothing else of an account is shown."
+  },
+  {
+   "id": "ad-invitations",
+   "text": "This contract has no invitation route. A Deployment account is invited, listed and revoked with the invitation operations of the settings contract, and the account made when the invitee accepts is listed here as an active account with no role and no fleet."
+  },
+  {
+   "id": "ad-disable",
+   "text": "Disabling an account is destructive: it is previewed and applied with a confirmation token. The preview says the sessions of the account end at once, which devices become unassigned and how many days its data is kept (30). The apply revokes the account (a `revocation` event), ends its sessions, unassigns its devices as a consequence of the disable (an `assignment` event each). The unassignment is device management's, including its device-side identity-retirement step, which that contract runs as a system-owned job (identity sync pending, owned by the peer that accepted the change); the Admin starts no device operation itself and has none. The apply also keeps the account's data recoverably until it is deleted, and writes one audit entry. An Instance Admin never disables themselves (403 `self_target`); an account that is already disabled is 409 `invalid_state`; the only enabled owner of a fleet is 409 `sole_owner`: ownership is transferred first."
+  },
+  {
+   "id": "ad-enable",
+   "text": "Enabling a disabled account ends its revocation (a `lift` event), restores its sign-in and its roles and not its device assignments, and is direct. It is 409 `invalid_state` for an account that is not disabled, and 409 `retention_ended` once the time its data is deleted has come, and 404 `not_found` once it has been deleted."
+  },
+  {
+   "id": "ad-purge",
+   "text": "When the retention of a disabled account ends its data is deleted by time: the account, its memberships and its messages, with a `user` tombstone and membership removals, and one audit entry whose actor is `system`. The deletion is not made while the audit is down. It deletes only the account's own copies of its messages: another member's copy of a message the account sent or received, and every observation, stay under their own retention of at most 365 days, and the deletion is permanent."
+  },
+  {
+   "id": "ad-admin-role",
+   "text": "The Instance Admin role is granted and revoked by a preview and an apply with a confirmation token, and by nothing else: an invitation never grants it. Granting is 409 `invalid_state` for an account that is disabled or already an Instance Admin; revoking is 409 `invalid_state` for one that is not. The grant gives the principal of this contract and no fleet principal and no access to any message."
+  },
+  {
+   "id": "ad-last-admin",
+   "text": "The Deployment keeps at least one enabled Instance Admin. Revoking the role of the only one is 409 `last_admin`, by anyone, after the authorization."
+  },
+  {
+   "id": "ad-sources",
+   "text": "A public observation source is registered with a name of 1 to 64 characters, unique among the sources (409 `already_exists`). It starts active, with no sighting and so with health `unknown`. Registering, pausing, resuming or retiring a source changes no fleet's sharing: public sources are available whatever the fleets share."
+  },
+  {
+   "id": "ad-source-contact",
+   "text": "A contact is kept with a source only when the registration says `contact_opt_in: true`; without it a contact is dropped, not refused, and neither the answer nor any list shows it. An opted-in contact is 1 to 128 characters."
+  },
+  {
+   "id": "ad-source-states",
+   "text": "A source is `active`, `paused` or `retired`. Pausing needs active and resuming needs paused (409 `invalid_state` otherwise); both are direct. Retired is final."
+  },
+  {
+   "id": "ad-source-retire",
+   "text": "Retiring a source is destructive: previewed and applied with a confirmation token. The preview says how many days the retirement marker is kept, which is the effective coverage retention (never above 365) and 30 days more, and that no fleet's sharing changes. The retired source shows when its marker is forgotten."
+  },
+  {
+   "id": "ad-health",
+   "text": "Health is stated, never guessed. A node that is unreachable is `down`; one whose connectivity is unknown or that has never reported is `unknown`; one connected that reported more than 900 seconds ago is `stale`; otherwise `ok`. A source that is paused or retired is `inactive`; one never seen is `unknown`; one active and last seen more than 3600 seconds ago is `stale`; otherwise `ok`."
+  },
+  {
+   "id": "ad-nodes",
+   "text": "The inventory lists every node (Backend instance, broker, Connector, Proxy) with what it reports, its health, whether it is in service or draining, how many fleets it serves (not which), and for a node that holds a transport credential whether it is set and when it was last rotated. An unknown node is 404 `not_found`."
+  },
+  {
+   "id": "ad-node-actions",
+   "text": "Draining and resuming apply to Backend instances and brokers, restarting to every node, rotating the credential and removing to brokers, Connectors and Proxies; another kind is 422 `action_not_applicable`. Draining needs a node in service and resuming one draining (409 `invalid_state`). A restart and a rotation need a node that is connected (409 `node_unreachable`). Removing needs a node that is draining or not connected (409 `invalid_state`) and takes it out of the inventory. A restart is answered `requested`; its end is a later state of the node."
+  },
+  {
+   "id": "ad-peer-retirement",
+   "text": "A Backend instance is never removed here: removing one is 422 `use_peer_retirement`, because a peer leaves the Deployment by the retirement of the federation contract, with the owner's confirmation, and its removal from the catalogue by the join and recovery contract."
+  },
+  {
+   "id": "ad-last-backend",
+   "text": "Draining the last Backend instance that is in service is 409 `last_backend`: the Deployment keeps one. The count is of instances in service, not of instances that are healthy."
+  },
+  {
+   "id": "ad-credential-write-only",
+   "text": "A node's transport credential is never returned: the inventory says only that it is set and when it was last rotated. A rotation invalidates the old credential at once and shows the new rotation time."
+  },
+  {
+   "id": "ad-direct",
+   "text": "A destructive action is never run directly: `runAction` answers 409 `preview_required`. An action that is not destructive is never previewed: 422 `not_destructive`. An action name that is not in the catalogue, or a target that is not an id, is 422 `invalid_value`."
+  },
+  {
+   "id": "ad-preview",
+   "text": "A preview writes no audit entry, event or state. It checks the action as it would be applied and answers what it would do, the revision of the Admin API state it was made against, an expiry (300 seconds) and a confirmation token. A preview that would be refused is refused with the error the apply would give, and makes no preview."
+  },
+  {
+   "id": "ad-apply",
+   "text": "An apply names its preview and carries an `Idempotency-Key` and the token. It does what the preview showed, once, and runs the guards of the action again against the state it finds: a guard that now fails (the only enabled owner of a fleet, the last administrator, an account that is no longer in the state it was, a node that is no longer connected) is refused with its own error, and an action whose effects are no longer what the preview showed is `stale_preview`. `self_target` cannot change between the two, and `last_backend` guards only a direct action. A preview that is not the caller's, or does not exist, is 404 `preview_not_found`, the same answer for both; one that is used is 409 `preview_consumed`."
+  },
+  {
+   "id": "ad-order",
+   "text": "An apply checks, in this order: the session, the Instance Admin principal, the key (400 `bad_request` without), that the preview is the caller's, a replay of the same key, that the preview is unused, unexpired and not stale, the confirmation, the guards of the action again against the state found now, and the audit."
+  },
+  {
+   "id": "ad-stale",
+   "text": "The state of the Admin API has one revision. It rises with every change this API makes (an account, a role, a fleet, a source, a node, a deletion by time) and with nothing else: what a node, a source, a peer or the backup reports about itself does not move it, so a routine report never stops an apply. A preview records it and an apply with another is 409 `stale_preview`. What changed without this API is met by the guards that run again at the apply."
+  },
+  {
+   "id": "ad-expiry",
+   "text": "A preview can be applied before its expiry time and cannot at it: 409 `preview_expired`."
+  },
+  {
+   "id": "ad-idempotent",
+   "text": "A write needs an `Idempotency-Key` (400 `bad_request` without). The same key and the same request return the first answer and do nothing again; the same key with another request is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`."
+  },
+  {
+   "id": "ad-confirm",
+   "text": "The confirmation token of a preview is bound to the preview, its maker, the action and the target. The apply must return it: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview."
+  },
+  {
+   "id": "ad-audit-write",
+   "text": "Every change writes one audit entry with it, naming the actor, the action, the kind of subject and its id, and the ids involved (the preview, the new owner), and never a value, a message or a credential. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
+  },
+  {
+   "id": "ad-audit-fail-closed",
+   "text": "An audit that is down refuses every change of every kind with 503 `unavailable`, retryable, state unchanged, and refuses no read; the deletion by time waits. When the audit is back the same request is accepted."
+  },
+  {
+   "id": "ad-audit-read",
+   "text": "The Instance Admin reads the audit of this contract in order, after a cursor, with a page of at most 100 entries (50 when `limit` is absent); a `limit` or a cursor that is not valid is 422 `invalid_value`; `next_after` is null on the last page. Reading is not itself an entry. Nobody who is not an Instance Admin reads it."
+  },
+  {
+   "id": "ad-backup",
+   "text": "The backup state is whether backups are on, how often, when the last ran and how it ended, whether one is running, when the next is due, and whether the off-host credential is `set` or `unset`, never the credential. Starting a backup is direct and answers `requested`; one that is running is 409 `backup_running`. The schedule is the settings contract's."
+  },
+  {
+   "id": "ad-retention",
+   "text": "The retention in force is shown as configured and effective: the effective value of observations and of coverage is never above 365 days, whatever is configured. A disabled account's data is kept 30 days and a marker 30 days beyond the retention. Setting a retention is the settings contract's."
+  },
+  {
+   "id": "ad-recovery-key",
+   "text": "No route of this contract reads, stores, rotates, escrows or exports the join and recovery key, its passphrase or a copy, lists who holds it, or restores a backup. The owner alone holds it, wrapped, and exports by hand; a restore is the cold recovery of the join and recovery contract. The validator refuses a route or a field that names one."
+  },
+  {
+   "id": "ad-fed-status",
+   "text": "The federation status lists every peer with its registry state, when it last converged, its authorization age, whether it is isolated (more than 3600 seconds without converging; 3600 itself is not), whether it issues grants and what it holds locally. A peer with no peers has an authorization age of 0 and is not isolated."
+  },
+  {
+   "id": "ad-isolated-accepts",
+   "text": "An isolated peer still accepts ingestion credentials and consent records until it holds the revocation or the withdrawal, and does not issue grants; the status says both. A retired peer accepts nothing."
+  },
+  {
+   "id": "ad-retired-data",
+   "text": "A retired peer's local data is `wiped` once it has been wiped after convergence and `awaiting_wipe` before. A retired peer that returned holding events nobody else has keeps its data (`kept`), and the status says the owner exports it by hand."
+  },
+  {
+   "id": "ad-broker-status",
+   "text": "The broker status lists each broker with its role, connectivity, health and how many devices it sees online, unknown and offline. It carries no credential and no device identity."
+  },
+  {
+   "id": "ad-proxy-status",
+   "text": "The Proxy status lists each Proxy with its connectivity, health, whether its tunnel is registered and how many routes it forwards. It carries no client address, payload, header or credential: the Proxy keeps none."
+  },
+  {
+   "id": "ad-federate",
+   "text": "The changes of accounts and fleets are events of the federation contract and are checked against its schemas: a role change is a `user` put, a disable a `revocation`, an enable a `lift`, an unassignment an `assignment` put with no user, a fleet a `membership` put and a `setting` put, a deletion by time a `user` tombstone and membership removals. No event carries a message, an address or a credential."
+  }
+ ],
+ "decisions": [
+  {
+   "id": "dc-placement",
+   "by": "contract author, following the settings contract",
+   "decision": "The settings contract placed here what it left out: creating a fleet, disabling and re-enabling an account, granting the Instance Admin role, public sources, and the nodes. Scoped invitations, audit of settings, and retention and backup settings are written there; this contract reads what is in force and adds the actions that are not settings.",
+   "rules": [
+    "ad-invitations",
+    "ad-fleet-create",
+    "ad-admin-role",
+    "ad-retention"
+   ]
+  },
+  {
+   "id": "dc-forbidden-before-the-id",
+   "by": "contract author",
+   "decision": "A caller who is not an Instance Admin is told 403 on every route, before the id is looked at. The settings contract makes the Deployment known to every account, so that an admin surface exists is no secret; what stays hidden is every id, and the same answer for an existing and a missing one keeps it so.",
+   "rules": [
+    "ad-admin-only"
+   ]
+  },
+  {
+   "id": "dc-no-route-to-content",
+   "by": "contract author, following the access model and the administrator experience",
+   "decision": "The boundary is structural and not a refusal: no route and no field can carry a message, a key or a credential, and a path or a field that could is refused by the validator, so adding one is a change the checks catch.",
+   "rules": [
+    "ad-no-content",
+    "ad-recovery-key"
+   ]
+  },
+  {
+   "id": "dc-oversight-is-three-keys",
+   "by": "the owner's answer of 2026-12-03, kept by the contract author",
+   "decision": "The fleet an Instance Admin sees here is the three keys of the settings contract and nothing more, whether or not the admin also owns a fleet. A fleet the admin owns is managed through the settings contract as an owner.",
+   "rules": [
+    "ad-fleet-oversight",
+    "ad-no-fleet-role"
+   ]
+  },
+  {
+   "id": "dc-one-confirmation",
+   "by": "contract author, the most conservative reading of \"destructive actions: explicit confirmation\"",
+   "decision": "Every action that cannot be undone, or that interrupts or locks out someone, takes one preview and one confirmation token: disabling an account, granting or revoking the Instance Admin role, retiring a source, restarting a node, rotating a credential, removing a node. A reversible action (enable, pause, resume, drain, resume a node, start a backup) is direct.",
+   "rules": [
+    "ad-direct",
+    "ad-confirm"
+   ]
+  },
+  {
+   "id": "dc-sole-owner",
+   "by": "contract author",
+   "decision": "Disabling the only enabled owner of a fleet is refused and not worked around: the fleet would have an owner who cannot act. Ownership is transferred first, with the settings contract's transfer. A disabled co-owner stays an owner on record until the deletion by time.",
+   "rules": [
+    "ad-disable"
+   ]
+  },
+  {
+   "id": "dc-disable-keeps-data",
+   "by": "the administrator experience and security documents, \"recoverable retention 30 days then delete\"",
+   "decision": "A disabled account keeps its data for the fixed period, which is the read-only key of the settings contract, and enabling it again restores its sign-in and not its device assignments, which were handed back to the fleet.",
+   "rules": [
+    "ad-disable",
+    "ad-enable",
+    "ad-purge"
+   ]
+  },
+  {
+   "id": "dc-self-target",
+   "by": "contract author",
+   "decision": "An Instance Admin never disables themselves: another administrator does it, so that the Deployment is never left to someone locking themselves out. Revoking one's own role is allowed unless it is the last.",
+   "rules": [
+    "ad-disable",
+    "ad-last-admin"
+   ]
+  },
+  {
+   "id": "dc-admin-role-confirmed",
+   "by": "the settings contract, which left the grant of the role to this one",
+   "decision": "Granting and revoking the Instance Admin role are confirmed and audited like any destructive action, and never an invitation. The role carries no fleet principal and no access to any message.",
+   "rules": [
+    "ad-admin-role",
+    "ad-no-fleet-role"
+   ]
+  },
+  {
+   "id": "dc-self-owned-fleet",
+   "by": "the owner, 2026-12-03",
+   "decision": "An Instance Admin may create a fleet owned by themselves only when theirs is the only enabled account of the Deployment, which is the first fleet of a single-site setup. With any other account present the owner is another account.",
+   "rules": [
+    "ad-fleet-create"
+   ]
+  },
+  {
+   "id": "dc-contact-dropped",
+   "by": "the owner's answer of 2026-12-02, applied to a source registered here",
+   "decision": "A contact is kept only when the source opted in, and is dropped, not refused, otherwise, so that a client that always sends one cannot make a source fail.",
+   "rules": [
+    "ad-source-contact"
+   ]
+  },
+  {
+   "id": "dc-node-kinds",
+   "by": "contract author",
+   "decision": "A Backend instance is retired by the federation contract and is neither removed nor given a new credential here, because its key is the instance key of the endpoint catalogue and its removal is a decision of the owner with a confirmation; the other kinds hold a transport credential, which this contract rotates and never shows.",
+   "rules": [
+    "ad-node-actions",
+    "ad-peer-retirement",
+    "ad-credential-write-only"
+   ]
+  },
+  {
+   "id": "dc-last-backend",
+   "by": "contract author",
+   "decision": "The last Backend instance in service cannot be drained. The check counts what an administrator set (in service), not what the instance reports, so that a node that is down does not make the check pass for the one that is up.",
+   "rules": [
+    "ad-last-backend"
+   ]
+  },
+  {
+   "id": "dc-one-revision",
+   "by": "contract author",
+   "decision": "The Admin API state has one revision, so that an apply can never act on a state the administrator did not see. The cost, that one administrator's change makes the preview of another stale, is accepted: administrators are few. What nodes, sources, peers and the backup report about themselves does not move it, and what changes outside this API is found by the guards that run again at the apply.",
+   "rules": [
+    "ad-stale"
+   ]
+  },
+  {
+   "id": "dc-audit-reads-not-audited",
+   "by": "contract author",
+   "decision": "A read of operational metadata is not an audit entry; the audit of this contract is of changes. A deployment that wants reads logged does it in its security log, which this contract does not define.",
+   "rules": [
+    "ad-audit-write",
+    "ad-audit-read"
+   ]
+  },
+  {
+   "id": "dc-fail-closed-audit",
+   "by": "contract author, following the settings contract",
+   "decision": "A change that cannot be audited is not made, a deletion by time included. The cost is that an unavailable audit stops administration; the alternative is a change nobody can account for.",
+   "rules": [
+    "ad-audit-fail-closed",
+    "ad-purge"
+   ]
+  },
+  {
+   "id": "dc-status-is-derived",
+   "by": "contract author",
+   "decision": "The three status reads and the inventory are what the Backend knows, stated with its own unknown and stale states and no more: they show no credential, address of a client, device identity or message.",
+   "rules": [
+    "ad-health",
+    "ad-fed-status",
+    "ad-broker-status",
+    "ad-proxy-status"
+   ]
+  },
+  {
+   "id": "dc-no-restore",
+   "by": "the join and recovery contract",
+   "decision": "There is no restore route. A restore from a backup is the cold recovery, which needs the key and passphrase of the one holder; an Admin API that could start one would be a way round the key being held by the owner alone.",
+   "rules": [
+    "ad-recovery-key",
+    "ad-backup"
+   ]
+  }
+ ],
+ "unchanged": {
+  "settings_scopes": "The principals, scopes, catalogue, preview and apply of settings, invitations, owner operations and the audit of settings are the settings contract's and are not restated or widened here. The Instance Admin principal and the three keys of a fleet that it reads are used as that contract states them.",
+  "federation": "The event, the conflict rules, the isolation bound and the retirement of a peer are the federation contract's; this contract emits events of its kinds and reads the state it defines.",
+  "join_recovery": "Joining a peer, the removal of a peer from the catalogue and the cold recovery are the join and recovery contract's. Nothing here starts, approves or replaces any of them.",
+  "permissions": "No role gains a permission. The roles and permissions, access model, security and administrator documents are the source: an administrator operates the Deployment and reads no private message or key."
+ },
+ "needs_from_other_contracts": [
+  {
+   "contract": "federation/v1",
+   "need": "A `source` kind: a public source is state every peer of the Deployment must agree on, and no federated kind carries it. Until it exists a source registered at one peer is that peer's. The account, role, revocation, assignment, membership and setting events this contract makes are of the kinds that contract already has and are checked against its schemas."
+  },
+  {
+   "contract": "settings-scopes/v1",
+   "need": "Nothing new. It already says the Admin API holds account disable and re-enable, the grant of the Instance Admin role, fleet creation, and peer pairing and revocation; the last of these is the join and recovery contract's."
+  },
+  {
+   "contract": "device-management/v1",
+   "need": "Assigning and unassigning a device, and every device action, are that contract's, and an Instance Admin holds none of them (its `dm-no-widen`). It must offer a system-initiated unassignment (actor `system`), triggered by an account disable here, that runs the same device-side identity-retirement job as an owner's unassignment, so that the identity and the delegated fleet channel keys of a disabled account's Companion are retired where the device is reachable. The devices of a disabled account become unassigned here as a consequence of the disable (an `assignment` event with no user); the Fleet Owner then reassigns them by that contract."
+  },
+  {
+   "contract": "Reader API session store",
+   "need": "Ending every session of a disabled account at once at each endpoint that is reachable, and at an unreachable peer when it converges. How a session is revoked is that contract's; this one only says it must be at once."
+  }
+ ],
+ "residual_risks": [
+  "The Admin API state has one revision, so one administrator's change makes every other outstanding preview stale. That is a cost accepted for an apply that can never act on a state the administrator did not see.",
+  "A disabled account is revoked at the peer that applies the disable at once and at the others when they converge; a peer isolated for more than an hour still honours ingestion credentials and consent (the owner's answer) and an offline Reader holds a lease of up to 7 days. The status shows which peers are isolated, and nothing here shortens that.",
+  "A disabled co-owner of a fleet stays an owner on record until its data is deleted, so the fleet's owner list shows an account that cannot act. The fleet always keeps one enabled owner.",
+  "A read of operational metadata is not audited: an Instance Admin who lists every account address leaves no entry here. The list is of addresses and counts, not content.",
+  "The Admin API cannot read a private message, but an operator who controls the running Backend and its storage is not cryptographically blind. This contract states the boundary of the API and claims no more.",
+  "A restart or a credential rotation is answered `requested` or applied without this contract knowing that the node came back: a rotation invalidates the old credential at once, so a node that has not been given the new one is offline until it is. How the node is given it is not specified.",
+  "The check that the last Backend instance in service is not drained counts what an administrator set, so draining the only healthy instance while a down one is marked in service is allowed.",
+  "Until device management provides that system-initiated unassignment, a disabled account's reachable Companion may keep its identity and the delegated fleet channel keys until the device-side job runs or the Fleet Owner reassigns the device.",
+  "A confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it.",
+  "A source registered with a contact the source did not mean to opt in to is silently dropped, so a client cannot tell from the answer except by the contact being absent."
+ ],
+ "not_established": [
+  "Anything about a real Backend, node, broker, Proxy or database: the reference has none of them. A node's report, a backup's end and a peer's convergence are steps of a case.",
+  "The sign-in flow that accepts a Deployment invitation and creates the account, the session store, and how sessions end at an unreachable peer.",
+  "How a rotated credential reaches its node, and how a node confirms a restart: the contract states `requested` and a later state of the node, and the cases show the later state as a step.",
+  "The shape of a source's ingestion credential and its minting, which the coverage ingestion contract leaves open; a source here is its name, state and health.",
+  "Two peers: the cases replay one reference. A change made at one peer reaching another is the federation contract's and is checked here only as the events it makes.",
+  "The numeric values: the preview lifetime, the stale thresholds of a node (900 seconds) and a source (3600 seconds) and the page sizes are draft values, not decisions.",
+  "Rate limits, and the retention of the audit itself.",
+  "The cases replay one reference; no second implementation has run them."
+ ],
+ "open_choices": [],
+ "decided": [
+  {
+   "by": "owner",
+   "id": "dd-admin-fleet-oversight",
+   "date": "2026-12-03",
+   "question": "May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight?",
+   "answer": "Name, owners, sharing only",
+   "effect": "An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet, and nothing else; the fleet answers here carry exactly those three fields and the Admin API writes none of them."
+  },
+  {
+   "by": "owner",
+   "id": "dd-retention",
+   "date": "2026-12-02",
+   "question": "How long is data retained, and how long are markers kept?",
+   "answer": "365 days, markers 30 days beyond",
+   "effect": "The effective retention of observations and of coverage is never above 365 days; a marker (a tombstone or the retirement of a source) is kept for the retention and 30 days more. The retention read and the retirement of a source use both."
+  },
+  {
+   "by": "owner",
+   "id": "dd-contact-opt-in",
+   "date": "2026-12-02",
+   "question": "May a contact field be kept with a record without the source opting in?",
+   "answer": "Dropped unless opted in",
+   "effect": "A source registered here keeps a contact only when it opted in; otherwise the contact is dropped."
+  },
+  {
+   "by": "owner",
+   "id": "dd-retired-wipe",
+   "date": "2026-12-02",
+   "question": "What becomes of a retired peer's local data?",
+   "answer": "Wipe after convergence",
+   "effect": "The federation status shows a retired peer's data as `awaiting_wipe` until it has been wiped once its state converged on the remaining peers, and then `wiped`."
+  },
+  {
+   "by": "owner",
+   "id": "dd-isolated-accepts",
+   "date": "2026-12-03",
+   "question": "Should a peer that has been isolated from every other peer for more than 3600 seconds also refuse ingestion credentials and consent records?",
+   "answer": "No, keep accepting",
+   "effect": "The federation status says an isolated peer still accepts ingestion and does not issue grants."
+  },
+  {
+   "by": "owner",
+   "id": "dd-retired-returns",
+   "date": "2026-12-03",
+   "question": "When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway?",
+   "answer": "No, keep its data",
+   "effect": "The federation status shows such a peer's data as `kept` and says the owner exports it by hand."
+  },
+  {
+   "by": "owner",
+   "id": "dd-admin-self-fleet",
+   "date": "2026-12-03",
+   "question": "May an Instance Admin create a fleet and name themselves its owner?",
+   "answer": "Only if sole account",
+   "effect": "Decided by the owner, 2026-12-03: an Instance Admin may name themselves the owner of a new fleet only when theirs is the only enabled account of the Deployment; otherwise `self_grant`."
+  },
+  {
+   "by": "owner",
+   "id": "dd-delete-own-copies",
+   "date": "2026-12-03",
+   "question": "When a disabled account is deleted after its retention, what of its messages is deleted?",
+   "answer": "Delete own copies only",
+   "effect": "Decided by the owner, 2026-12-03: only that account's own copies of its messages are removed; other people's copies and the observations stay, under their own retention of at most 365 days."
+  },
+  {
+   "by": "owner",
+   "id": "dd-recovery-key",
+   "date": "2026-12-03",
+   "question": "Who must hold the recovery key, and how many copies exist?",
+   "answer": "You alone, wrapped",
+   "effect": "No route or field of this contract reads, stores, rotates or exports the recovery key or its passphrase, or restores a backup."
+  }
+ ]
+}

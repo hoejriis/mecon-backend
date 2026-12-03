@@ -677,7 +677,7 @@
  "needs_from_other_contracts": [
   {
    "contract": "endpoint-discovery/v1",
-   "need": "The catalogue schema must allow the optional `recovery` marker (`at` and a `record` with `root_key`, `version` and a genesis-signed `signature`), and a client must read it: verify the record under the genesis key, drop a catalogue whose marker does not verify, and prefer a genesis-signed recovery over any version from before it, whatever the number, so that root-less clients do not split between the old chain and the recovered one. Until it does, the invitation's lowest version and the origin it names over TLS are the only defence."
+   "need": "The catalogue schema must allow the optional `recovery` marker (`at` and a `record` with `root_key`, `version` and a genesis-signed `signature`), and a client must read it: verify the record under the genesis key, drop a catalogue whose marker does not verify, and prefer a genesis-signed recovery over any version from before it, whatever the number, so that root-less clients do not split between the old chain and the recovered one. After two recoveries, the catalogue with the later recovery marker wins (and among catalogues with equal markers, the highest version), as the reference does. Until it does, the invitation's lowest version and the origin it names over TLS are the only defence."
   },
   {
    "contract": "endpoint-discovery/v1 and the Proxy",

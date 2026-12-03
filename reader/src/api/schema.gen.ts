@@ -235,6 +235,18 @@ export interface paths {
          * @description History cursors are stable and never expire; there is no 410 here.
          *     Channel messages carry `identity_id: null` and only `sender_label` as
          *     sender information.
+         *
+         *     **A transmitted send is in the history** (chat extensions). A send
+         *     attempt the Backend has transmitted is listed as one `outbound`
+         *     message from its attempt record, whether or not anything heard it: it
+         *     carries `attempt_id`, `source_path: backend`, `observed_at` set to the
+         *     attempt's first transmission time, the `packet_hash` of its native
+         *     packet and `heard`. An observed packet with the same `packet_hash`
+         *     merges into that message (its `heard.count` rises, `message_id` does
+         *     not change), never into a second copy. A refused attempt (any 4xx) is
+         *     never listed, and an attempt that is queued, held or uncertain stays
+         *     an attempt only until the Backend has transmitted it. A second device
+         *     of the same user lists the same message.
          */
         get: operations["listMessages"];
         put?: never;
@@ -330,6 +342,25 @@ export interface paths {
          *     conversation server-side. Creation is idempotent per channel, so
          *     concurrent first sends land in one conversation, and a `conversation`
          *     event follows.
+         *
+         *     An identity or target the caller cannot see is 404 `not_found`, never
+         *     403, and the Backend never sends as another identity in its place.
+         *
+         *     **Chat send extensions** (only when `capabilities.send_extensions` is
+         *     `available`; every one of these is a definite refusal that records
+         *     nothing and sends nothing, so a client never retries it and a repeat of
+         *     the same request gets the same answer):
+         *
+         *     * 403 `identity_receive_only` or `identity_device_absent`: the identity
+         *       may not send. The Backend never sends as another identity in its
+         *       place, the primary one included.
+         *     * 422 `over_budget`: the text, counted in UTF-8 bytes, does not fit
+         *       the budget `GET /send-options` states for this identity, target and
+         *       scope. The answer carries that `budget` and the `used_bytes` of the
+         *       text. There is no hidden split into several packets.
+         *     * 422 `scope_not_available`: the named `scope_id` is not one this send
+         *       can use. The Backend never sends in a wider scope in its place.
+         *     * 409 `path_conflict`: the key already holds a local send report.
          */
         post: operations["createSendAttempt"];
         delete?: never;
@@ -352,6 +383,103 @@ export interface paths {
         get: operations["getSendAttempt"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/send-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M4 draft) What a send as one identity to one target can carry, before it is sent
+         * @description Chat send extensions. Served only when `capabilities.send_extensions`
+         *     is `available`; otherwise 404 (`not_found`).
+         *
+         *     For one identity and one target it states the native payload budget,
+         *     the region scopes the send may use, and which paths the Backend
+         *     offers, so that a client counts down while the user types and says why
+         *     a send is not possible before it is attempted. It reads state and
+         *     sends nothing.
+         *
+         *     `scope_id` asks for the budget of one listed scope. Omitted, the
+         *     answer is for the default scope (`default: true`). A scope that is not
+         *     listed for this identity and target is 422 `scope_not_available`: the
+         *     answer never describes another scope in its place.
+         *
+         *     An identity that is not `authorized` still gets 200: its
+         *     `send_authorization` says why, `budget` is `null`, `scopes` is empty
+         *     and both paths are refused, so the client can show the reason. An
+         *     identity or target the caller cannot see is 404, never 403.
+         */
+        get: operations["getSendOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/local-send-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M4 draft) Record a send made directly over Bluetooth or USB
+         * @description Chat send extensions. Served only when `capabilities.send_extensions`
+         *     is `available`; otherwise 404 (`not_found`).
+         *
+         *     The Reader reports a message its own connected device sent, so that
+         *     the Backend's history holds it once. **A report is a record, never a
+         *     send:** the Backend transmits nothing because of it
+         *     (`backend_transmissions` is always 0), whatever the report says and
+         *     whichever peer receives it. This is how a local send is reconciled
+         *     with the Backend's own record of the same transmission without a
+         *     second message and without a second transmission (see
+         *     cross-peer-sends/v1: the attempt key and the no-duplicate-RF
+         *     invariant).
+         *
+         *     The key of a report is the key of a send: the sending identity and
+         *     `client_attempt_id`, which `Idempotency-Key` must equal. One key is
+         *     one attempt on one path. A report for a key that already holds a
+         *     Backend attempt is 409 `path_conflict`, and `POST /send-attempts` for
+         *     a key that already holds a report is 409 `path_conflict`: an attempt
+         *     is never moved from one path to the other, and so is never
+         *     transmitted twice. The same key and the same body is an idempotent
+         *     repeat (200); the same key with another body is 409 `conflict`.
+         *
+         *     **Repeating a report is always safe**, because it cannot transmit: a
+         *     client may post the same report again after any 5xx, a lost answer or
+         *     a switch of endpoint, and the rule that an uncertain *send* is never
+         *     retried does not apply to it.
+         *
+         *     If the Backend already holds its own observation of the transmission
+         *     (the device was online and the Backend saw its outbound message), the
+         *     record is linked to that message (`matched: true`) and the history
+         *     gains none. Otherwise the report adds one outbound message to the
+         *     history, with `attempt_id` set to the record's `id`.
+         *
+         *     The history message's `source_path` is `ble` for a Bluetooth report
+         *     and `unknown` for a USB one: the enum has no `usb`, and a value an
+         *     older client does not know could break it.
+         *
+         *     A report for an identity that is not `authorized` is 403
+         *     `identity_receive_only` or `identity_device_absent`: no such local
+         *     send can have been made, and nothing is recorded. A report is not
+         *     refused for its length: the device has already sent it.
+         */
+        post: operations["reportLocalSend"];
         delete?: never;
         options?: never;
         head?: never;
@@ -505,6 +633,11 @@ export interface components {
              * @example unavailable
              * @example lease_signing_unavailable
              * @example cursor_expired
+             * @example identity_receive_only
+             * @example identity_device_absent
+             * @example over_budget
+             * @example scope_not_available
+             * @example path_conflict
              */
             code: string;
             message: string;
@@ -550,6 +683,15 @@ export interface components {
                 send: components["schemas"]["CapabilityState"];
                 events: components["schemas"]["CapabilityState"];
                 observations: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Chat send extensions: `GET /send-options`, `POST
+                 *     /local-send-reports` and the optional members of `Identity`,
+                 *     `SendRequest` and `SendAttempt`. A Backend that does not serve
+                 *     them omits this member, and a client reads an absent member as
+                 *     `unavailable`. A client sends a chat extension member only when
+                 *     this is `available`.
+                 */
+                send_extensions?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };
@@ -585,6 +727,46 @@ export interface components {
             public_key_prefix: string;
             device_id: string | null;
             can_send: boolean;
+            /**
+             * @description Chat extensions. `true` for the one identity the Backend designates
+             *     as the caller's primary (the canonical identity of the caller's
+             *     primary Companion). At most one identity of a caller is primary.
+             *     A caller with identities and no `primary: true` has no primary:
+             *     the client then has no default sender and asks the user. Absent on
+             *     a Backend that does not serve the chat extensions; the client then
+             *     assumes nothing.
+             */
+            primary?: boolean;
+            /**
+             * @description Chat extensions. `authorized`: the identity may send, and `can_send`
+             *     is `true`. `receive_only`: the identity may receive (a delegated
+             *     identity) and never send, whichever path; `can_send` is `false`.
+             *     `device_absent`: the identity is assigned but its device is not
+             *     (`device_id` is `null`); `can_send` is `false`. `can_send` is `true`
+             *     exactly when this is `authorized`. A client that does not know the
+             *     member reads `can_send`, which is always present. Absent on a
+             *     Backend that does not serve the chat extensions.
+             * @enum {string}
+             */
+            send_authorization?: "authorized" | "receive_only" | "device_absent";
+            /**
+             * @description Chat extensions. What the Backend permits for this identity, whatever
+             *     the target. `backend`: whether a Backend-path send as this identity
+             *     is offered (`available`) or not (`unavailable`). `direct`: whether the
+             *     Backend authorizes a direct send through the identity's own device
+             *     over Bluetooth or USB (`permitted`) or not (`not_permitted`); it is
+             *     never a statement that the device is connected, which only the
+             *     Reader can know. Both are `unavailable` and `not_permitted` for an
+             *     identity that is not `authorized`. The Reader's own check that the
+             *     connected device is this identity's device (its key starts with
+             *     `public_key_prefix`) still applies.
+             */
+            paths?: {
+                /** @enum {string} */
+                backend: "available" | "unavailable";
+                /** @enum {string} */
+                direct: "permitted" | "not_permitted";
+            };
         };
         IdentityList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["Identity"][];
@@ -657,6 +839,27 @@ export interface components {
                 text: string;
             };
             attempt_id?: string | null;
+            /**
+             * @description Chat extensions. For an outbound message the Backend transmitted:
+             *     the 16 hex digits that identify the native packet. It is the merge
+             *     key: an observed packet with the same hash IS this message, never
+             *     another one, and a message is never merged by its text. `null` or
+             *     absent on any other message and on a Backend without the extensions.
+             */
+            packet_hash?: string | null;
+            /**
+             * @description Chat extensions. Delivery evidence of a transmitted channel or
+             *     direct message: how many observers echoed the packet. `count` 0
+             *     means transmitted and heard by nothing yet. It is not an
+             *     acknowledgement: a direct message's delivery ACK (the recipient
+             *     confirmed it) is the `acked` status of the attempt, and neither
+             *     implies the other. Present on an outbound message the Backend
+             *     transmitted; absent otherwise.
+             */
+            heard?: {
+                count: number;
+                first_heard_at: components["schemas"]["Timestamp"] | null;
+            };
         };
         MessageList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["Message"][];
@@ -705,6 +908,17 @@ export interface components {
                 kind: "text";
                 text: string;
             };
+            /**
+             * @description Chat extensions. The region scope the message is sent in, an `id`
+             *     of the `scopes` that `GET /send-options` lists for this identity and
+             *     target. Omitted: the default scope that answer names. The Backend
+             *     sends in exactly this scope or refuses with 422 `scope_not_available`;
+             *     it never uses a wider one, nor the default, in its place. A client
+             *     sends this member only when `capabilities.send_extensions` is
+             *     `available`: a Backend without the extensions refuses an unknown
+             *     member with 422.
+             */
+            scope_id?: components["schemas"]["OpaqueId"];
         };
         /**
          * @description `acked` exists only for direct messages (native ACK; not a read
@@ -768,6 +982,148 @@ export interface components {
                     transmitted_at: string | null;
                 }[];
             };
+            /**
+             * @description Chat extensions. The region scope the attempt was accepted in: the
+             *     scope the request named, or the default one. Never another. Absent
+             *     on a Backend that does not serve the chat extensions.
+             */
+            scope_id?: components["schemas"]["OpaqueId"];
+            created_at: components["schemas"]["Timestamp"];
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description A region scope a send may use. `breadth` orders the scopes offered for
+         *     one identity and target from narrowest (0) to widest; ids are opaque
+         *     and clients never compare them. Exactly one is the default.
+         */
+        RegionScope: {
+            id: components["schemas"]["OpaqueId"];
+            label: string;
+            breadth: number;
+            default: boolean;
+        };
+        /**
+         * @description What one text may be, counted by the Backend as the native packet
+         *     counts it. `max_bytes` is the most UTF-8 bytes of `content.text` the
+         *     Backend accepts for this identity, target and scope, and
+         *     `max_bytes = native_payload_bytes - sender_label_bytes - scope_bytes -
+         *     framing_bytes`. A character is 1 to 4 bytes, so a client counts bytes,
+         *     never characters. There is no longer text: an over-budget send is
+         *     refused, never split into several packets or cut short.
+         */
+        SendBudget: {
+            /** @constant */
+            unit: "bytes";
+            /** @constant */
+            encoding: "utf-8";
+            max_bytes: number;
+            /** @description The most the native packet carries as message payload. */
+            native_payload_bytes: number;
+            overhead: {
+                /** @description The sender's label the packet carries in front of the text (channel messages); 0 for a direct message. */
+                sender_label_bytes: number;
+                /** @description What the region scope adds. */
+                scope_bytes: number;
+                /** @description Everything else the native packet spends before the text. */
+                framing_bytes: number;
+            };
+        };
+        SendOptions: {
+            identity_id: components["schemas"]["OpaqueId"];
+            target: components["schemas"]["Target"];
+            /**
+             * @description As `Identity.send_authorization`.
+             * @enum {string}
+             */
+            send_authorization: "authorized" | "receive_only" | "device_absent";
+            /** @description The scope `budget` is for: the one asked for, else the default. `null` when there is no scope to name. */
+            scope_id: components["schemas"]["OpaqueId"] | null;
+            /** @description The scopes this identity may use for this target. Empty when the identity is not `authorized` or the target takes no scope. */
+            scopes: components["schemas"]["RegionScope"][];
+            /** @description The budget in `scope_id`; `null` when the identity is not `authorized`. */
+            budget: components["schemas"]["SendBudget"] | null;
+            /**
+             * @description `backend`: whether `POST /send-attempts` as this identity is offered
+             *     now, and if not why. `direct`: whether the Backend authorizes a
+             *     Bluetooth or USB send through `device_id`, and if not why. Neither
+             *     says a device is connected.
+             */
+            paths: {
+                backend: {
+                    /** @enum {string} */
+                    state: "available" | "unavailable";
+                    /** @enum {string|null} */
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | null;
+                };
+                direct: {
+                    /** @enum {string} */
+                    state: "permitted" | "not_permitted";
+                    device_id: string | null;
+                    /** @enum {string|null} */
+                    reason: "identity_receive_only" | "identity_device_absent" | null;
+                };
+            };
+            as_of: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description An `Error` for a refused send, with two optional members. For
+         *     `over_budget`, `budget` is the budget the text was measured against
+         *     and `used_bytes` the UTF-8 bytes of the text. Every `Error` body is a
+         *     valid `SendRefusal`.
+         */
+        SendRefusal: {
+            /**
+             * @example invalid
+             * @example over_budget
+             * @example scope_not_available
+             */
+            code: string;
+            message: string;
+            request_id: string;
+            retryable: boolean;
+            budget?: components["schemas"]["SendBudget"];
+            used_bytes?: number;
+        };
+        /**
+         * @description A send the Reader's own connected device made, as the device itself
+         *     reported it. The identity is the one the device sent as.
+         */
+        LocalSendReport: {
+            client_draft_id: components["schemas"]["OpaqueId"];
+            client_attempt_id: components["schemas"]["OpaqueId"];
+            identity_id: components["schemas"]["OpaqueId"];
+            target: components["schemas"]["Target"];
+            content: {
+                /** @enum {string} */
+                kind: "text";
+                text: string;
+            };
+            scope_id?: components["schemas"]["OpaqueId"];
+            /** @enum {string} */
+            local_path: "ble" | "usb";
+            /**
+             * @description What the device itself reported, with `SendStatus` semantics. `unknown` is never shown as failed.
+             * @enum {string}
+             */
+            status: "transmitted" | "acked" | "timed_out" | "failed" | "unknown";
+            sent_at: components["schemas"]["Timestamp"];
+        };
+        LocalSendRecord: {
+            id: components["schemas"]["OpaqueId"];
+            client_attempt_id: components["schemas"]["OpaqueId"];
+            /** @enum {string} */
+            path: "ble" | "usb";
+            identity_id: components["schemas"]["OpaqueId"];
+            status: components["schemas"]["SendStatus"];
+            /** @description `true` when the Backend already held its own observation of this transmission and linked the record to that message. */
+            matched: boolean;
+            /** @description The one history message this record is, or `null` while it is not yet in history. */
+            message_id: components["schemas"]["OpaqueId"] | null;
+            /**
+             * @description Always 0. A report is a record; the Backend transmits nothing because of it.
+             * @constant
+             */
+            backend_transmissions: 0;
             created_at: components["schemas"]["Timestamp"];
             updated_at: components["schemas"]["Timestamp"];
         };
@@ -914,6 +1270,22 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The send was refused and nothing was recorded: it failed validation
+         *     (code `invalid`), the text does not fit the budget (`over_budget`) or
+         *     the scope is not available (`scope_not_available`). Always
+         *     `retryable: false`. The body is an `Error` and, for `over_budget`, also
+         *     carries `budget` and `used_bytes`, which a client that does not know
+         *     them ignores.
+         */
+        SendInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["SendRefusal"];
             };
         };
         /**
@@ -1373,8 +1745,9 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            422: components["responses"]["Invalid"];
+            422: components["responses"]["SendInvalid"];
             429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
@@ -1401,6 +1774,93 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getSendOptions: {
+        parameters: {
+            query: {
+                identity_id: components["schemas"]["OpaqueId"];
+                target_kind: "contact" | "channel";
+                target_id: components["schemas"]["OpaqueId"];
+                scope_id?: components["schemas"]["OpaqueId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The options for this identity and target */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendOptions"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description A missing or malformed query member (code `invalid`), or a
+             *     `scope_id` that is not listed for this identity and target (code
+             *     `scope_not_available`). Neither is retryable.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    reportLocalSend: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description Must equal `client_attempt_id`. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSendReport"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat of an existing record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalSendRecord"];
+                };
+            };
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalSendRecord"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };

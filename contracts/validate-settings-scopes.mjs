@@ -13,7 +13,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  Deployment, mergeWorld, invalidValue, needsConfirmation, CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, MAX_SECRET_LENGTH, FEATURE_STATES, INVITATION_KINDS,
+  Deployment, mergeWorld, invalidValue, needsConfirmation, CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, INVITE_PENDING_MAX, INVITE_DAILY_MAX, MAX_SECRET_LENGTH, FEATURE_STATES, INVITATION_KINDS,
 } from './settings-scopes-reference.mjs';
 
 const DIR = 'settings-scopes/v1';
@@ -126,6 +126,7 @@ export function replayCase(c, ctx) {
         if (!check.Error(r.error)) errors.push(`${where}: error body: ${JSON.stringify(check.Error.errors)}`);
         if (e.code !== r.error.code) errors.push(`${where}: error ${r.error.code}, expected ${e.code}`);
         else seen.codes.add(e.code);
+        if (e.retry_after_s !== r.retry_after_s) errors.push(`${where}: retry_after_s ${r.retry_after_s}, expected ${e.retry_after_s}`);
         if (e.retryable !== undefined && e.retryable !== r.error.retryable) errors.push(`${where}: retryable ${r.error.retryable}`);
         if (e.retryable === undefined && r.error.retryable) { /* retryable is asserted where it matters */ }
       } else {
@@ -271,7 +272,7 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   if (!same(profile.errors, ERRORS)) fail('profile.json errors differ from the reference');
   if (!same(profile.features, FEATURES) || !same(profile.feature_states, FEATURE_STATES)) fail('profile.json features differ from the reference');
   if (!same(profile.audit_actions, AUDIT_ACTIONS) || !same(profile.invitation_kinds, INVITATION_KINDS)) fail('profile.json audit actions or invitation kinds differ from the reference');
-  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, max_secret_length: MAX_SECRET_LENGTH })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, invite_pending_max: INVITE_PENDING_MAX, invite_daily_max: INVITE_DAILY_MAX, max_secret_length: MAX_SECRET_LENGTH })) fail('profile.json parameters differ from the reference');
   if (profile.catalogue.length !== CATALOGUE.length) fail('profile.json catalogue has another number of keys than the reference');
   for (const c of CATALOGUE) {
     const p = profile.catalogue.find((x) => x.scope === c.scope && x.key === c.key);

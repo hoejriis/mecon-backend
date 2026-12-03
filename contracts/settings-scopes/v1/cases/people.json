@@ -2060,6 +2060,1673 @@
    ]
   },
   {
+   "id": "ppl-16",
+   "title": "A Fleet Owner holds twenty pending invitations to people with no account and no more; a revocation or an expiry makes room, invitations to existing accounts are not counted, and another owner has their own twenty",
+   "rules": [
+    "ss-invite-limits",
+    "ss-invite-state"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.2@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.3@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.4@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.5@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.6@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.7@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.8@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.9@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.10@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.11@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.12@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.13@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.14@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.15@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.16@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.17@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.18@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.19@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.20@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.21@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit",
+      "retryable": true
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-b",
+      "invitee": "person.b1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.21@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.22@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604800
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.22@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 25
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-17",
+   "title": "A Fleet Owner creates fifty invitations to people with no account in a rolling day and no more; the answer says when the oldest ages out, and the day is counted from each invitation's own time",
+   "rules": [
+    "ss-invite-limits"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.2@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.3@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.4@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.5@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.6@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.7@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.8@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.9@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.10@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.11@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.12@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.13@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.14@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.15@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.16@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.17@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.18@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.19@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.20@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-5",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-6",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-7",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-8",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-9",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-10",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-11",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-12",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-13",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-14",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-15",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-16",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-17",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-18",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-19",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-20",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.21@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.22@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.23@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.24@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.25@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.26@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.27@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.28@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.29@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.30@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.31@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.32@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.33@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.34@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.35@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.36@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.37@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.38@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.39@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.40@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-21",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-22",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-23",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-24",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-25",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-26",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-27",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-28",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-29",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-30",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-31",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-32",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-33",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-34",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-35",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-36",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-37",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-38",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-39",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-40",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.41@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.42@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.43@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.44@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.45@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.46@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.47@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.48@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.49@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.50@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.51@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit",
+      "retryable": true,
+      "retry_after_s": 79200
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-b",
+      "invitee": "person.b1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 79199
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.51@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit",
+      "retry_after_s": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.51@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-18",
+   "title": "An operator may lower the limits and never raise them past their maxima",
+   "rules": [
+    "ss-invite-limits",
+    "ss-matrix"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.pending_max",
+     "body": {
+      "value": 21,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.daily_max",
+     "body": {
+      "value": 51,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.pending_max",
+     "body": {
+      "value": 0,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.pending_max",
+     "body": {
+      "value": 1,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.pending_max",
+     "body": {
+      "value": 2,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "value": 2
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.2@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.3@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.pending_max",
+     "body": {
+      "value": 20,
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "invitations.daily_max",
+     "body": {
+      "value": 3,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.3@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.4@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 429,
+      "code": "invitation_limit",
+      "retry_after_s": 86400
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-19",
+   "title": "An invitation by address is listed to the owner who made it and not to an Instance Admin who is not an owner, and no other account can accept it",
+   "rules": [
+    "ss-invite-account"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "person.1@example.org",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "invitee": "person.1@example.org",
+       "role": "device_user",
+       "state": "pending"
+      }
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-admin",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-owner-a",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "invitations": [
+        {
+         "invitee": "person.1@example.org",
+         "kind": "fleet_membership",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "inv-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
    "id": "ppl-14",
    "title": "An owner preview is used once: after it, with the same owners again, it is used, not stale",
    "rules": [

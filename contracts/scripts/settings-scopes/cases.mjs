@@ -82,7 +82,7 @@ const access = file('access', [
     read('u-both', 'device', 'dev-1', e(403, 'forbidden')),
   ]),
   c('acc-07', 'Deployment settings are the Instance Admin\'s, and the fixed retention of a disabled account is shown, not editable', ['ss-matrix', 'ss-retention-fixed', 'ss-hide'], [
-    read('u-admin', 'deployment', DEP, e(200, null, { keys: keys('deployment.name', 'ota.night_window_tz', 'retention.observations_days', 'retention.coverage_days', 'retention.disabled_user_days', 'repeater.guest_password'), views: { 'retention.disabled_user_days': { kind: 'status', value: 30 }, 'retention.observations_days': { value: 365 } } })),
+    read('u-admin', 'deployment', DEP, e(200, null, { keys: keys('deployment.name', 'ota.night_window_tz', 'retention.observations_days', 'retention.coverage_days', 'retention.disabled_user_days', 'invitations.pending_max', 'invitations.daily_max', 'repeater.guest_password'), views: { 'retention.disabled_user_days': { kind: 'status', value: 30 }, 'retention.observations_days': { value: 365 } } })),
     read('u-user-1', 'deployment', DEP, e(403, 'forbidden')),
     read('u-owner-a', 'deployment', DEP, e(403, 'forbidden')),
     read('u-outsider', 'deployment', DEP, e(403, 'forbidden')),
@@ -702,6 +702,57 @@ const people = file('people', [
   ]),
 ]);
 
+const addr = (n) => ({ kind: 'fleet_membership', subject_id: 'fl-a', invitee: `person.${n}@example.org`, role: 'device_user' });
+const inviteNew = (n, expect, actor = 'u-owner-a') => invite(actor, addr(n), expect);
+people.cases.push(
+  c('ppl-16', 'A Fleet Owner holds twenty pending invitations to people with no account and no more; a revocation or an expiry makes room, invitations to existing accounts are not counted, and another owner has their own twenty', ['ss-invite-limits', 'ss-invite-state'], [
+    ...Array.from({ length: 20 }, (_, i) => inviteNew(i + 1, e(201))),
+    inviteNew(21, e(429, 'invitation_limit', { retryable: true })),
+    invite('u-owner-a', { kind: 'fleet_membership', subject_id: 'fl-a', invitee: 'u-outsider', role: 'device_user' }, e(201)),
+    invite('u-owner-b', { kind: 'fleet_membership', subject_id: 'fl-b', invitee: 'person.b1@example.org', role: 'device_user' }, e(201)),
+    revoke('u-owner-a', 'inv-1', e(200)),
+    inviteNew(21, e(201)),
+    inviteNew(22, e(429, 'invitation_limit')),
+    tick(604800),
+    inviteNew(22, e(201)),
+    peek('audit', { count: 25 }),
+  ]),
+  c('ppl-17', 'A Fleet Owner creates fifty invitations to people with no account in a rolling day and no more; the answer says when the oldest ages out, and the day is counted from each invitation\'s own time', ['ss-invite-limits'], [
+    ...Array.from({ length: 20 }, (_, i) => inviteNew(i + 1, e(201))),
+    ...Array.from({ length: 20 }, (_, i) => revoke('u-owner-a', `inv-${i + 1}`, e(200))),
+    tick(3600),
+    ...Array.from({ length: 20 }, (_, i) => inviteNew(i + 21, e(201))),
+    ...Array.from({ length: 20 }, (_, i) => revoke('u-owner-a', `inv-${i + 21}`, e(200))),
+    tick(3600),
+    ...Array.from({ length: 10 }, (_, i) => inviteNew(i + 41, e(201))),
+    inviteNew(51, e(429, 'invitation_limit', { retryable: true, retry_after_s: 79200 })),
+    invite('u-owner-b', { kind: 'fleet_membership', subject_id: 'fl-b', invitee: 'person.b1@example.org', role: 'device_user' }, e(201)),
+    tick(79199),
+    inviteNew(51, e(429, 'invitation_limit', { retry_after_s: 1 })),
+    tick(1),
+    inviteNew(51, e(201)),
+  ]),
+  c('ppl-18', 'An operator may lower the limits and never raise them past their maxima', ['ss-invite-limits', 'ss-matrix'], [
+    write('u-admin', 'deployment', DEP, 'invitations.pending_max', { value: 21, expected_version: 0 }, e(422, 'invalid_value')),
+    write('u-admin', 'deployment', DEP, 'invitations.daily_max', { value: 51, expected_version: 0 }, e(422, 'invalid_value')),
+    write('u-admin', 'deployment', DEP, 'invitations.pending_max', { value: 0, expected_version: 0 }, e(422, 'invalid_value')),
+    write('u-owner-a', 'deployment', DEP, 'invitations.pending_max', { value: 1, expected_version: 0 }, e(403, 'forbidden')),
+    write('u-admin', 'deployment', DEP, 'invitations.pending_max', { value: 2, expected_version: 0 }, e(200, null, { body: { value: 2 } })),
+    inviteNew(1, e(201)),
+    inviteNew(2, e(201)),
+    inviteNew(3, e(429, 'invitation_limit')),
+    write('u-admin', 'deployment', DEP, 'invitations.pending_max', { value: 20, expected_version: 1 }, e(200)),
+    write('u-admin', 'deployment', DEP, 'invitations.daily_max', { value: 3, expected_version: 0 }, e(200)),
+    inviteNew(3, e(201)),
+    inviteNew(4, e(429, 'invitation_limit', { retry_after_s: 86400 })),
+  ]),
+  c('ppl-19', 'An invitation by address is listed to the owner who made it and not to an Instance Admin who is not an owner, and no other account can accept it', ['ss-invite-account'], [
+    inviteNew(1, e(201, null, { body: { invitee: 'person.1@example.org', role: 'device_user', state: 'pending' } }), 'u-owner-a'),
+    invitations('u-admin', 'fl-a', e(403, 'forbidden')),
+    invitations('u-owner-a', 'fl-a', e(200, null, { body: { invitations: [{ invitee: 'person.1@example.org', kind: 'fleet_membership', state: 'pending' }] } })),
+    accept('u-outsider', 'inv-1', e(404, 'not_found')),
+  ]),
+);
 people.cases.push(
   c('ppl-14', 'An owner preview is used once: after it, with the same owners again, it is used, not stale', ['ss-owner-confirm', 'ss-apply'], [
     owners('u-owner-a', 'fl-a', 'remove', { user_id: 'u-owner-a2', dry_run: true }, e(200), 'o1'),

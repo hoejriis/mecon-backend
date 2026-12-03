@@ -79,6 +79,7 @@
   "use_secret_operation": 422,
   "role_not_grantable": 422,
   "confirmation_required": 428,
+  "invitation_limit": 429,
   "unsupported": 501,
   "not_enabled": 501,
   "unavailable": 503
@@ -87,6 +88,8 @@
   "preview_ttl_s": 300,
   "invitation_ttl_s": 604800,
   "job_ttl_s": 604800,
+  "invite_pending_max": 20,
+  "invite_daily_max": 50,
   "max_secret_length": 256
  },
  "catalogue": [
@@ -710,6 +713,44 @@
   },
   {
    "scope": "deployment",
+   "key": "invitations.pending_max",
+   "type": "int",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 20,
+   "min": 1,
+   "max": 20
+  },
+  {
+   "scope": "deployment",
+   "key": "invitations.daily_max",
+   "type": "int",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 50,
+   "min": 1,
+   "max": 50
+  },
+  {
+   "scope": "deployment",
    "key": "repeater.guest_password",
    "type": "secret",
    "class": "config",
@@ -1066,6 +1107,14 @@
    "text": "An invitation is scoped to one subject, the Deployment or one fleet, and grants exactly the role of its kind: `deployment_account` and `fleet_membership` the Device User role, `co_owner` the owner role of that fleet. A Deployment invitation is the Instance Admin's; a fleet invitation is an owner's of that fleet; a Device User, an Instance Admin who is not an owner and the owner of another fleet cannot."
   },
   {
+   "id": "ss-invite-account",
+   "text": "When a person invited by address accepts, an account is created for them as a Device User holding that one fleet membership and nothing else (the sign-in flow that does it is not specified here). The Instance Admin lists it among the accounts and may disable it like any other."
+  },
+  {
+   "id": "ss-invite-limits",
+   "text": "A Fleet Owner holds at most 20 pending invitations to people with no account (one that has expired or been revoked is not pending) and creates at most 50 in a rolling 24 hours, counted from the time each was created. Over either, the answer is 429 `invitation_limit` and nothing is created; for the rolling day it carries `Retry-After`, the seconds until the oldest of them ages out. The limits are per owner, and invitations to existing accounts are not counted. These are reference values and the maxima: an operator may lower them with the Deployment keys `invitations.pending_max` and `invitations.daily_max`, and a value above the maximum is refused."
+  },
+  {
    "id": "ss-invite-roles",
    "text": "An invitation never grants `instance_admin` or `fleet_owner`, and a role that is not the kind's is 422 `role_not_grantable`."
   },
@@ -1262,6 +1311,7 @@
   "Two owners editing different keys of one fleet at two peers make each other's previews stale as soon as the puts are exchanged, and until then neither knows.",
   "A device job whose owner never regains the connection stays queued until it expires after 7 days; until then the value the owner set is desired and not acknowledged, and the read says so. It is not retried by another peer, because that could deliver it twice.",
   "Two writes against one version at two peers that are not in contact both pass. Federation keeps the later stamp and loses the other write; the writer of the loser was told 200. The conflict is recorded at both peers and the losing value stays in the federation log, but nothing undoes the answer already given.",
+  "A Fleet Owner can make the Deployment send mail to an address of their choosing, from the Deployment's own sender. The per-owner limits bound the volume, not the content or the target: the Deployment can be used to send a short invitation to a person who did not ask for it, up to 50 times a day per owner, and the reputation of its sender is the Deployment's to lose. An operator may lower the limits.",
   "An audit that is down stops every write. It is the price of \"no change without an entry\".",
   "The confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it."
  ],

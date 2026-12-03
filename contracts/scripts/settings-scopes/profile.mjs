@@ -1,6 +1,6 @@
 // Generates profile.json: the contract's data, with the catalogue and the numbers taken from the reference. Run by gen-settings-scopes.mjs.
 import { emit } from './common.mjs';
-import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, MAX_SECRET_LENGTH } from '../../settings-scopes-reference.mjs';
+import { CONTRACT_VERSION, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, FEATURES, FEATURE_STATES, INVITATION_KINDS, AUDIT_ACTIONS, PREVIEW_TTL_S, INVITATION_TTL_S, JOB_TTL_S, INVITE_PENDING_MAX, INVITE_DAILY_MAX, MAX_SECRET_LENGTH } from '../../settings-scopes-reference.mjs';
 
 const rules = [
   ['ss-session', 'A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written.'],
@@ -35,6 +35,8 @@ const rules = [
   ['ss-audit-refused', 'A refused attempt is not an audit entry of this contract; it belongs to the security log, which this contract does not define.'],
   ['ss-federate', 'Every applied write of a non-secret key is one `setting` entity put, last writer wins by the federation stamp, with the scope, the subject, the key and the value; a reset is a put with `removed` true and the default. A secret is federated as its state and when it was set only. No event carries a secret.'],
   ['ss-invite-scope', 'An invitation is scoped to one subject, the Deployment or one fleet, and grants exactly the role of its kind: `deployment_account` and `fleet_membership` the Device User role, `co_owner` the owner role of that fleet. A Deployment invitation is the Instance Admin\'s; a fleet invitation is an owner\'s of that fleet; a Device User, an Instance Admin who is not an owner and the owner of another fleet cannot.'],
+  ['ss-invite-account', 'When a person invited by address accepts, an account is created for them as a Device User holding that one fleet membership and nothing else (the sign-in flow that does it is not specified here). The Instance Admin lists it among the accounts and may disable it like any other.'],
+  ['ss-invite-limits', 'A Fleet Owner holds at most 20 pending invitations to people with no account (one that has expired or been revoked is not pending) and creates at most 50 in a rolling 24 hours, counted from the time each was created. Over either, the answer is 429 `invitation_limit` and nothing is created; for the rolling day it carries `Retry-After`, the seconds until the oldest of them ages out. The limits are per owner, and invitations to existing accounts are not counted. These are reference values and the maxima: an operator may lower them with the Deployment keys `invitations.pending_max` and `invitations.daily_max`, and a value above the maximum is refused.'],
   ['ss-invite-roles', 'An invitation never grants `instance_admin` or `fleet_owner`, and a role that is not the kind\'s is 422 `role_not_grantable`.'],
   ['ss-invite-state', 'An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A `co_owner` invitation names an existing, enabled account; a `fleet_membership` invitation names an existing, enabled account or the address of a person who has no account yet (a Fleet Owner invites them directly, into their own fleet only, and the invitation grants that fleet role and never an instance role); one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`.'],
   ['ss-coowner-flag', 'Co-owner invitation and owner removal are defined and answer 501 `not_enabled`, with a reason, until the capabilities advertise `co_owners` as `available`. A version that enables them changes nothing else of this contract.'],
@@ -78,7 +80,7 @@ const profile = {
   invitation_kinds: INVITATION_KINDS,
   audit_actions: AUDIT_ACTIONS,
   errors: ERRORS,
-  parameters: { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, max_secret_length: MAX_SECRET_LENGTH },
+  parameters: { preview_ttl_s: PREVIEW_TTL_S, invitation_ttl_s: INVITATION_TTL_S, job_ttl_s: JOB_TTL_S, invite_pending_max: INVITE_PENDING_MAX, invite_daily_max: INVITE_DAILY_MAX, max_secret_length: MAX_SECRET_LENGTH },
   catalogue: CATALOGUE.map((c) => ({
     scope: c.scope, key: c.key, type: c.type, class: c.cls, read: c.read, write: c.readonly ? [] : c.write, secret: c.secret, read_only: c.readonly, confirm: c.confirm, held_on_device: c.device,
     ...(c.default !== undefined ? { default: c.default } : {}), ...(c.values ? { values: c.values } : {}), ...(c.min !== undefined ? { min: c.min } : {}), ...(c.max !== undefined ? { max: c.max } : {}), ...(c.pattern ? { pattern: c.pattern } : {}),
@@ -103,6 +105,7 @@ const profile = {
     'Two owners editing different keys of one fleet at two peers make each other\'s previews stale as soon as the puts are exchanged, and until then neither knows.',
     'A device job whose owner never regains the connection stays queued until it expires after 7 days; until then the value the owner set is desired and not acknowledged, and the read says so. It is not retried by another peer, because that could deliver it twice.',
     'Two writes against one version at two peers that are not in contact both pass. Federation keeps the later stamp and loses the other write; the writer of the loser was told 200. The conflict is recorded at both peers and the losing value stays in the federation log, but nothing undoes the answer already given.',
+    'A Fleet Owner can make the Deployment send mail to an address of their choosing, from the Deployment\'s own sender. The per-owner limits bound the volume, not the content or the target: the Deployment can be used to send a short invitation to a person who did not ask for it, up to 50 times a day per owner, and the reputation of its sender is the Deployment\'s to lose. An operator may lower the limits.',
     'An audit that is down stops every write. It is the price of "no change without an entry".',
     'The confirmation token proves that the preview was shown to its maker and that the apply is the preview\'s, not that a person read it.',
   ],

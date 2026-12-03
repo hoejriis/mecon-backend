@@ -37,12 +37,12 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | `cases/device.json` | 20 cases: the personal and managed fields of a device, preview and apply, a stale preview, expiry, idempotency, the unsupported state. |
 | `cases/confirm.json` | 7 cases: destructive changes, retention, sharing, backup, the confirmation token. |
 | `cases/secrets.json` | 8 cases: provisioning, status, the refused read-back, devices, infrastructure. |
-| `cases/people.json` | 15 cases: scoped invitations, co-owners, the last owner, transfers, self grants. |
+| `cases/people.json` | 19 cases: scoped invitations, co-owners, the last owner, transfers, self grants. |
 | `cases/audit.json` | 5 cases: what is audited, who reads it, an audit that is down. |
 | `cases/discovery.json` | 4 cases: capability discovery. |
 | `cases/peers.json` | 6 cases: two peers, a put received from the other, concurrent writes and the conflict entry, the peer that owns a device job. |
 
-84 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+88 cases in all, in 9 files. `npm test` in `contracts/` replays every one against `settings-scopes-reference.mjs`. `node scripts/gen-settings-scopes.mjs --check` fails when the generated files differ from what the sources produce, and `node scripts/mutation-settings-scopes.mjs` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
 ## Terms
 
@@ -122,6 +122,8 @@ The tables are the catalogue of `profile.json`. "Confirmed when" names the chang
 | `retention.observations_days` | int | config | instance admin | instance admin | decrease | Backend |
 | `retention.coverage_days` | int | config | instance admin | instance admin | decrease | Backend |
 | `retention.disabled_user_days` | int | status | instance admin | nobody |  | Backend |
+| `invitations.pending_max` | int | config | instance admin | instance admin |  | Backend |
+| `invitations.daily_max` | int | config | instance admin | instance admin |  | Backend |
 | `repeater.guest_password` | secret | config | instance admin | instance admin |  | Backend |
 
 ### infrastructure
@@ -156,7 +158,7 @@ A secret is set, replaced or cleared by `provisionSecret` and by nothing else (`
 
 ## Invitations and owners
 
-- `createInvitation`, `listInvitations`, `acceptInvitation`, `revokeInvitation` (`ss-invite-scope`, `ss-invite-roles`, `ss-invite-state`). A `deployment_account` invitation is an Instance Admin's, for an account that does not exist yet, and is accepted by the sign-in flow, which this contract does not specify. A `fleet_membership` invitation is an owner's, for an account that exists. Neither grants more than the Device User role.
+- `createInvitation`, `listInvitations`, `acceptInvitation`, `revokeInvitation` (`ss-invite-scope`, `ss-invite-roles`, `ss-invite-state`). A `deployment_account` invitation is an Instance Admin's, for an account that does not exist yet, and is accepted by the sign-in flow, which this contract does not specify. A `fleet_membership` invitation is an owner's, for an account that exists. Neither grants more than the Device User role. A person invited by address who accepts gets a Device User account holding that one fleet membership, which the Instance Admin lists and may disable like any account (`ss-invite-account`). A Fleet Owner holds at most 20 pending invitations to people with no account and creates at most 50 in a rolling day, and over either the answer is 429 `invitation_limit`, with `Retry-After` for the day (`ss-invite-limits`); an operator may lower the limits and never raise them.
 - **Co-owners are not enabled in this version** (`ss-coowner-flag`). The `co_owner` invitation and `removeFleetOwner` are defined, tested with the feature on and answer `not_enabled` with a reason otherwise; the capabilities say which. `transferFleetOwnership` is available.
 - **The last owner cannot be removed** (`ss-last-owner`); an owner removal and a transfer are previewed with `dry_run` and then executed with the preview and its token (`ss-owner-confirm`); nobody gives themselves a fleet (`ss-no-self-grant`).
 
@@ -176,7 +178,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 
 ## Errors
 
-`bad_request` 400, `unauthenticated` 401, `forbidden` 403, `secret_not_readable` 403, `self_grant` 403, `not_found` 404, `preview_not_found` 404, `version_conflict` 409, `preview_required` 409, `stale_preview` 409, `preview_expired` 409, `preview_consumed` 409, `confirmation_invalid` 409, `idempotency_conflict` 409, `not_connected` 409, `last_owner` 409, `invitation_state` 409, `already_member` 409, `invalid_value` 422, `field_not_allowed` 422, `read_only` 422, `use_secret_operation` 422, `role_not_grantable` 422, `confirmation_required` 428, `unsupported` 501, `not_enabled` 501, `unavailable` 503. The body is the Reader API's: `{code, message, request_id, retryable}`; only `unavailable` is retryable.
+`bad_request` 400, `unauthenticated` 401, `forbidden` 403, `secret_not_readable` 403, `self_grant` 403, `not_found` 404, `preview_not_found` 404, `version_conflict` 409, `preview_required` 409, `stale_preview` 409, `preview_expired` 409, `preview_consumed` 409, `confirmation_invalid` 409, `idempotency_conflict` 409, `not_connected` 409, `last_owner` 409, `invitation_state` 409, `already_member` 409, `invalid_value` 422, `field_not_allowed` 422, `read_only` 422, `use_secret_operation` 422, `role_not_grantable` 422, `confirmation_required` 428, `invitation_limit` 429, `unsupported` 501, `not_enabled` 501, `unavailable` 503. The body is the Reader API's: `{code, message, request_id, retryable}`; only `unavailable` and `invitation_limit` are retryable, and the second carries `Retry-After` when it is the rolling day that is full.
 
 ## What stays unchanged
 
@@ -226,6 +228,8 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - `ss-audit-refused`: A refused attempt is not an audit entry of this contract; it belongs to the security log, which this contract does not define.
 - `ss-federate`: Every applied write of a non-secret key is one `setting` entity put, last writer wins by the federation stamp, with the scope, the subject, the key and the value; a reset is a put with `removed` true and the default. A secret is federated as its state and when it was set only. No event carries a secret.
 - `ss-invite-scope`: An invitation is scoped to one subject, the Deployment or one fleet, and grants exactly the role of its kind: `deployment_account` and `fleet_membership` the Device User role, `co_owner` the owner role of that fleet. A Deployment invitation is the Instance Admin's; a fleet invitation is an owner's of that fleet; a Device User, an Instance Admin who is not an owner and the owner of another fleet cannot.
+- `ss-invite-account`: When a person invited by address accepts, an account is created for them as a Device User holding that one fleet membership and nothing else (the sign-in flow that does it is not specified here). The Instance Admin lists it among the accounts and may disable it like any other.
+- `ss-invite-limits`: A Fleet Owner holds at most 20 pending invitations to people with no account (one that has expired or been revoked is not pending) and creates at most 50 in a rolling 24 hours, counted from the time each was created. Over either, the answer is 429 `invitation_limit` and nothing is created; for the rolling day it carries `Retry-After`, the seconds until the oldest of them ages out. The limits are per owner, and invitations to existing accounts are not counted. These are reference values and the maxima: an operator may lower them with the Deployment keys `invitations.pending_max` and `invitations.daily_max`, and a value above the maximum is refused.
 - `ss-invite-roles`: An invitation never grants `instance_admin` or `fleet_owner`, and a role that is not the kind's is 422 `role_not_grantable`.
 - `ss-invite-state`: An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A `co_owner` invitation names an existing, enabled account; a `fleet_membership` invitation names an existing, enabled account or the address of a person who has no account yet (a Fleet Owner invites them directly, into their own fleet only, and the invitation grants that fleet role and never an instance role); one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`.
 - `ss-coowner-flag`: Co-owner invitation and owner removal are defined and answer 501 `not_enabled`, with a reason, until the capabilities advertise `co_owners` as `available`. A version that enables them changes nothing else of this contract.
@@ -263,6 +267,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - Two owners editing different keys of one fleet at two peers make each other's previews stale as soon as the puts are exchanged, and until then neither knows.
 - A device job whose owner never regains the connection stays queued until it expires after 7 days; until then the value the owner set is desired and not acknowledged, and the read says so. It is not retried by another peer, because that could deliver it twice.
 - Two writes against one version at two peers that are not in contact both pass. Federation keeps the later stamp and loses the other write; the writer of the loser was told 200. The conflict is recorded at both peers and the losing value stays in the federation log, but nothing undoes the answer already given.
+- A Fleet Owner can make the Deployment send mail to an address of their choosing, from the Deployment's own sender. The per-owner limits bound the volume, not the content or the target: the Deployment can be used to send a short invitation to a person who did not ask for it, up to 50 times a day per owner, and the reputation of its sender is the Deployment's to lose. An operator may lower the limits.
 - An audit that is down stops every write. It is the price of "no change without an entry".
 - The confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it.
 

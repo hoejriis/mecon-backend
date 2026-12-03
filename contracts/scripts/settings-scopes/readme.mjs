@@ -94,7 +94,7 @@ A secret is set, replaced or cleared by \`provisionSecret\` and by nothing else 
 
 ## Invitations and owners
 
-- \`createInvitation\`, \`listInvitations\`, \`acceptInvitation\`, \`revokeInvitation\` (\`ss-invite-scope\`, \`ss-invite-roles\`, \`ss-invite-state\`). A \`deployment_account\` invitation is an Instance Admin's, for an account that does not exist yet, and is accepted by the sign-in flow, which this contract does not specify. A \`fleet_membership\` invitation is an owner's, for an account that exists. Neither grants more than the Device User role.
+- \`createInvitation\`, \`listInvitations\`, \`acceptInvitation\`, \`revokeInvitation\` (\`ss-invite-scope\`, \`ss-invite-roles\`, \`ss-invite-state\`). A \`deployment_account\` invitation is an Instance Admin's, for an account that does not exist yet, and is accepted by the sign-in flow, which this contract does not specify. A \`fleet_membership\` invitation is an owner's, for an account that exists. Neither grants more than the Device User role. A person invited by address who accepts gets a Device User account holding that one fleet membership, which the Instance Admin lists and may disable like any account (\`ss-invite-account\`). A Fleet Owner holds at most 20 pending invitations to people with no account and creates at most 50 in a rolling day, and over either the answer is 429 \`invitation_limit\`, with \`Retry-After\` for the day (\`ss-invite-limits\`); an operator may lower the limits and never raise them.
 - **Co-owners are not enabled in this version** (\`ss-coowner-flag\`). The \`co_owner\` invitation and \`removeFleetOwner\` are defined, tested with the feature on and answer \`not_enabled\` with a reason otherwise; the capabilities say which. \`transferFleetOwnership\` is available.
 - **The last owner cannot be removed** (\`ss-last-owner\`); an owner removal and a transfer are previewed with \`dry_run\` and then executed with the preview and its token (\`ss-owner-confirm\`); nobody gives themselves a fleet (\`ss-no-self-grant\`).
 
@@ -114,7 +114,7 @@ Every applied write of a non-secret key is one \`setting\` entity put, last writ
 
 ## Errors
 
-${errs}. The body is the Reader API's: \`{code, message, request_id, retryable}\`; only \`unavailable\` is retryable.
+${errs}. The body is the Reader API's: \`{code, message, request_id, retryable}\`; only \`unavailable\` and \`invitation_limit\` are retryable, and the second carries \`Retry-After\` when it is the rolling day that is full.
 
 ## What stays unchanged
 

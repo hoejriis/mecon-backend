@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateSettingsScopes, replayCase, buildContext, catalogueProblems, subset } from './validate-settings-scopes.mjs';
 import { fold, KINDS, cmpStamp } from './federation-reference.mjs';
-import { Deployment, stampOf, compareStamps, toFederationEvent, mergeWorld, JOB_TTL_S, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from './settings-scopes-reference.mjs';
+import { INVITE_PENDING_MAX, INVITE_DAILY_MAX, INVITE_WINDOW_S, Deployment, stampOf, compareStamps, toFederationEvent, mergeWorld, JOB_TTL_S, invalidValue, needsConfirmation, CATALOGUE, SCOPES, PRINCIPALS, ERRORS, PREVIEW_TTL_S, INVITATION_TTL_S, MAX_SECRET_LENGTH, NO_PREVIEW_FOR } from './settings-scopes-reference.mjs';
 import { WORLD } from './scripts/settings-scopes/world.mjs';
 
 const quiet = (fn) => {
@@ -45,10 +45,10 @@ const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const keyOf = (scope, key) => CATALOGUE.find((c) => c.scope === scope && c.key === key);
 
-test('the settings and fleet scopes contract validates, with 84 cases', () => {
+test('the settings and fleet scopes contract validates, with 88 cases', () => {
   const r = quiet(() => validateSettingsScopes());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 84);
+  assert.equal(r.cases, 88);
   assert.ok(r.cases >= 40);
 });
 
@@ -548,9 +548,30 @@ test('an owned job that stayed queued for the job lifetime expires when it is sw
   assert.deepEqual(a.sweepJobs(), { expired: 0 }, 'a job that was sent does not expire');
 });
 
+test('the invitation limits are per owner, count people with no account only, and give Retry-After from the oldest invitation of the day', () => {
+  assert.deepEqual([INVITE_PENDING_MAX, INVITE_DAILY_MAX, INVITE_WINDOW_S], [20, 50, 86400]);
+  const w = world();
+  const mk = (n, who = 'u-owner-a', fleet = 'fl-a') => w.createInvitation(who, { kind: 'fleet_membership', subject_id: fleet, invitee: `p${n}@example.org`, role: 'device_user' });
+  for (let i = 0; i < 20; i++) assert.equal(mk(i).status, 201);
+  assert.equal(mk(20).error.code, 'invitation_limit');
+  assert.equal(mk(20).retry_after_s, undefined, 'the pending cap has no Retry-After');
+  assert.equal(mk(0, 'u-owner-b', 'fl-b').status, 201);
+  assert.equal(w.invitations.size, 21);
+  w.now += 100;
+  w.invitations.get('inv-3').state = 'revoked';
+  assert.equal(mk(20).status, 201);
+  // the rolling day: 30 more, each pair revoked at once, so only the day's count is full
+  for (const i of w.invitations.values()) if (i.created_by === 'u-owner-a') i.state = 'revoked';
+  for (let i = 100; i < 129; i++) { assert.equal(mk(i).status, 201, String(i)); w.invitations.get(`inv-${w.counters.inv}`).state = 'revoked'; }
+  assert.equal(mk(130).error.code, 'invitation_limit');
+  assert.equal(mk(130).retry_after_s, 86400 - 100);
+  assert.equal(mk(130).error.retryable, true);
+  assert.equal(w.createInvitation('u-owner-a', { kind: 'fleet_membership', subject_id: 'fl-a', invitee: 'u-outsider', role: 'device_user' }).status, 201, 'an existing account is not counted');
+});
+
 test('the codes are the statuses the document declares', () => {
   assert.deepEqual(Object.values(ERRORS).filter((s) => s < 400 || s > 599), []);
-  assert.equal(Object.keys(ERRORS).length, 27);
+  assert.equal(Object.keys(ERRORS).length, 28);
   assert.equal(MAX_SECRET_LENGTH, 256);
   assert.equal(PREVIEW_TTL_S, 300);
   assert.equal(INVITATION_TTL_S, 604800);
@@ -660,6 +681,7 @@ test('the validator refuses an answer, an event or an audit entry that does not 
   refuses((r, w) => { const f = r('cases/peers.json'); findCase(f, 'peer-05').steps.find((s) => s.do === 'deliver').expect = { delivered: true }; w('cases/peers.json', f); }, /expected \{"delivered":true\}/, 'a wrong delivery');
   refuses((r, w) => { const f = r('cases/peers.json'); findCase(f, 'peer-01').steps.find((s) => s.do === 'sync').expect = { delivered: 5 }; w('cases/peers.json', f); }, /expected \{"delivered":5\}/, 'a wrong sync');
   refuses((r, w) => { const f = r('cases/device.json'); findCase(f, 'dv-20').steps.find((s) => s.do === 'sweep' && s.expect.expired === 1).expect = { expired: 3 }; w('cases/device.json', f); }, /expected \{"expired":3\}/, 'a wrong sweep');
+  refuses((r, w) => { const f = r('cases/people.json'); findCase(f, 'ppl-17').steps.find((s) => s.expect?.retry_after_s === 79200).expect.retry_after_s = 5; w('cases/people.json', f); }, /retry_after_s 79200, expected 5/, 'a wrong Retry-After');
   refuses((r, w) => { const f = r('cases/access.json'); findCase(f, 'acc-02').steps[0].schema_invalid = true; w('cases/access.json', f); }, /schema_invalid on a step with no request body/, 'schema_invalid on a read');
   refuses((r, w) => { const f = r('cases/discovery.json'); findCase(f, 'cap-04').steps[1].expect.subject_keys['device.name'].write = true; w('cases/discovery.json', f); }, /subject key device.name/, 'a wrong subject key');
   refuses((r, w) => { const f = r('cases/audit.json'); findCase(f, 'aud-03').steps.find((x) => x.expect?.retryable === true).expect.retryable = false; w('cases/audit.json', f); }, /retryable true/, 'a wrong retryable');
@@ -693,7 +715,7 @@ test('every case file replays on a fresh context, and the shared context compile
   assert.ok(Object.keys(ctx.check).length >= 30);
   let n = 0;
   for (const f of Object.values(ctx.files)) for (const c of f.cases) { assert.deepEqual(replayCase(c, buildContext()), [], c.id); n++; }
-  assert.equal(n, 84);
+  assert.equal(n, 88);
   const c = clone(ctx.files['access.json'].cases[0]);
   c.steps[0].expect.status = 200;
   assert.ok(replayCase(c, buildContext()).length > 0);

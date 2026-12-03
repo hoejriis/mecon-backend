@@ -290,7 +290,7 @@ paths:
         `deployment_account` is an Instance Admin's, for an account that does not exist yet. `fleet_membership` is a Fleet
         Owner's of that fleet, for an account that exists or for a person who has none yet (the invitation grants that fleet role only). `co_owner` is a Fleet Owner's of that fleet, for an account
         that exists, and is `not_enabled` unless the capability says it is available. An invitation grants exactly the
-        role of its kind; `instance_admin` and `fleet_owner` are never granted by an invitation.
+        role of its kind; `instance_admin` and `fleet_owner` are never granted by an invitation. A Fleet Owner holds at most 20 pending invitations to people with no account and creates at most 50 in a rolling day (429 `invitation_limit`); the Deployment sends the mail, so the limits bound what one owner can make it send. An operator may lower them and never raise them.
       security:
         - sessionCookie: []
       parameters:
@@ -313,6 +313,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/InvitationLimit' }
         '501': { $ref: '#/components/responses/NotImplemented' }
         '503': { $ref: '#/components/responses/Unavailable' }
     get:
@@ -549,6 +550,11 @@ components:
     ConfirmationRequired:
       description: 'The preview needs the confirmation token and the request carried none (`confirmation_required`).'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InvitationLimit:
+      description: A Fleet Owner already holds the most pending invitations to people with no account, or has created the most in a rolling day (`invitation_limit`). Nothing was created. `Retry-After` says when the rolling day frees a place; for the pending cap it is absent and a revocation or an expiry frees one.
+      headers:
+        Retry-After: { description: Seconds until the oldest invitation of the rolling day ages out., schema: { type: integer, minimum: 1 } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NotImplemented:
       description: 'The device does not advertise the field (`unsupported`), or co-owner operations are not available in this version (`not_enabled`). Nothing was done.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -564,7 +570,7 @@ components:
       properties:
         code:
           type: string
-          enum: [bad_request, unauthenticated, forbidden, secret_not_readable, self_grant, not_found, preview_not_found, version_conflict, preview_required, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, not_connected, last_owner, invitation_state, already_member, invalid_value, field_not_allowed, read_only, use_secret_operation, role_not_grantable, confirmation_required, unsupported, not_enabled, unavailable]
+          enum: [bad_request, unauthenticated, forbidden, secret_not_readable, self_grant, not_found, preview_not_found, version_conflict, preview_required, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, not_connected, last_owner, invitation_state, already_member, invalid_value, field_not_allowed, read_only, use_secret_operation, role_not_grantable, confirmation_required, invitation_limit, unsupported, not_enabled, unavailable]
         message: { type: string }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
         retryable: { type: boolean }

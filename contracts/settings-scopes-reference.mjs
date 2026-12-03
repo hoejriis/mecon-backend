@@ -17,6 +17,10 @@ export const PREVIEW_TTL_S = 300;
 export const INVITATION_TTL_S = 604800;
 /** How long an owned device job may stay queued, in seconds: 7 days, the invitation lifetime. A draft value. */
 export const JOB_TTL_S = 604800;
+/** The most pending invitations to people with no account that one Fleet Owner may hold, and the most they may create in a rolling day. An operator may lower them (the Deployment keys `invitations.pending_max` and `invitations.daily_max`) and never raise them past these. Reference values. */
+export const INVITE_PENDING_MAX = 20;
+export const INVITE_DAILY_MAX = 50;
+export const INVITE_WINDOW_S = 86400;
 export const MAX_SECRET_LENGTH = 256;
 export const CONFIRM_MODES = ['never', 'always', 'decrease', 'to_false'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
@@ -28,7 +32,7 @@ export const ERRORS = {
   version_conflict: 409, preview_required: 409, stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409,
   idempotency_conflict: 409, not_connected: 409, last_owner: 409, invitation_state: 409, already_member: 409,
   invalid_value: 422, field_not_allowed: 422, read_only: 422, use_secret_operation: 422, role_not_grantable: 422,
-  confirmation_required: 428, unsupported: 501, not_enabled: 501, unavailable: 503,
+  confirmation_required: 428, invitation_limit: 429, unsupported: 501, not_enabled: 501, unavailable: 503,
 };
 export const REASONS = {
   co_owners: 'Co-owner operations are not enabled in this version.',
@@ -82,6 +86,8 @@ export const CATALOGUE = [
   C('deployment', 'retention.observations_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }),
   C('deployment', 'retention.coverage_days', 'int', { min: 1, default: 365, read: ADM, write: ADM, confirm: 'decrease' }),
   C('deployment', 'retention.disabled_user_days', 'int', { min: 1, default: 30, read: ADM, readonly: true, cls: 'status' }),
+  C('deployment', 'invitations.pending_max', 'int', { min: 1, max: INVITE_PENDING_MAX, default: INVITE_PENDING_MAX, read: ADM, write: ADM }),
+  C('deployment', 'invitations.daily_max', 'int', { min: 1, max: INVITE_DAILY_MAX, default: INVITE_DAILY_MAX, read: ADM, write: ADM }),
   C('deployment', 'repeater.guest_password', 'secret', { secret: true, read: ADM, write: ADM }),
   C('infrastructure', 'status.connectivity', 'enum', { values: ['connected', 'unreachable', 'unknown'], default: 'unknown', read: ['instance_admin', 'fleet_owner'], readonly: true, cls: 'summary' }),
   C('infrastructure', 'status.version', 'string', { max: 32, default: '', read: ['instance_admin', 'fleet_owner'], readonly: true, cls: 'summary' }),
@@ -174,8 +180,8 @@ export class Deployment {
 
   // ---- helpers shared by the operations
   next(kind) { return `${kind}-${++this.counters[kind]}`; }
-  fail(code, message) {
-    return { status: ERRORS[code], error: { code, message: message ?? code.replaceAll('_', ' '), request_id: `req-${++this.counters.req}`, retryable: code === 'unavailable' } };
+  fail(code, message, retryAfter) {
+    return { status: ERRORS[code], error: { code, message: message ?? code.replaceAll('_', ' '), request_id: `req-${++this.counters.req}`, retryable: code === 'unavailable' || code === 'invitation_limit' }, ...(retryAfter === undefined ? {} : { retry_after_s: retryAfter }) };
   }
   ok(status, body) { return { status, body }; }
   revOf(scope, subject) { return this.revs.get(`${scope}/${subject}`) ?? 0; }
@@ -535,6 +541,15 @@ export class Deployment {
       if (!newPerson && (this.owns(body.invitee, body.subject_id) || (body.kind === 'fleet_membership' && this.isMember(body.invitee, body.subject_id)))) return this.fail('already_member');
     }
     if ([...this.invitations.values()].some((i) => i.state === 'pending' && i.kind === body.kind && i.subject_id === body.subject_id && i.invitee === body.invitee)) return this.fail('invitation_state');
+    if (!this.users[body.invitee] && body.kind === 'fleet_membership') {
+      // the Deployment sends the mail, so what one owner may send is bounded
+      const mine = [...this.invitations.values()].filter((i) => i.created_by === actor && i.kind === 'fleet_membership' && !this.users[i.invitee]);
+      const pendingMax = this.effective(specOf('deployment', 'invitations.pending_max'), this.id);
+      const dailyMax = this.effective(specOf('deployment', 'invitations.daily_max'), this.id);
+      if (mine.filter((i) => i.state === 'pending' && this.now < i.expires_at).length >= pendingMax) return this.fail('invitation_limit', 'too many invitations are pending');
+      const day = mine.filter((i) => i.created_at > this.now - INVITE_WINDOW_S).map((i) => i.created_at).sort((a, b) => a - b);
+      if (day.length >= dailyMax) return this.fail('invitation_limit', 'too many invitations in a day', day[day.length - dailyMax] + INVITE_WINDOW_S - this.now);
+    }
     if (this.auditDown) return this.fail('unavailable');
     const inv = { id: this.next('inv'), kind: body.kind, subject_id: body.subject_id, invitee: body.invitee, role: body.role, state: 'pending', created_by: actor, created_at: this.now, expires_at: this.now + INVITATION_TTL_S };
     this.invitations.set(inv.id, inv);

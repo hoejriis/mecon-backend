@@ -568,6 +568,8 @@
        "retention.observations_days",
        "retention.coverage_days",
        "retention.disabled_user_days",
+       "invitations.pending_max",
+       "invitations.daily_max",
        "repeater.guest_password"
       ],
       "views": {

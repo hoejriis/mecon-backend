@@ -1,0 +1,18 @@
+{
+ "audit_id": "aud-1",
+ "job": {
+  "id": "job-1",
+  "operation": "health.read",
+  "device_id": "dev-1",
+  "fleet_id": "fl-a",
+  "state": "accepted",
+  "created_at": 1000000,
+  "updated_at": 1000000,
+  "expires_at": 1000600,
+  "peer_id": "peer-a",
+  "caller_id": "u-user-1",
+  "outcome": null,
+  "cancel_requested_at": null,
+  "args": {}
+ }
+}

@@ -1,0 +1,167 @@
+{
+ "note": "Synthetic. A golden audit entry, and documents the audit schemas must refuse.",
+ "audit_entry": {
+  "id": "aud-1",
+  "at": 1000000,
+  "actor_id": "u-owner-a",
+  "action": "update_started",
+  "fleet_id": "fl-a",
+  "device_id": "dev-1",
+  "job_id": "job-1",
+  "preview_id": "prv-1",
+  "release_id": "rel-3",
+  "request_id": "req-3"
+ },
+ "audit_entry_assignment": {
+  "id": "aud-2",
+  "at": 1000001,
+  "actor_id": "u-owner-a",
+  "action": "device_assigned",
+  "fleet_id": "fl-a",
+  "device_id": "dev-3",
+  "job_id": "job-2",
+  "preview_id": "prv-2",
+  "target_user_id": "u-user-1",
+  "request_id": "req-9"
+ },
+ "invalid": {
+  "audit_with_a_version": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "version": "0.3.21"
+  },
+  "audit_with_a_log_line": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "log": "boot ok"
+  },
+  "audit_with_a_result": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "result": {
+    "kind": "health"
+   }
+  },
+  "audit_with_a_name": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "device_name": "kitchen"
+  },
+  "audit_without_actor": {
+   "id": "aud-1",
+   "at": 1000000,
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  },
+  "audit_without_request": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3"
+  },
+  "audit_unknown_action": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "log_read",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  },
+  "audit_job_not_an_id": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "the update",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  },
+  "audit_release_with_spaces": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "release three",
+   "request_id": "req-3"
+  },
+  "audit_ids_in_a_list": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": [
+    "job-1"
+   ],
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  },
+  "audit_time_negative": {
+   "id": "aud-1",
+   "at": -1,
+   "actor_id": "u-owner-a",
+   "action": "update_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  }
+ }
+}

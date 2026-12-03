@@ -1,0 +1,38 @@
+{
+ "id": "job-1",
+ "operation": "firmware.update",
+ "device_id": "dev-1",
+ "fleet_id": "fl-a",
+ "state": "failed",
+ "created_at": 1000000,
+ "updated_at": 1000000,
+ "expires_at": 1604800,
+ "peer_id": "peer-a",
+ "caller_id": "u-owner-a",
+ "outcome": {
+  "reason": "agent_reported",
+  "device_status": "needs_recovery",
+  "at": 1000000
+ },
+ "cancel_requested_at": null,
+ "args": {
+  "release_id": "rel-3",
+  "method": "serial_dfu"
+ },
+ "progress": {
+  "phase": "transferring",
+  "percent": 20
+ },
+ "update": {
+  "release_id": "rel-3",
+  "from_version": "0.3.20",
+  "to_version": "0.3.21",
+  "method": "serial_dfu",
+  "phase": "needs_recovery",
+  "percent": 20,
+  "recovery": {
+   "required": true,
+   "method": "uf2_copy"
+  }
+ }
+}

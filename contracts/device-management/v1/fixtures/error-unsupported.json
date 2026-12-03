@@ -1,0 +1,6 @@
+{
+ "code": "unsupported",
+ "message": "This operation does not apply to a device of this role.",
+ "request_id": "req-5",
+ "retryable": false
+}

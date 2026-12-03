@@ -165,7 +165,9 @@ import { validateSettingsScopes } from './validate-settings-scopes.mjs';
 import { validateJoinRecovery } from './validate-join-recovery.mjs';
 // The Admin API contract: the OpenAPI document, profile, schema, fixtures, and every case replayed against the reference model.
 import { validateAdminApi } from './validate-admin-api.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateAdminApi()]) {
+// The Device Management API contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
+import { validateDeviceManagement } from './validate-device-management.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi()]) {
   checked += r.checked;
   failures += r.failures;
 }

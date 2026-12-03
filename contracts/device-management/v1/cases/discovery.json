@@ -1,0 +1,405 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "discovery",
+ "cases": [
+  {
+   "id": "cap-01",
+   "title": "A Fleet Owner is told every device of their fleets, the operations of the allowlist for each with whether they are available, and the features of this version",
+   "rules": [
+    "dm-capabilities",
+    "dm-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "fixture": "capabilities",
+      "device_ids": [
+       "dev-1",
+       "dev-2",
+       "dev-3",
+       "dev-4",
+       "dev-6",
+       "dev-7",
+       "dev-8"
+      ],
+      "body": {
+       "contract": "mecon-device-management/1.0.0-draft.1",
+       "caller": {
+        "user_id": "u-owner-a",
+        "is_admin": false,
+        "owned_fleets": [
+         "fl-a"
+        ]
+       }
+      },
+      "features": {
+       "enrolment": {
+        "state": "available"
+       },
+       "firmware_update": {
+        "state": "available"
+       },
+       "downgrade": {
+        "state": "not_enabled"
+       }
+      },
+      "devices": {
+       "dev-1": {
+        "principals": [
+         "fleet_owner"
+        ],
+        "needs_recovery": false,
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-4": {
+        "principals": [
+         "assigned_user",
+         "fleet_owner"
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-02",
+   "title": "A Device User is told only the device assigned to them and the two operations of the allowlist that are theirs",
+   "rules": [
+    "dm-capabilities",
+    "dm-device-user"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-1"
+      ],
+      "devices": {
+       "dev-1": {
+        "principals": [
+         "assigned_user"
+        ],
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-1"
+      ]
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-2": {
+        "principals": [],
+        "operations": []
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-03",
+   "title": "An operation that does not apply to the device is listed as unsupported with the reason, and a stock-firmware device lists every device capability as unsupported",
+   "rules": [
+    "dm-capabilities",
+    "dm-unsupported"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-6": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-4": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not advertise that it can do this."
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "unsupported"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-04",
+   "title": "An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none; an outsider is told not_found",
+   "rules": [
+    "dm-capabilities",
+    "dm-no-widen",
+    "dm-hide"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "device_ids": []
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-1": {
+        "principals": [
+         "instance_admin"
+        ],
+        "operations": []
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": []
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-3": {
+        "principals": [],
+        "operations": []
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-outsider",
+     "device": "dev-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-both",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "is_admin": true,
+        "owned_fleets": [
+         "fl-c"
+        ]
+       }
+      },
+      "device_ids": [
+       "dev-9"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

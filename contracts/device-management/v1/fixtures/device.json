@@ -1,0 +1,13 @@
+{
+ "device_id": "dev-1",
+ "fleet_id": "fl-a",
+ "role": "companion",
+ "hardware": "hw-a",
+ "assigned_user_id": "u-user-1",
+ "firmware_version": "0.3.20",
+ "online": true,
+ "needs_recovery": false,
+ "identity_sync": "none",
+ "update": null,
+ "device_rev": 0
+}

@@ -1,0 +1,910 @@
+openapi: 3.1.0
+info:
+  title: MECON Device Management API
+  version: 1.0.0-draft.1
+  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
+  description: |
+    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
+    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
+    conformance cases.
+
+    This is the caller-facing half of device work. How the Backend then signs and delivers a command to a device, and how a
+    device's answer is correlated, is the job lifecycle and device dispatch contracts, which this one builds on and does not
+    change. The permission model is the settings and fleet scopes contract's: an Instance Admin who does not own a fleet
+    operates none of its devices, a Fleet Owner operates the devices of the fleets they own, and a Device User reads the
+    device assigned to them and asks for its health. No operation here grants more than the roles and permissions document does.
+    Authentication is the Reader API's session cookie and CSRF token; both are unchanged and are not repeated here.
+
+    Every operation that does something is a job, in the states of the job lifecycle contract (`accepted`, `dispatched`,
+    `running`, `succeeded`, `failed`, `refused`, `cancelled`, `expired`, `unknown`). The peer that accepted a request owns its
+    job, is the only one that delivers it, and expires it after at most seven days if it was never delivered. A job is read
+    and cancelled only by the caller who made it.
+
+    Errors use the Reader API's body: `{code, message, request_id, retryable}`. A caller with no relation to a device is told
+    `not_found`, the answer for a device that does not exist; a caller with a relation and no permission is told `forbidden`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/device-management/v1
+    description: 'Same origin as the Backend; never reachable through the Proxy'
+tags:
+  - name: discovery
+    description: What the caller may do with a device, and what this version offers.
+  - name: enrolment
+    description: Enrolling a device and pairing the first Companion.
+  - name: changes
+    description: Assignment, unassignment and a firmware update, by a preview and an apply.
+  - name: reads
+    description: Health, diagnostics and log reads.
+  - name: jobs
+    description: The jobs the caller made.
+  - name: audit
+    description: The audit of device operations, ids only.
+
+paths:
+  /capabilities:
+    get:
+      tags: [discovery]
+      operationId: getCapabilities
+      summary: The operations the caller may ask of each device, and whether each is available
+      description: |
+        Lists the devices the caller holds a principal toward (assigned to them, or in a fleet they own), with the operations
+        of the allowlist the caller's principals allow and whether each is `available` or `unsupported` for that device
+        (a device that does not advertise a capability, a role the operation does not apply to), and the features of this
+        version with their state. With `device_id` it answers for that one device. A client shows no control for an
+        operation that is not listed or is unsupported.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { name: device_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: 'The caller''s capabilities.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+              examples:
+                fleetOwner: { externalValue: fixtures/capabilities.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /devices/{device_id}:
+    get:
+      tags: [discovery]
+      operationId: getDevice
+      summary: One device as its assigned user or a Fleet Owner of its fleet reads it
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/DeviceId' }
+      responses:
+        '200':
+          description: 'The device: its fleet, role, assignee, firmware version, whether it is online, whether it needs a recovery, the state of the device-side step of an assignment and an update that is open.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceView' }
+              examples:
+                device: { externalValue: fixtures/device.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /devices/{device_id}/releases:
+    get:
+      tags: [changes]
+      operationId: listReleases
+      summary: The published releases that this device could be updated to
+      description: |
+        Only published releases built for the device's hardware and role are listed. A draft or a withdrawn release is not
+        listed and cannot be named in a preview.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/DeviceId' }
+      responses:
+        '200':
+          description: 'The releases.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleaseList' }
+              examples:
+                releases: { externalValue: fixtures/releases.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /fleets/{fleet_id}/enrolments:
+    post:
+      tags: [enrolment]
+      operationId: createEnrolment
+      summary: Open the enrolment of one device into a fleet
+      description: |
+        A Fleet Owner of the fleet opens it, for a Companion that goes to one account of the fleet (the owner's own by
+        default) or for a Repeater, which is assigned to nobody. It is a job: `accepted` while it waits for the person who
+        holds the device. It lives 900 seconds unless `ttl_s` asks for less; it never lives longer, because it is the authority for a physical act,
+        and the provisioning a bind hands out lives as long. The creator must still own the fleet at the bind and at the confirmation.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/FleetId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEnrolmentRequest' }
+      responses:
+        '201':
+          description: 'The enrolment is open.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentResult' }
+              examples:
+                open: { externalValue: fixtures/enrolment-open.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /enrolments/{enrolment_id}/bind:
+    post:
+      tags: [enrolment]
+      operationId: bindEnrolment
+      summary: Present the device the Reader holds a direct connection to, and receive what to write to it
+      description: |
+        Made by the account the enrolment names, from a Reader that holds a direct BLE or USB connection to the device. The
+        body carries the fleet the person was shown, how the Reader is connected, and what the device itself reported in its
+        hello and its `deployment.get` answer. The connection is not an authorization: only the enrolment is, and an account it
+        does not name is told `not_found`. The answer names the device the Backend now knows it as and a reference to the
+        provisioning the Reader writes to the device over the same connection. The job is then `dispatched`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/EnrolmentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BindRequest' }
+      responses:
+        '200':
+          description: 'The device is bound; the provisioning is to be written.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BindResult' }
+              examples:
+                bound: { externalValue: fixtures/enrolment-bound.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /enrolments/{enrolment_id}/confirm:
+    post:
+      tags: [enrolment]
+      operationId: confirmEnrolment
+      summary: Report what the device now says about its own Deployment record
+      description: |
+        After the Reader wrote the provisioning it asks the device again (`deployment.get`) and reports the answer with the
+        proof the device gave. The device is enrolled, assigned and put in the fleet only when the answer is `provisioned` with
+        the proof the Backend expects; a wrong proof is refused and changes nothing. A device that answers `none` ends the job
+        `failed`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/EnrolmentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmRequest' }
+      responses:
+        '200':
+          description: 'The enrolment ended: `completed` with a succeeded job, or `failed`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentResult' }
+              examples:
+                completed: { externalValue: fixtures/enrolment-completed.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{device_id}/previews:
+    post:
+      tags: [changes]
+      operationId: previewOperation
+      summary: Show an assignment, an unassignment or a firmware update before it is done
+      description: |
+        Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
+        current and the target version with the method and the route), names the device revision and an expiry (300
+        seconds), and carries a confirmation token. Every one of these operations needs the token at the apply.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/DeviceId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreviewRequest' }
+      responses:
+        '200':
+          description: 'The preview.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+              examples:
+                update: { externalValue: fixtures/preview-update.json }
+                assign: { externalValue: fixtures/preview-assign.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /previews/{preview_id}/apply:
+    post:
+      tags: [changes]
+      operationId: applyPreview
+      summary: Do what a preview showed, once
+      description: |
+        Carries an `Idempotency-Key` and the preview's confirmation token. It checks again, in this order: the session, that
+        the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same
+        key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (for an
+        assignment, that the account is still in the fleet and holds fewer than five devices), the confirmation, and the audit.
+        It answers 202 with the job, which the caller's peer now owns. An assignment or unassignment is in force at once in
+        the Backend; its job is the device-side step. Only one update is open on a device.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/PreviewId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyRequest' }
+      responses:
+        '200':
+          description: 'The same key and the same preview again: the first answer.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplyResult' }
+        '202':
+          description: 'Done: the job is accepted.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplyResult' }
+              examples:
+                accepted: { externalValue: fixtures/apply-result.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '428': { $ref: '#/components/responses/ConfirmationRequired' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{device_id}/reads:
+    post:
+      tags: [reads]
+      operationId: startRead
+      summary: Ask the device for its health, its diagnostics or its log
+      description: |
+        A read is a job, made at once because it changes nothing on the device. The answer is the job; its result is read with
+        `getJob` once the job has succeeded. A device that does not advertise the capability is `unsupported` and no job is made.
+        The same `Idempotency-Key` with the same body is the same job.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/DeviceId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartReadRequest' }
+      responses:
+        '200':
+          description: 'The same key and the same body again: the first job.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadResult' }
+        '202':
+          description: 'The job is accepted.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadResult' }
+              examples:
+                accepted: { externalValue: fixtures/read-accepted.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /jobs:
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: The jobs the caller made, optionally for one device
+      security:
+        - sessionCookie: []
+      parameters:
+        - { name: device_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: 'Exactly the caller''s own jobs.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /jobs/{job_id}:
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: One job the caller made
+      description: |
+        Any other job, a malformed id and a missing one are all `not_found`; the one exception is an enrolment's job, which the
+        account the enrolment names reads as well as the owner who opened it (only the owner cancels it). A job's result is its creator's while they still
+        hold the right to the device; after that it is withheld and the job says so.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/JobId' }
+      responses:
+        '200':
+          description: 'The job.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+              examples:
+                updateRunning: { externalValue: fixtures/job-update-running.json }
+                recovery: { externalValue: fixtures/job-needs-recovery.json }
+                logs: { externalValue: fixtures/job-logs.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /jobs/{job_id}/cancel:
+    post:
+      tags: [jobs]
+      operationId: cancelJob
+      summary: Cancel a job the caller made, while that still has something to cancel
+      description: |
+        Before the job is dispatched it is `cancelled` at once (200). After it, only an update that has not yet begun to
+        write to the device can be cancelled: the request is recorded (202) and the job moves only when the device confirms.
+        Anything else, a second cancel and a job that has ended are `not_cancellable`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/JobId' }
+      responses:
+        '200':
+          description: 'Cancelled at once.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '202':
+          description: 'The cancel is recorded; the device is to confirm.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /audit:
+    get:
+      tags: [audit]
+      operationId: readAudit
+      summary: The audit of device operations of one device or one fleet
+      description: |
+        A Fleet Owner of the fleet reads it. An entry names its actor, its action and the ids involved, never a version, a
+        name, a log line or any content a device reported. A refused attempt is not an entry. Entries are read after a cursor.
+        Exactly one of `device_id` and `fleet_id` is named.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { name: device_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: fleet_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: after, in: query, required: false, schema: { type: string, pattern: '^aud-[0-9]+$' } }
+      responses:
+        '200':
+          description: 'The entries after the cursor.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+              examples:
+                page: { externalValue: fixtures/audit-page.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mecon_session
+
+  parameters:
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+      description: 'The Reader API''s CSRF token, on every state-changing request.'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    FleetId:
+      name: fleet_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    EnrolmentId:
+      name: enrolment_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^enr-[0-9]+$' }
+    PreviewId:
+      name: preview_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^prv-[0-9]+$' }
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^job-[0-9]+$' }
+
+  responses:
+    BadRequest:
+      description: 'A required header is missing, or the audit was asked for no device and no fleet, or for both (`bad_request`). Not retryable unchanged.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthenticated:
+      description: 'No session, or the session of a disabled account (`unauthenticated`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: 'The caller has a relation to the device or the fleet and no permission for this, or the enrolment they hold was void because the owner who opened it no longer owns the fleet (`forbidden`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-forbidden.json } } } }
+    NotFound:
+      description: 'The device, fleet, enrolment or job does not exist, or the caller has no relation to it (`not_found`; the same answer), or the preview is not the caller''s or does not exist (`preview_not_found`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-not-found.json } } } }
+    Conflict:
+      description: |
+        The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
+        `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
+        `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-stale-preview.json } } } }
+    Unprocessable:
+      description: 'The value is refused: `invalid_value`, `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ConfirmationRequired:
+      description: 'The preview needs the confirmation token and the request carried none (`confirmation_required`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotImplemented:
+      description: 'The device does not advertise what the operation needs, or the operation does not apply to its role (`unsupported`), or installing an older release is not enabled in this version (`not_enabled`). Nothing was done.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-unsupported.json } } } }
+    Unavailable:
+      description: 'The audit cannot be written, so nothing was changed (`unavailable`). Retryable.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [bad_request, unauthenticated, forbidden, not_found, preview_not_found, already_enrolled, wrong_fleet, enrolment_state, device_assigned, not_assigned, assignment_limit, device_busy, needs_recovery, not_reachable, not_cancellable, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_value, user_not_in_fleet, role_mismatch, proof_invalid, release_not_published, release_incompatible, confirmation_required, unsupported, not_enabled, unavailable]
+        message: { type: string }
+        request_id: { type: string, pattern: '^req-[0-9]+$' }
+        retryable: { type: boolean }
+
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,64}$'
+    Principal:
+      type: string
+      enum: [assigned_user, enrolee, fleet_owner, instance_admin]
+    Operation:
+      type: string
+      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign]
+    JobOperation:
+      type: string
+      enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read]
+    JobState:
+      type: string
+      enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]
+    UpdateMethod:
+      type: string
+      enum: [ota, serial_dfu]
+    Role:
+      type: string
+      enum: [companion, repeater]
+    Version:
+      type: string
+      pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+    Feature:
+      type: object
+      required: [name, state]
+      additionalProperties: false
+      properties:
+        name: { type: string, enum: [enrolment, assignment, firmware_update, health_read, diagnostics_read, log_read, downgrade] }
+        state: { type: string, enum: [available, not_enabled, unsupported] }
+        reason: { type: string }
+
+    OperationAvailability:
+      type: object
+      required: [operation, allowed, availability]
+      additionalProperties: false
+      properties:
+        operation: { $ref: '#/components/schemas/Operation' }
+        allowed: { type: boolean }
+        availability: { type: string, enum: [available, unsupported] }
+        reason: { type: string }
+
+    DeviceCapabilities:
+      type: object
+      required: [device_id, fleet_id, role, principals, needs_recovery, operations]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        principals: { type: array, items: { $ref: '#/components/schemas/Principal' } }
+        needs_recovery: { type: boolean }
+        operations: { type: array, items: { $ref: '#/components/schemas/OperationAvailability' } }
+
+    Capabilities:
+      type: object
+      required: [contract, caller, features, devices]
+      additionalProperties: false
+      properties:
+        contract: { type: string, pattern: '^mecon-device-management/[0-9]+\.[0-9]+\.[0-9]+(-draft\.[0-9]+)?$' }
+        caller:
+          type: object
+          required: [user_id, is_admin, owned_fleets]
+          additionalProperties: false
+          properties:
+            user_id: { $ref: '#/components/schemas/Id' }
+            is_admin: { type: boolean }
+            owned_fleets: { type: array, items: { $ref: '#/components/schemas/Id' } }
+        features: { type: array, items: { $ref: '#/components/schemas/Feature' } }
+        devices: { type: array, items: { $ref: '#/components/schemas/DeviceCapabilities' } }
+
+    UpdateSummary:
+      type: object
+      required: [job_id, release_id, phase]
+      additionalProperties: false
+      properties:
+        job_id: { type: string, pattern: '^job-[0-9]+$' }
+        release_id: { $ref: '#/components/schemas/Id' }
+        phase: { type: string }
+
+    DeviceView:
+      type: object
+      required: [device_id, fleet_id, role, hardware, assigned_user_id, firmware_version, online, needs_recovery, identity_sync, update, device_rev]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        hardware: { $ref: '#/components/schemas/Id' }
+        assigned_user_id: { type: [string, 'null'] }
+        firmware_version: { $ref: '#/components/schemas/Version' }
+        online: { type: boolean }
+        needs_recovery: { type: boolean }
+        identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
+        update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
+        device_rev: { type: integer, minimum: 0 }
+
+    ReleaseList:
+      type: object
+      required: [device_id, current_version, releases]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        current_version: { $ref: '#/components/schemas/Version' }
+        releases:
+          type: array
+          items:
+            type: object
+            required: [release_id, version, methods]
+            additionalProperties: false
+            properties:
+              release_id: { $ref: '#/components/schemas/Id' }
+              version: { $ref: '#/components/schemas/Version' }
+              methods: { type: array, items: { $ref: '#/components/schemas/UpdateMethod' } }
+
+    Outcome:
+      type: object
+      required: [reason, device_status, at]
+      additionalProperties: false
+      properties:
+        reason: { type: string, enum: [device_final, agent_reported, authority, nothing_ran, caller_before_dispatch, device_confirmed, expiry, abandon_deadline, device_reported_unknown] }
+        device_status: { type: [string, 'null'] }
+        at: { type: integer, minimum: 0 }
+
+    UpdateView:
+      type: object
+      required: [release_id, from_version, to_version, method, phase, percent, recovery]
+      additionalProperties: false
+      properties:
+        release_id: { $ref: '#/components/schemas/Id' }
+        from_version: { $ref: '#/components/schemas/Version' }
+        to_version: { $ref: '#/components/schemas/Version' }
+        method: { $ref: '#/components/schemas/UpdateMethod' }
+        phase: { type: string, enum: [queued, offered, fetching, ready, transferring, rebooting, installed_pending_hello, confirmed, reverted, failed, needs_recovery, cancelled, unknown] }
+        percent: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        recovery:
+          oneOf:
+            - { type: 'null' }
+            - { type: object, required: [required, method], additionalProperties: false, properties: { required: { const: true }, method: { const: uf2_copy } } }
+
+    JobResult:
+      type: object
+      required: [kind]
+      additionalProperties: true
+      properties:
+        kind: { type: string, enum: [health, diagnostics, logs] }
+        lines: { type: array, maxItems: 200, items: { type: string, maxLength: 200, pattern: '^[\x20-\x7e]*$' } }
+
+    Job:
+      type: object
+      required: [id, operation, device_id, fleet_id, state, created_at, updated_at, expires_at, peer_id, caller_id, outcome, cancel_requested_at, args]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^job-[0-9]+$' }
+        operation: { $ref: '#/components/schemas/JobOperation' }
+        device_id: { type: [string, 'null'] }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        state: { $ref: '#/components/schemas/JobState' }
+        created_at: { type: integer, minimum: 0 }
+        updated_at: { type: integer, minimum: 0 }
+        expires_at: { type: integer, minimum: 0 }
+        peer_id: { $ref: '#/components/schemas/Id' }
+        caller_id: { $ref: '#/components/schemas/Id' }
+        outcome: { oneOf: [{ $ref: '#/components/schemas/Outcome' }, { type: 'null' }] }
+        cancel_requested_at: { type: [integer, 'null'] }
+        args: { type: object, additionalProperties: true }
+        progress:
+          type: object
+          required: [phase, percent]
+          additionalProperties: false
+          properties:
+            phase: { type: string }
+            percent: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        update: { $ref: '#/components/schemas/UpdateView' }
+        enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
+        result: { oneOf: [{ $ref: '#/components/schemas/JobResult' }, { type: 'null' }] }
+        result_withheld: { const: true }
+
+    JobList:
+      type: object
+      required: [jobs]
+      additionalProperties: false
+      properties:
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+
+    CreateEnrolmentRequest:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+        assign_to: { $ref: '#/components/schemas/Id' }
+        ttl_s: { type: integer, minimum: 1, maximum: 900 }
+
+    EnrolmentView:
+      type: object
+      required: [enrolment_id, fleet_id, role, enrolee_id, state, expires_at, device_id, job_id]
+      properties:
+        enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        enrolee_id: { $ref: '#/components/schemas/Id' }
+        state: { type: string, enum: [open, bound, completed, failed, cancelled, expired] }
+        expires_at: { type: integer, minimum: 0 }
+        device_id: { type: [string, 'null'] }
+        job_id: { type: string, pattern: '^job-[0-9]+$' }
+
+    EnrolmentResult:
+      allOf:
+        - { $ref: '#/components/schemas/EnrolmentView' }
+        - type: object
+          required: [job, audit_id]
+          properties:
+            job: { $ref: '#/components/schemas/Job' }
+            audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+      unevaluatedProperties: false
+
+    BindRequest:
+      type: object
+      required: [fleet_id, connection, device]
+      additionalProperties: false
+      properties:
+        fleet_id: { $ref: '#/components/schemas/Id', description: 'The fleet the person was shown on the Reader before it bound.' }
+        connection:
+          type: object
+          required: [transport]
+          additionalProperties: false
+          properties:
+            transport: { type: string, enum: [ble, usb] }
+        device:
+          type: object
+          required: [identity_fingerprint, hardware, role, deployment_state, firmware_version, capabilities]
+          additionalProperties: false
+          description: 'What the device itself reported over the direct connection. The field names are the Reader''s, and the firmware''s own contract defines what the device says.'
+          properties:
+            identity_fingerprint: { type: string, pattern: '^fp-[a-z0-9-]{4,32}$' }
+            hardware: { $ref: '#/components/schemas/Id' }
+            role: { $ref: '#/components/schemas/Role' }
+            deployment_state: { type: string, enum: [none, provisioned, corrupt] }
+            firmware_version: { $ref: '#/components/schemas/Version' }
+            capabilities: { type: array, maxItems: 32, items: { type: string, pattern: '^[a-z0-9_.]{1,48}$' } }
+
+    BindResult:
+      allOf:
+        - { $ref: '#/components/schemas/EnrolmentView' }
+        - type: object
+          required: [job, audit_id, provisioning]
+          properties:
+            job: { $ref: '#/components/schemas/Job' }
+            audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+            provisioning:
+              type: object
+              required: [ref, expires_at]
+              additionalProperties: false
+              properties:
+                ref: { type: string, pattern: '^prov-enr-[0-9]+$', description: 'A reference the Reader exchanges for the provisioning to write to the device; the material itself is never in this contract.' }
+                expires_at: { type: integer, minimum: 0 }
+      unevaluatedProperties: false
+
+    ConfirmRequest:
+      type: object
+      required: [deployment_state, identity_fingerprint]
+      additionalProperties: false
+      properties:
+        deployment_state: { type: string, enum: [none, provisioned, corrupt] }
+        identity_fingerprint: { type: string, pattern: '^fp-[a-z0-9-]{4,32}$' }
+        proof: { type: string, pattern: '^pf_[0-9a-f]{24}$' }
+
+    PreviewRequest:
+      oneOf:
+        - type: object
+          required: [operation, release_id]
+          additionalProperties: false
+          properties:
+            operation: { const: firmware.update }
+            release_id: { $ref: '#/components/schemas/Id' }
+            method: { $ref: '#/components/schemas/UpdateMethod' }
+        - type: object
+          required: [operation, user_id]
+          additionalProperties: false
+          properties:
+            operation: { const: device.assign }
+            user_id: { $ref: '#/components/schemas/Id' }
+        - type: object
+          required: [operation]
+          additionalProperties: false
+          properties:
+            operation: { const: device.unassign }
+
+    Preview:
+      type: object
+      required: [preview_id, device_id, operation, device_rev, expires_at, requires_confirmation, confirm_token, change]
+      additionalProperties: false
+      properties:
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        device_id: { $ref: '#/components/schemas/Id' }
+        operation: { type: string, enum: [firmware.update, device.assign, device.unassign] }
+        device_rev: { type: integer, minimum: 0 }
+        expires_at: { type: integer, minimum: 0 }
+        requires_confirmation: { const: true }
+        confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+        change:
+          type: object
+          additionalProperties: false
+          properties:
+            current_version: { $ref: '#/components/schemas/Version' }
+            target_version: { $ref: '#/components/schemas/Version' }
+            release_id: { $ref: '#/components/schemas/Id' }
+            method: { $ref: '#/components/schemas/UpdateMethod' }
+            route: { type: string, enum: [broker, hold] }
+            direction: { const: upgrade }
+            assigned_user_before: { type: [string, 'null'] }
+            assigned_user_after: { type: [string, 'null'] }
+            authorization_revoked_for: { type: array, items: { $ref: '#/components/schemas/Id' } }
+            identity_job: { const: true }
+
+    ApplyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+
+    ApplyResult:
+      type: object
+      required: [preview_id, device_rev, audit_id, job]
+      additionalProperties: false
+      properties:
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        device_rev: { type: integer, minimum: 0 }
+        audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+        job: { $ref: '#/components/schemas/Job' }
+
+    StartReadRequest:
+      type: object
+      required: [operation]
+      additionalProperties: false
+      properties:
+        operation: { type: string, enum: [health.read, diagnostics.read, logs.read] }
+        lines: { type: integer, minimum: 1, maximum: 200 }
+
+    ReadResult:
+      type: object
+      required: [audit_id, job]
+      additionalProperties: false
+      properties:
+        audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+        job: { $ref: '#/components/schemas/Job' }
+
+    AuditEntry:
+      type: object
+      required: [id, at, actor_id, action, request_id]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^aud-[0-9]+$' }
+        at: { type: integer, minimum: 0 }
+        actor_id: { $ref: '#/components/schemas/Id' }
+        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared] }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        device_id: { $ref: '#/components/schemas/Id' }
+        job_id: { type: string, pattern: '^job-[0-9]+$' }
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
+        release_id: { $ref: '#/components/schemas/Id' }
+        target_user_id: { $ref: '#/components/schemas/Id' }
+        request_id: { type: string, pattern: '^req-[0-9]+$' }
+
+    AuditPage:
+      type: object
+      required: [entries]
+      additionalProperties: false
+      properties:
+        entries: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }

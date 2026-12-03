@@ -9,7 +9,8 @@
   "coverage_ingestion": "coverage-ingestion/v1",
   "broker": "broker/v1",
   "proxy": "proxy/v1",
-  "reader_api": "reader-api/v1"
+  "reader_api": "reader-api/v1",
+  "device_management": "device-management/v1"
  },
  "principal": "instance_admin",
  "settings_principals": [
@@ -317,7 +318,7 @@
   },
   {
    "id": "ad-disable",
-   "text": "Disabling an account is destructive: it is previewed and applied with a confirmation token. The preview says the sessions of the account end at once, which devices become unassigned and how many days its data is kept (30). The apply revokes the account (a `revocation` event), ends its sessions, unassigns its devices (an `assignment` event each), keeps its data recoverably until it is deleted, and writes one audit entry. An Instance Admin never disables themselves (403 `self_target`); an account that is already disabled is 409 `invalid_state`; the only enabled owner of a fleet is 409 `sole_owner`: ownership is transferred first."
+   "text": "Disabling an account is destructive: it is previewed and applied with a confirmation token. The preview says the sessions of the account end at once, which devices become unassigned and how many days its data is kept (30). The apply revokes the account (a `revocation` event), ends its sessions, unassigns its devices as a consequence of the disable (an `assignment` event each; assignment itself is device management's, which an Instance Admin has no operation of), keeps its data recoverably until it is deleted, and writes one audit entry. An Instance Admin never disables themselves (403 `self_target`); an account that is already disabled is 409 `invalid_state`; the only enabled owner of a fleet is 409 `sole_owner`: ownership is transferred first."
   },
   {
    "id": "ad-enable",
@@ -636,8 +637,8 @@
    "need": "Nothing new. It already says the Admin API holds account disable and re-enable, the grant of the Instance Admin role, fleet creation, and peer pairing and revocation; the last of these is the join and recovery contract's."
   },
   {
-   "contract": "Device Management API (not yet written)",
-   "need": "Assigning and unassigning a device, and every device action. A disabled account's devices are unassigned here as a consequence, and the fleet then reassigns them by that contract."
+   "contract": "device-management/v1",
+   "need": "Assigning and unassigning a device, and every device action, are that contract's, and an Instance Admin holds none of them (its `dm-no-widen`). The devices of a disabled account become unassigned here as a consequence of the disable (an `assignment` event with no user), which is not an operation an Admin has on a device; the Fleet Owner then reassigns them by that contract."
   },
   {
    "contract": "Reader API session store",

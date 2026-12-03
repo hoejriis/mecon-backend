@@ -1,0 +1,22 @@
+{
+ "preview_id": "prv-1",
+ "device_rev": 1,
+ "audit_id": "aud-1",
+ "job": {
+  "id": "job-1",
+  "operation": "device.assign",
+  "device_id": "dev-3",
+  "fleet_id": "fl-a",
+  "state": "accepted",
+  "created_at": 1000000,
+  "updated_at": 1000000,
+  "expires_at": 1604800,
+  "peer_id": "peer-a",
+  "caller_id": "u-owner-a",
+  "outcome": null,
+  "cancel_requested_at": null,
+  "args": {
+   "user_id": "u-user-1"
+  }
+ }
+}

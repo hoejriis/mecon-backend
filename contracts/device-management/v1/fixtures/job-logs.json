@@ -1,0 +1,28 @@
+{
+ "id": "job-1",
+ "operation": "logs.read",
+ "device_id": "dev-1",
+ "fleet_id": "fl-a",
+ "state": "succeeded",
+ "created_at": 1000000,
+ "updated_at": 1000000,
+ "expires_at": 1000600,
+ "peer_id": "peer-a",
+ "caller_id": "u-owner-a",
+ "outcome": {
+  "reason": "device_final",
+  "device_status": "result",
+  "at": 1000000
+ },
+ "cancel_requested_at": null,
+ "args": {
+  "lines": 2
+ },
+ "result": {
+  "kind": "logs",
+  "lines": [
+   "boot ok",
+   "PLANTED-LINE-7f3a9c"
+  ]
+ }
+}

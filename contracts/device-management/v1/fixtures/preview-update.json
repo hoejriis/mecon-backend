@@ -1,0 +1,17 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-1",
+ "operation": "firmware.update",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_99ceef992afa5a2ed6097983d00a3e2c",
+ "change": {
+  "current_version": "0.3.20",
+  "target_version": "0.3.21",
+  "release_id": "rel-3",
+  "method": "ota",
+  "route": "broker",
+  "direction": "upgrade"
+ }
+}

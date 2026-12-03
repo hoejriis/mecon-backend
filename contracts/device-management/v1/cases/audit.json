@@ -1,0 +1,382 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "audit",
+ "cases": [
+  {
+   "id": "aud-01",
+   "title": "The audit of a device names the actor, the action and the ids involved and nothing else; only a Fleet Owner of the fleet reads it, after a cursor",
+   "rules": [
+    "dm-audit-read",
+    "dm-audit-ids-only",
+    "dm-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-r",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "fixture": "audit-page",
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "at": 1000000,
+         "actor_id": "u-owner-a",
+         "action": "job_requested",
+         "device_id": "dev-1",
+         "fleet_id": "fl-a",
+         "job_id": "job-1"
+        },
+        {
+         "id": "aud-2",
+         "action": "job_cancelled",
+         "job_id": "job-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1"
+        },
+        {
+         "id": "aud-2"
+        },
+        {
+         "id": "aud-3",
+         "action": "update_started",
+         "device_id": "dev-3",
+         "release_id": "rel-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "after": "aud-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-02",
+   "title": "A refused attempt is not an audit entry",
+   "rules": [
+    "dm-audit-write",
+    "dm-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-4"
+     },
+     "expect": {
+      "status": 422,
+      "code": "release_not_published"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "diagnostics.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-03",
+   "title": "The audit of a fleet holds the enrolments that have no device yet, and the audit of a device only its own",
+   "rules": [
+    "dm-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "job_requested",
+         "device_id": "dev-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "job_requested"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

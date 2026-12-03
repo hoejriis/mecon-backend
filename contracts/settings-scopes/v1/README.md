@@ -192,7 +192,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - **federation/v1:** Carry a `setting` entity per scope, subject and key. The federation contract names a setting by its scope and key and lets the data carry other fields; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that in a later version. Each put also carries the federation stamp of its event (the Lamport clock, the origin by code point, the sequence, as federation orders them; this contract has no clock of its own) and `based_on`, the stamp of the event of the version its writer saw. Every event the reference makes is checked against the federation schema of the `setting` data. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.
 - **device dispatch and job lifecycle, across peers:** A device job is owned by the peer that accepted the apply and delivered by it when it holds the connection to the device (`ss-job-owner`). Those contracts say how a peer that does not hold the connection hands the device a command; this contract says only that it is never another peer that delivers this job. How an owner that never regains the connection ends the job is theirs to state.
 - **Device Management API (not yet written):** Apply a fleet's defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract's preview, confirmation and audit as stated here, and are not specified here.
-- **Admin API (not yet written):** Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here.
+- **Admin API (admin-api/v1):** Create a fleet, disable and re-enable an account, and grant or revoke the Instance Admin role: these are specified there, with this contract's preview, confirmation and audit. Pairing and revoking a peer is the join and recovery contract's.
 
 ## Rules
 
@@ -276,7 +276,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 - Anything about a real Backend, a real database, a real device or a real clock: the reference has none of them. A device acknowledgement is a step of a case.
 - The numeric values: the preview and invitation lifetimes, the retention defaults (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.
 - The catalogue is the settings the design documents name. A setting they do not name is not in it, and the keys of a fleet's template, Wi-Fi library, broker profiles, alert thresholds and outage synchronization are not yet fields.
-- The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (Admin API).
+- The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (all in the Admin API contract, `admin-api/v1`).
 - Application of a fleet's defaults to its devices and every device action (Device Management API).
 - How a secret reaches another peer, and how it is held at rest.
 - Rate limits, and the retention of the audit itself.

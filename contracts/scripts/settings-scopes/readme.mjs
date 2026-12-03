@@ -15,7 +15,7 @@ const risks = P.residual_risks.map((r) => `- ${r}`).join('\n');
 const needs = P.needs_from_other_contracts.map((n) => `- **${n.contract}:** ${n.need}`).join('\n');
 const notEst = P.not_established.map((n) => `- ${n}`).join('\n');
 const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAll('_', ' ')}:** ${v}`).join('\n');
-const decidedRows = P.decided.map((d) => `| ${d.question} | "${d.answer}" | ${d.effect} |`).join('\n');
+const decidedRows = P.decided.map((d) => `| ${d.question} | "${d.answer}" | ${d.by === 'owner' ? 'the owner' : 'the coder, not the owner'} | ${d.effect} |`).join('\n');
 const open = P.open_choices.map((o) => `| ${o.question} | ${o.options.map((x, i) => `${i + 1}. ${x}`).join('<br>')} | ${o.recommendation} |`).join('\n');
 const who = (l) => (l.length ? l.map((x) => x.replaceAll('_', ' ')).join(', ') : 'nobody');
 const matrix = P.scopes.map((s) => {
@@ -146,10 +146,10 @@ ${P.open_choices.length ? `One question has not been answered. It is drafted to 
 
 ## Decided (2026-12-03)
 
-The owner's answers, quoted, and what each does here.
+The owner's answers, quoted, and one placement decision of the coder, marked as such, and what each does here.
 
-| Question | Answer | Effect |
-| --- | --- | --- |
+| Question | Answer | By | Effect |
+| --- | --- | --- | --- |
 ${decidedRows}
 
 ## How an implementation replays the cases

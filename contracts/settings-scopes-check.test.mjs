@@ -615,7 +615,6 @@ test('the validator refuses a private name, an issue number, a host name and a l
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`cases/people.json`', 'people')); }, /does not reference cases\/people.json/, 'a README that omits a file');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replaceAll(pr.decided[0].question, 'omitted')); }, /does not state the decision dd-admin-fleet-oversight with its answer/, 'a README that omits a decided question');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replace('"Name, owners, sharing only"', '"Name only"')); }, /does not state the decision dd-admin-fleet-oversight with its answer/, 'a README that changes the owner\'s answer');
-  refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replace(pr.open_choices[0].question, 'omitted')); }, /does not state the open choice oc-grant-admin/, 'a README that omits an open choice');
 });
 
 test('the validator refuses an OpenAPI document that drifts from the reference or declares what no case produces', () => {

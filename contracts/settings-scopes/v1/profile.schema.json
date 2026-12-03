@@ -339,7 +339,8 @@
           "date",
           "question",
           "answer",
-          "effect"
+          "effect",
+          "by"
         ],
         "additionalProperties": false,
         "properties": {
@@ -360,6 +361,12 @@
           },
           "effect": {
             "type": "string"
+          },
+          "by": {
+            "enum": [
+              "owner",
+              "coder"
+            ]
           }
         }
       }

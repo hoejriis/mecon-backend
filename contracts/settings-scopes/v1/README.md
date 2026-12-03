@@ -280,23 +280,20 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 
 ## Open choices for the owner
 
-One question has not been answered. It is drafted to the narrower option, so that nothing here widens an access, and is queued for the owner.
-
-| Question | Options | Recommendation |
-| --- | --- | --- |
-| Who may grant the Instance Admin role, and through which route? | 1. No one through this contract (as drafted: an invitation never grants `instance_admin`)<br>2. An Instance Admin, by an invitation with a role<br>3. Only the Instance Owner, outside the API | No one through this contract. It belongs to the Admin API, where its confirmation and audit can be stated with the rest of account lifecycle. |
+None.
 
 ## Decided (2026-12-03)
 
-The owner's answers, quoted, and what each does here.
+The owner's answers, quoted, and one placement decision of the coder, marked as such, and what each does here.
 
-| Question | Answer | Effect |
-| --- | --- | --- |
-| May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? | "Name, owners, sharing only" | An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else of its settings; it writes none. The catalogue check allows exactly those three keys. |
-| May a Fleet Owner start the invitation of a person who has no account yet? | "Yes, directly" | A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account. |
-| May a user read the audit of their own user and installation settings? | "Not in version 1" | As drafted: the entries are written and nobody reads them. |
-| Which device fields may an ordinary Device User change on the device they hold the connection to? | "Display, sound, Bluetooth" | As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's. |
-| What are the default, the lowest and the highest retention of each data class? | "Keep placeholders" | As drafted: 365 days, a lowest of 1 day and no highest, as reference values. |
+| Question | Answer | By | Effect |
+| --- | --- | --- | --- |
+| May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? | "Name, owners, sharing only" | the owner | An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else of its settings; it writes none. The catalogue check allows exactly those three keys. |
+| May a Fleet Owner start the invitation of a person who has no account yet? | "Yes, directly" | the owner | A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account. |
+| May a user read the audit of their own user and installation settings? | "Not in version 1" | the owner | As drafted: the entries are written and nobody reads them. |
+| Which device fields may an ordinary Device User change on the device they hold the connection to? | "Display, sound, Bluetooth" | the owner | As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's. |
+| What are the default, the lowest and the highest retention of each data class? | "Keep placeholders" | the owner | As drafted: 365 days, a lowest of 1 day and no highest, as reference values. |
+| Who may grant the Instance Admin role, and through which route? | "No route in this contract grants the Instance Admin role" | the coder, not the owner | A placement decision of the coder, not an answer of the owner: an invitation never grants `instance_admin` (`ss-invite-roles`), and granting it belongs to the Admin API contract, where its confirmation and audit are stated with the rest of account lifecycle. |
 
 ## How an implementation replays the cases
 

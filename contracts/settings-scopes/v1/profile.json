@@ -1278,6 +1278,7 @@
  ],
  "decided": [
   {
+   "by": "owner",
    "id": "dd-admin-fleet-oversight",
    "date": "2026-12-03",
    "question": "May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight?",
@@ -1285,6 +1286,7 @@
    "effect": "An Instance Admin who is not a Fleet Owner reads the name, the owners and the sharing state of a fleet (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else of its settings; it writes none. The catalogue check allows exactly those three keys."
   },
   {
+   "by": "owner",
    "id": "dd-owner-new-account",
    "date": "2026-12-03",
    "question": "May a Fleet Owner start the invitation of a person who has no account yet?",
@@ -1292,6 +1294,7 @@
    "effect": "A Fleet Owner invites a person who has no account straight into their own fleet, by a fleet-scoped invitation that grants that fleet role and never an instance role. Not into another fleet; a co-owner is still an existing account."
   },
   {
+   "by": "owner",
    "id": "dd-user-audit",
    "date": "2026-12-03",
    "question": "May a user read the audit of their own user and installation settings?",
@@ -1299,6 +1302,7 @@
    "effect": "As drafted: the entries are written and nobody reads them."
   },
   {
+   "by": "owner",
    "id": "dd-device-personal-keys",
    "date": "2026-12-03",
    "question": "Which device fields may an ordinary Device User change on the device they hold the connection to?",
@@ -1306,23 +1310,21 @@
    "effect": "As drafted: display brightness, sound and Bluetooth discoverability; every other device field is a Fleet Owner's."
   },
   {
+   "by": "owner",
    "id": "dd-retention-bounds",
    "date": "2026-12-03",
    "question": "What are the default, the lowest and the highest retention of each data class?",
    "answer": "Keep placeholders",
    "effect": "As drafted: 365 days, a lowest of 1 day and no highest, as reference values."
+  },
+  {
+   "by": "coder",
+   "id": "dd-grant-admin",
+   "date": "2026-12-03",
+   "question": "Who may grant the Instance Admin role, and through which route?",
+   "answer": "No route in this contract grants the Instance Admin role",
+   "effect": "A placement decision of the coder, not an answer of the owner: an invitation never grants `instance_admin` (`ss-invite-roles`), and granting it belongs to the Admin API contract, where its confirmation and audit are stated with the rest of account lifecycle."
   }
  ],
- "open_choices": [
-  {
-   "id": "oc-grant-admin",
-   "question": "Who may grant the Instance Admin role, and through which route?",
-   "options": [
-    "No one through this contract (as drafted: an invitation never grants `instance_admin`)",
-    "An Instance Admin, by an invitation with a role",
-    "Only the Instance Owner, outside the API"
-   ],
-   "recommendation": "No one through this contract. It belongs to the Admin API, where its confirmation and audit can be stated with the rest of account lifecycle."
-  }
- ]
+ "open_choices": []
 }

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:package",
+  "title": "Continuity package of a Companion",
+  "description": "The carrier by which a new peer finds and verifies a Deployment with no invitation code. It is sealed with a passphrase and holds public data only: the Deployment id, the public genesis and root keys with the chain, a catalogue version and up to two addresses. No private key, no database and no Backend credential: a field of such a name is refused.",
+  "type": "object",
+  "required": ["sealed", "kdf", "check", "digest", "body"],
+  "additionalProperties": false,
+  "properties": {
+    "sealed": {"const": true},
+    "kdf": {"const": "passphrase"},
+    "check": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Lets a wrong passphrase be told from a damaged package."},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Of the canonical body: a package that was changed is refused."},
+    "body": {
+      "type": "object",
+      "required": ["contract", "package_id", "deployment_id", "catalogue_version", "genesis_key", "root_key", "root_chain", "rendezvous", "created_at", "expires_at"],
+      "additionalProperties": false,
+      "properties": {
+        "contract": {"type": "string", "pattern": "^mecon-join-recovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+        "package_id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "catalogue_version": {"type": "integer", "minimum": 1},
+        "genesis_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+        "root_key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+        "root_chain": {"type": "array", "maxItems": 16, "items": {"type": "object", "required": ["from", "to", "signature"], "additionalProperties": false, "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "signature": {"type": "string"}}}},
+        "rendezvous": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"}},
+        "created_at": {"type": "integer", "minimum": 0},
+        "expires_at": {"type": "integer", "minimum": 1, "description": "At most 86400 seconds after created_at."}
+      }
+    }
+  }
+}

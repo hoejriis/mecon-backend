@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:join",
+  "title": "The messages of a join",
+  "description": "The answer to a hello, the presentation of a new peer, the record the inviting peer keeps of it, the approval that is recorded in the registry, and the report a peer signs about what it holds.",
+  "$defs": {
+    "key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "An Ed25519 public key: 32 raw bytes as base64url without padding."},
+    "instance": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"},
+    "hello_answer": {
+      "type": "object",
+      "required": ["doc", "identity", "challenge"],
+      "additionalProperties": false,
+      "description": "The body of a 200 answer to the hello. The catalogue is the full form of endpoint discovery.",
+      "properties": {
+        "doc": {"$ref": "urn:mecon:endpoint-discovery:v1:catalogue"},
+        "identity": {"type": "object", "required": ["instance_id", "signature"], "additionalProperties": false, "properties": {"instance_id": {"$ref": "#/$defs/instance"}, "signature": {"type": "string", "minLength": 1, "description": "By the key the catalogue lists for the instance, over the instance id, the audience, the new peer's nonce and the Deployment id."}}},
+        "challenge": {"type": "string", "pattern": "^ch-[a-z0-9-]+-[1-9][0-9]*$", "description": "Answers one presentation, within 120 seconds."}
+      }
+    },
+    "present": {
+      "type": "object",
+      "required": ["deployment_id", "code_id", "inviting_instance", "instance_id", "kind", "instance_key", "challenge", "proof"],
+      "additionalProperties": false,
+      "description": "What a new peer sends once it has verified the other side. The proof is a signature by instance_key over every other field but code.",
+      "properties": {
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "code_id": {"type": ["string", "null"], "description": "Null for a join made from a continuity package."},
+        "inviting_instance": {"type": ["string", "null"]},
+        "instance_id": {"$ref": "#/$defs/instance"},
+        "kind": {"enum": ["cloud", "local"]},
+        "instance_key": {"$ref": "#/$defs/key"},
+        "challenge": {"type": "string", "pattern": "^ch-[a-z0-9-]+-[1-9][0-9]*$"},
+        "via": {"const": "package"},
+        "code": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$", "description": "The pairing code. Absent for a join made from a package. Never stored."},
+        "proof": {"type": "string", "minLength": 1}
+      }
+    },
+    "pending": {
+      "type": "object",
+      "required": ["join_id", "instance_id", "kind", "instance_key", "code_id", "via", "signer", "presented_at", "fingerprint", "state"],
+      "additionalProperties": false,
+      "description": "The inviting peer's record of a presented join. It is that peer's own and is never federated.",
+      "properties": {
+        "join_id": {"type": "string", "pattern": "^join-[a-z0-9-]+-[1-9][0-9]*$"},
+        "instance_id": {"$ref": "#/$defs/instance"},
+        "kind": {"enum": ["cloud", "local"]},
+        "instance_key": {"$ref": "#/$defs/key"},
+        "code_id": {"type": ["string", "null"]},
+        "via": {"enum": ["code", "package"]},
+        "signer": {"type": "boolean", "description": "Whether the invitation asked for the new peer to be a signer."},
+        "presented_at": {"type": "integer", "minimum": 0},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"},
+        "state": {"enum": ["pending", "approved", "rejected", "expired"]}
+      }
+    },
+    "fingerprint": {"type": "string", "pattern": "^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", "description": "The first 64 bits of the SHA-256 of the instance public key's 32 raw bytes: 16 upper-case hex digits in four groups of four."},
+    "approve_request": {
+      "type": "object",
+      "required": ["join_id", "fingerprint"],
+      "additionalProperties": false,
+      "description": "What an administrator's approval carries: the join, and the fingerprint read from the new peer's own screen.",
+      "properties": {
+        "join_id": {"type": "string", "pattern": "^join-[a-z0-9-]+-[1-9][0-9]*$"},
+        "fingerprint": {"type": "string", "minLength": 1, "description": "Compared without regard to case, spaces or hyphens."},
+        "signer": {"type": "boolean"}
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["by", "at", "action", "join_id", "signer", "fingerprint"],
+      "additionalProperties": false,
+      "description": "Carried in the data of the `peer` event that makes the new instance active.",
+      "properties": {
+        "by": {"type": "string", "minLength": 1, "description": "The administrator who approved."},
+        "at": {"type": "integer", "minimum": 0},
+        "action": {"const": "approve_join"},
+        "join_id": {"type": "string", "pattern": "^join-[a-z0-9-]+-[1-9][0-9]*$"},
+        "signer": {"type": "boolean"},
+        "fingerprint": {"$ref": "#/$defs/fingerprint"}
+      }
+    },
+    "vector_report": {
+      "type": "object",
+      "required": ["instance_id", "at", "vector", "signature"],
+      "additionalProperties": false,
+      "description": "What a peer holds: for each origin the highest sequence it holds with no gap below it, signed by the peer's instance key.",
+      "properties": {
+        "instance_id": {"$ref": "#/$defs/instance"},
+        "at": {"type": "integer", "minimum": 0},
+        "vector": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "signature": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

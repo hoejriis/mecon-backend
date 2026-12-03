@@ -1,0 +1,1415 @@
+{
+ "contract": "mecon-join-recovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "continuity",
+ "cases": [
+  {
+   "id": "cnt-01",
+   "title": "A move from Cloud Only to Local Only keeps the Deployment: a local peer joins as a signer and converges, the cloud peer cannot be retired before the local peer holds the root, and the identity, users and settings are the same at the end",
+   "rules": [
+    "jr-move-identity",
+    "jr-move-order",
+    "jr-last-signer",
+    "jr-retire-remove",
+    "jr-root-rotate"
+   ],
+   "setup": {
+    "peers": {
+     "peer-cloud": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-cloud",
+     "kind": "setting",
+     "entity": "deployment/retention_days",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 30
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-cloud",
+     "expect": {
+      "profile": "cloud_only",
+      "version": 1
+     }
+    },
+    {
+     "do": "plan",
+     "from": "cloud_only",
+     "to": "local_only",
+     "expect": {
+      "found": true,
+      "join": [
+       "local"
+      ],
+      "proxy": "none",
+      "retire": [
+       "cloud"
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-cloud",
+     "admin": "admin-1",
+     "kind": "local",
+     "signer": true,
+     "as": "inv-peer-home",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "peer-home"
+    },
+    {
+     "do": "hello",
+     "joiner": "peer-home",
+     "invitation": "inv-peer-home",
+     "to": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "peer-home",
+     "invitation": "inv-peer-home",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-cloud",
+     "joiner": "peer-home",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "signer": true
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "peer-home",
+     "approver": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-home",
+     "from": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_signer"
+     }
+    },
+    {
+     "do": "deliver_root",
+     "from": "peer-cloud",
+     "to": "peer-home",
+     "expect": {
+      "status": 200,
+      "holds_root": true,
+      "can_sign": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-cloud",
+     "from": "peer-home",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-cloud",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 3
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_only",
+      "version": 3,
+      "instances": [
+       "peer-home"
+      ],
+      "revoked": [
+       "peer-cloud"
+      ],
+      "root_chain_length": 2,
+      "same_deployment": true,
+      "id_from_genesis": true,
+      "can_sign": true
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-home",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-home",
+     "kind": "setting",
+     "entity": "deployment/retention_days",
+     "expect": {
+      "found": true,
+      "value": {
+       "value": 30
+      }
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "state": "retired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-02",
+   "title": "A move from Cloud Only to Local + Proxy adds a local peer and a Proxy before the cloud peer goes, and ends in the profile with the same identity",
+   "rules": [
+    "jr-move-identity",
+    "jr-move-order",
+    "jr-proxy"
+   ],
+   "setup": {
+    "peers": {
+     "peer-cloud": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "plan",
+     "from": "cloud_only",
+     "to": "local_proxy",
+     "expect": {
+      "found": true,
+      "join": [
+       "local"
+      ],
+      "proxy": "register",
+      "retire": [
+       "cloud"
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-cloud",
+     "admin": "admin-1",
+     "kind": "local",
+     "signer": true,
+     "as": "inv-peer-home",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "peer-home"
+    },
+    {
+     "do": "hello",
+     "joiner": "peer-home",
+     "invitation": "inv-peer-home",
+     "to": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "peer-home",
+     "invitation": "inv-peer-home",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-cloud",
+     "joiner": "peer-home",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "signer": true
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "peer-home",
+     "approver": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-home",
+     "from": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "register_proxy",
+     "peer": "peer-cloud",
+     "admin": "admin-1",
+     "instance": "peer-home",
+     "host": "proxy-1.example.org",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-cloud",
+     "expect": {
+      "profile": "many_local_cloud_proxy",
+      "version": 3,
+      "instances": [
+       "peer-cloud",
+       "peer-home"
+      ]
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-home",
+     "from": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "deliver_root",
+     "from": "peer-cloud",
+     "to": "peer-home",
+     "expect": {
+      "status": 200,
+      "holds_root": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-cloud",
+     "from": "peer-home",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-cloud",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 4
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_proxy",
+      "version": 4,
+      "instances": [
+       "peer-home"
+      ],
+      "revoked": [
+       "peer-cloud"
+      ],
+      "same_deployment": true,
+      "id_from_genesis": true,
+      "root_chain_length": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-03",
+   "title": "A move from Local + Proxy to many local peers, a cloud peer and a Proxy joins further peers and retires nothing",
+   "note": "The two newcomers are not signers: only the first peer holds the root key.",
+   "rules": [
+    "jr-move-identity",
+    "jr-move-order"
+   ],
+   "setup": {
+    "peers": {
+     "peer-home": {
+      "kind": "local"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ],
+    "proxies": [
+     {
+      "for": "peer-home",
+      "host": "proxy-1.example.org"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "plan",
+     "from": "local_proxy",
+     "to": "many_local_cloud_proxy",
+     "expect": {
+      "found": true,
+      "join": [
+       "cloud",
+       "local"
+      ],
+      "proxy": "keep",
+      "retire": []
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_proxy",
+      "version": 1
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "kind": "cloud",
+     "as": "inv-peer-cloud",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "peer-cloud",
+     "kind": "cloud"
+    },
+    {
+     "do": "hello",
+     "joiner": "peer-cloud",
+     "invitation": "inv-peer-cloud",
+     "to": "peer-home",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "peer-cloud",
+     "invitation": "inv-peer-cloud",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-home",
+     "joiner": "peer-cloud",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "peer-cloud",
+     "approver": "peer-home",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-cloud",
+     "from": "peer-home",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "inv-peer-site2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "peer-site2"
+    },
+    {
+     "do": "hello",
+     "joiner": "peer-site2",
+     "invitation": "inv-peer-site2",
+     "to": "peer-home",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "peer-site2",
+     "invitation": "inv-peer-site2",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-home",
+     "joiner": "peer-site2",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "complete",
+     "joiner": "peer-site2",
+     "approver": "peer-home",
+     "expect": {
+      "status": 200,
+      "state": "joining"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-site2",
+     "from": "peer-home",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "serving": true
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "many_local_cloud_proxy",
+      "version": 3,
+      "same_deployment": true,
+      "id_from_genesis": true,
+      "root_chain_length": 1
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-cloud",
+     "from": "peer-home",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-site2",
+     "from": "peer-home",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-cloud",
+     "b": "peer-site2"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-home",
+      "peer-cloud",
+      "peer-site2"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-04",
+   "title": "A move to Local Only retires the cloud peer, which wipes, and removes the Proxy address, which holds nothing to wipe and revokes no key",
+   "rules": [
+    "jr-move-identity",
+    "jr-retire-remove",
+    "jr-proxy"
+   ],
+   "setup": {
+    "peers": {
+     "peer-home": {
+      "kind": "local"
+     },
+     "peer-cloud": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-home",
+      "peer-cloud"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ],
+    "proxies": [
+     {
+      "for": "peer-home",
+      "host": "proxy-1.example.org"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "plan",
+     "from": "many_local_cloud_proxy",
+     "to": "local_only",
+     "expect": {
+      "found": true,
+      "join": [],
+      "proxy": "remove",
+      "retire": [
+       "cloud",
+       "local"
+      ]
+     }
+    },
+    {
+     "do": "plan",
+     "from": "local_proxy",
+     "to": "local_only",
+     "expect": {
+      "found": true,
+      "join": [],
+      "proxy": "remove",
+      "retire": []
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-cloud",
+     "from": "peer-home",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-cloud",
+     "expect": {
+      "wiped": true,
+      "has_report": true,
+      "log_length": 0,
+      "holds_root": false
+     }
+    },
+    {
+     "do": "remove",
+     "peer": "peer-home",
+     "target": "peer-cloud",
+     "expect": {
+      "status": 200,
+      "revoked": true,
+      "rotated": true,
+      "version": 2
+     }
+    },
+    {
+     "do": "remove_proxy",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "host": "proxy-1.example.org",
+     "expect": {
+      "status": 200,
+      "rotated": false,
+      "revoked": false,
+      "version": 3
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_only",
+      "version": 3,
+      "instances": [
+       "peer-home"
+      ],
+      "revoked": [
+       "peer-cloud"
+      ],
+      "same_deployment": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-05",
+   "title": "The root key rotates by a link signed by the old root: a peer that has not refreshed follows the chain, a catalogue of the old root is refused after the rotation, an old root cannot sign any more, and a newcomer verifies the whole chain from the genesis key",
+   "rules": [
+    "jr-root-rotate",
+    "jr-catalogue-refresh",
+    "jr-prove-catalogue"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     },
+     "peer-c": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "chain_length": 2
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 2,
+      "root_chain_length": 2,
+      "can_sign": true,
+      "same_deployment": true,
+      "id_from_genesis": true
+     }
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "root_changed": true
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-b",
+     "expect": {
+      "version": 2,
+      "can_sign": false,
+      "holds_root": true
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "root_not_held"
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-c",
+     "kind": "old_root"
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-c",
+     "expect": {
+      "status": 409,
+      "code": "catalogue_rejected",
+      "reason": "unknown_root"
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-c",
+     "base": "peer-a",
+     "kind": "bad_signature"
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-b",
+     "from": "peer-c",
+     "expect": {
+      "status": 409,
+      "code": "catalogue_rejected",
+      "reason": "bad_signature"
+     }
+    },
+    {
+     "do": "unforge",
+     "peer": "peer-c"
+    },
+    {
+     "do": "refresh",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "root_changed": true
+     }
+    },
+    {
+     "do": "deliver_root",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "status": 200,
+      "holds_root": true,
+      "can_sign": true
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-b",
+     "admin": "admin-1",
+     "kind": "local",
+     "signer": true,
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-b",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "catalogue_version": 2,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "approve",
+     "peer": "peer-b",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "catalogue_version": 3
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-b",
+     "expect": {
+      "version": 3,
+      "root_chain_length": 2,
+      "id_from_genesis": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-06",
+   "title": "The chain holds sixteen links: fifteen rotations succeed and a sixteenth is refused, and only a cold recovery starts a chain again",
+   "rules": [
+    "jr-root-rotate"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 2,
+      "version": 2
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 3,
+      "version": 3
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 4,
+      "version": 4
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 5,
+      "version": 5
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 6,
+      "version": 6
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 7,
+      "version": 7
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 8,
+      "version": 8
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 9,
+      "version": 9
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 10,
+      "version": 10
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 11,
+      "version": 11
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 12,
+      "version": 12
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 13,
+      "version": 13
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 14,
+      "version": 14
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 15,
+      "version": 15
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 200,
+      "chain_length": 16,
+      "version": 16
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "status": 409,
+      "code": "chain_full"
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "version": 16,
+      "root_chain_length": 16,
+      "id_from_genesis": true,
+      "can_sign": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-07",
+   "title": "A Proxy is replaced without a new Deployment or a new instance: the old address is removed and a new one listed, the Local Backend, its key and the identity are the same",
+   "rules": [
+    "jr-proxy",
+    "jr-move-identity"
+   ],
+   "setup": {
+    "peers": {
+     "peer-home": {
+      "kind": "local"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ],
+    "proxies": [
+     {
+      "for": "peer-home",
+      "host": "proxy-1.example.org"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_proxy",
+      "version": 1,
+      "instances": [
+       "peer-home"
+      ]
+     }
+    },
+    {
+     "do": "remove_proxy",
+     "peer": "peer-home",
+     "admin": "user-1",
+     "host": "proxy-1.example.org",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "remove_proxy",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "host": "proxy-9.example.org",
+     "expect": {
+      "status": 404,
+      "code": "not_listed"
+     }
+    },
+    {
+     "do": "remove_proxy",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "host": "proxy-1.example.org",
+     "expect": {
+      "status": 200,
+      "version": 2,
+      "revoked": false
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_only",
+      "version": 2,
+      "instances": [
+       "peer-home"
+      ],
+      "revoked": [],
+      "root_chain_length": 1
+     }
+    },
+    {
+     "do": "register_proxy",
+     "peer": "peer-home",
+     "admin": "admin-1",
+     "instance": "peer-home",
+     "host": "proxy-2.example.org",
+     "expect": {
+      "status": 200,
+      "version": 3
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-home",
+     "expect": {
+      "profile": "local_proxy",
+      "version": 3,
+      "instances": [
+       "peer-home"
+      ],
+      "revoked": [],
+      "root_chain_length": 1,
+      "same_deployment": true,
+      "id_from_genesis": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cnt-08",
+   "title": "The last peer cannot be retired, and a peer already retiring does not count as one that remains",
+   "rules": [
+    "jr-move-last-peer"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-b",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "no_remaining_peer"
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-b",
+     "target": "peer-b",
+     "expect": {
+      "state": "active"
+     }
+    }
+   ]
+  }
+ ]
+}

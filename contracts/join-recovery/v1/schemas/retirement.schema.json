@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:retirement",
+  "title": "Documents of a retirement, beyond the federation registry",
+  "$defs": {
+    "wipe_report": {
+      "type": "object",
+      "required": ["instance_id", "final_seq", "at", "signature"],
+      "additionalProperties": false,
+      "description": "Signed by the retired peer's instance key just before it wipes. It is the peer's own statement that it wiped, not proof that its disk is clean.",
+      "properties": {
+        "instance_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"},
+        "final_seq": {"type": "integer", "minimum": 0, "description": "The final sequence of the registry's retired record."},
+        "at": {"type": "integer", "minimum": 0},
+        "signature": {"type": "string", "minLength": 1}
+      }
+    },
+    "revoke_confirmation": {
+      "type": "object",
+      "required": ["by", "action"],
+      "additionalProperties": false,
+      "description": "The owner's revocation of a retired peer's key without its report. Revoking wipes nothing.",
+      "properties": {
+        "by": {"type": "string", "minLength": 1, "description": "An authorized instance administrator."},
+        "at": {"type": "integer", "minimum": 0},
+        "action": {"const": "revoke_retired_key"}
+      }
+    }
+  }
+}

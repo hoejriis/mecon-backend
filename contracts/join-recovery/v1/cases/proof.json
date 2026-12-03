@@ -1,0 +1,769 @@
+{
+ "contract": "mecon-join-recovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "proof",
+ "cases": [
+  {
+   "id": "prf-01",
+   "title": "The new peer sends nothing before it has verified the other side, and the other side proves the Deployment from the genesis key down",
+   "rules": [
+    "jr-prove-first",
+    "jr-prove-catalogue"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 0,
+      "code": "verify_first",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "catalogue_version": 1,
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "catalogue",
+     "peer": "peer-a",
+     "expect": {
+      "same_deployment": true,
+      "id_from_genesis": true,
+      "root_chain_length": 1
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending",
+      "code_sent_to": [
+       "peer-a"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "prf-02",
+   "title": "The wrong Deployment: a peer of another Deployment says nothing about itself, a catalogue of another Deployment is refused, and no code is sent to either",
+   "rules": [
+    "jr-prove-catalogue",
+    "jr-prove-first",
+    "jr-code-binding"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "set": {
+      "deployment_id": "dep_00000000000000000000000000000000"
+     },
+     "expect": {
+      "status": 403,
+      "code": "foreign_deployment",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "other_deployment"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "deployment_mismatch",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 0,
+      "code": "verify_first",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "unforge",
+     "peer": "peer-a"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "prf-03",
+   "title": "A forged catalogue is refused before the code is sent: the right Deployment id with another genesis key, a signature of another key, a tampered endpoint key, a chain that does not start at the genesis key, a version below the invitation, an expired document",
+   "rules": [
+    "jr-prove-catalogue",
+    "jr-prove-first"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "right_id_wrong_genesis"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "genesis_mismatch",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "bad_signature"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "bad_signature",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "tampered_endpoint"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "bad_signature",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "chain_broken"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "bad_chain",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "stale"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_stale",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 10
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "expired"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "catalogue_rejected",
+      "reason": "expired",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 0,
+      "code": "verify_first",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "unforge",
+     "peer": "peer-a"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "prf-04",
+   "title": "The existing peer proves it is the inviting instance: an answer signed by another key, and an inviting instance the catalogue does not list, are refused",
+   "rules": [
+    "jr-prove-inviter"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "forge",
+     "peer": "peer-a",
+     "kind": "wrong_identity"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "identity_unproven",
+      "reason": "bad_answer",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "unforge",
+     "peer": "peer-a"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "set": {
+      "inviting_instance": "peer-x"
+     },
+     "expect": {
+      "status": 0,
+      "code": "identity_unproven",
+      "reason": "not_listed",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true,
+      "code_sent_to": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "prf-05",
+   "title": "The new peer proves it holds its key, and its instance id and key are new: a proof of another key, a key already listed, an id already listed and an id of the wrong form are refused, none of them burning the code",
+   "rules": [
+    "jr-prove-possession",
+    "jr-id-form"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "proof_label": "ik:thief"
+     },
+     "expect": {
+      "status": 401,
+      "code": "bad_possession_proof"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "instance_key": {
+       "pub": "ik:peer-b"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "key_in_use"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "instance_id": "peer-b"
+     },
+     "expect": {
+      "status": 409,
+      "code": "instance_id_taken"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "instance_id": "Peer_N"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_instance_id"
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "first": {
+       "used": false,
+       "attempts": 0
+      }
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    }
+   ]
+  },
+  {
+   "id": "prf-06",
+   "title": "A challenge answers one presentation, within 120 seconds; an inviting peer that is down is unreachable",
+   "rules": [
+    "jr-prove-challenge"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code"
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 401,
+      "code": "stale_challenge"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 120
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i2",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 121
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "i2",
+     "expect": {
+      "status": 401,
+      "code": "stale_challenge"
+     }
+    },
+    {
+     "do": "down",
+     "peer": "peer-a"
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i2",
+     "to": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "unreachable"
+     }
+    }
+   ]
+  }
+ ]
+}

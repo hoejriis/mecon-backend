@@ -161,7 +161,9 @@ import { validateCrossPeerSends } from './validate-cross-peer-sends.mjs';
 import { validateFederation } from './validate-federation.mjs';
 // The settings and fleet scopes contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
 import { validateSettingsScopes } from './validate-settings-scopes.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateSettingsScopes()]) {
+// The join and recovery contract: profile, schemas, fixtures, and every case replayed against the fake world of peers, joiners and a new host.
+import { validateJoinRecovery } from './validate-join-recovery.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes()]) {
   checked += r.checked;
   failures += r.failures;
 }

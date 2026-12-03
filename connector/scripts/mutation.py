@@ -317,7 +317,7 @@ HOLD_MUTANTS = [
     ("hd4", "a reboot seen in the device's answer to its enrolment probe is not noticed", "hold.py",
      [("                self._note_reboot(now)\n                if kind == \"hello\":", "                if kind == \"hello\":")]),
     ("hd5", "a hello page of a new boot is merged with pages of the boot before", "hold.py",
-     [("                    self.m.inc(\"hold_hello_total\", 1, \"reboot\")\n                    return", "                    self.m.inc(\"hold_hello_total\", 1, \"reboot\")")]),
+     [("                    return  # a page of the new boot never joins pages of the old one; the first page is asked again", "                    pass")]),
     ("hd6", "an uploaded hello is not logged", "hold.py",
      [('        self.log.info("hello_uploaded", source=source, **fields)\n', "")]),
     ("hd7", "a dropped hello is not logged", "hold.py",
@@ -330,6 +330,8 @@ HOLD_MUTANTS = [
      [('        fields = {"firmware": fw if isinstance(fw, str) else None, "epoch": self._hello_epoch}', '        fields = {"firmware": None, "epoch": self._hello_epoch}')]),
     ("hd11", "the uploaded-hello log line carries the wrong epoch", "hold.py",
      [('"epoch": self._hello_epoch}', '"epoch": 0}')]),
+    ("hd12", "a reboot first seen in the hello answer leaves the downlink gate open", "hold.py",
+     [('                    self._close_gate("epoch_changed", now)  # as for any other first sight of a reboot\n', "")]),
     # the bounded retry of a refusal right after the Connector's own close (contracts/connector-hold/v1 section 2.5)
     ("rr1", "a refusal is retried whatever its reason", "hold.py",
      [("        if reason != REFUSED_RETRY_REASON or self._own_close_at is None:", "        if self._own_close_at is None:")]),

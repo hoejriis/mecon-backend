@@ -136,3 +136,23 @@ def test_the_hello_log_line_carries_version_and_epoch_and_no_secret(mk):
     text = r.logbuf.getvalue()
     for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET", "U1lOVEhFVElD"):
         assert secret not in text
+
+
+def test_a_reboot_first_seen_in_the_hello_answer_closes_the_gate_and_nothing_goes_out_until_it_reopens(mk):
+    from test_dfu import req
+    r = mk()
+    conn = r.up()
+    r.wait(lambda: r.bridge._gate_open)
+    dev = r.dev
+    dev.enrolment = "silent"  # the enrolment probe is not answered: the gate stays closed after it closes
+    dev.epoch = 2  # the device rebooted; the first thing the Connector hears of it is its hello answer
+    r.bridge._need_hello = True
+    r.bridge._next_hello = 0.0
+    r.wait(lambda: r.m("hold_hello_total", "reboot") == 1)
+    assert not r.bridge._gate_open
+    assert r.m("downlink_gate_closes_total", "epoch_changed") == 1
+    sent = len(dev.messages)
+    req(conn, "q9")
+    r.settle()
+    assert len(dev.messages) == sent  # nothing is written to the rebooted device
+    assert r.m("downlink_closed_total") >= 1

@@ -1103,6 +1103,7 @@ class HoldBridge:
                 if kind == "hello":
                     self._epoch = epoch
                     self.m.inc("hold_hello_total", 1, "reboot")
+                    self._close_gate("epoch_changed", now)  # as for any other first sight of a reboot
                     return  # a page of the new boot never joins pages of the old one; the first page is asked again
             self._epoch = epoch
         if kind == "hello":

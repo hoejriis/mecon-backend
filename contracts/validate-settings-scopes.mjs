@@ -134,6 +134,7 @@ export function replayCase(c, ctx) {
   const last = c.steps[c.steps.length - 1];
   if (!last.expect) errors.push(`${c.id}: the case does not end on an assertion`);
   for (const ev of d.events) if (!check.SettingEntity(ev)) errors.push(`${c.id}: a federated event does not match schemas/setting-entity.schema.json: ${JSON.stringify(ev)}`);
+  if (check.FederationSetting) for (const ev of d.events) if (!check.FederationSetting(ev.data)) errors.push(`${c.id}: a federated event does not match the setting entity of the federation contract: ${JSON.stringify(ev)}`);
   for (const a of d.audit) if (!check.AuditEntry(a)) errors.push(`${c.id}: an audit entry does not match AuditEntry in the document: ${JSON.stringify(a)}`);
   return errors;
 }
@@ -188,6 +189,12 @@ export function buildContext(dir = DIR) {
   for (const name of Object.keys(doc.components.schemas)) check[name] = ajv.compile(fixRef({ $ref: `#/components/schemas/${name}` }));
   check.AuditStandalone = ajv.compile(readJson('schemas/audit-entry.schema.json'));
   check.SettingEntity = ajv.compile(readJson('schemas/setting-entity.schema.json'));
+  // The federation contract's own schema of a `setting` entity, when the contract is beside this one: every event the reference makes must fit it.
+  const federationPath = join(dir, '../../federation/v1/schemas/entities.schema.json');
+  if (existsSync(federationPath)) {
+    const fed = JSON.parse(readFileSync(federationPath, 'utf8'));
+    check.FederationSetting = ajv.compile({ $schema: fed.$schema, $defs: fed.$defs, $ref: '#/$defs/setting' });
+  }
   const ops = {};
   for (const item of Object.values(doc.paths)) for (const o of Object.values(item)) ops[o.operationId] = { statuses: Object.keys(o.responses).map(Number), op: o };
   const worldFile = readJson('cases/world.json');

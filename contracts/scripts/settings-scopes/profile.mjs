@@ -85,7 +85,7 @@ const profile = {
     permissions: 'No role gains a permission. The roles and permissions, access model and the three workspace documents are the source, and a case asserts each refusal the table implies.',
   },
   needs_from_other_contracts: [
-    { contract: 'federation (draft in review)', need: 'Carry a `setting` entity per scope, subject and key. The federation draft names the scope and the key; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.' },
+    { contract: 'federation/v1', need: 'Carry a `setting` entity per scope, subject and key. The federation contract names a setting by its scope and key and lets the data carry other fields; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that in a later version. Every event the reference makes is checked against the federation schema of the `setting` data. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.' },
     { contract: 'Device Management API (not yet written)', need: 'Apply a fleet\'s defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract\'s preview, confirmation and audit as stated here, and are not specified here.' },
     { contract: 'Admin API (not yet written)', need: 'Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here.' },
   ],

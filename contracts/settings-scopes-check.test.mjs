@@ -539,6 +539,20 @@ test('the generator writes the same files twice and refuses nothing when nothing
   assert.match(a.stdout, /what the generators produce/);
 });
 
+test('every event the reference makes fits the federation contract\'s own schema of a setting, which refuses a scope it does not know', () => {
+  const ctx = buildContext();
+  assert.ok(ctx.check.FederationSetting, 'the federation contract is beside this one');
+  assert.equal(ctx.check.FederationSetting({ scope: 'fleet', subject_id: 'fl-a', key: 'fleet.name', value: 'Home' }), true);
+  assert.equal(ctx.check.FederationSetting({ scope: 'fleet', subject_id: 'fl-a', key: 'fleet.name', value: 'x', removed: true }), true);
+  assert.equal(ctx.check.FederationSetting({ scope: 'planet', key: 'k', value: 1 }), false);
+  assert.equal(ctx.check.FederationSetting({ scope: 'fleet', key: '', value: 1 }), false);
+  const w = world();
+  w.writeSetting('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A', expected_version: 0 });
+  w.provisionSecret('u-owner-a', 'fleet', 'fl-a', 'defaults.wifi.psk', { action: 'set', value: 'abcdefgh' });
+  assert.equal(w.events.length, 2);
+  for (const ev of w.events) assert.equal(ctx.check.FederationSetting(ev.data), true, JSON.stringify(ev));
+});
+
 test('every case file replays on a fresh context, and the shared context compiles every schema of the document', () => {
   const ctx = buildContext();
   assert.ok(Object.keys(ctx.check).length >= 30);

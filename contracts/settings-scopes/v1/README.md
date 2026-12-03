@@ -183,7 +183,7 @@ Every applied write of a non-secret key is one `setting` entity put, last writer
 
 ## Needs from other contracts
 
-- **federation (draft in review):** Carry a `setting` entity per scope, subject and key. The federation draft names the scope and the key; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.
+- **federation/v1:** Carry a `setting` entity per scope, subject and key. The federation contract names a setting by its scope and key and lets the data carry other fields; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that in a later version. Every event the reference makes is checked against the federation schema of the `setting` data. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified.
 - **Device Management API (not yet written):** Apply a fleet's defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract's preview, confirmation and audit as stated here, and are not specified here.
 - **Admin API (not yet written):** Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here.
 

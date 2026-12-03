@@ -81,7 +81,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'scope', 'send', 'session'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session'].sort());
 });
 
 // ---- bytes, budget, scopes
@@ -505,7 +505,7 @@ test('an older Backend lists no heard member and an older client reads the same 
   const nu = world();
   nu.send('att_1', 'older');
   const [n] = outbound(nu, 'older');
-  const strip = (o) => Object.keys(o).filter((k) => !['heard', 'packet_hash'].includes(k)).sort();
+  const strip = (o) => Object.keys(o).filter((k) => !['heard', 'packet_hash', 'relay_origin'].includes(k)).sort();
   assert.deepEqual(strip(n), Object.keys(m).sort());
 });
 
@@ -899,5 +899,265 @@ test('the validator fails a request that expects no status, a wrong version and 
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 88; wr('cases/scope.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('used_bytes')), tampered.messages.slice(0, 3).join('|'));
-  assert.ok(MIN_CASES >= 15 && GROUPS.length === 6);
+  assert.ok(MIN_CASES >= 15 && GROUPS.length === 7);
+});
+
+// ---- the relay path: a send whose own Companion cannot send is carried by a repeater of the caller's own fleet
+const down = (w, device = 'alice_companion') => w.b.action('set-reachability', { device, value: 'offline' });
+const up = (w, device) => w.b.action('set-reachability', { device, value: 'online' });
+const NORTH = 'North repeater (synthetic)';
+const SPARE = 'North spare repeater (synthetic)';
+const via = (w) => w.b.radio.map((t) => t.via);
+
+test('the relay is used only when the own Companion is offline, and only through an online repeater of the caller\'s own fleet', () => {
+  const w = world();
+  const own = w.send('att_1', 'own');
+  assert.equal(own.body.status_evidence.relay_origin, null);
+  assert.deepEqual(via(w), [null]);
+  assert.deepEqual(w.options().body.paths.relay, { state: 'unavailable', reason: 'own_companion_available' });
+  down(w);
+  assert.deepEqual(w.options().body.paths.relay, { state: 'available', reason: null });
+  const r = w.send('att_2', 'relayed');
+  assert.deepEqual([r.status, r.body.path, r.body.status, r.body.status_evidence.relay_origin.label], [201, 'backend', 'transmitted', NORTH]);
+  assert.ok(schemaValidator('SendAttempt')(r.body));
+  assert.deepEqual(via(w), [null, 'north_repeater']);
+  // the usual repeater goes offline: the spare is used; both offline: another fleet's repeater is online and never used
+  w.b.action('set-reachability', { device: 'north_repeater', value: 'offline' });
+  w.b.action('set-reachability', { device: 'north_repeater_spare', value: 'online' });
+  assert.equal(w.send('att_3', 'spare').body.status_evidence.relay_origin.label, SPARE);
+  w.b.action('set-reachability', { device: 'north_repeater_spare', value: 'offline' });
+  assert.equal(w.b.online.get('south_repeater'), true);
+  const none = w.send('att_4', 'nobody');
+  assert.deepEqual([none.status, none.body.status, none.body.status_evidence.detail, none.body.status_evidence.relay_origin], [201, 'failed', 'no_eligible_relay: Alice (synthetic)', null]);
+  assert.ok(via(w).every((v) => v !== 'south_repeater'));
+  assert.deepEqual(w.b.invariantErrors(), []);
+  assert.equal(w.history().filter((m) => m.content.text === 'nobody').length, 0);
+});
+
+test('a repeater of another fleet never carries a send, and each fleet\'s users are carried by their own fleet\'s repeater', () => {
+  const w = world();
+  w.b.action('sign-in', { client: 'c', user: 'carol' });
+  const c = (operation, rest = {}) => w.b.handle('c', { operation, ...rest });
+  const me = c('listIdentities').body.items[0].id;
+  const south = c('listChannels').body.items.find((x) => x.name === 'Ops (synthetic)').id;
+  const send = (att, text) => c('createSendAttempt', { headers: { 'Idempotency-Key': att }, body: { client_draft_id: `d_${att}`, client_attempt_id: att, identity_id: me, target: { kind: 'channel', id: south }, content: { kind: 'text', text } } });
+  down(w, 'carol_companion');
+  assert.equal(send('att_1', 'south').body.status_evidence.relay_origin.label, 'South repeater (synthetic)');
+  w.b.action('set-reachability', { device: 'south_repeater', value: 'offline' });
+  // the north repeater is online, and carol is south: nothing eligible
+  assert.equal(w.b.online.get('north_repeater'), true);
+  const r = send('att_2', 'south again');
+  assert.deepEqual([r.body.status, r.body.status_evidence.relay_origin], ['failed', null]);
+  assert.deepEqual(via(w), ['south_repeater']);
+  const opts = c('getSendOptions', { query: { identity_id: me, target_kind: 'channel', target_id: south } }).body.paths;
+  assert.deepEqual([opts.backend.reason, opts.relay.reason], ['no_eligible_relay', 'no_eligible_relay']);
+});
+
+test('the options and the send agree in every state, and no state sends more than one transmission', () => {
+  const states = [
+    ['own online', () => {}, 'available', 'own_companion_available', 'transmitted', null],
+    ['own offline, repeater online', (w) => down(w), 'available', null, 'transmitted', NORTH],
+    ['own offline, no repeater', (w) => { down(w); w.b.action('set-reachability', { device: 'north_repeater', value: 'offline' }); }, 'unavailable', 'no_eligible_relay', 'failed', null],
+    ['own offline, repeater out of duty', (w) => { down(w); w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'exhausted' }); }, 'available', null, 'duty_held', NORTH],
+  ];
+  for (const [name, setup, backendState, relayReason, status, label] of states) {
+    const w = world();
+    setup(w);
+    const o = w.options().body.paths;
+    assert.equal(o.backend.state, backendState, name);
+    assert.equal(o.relay.reason, name === 'own offline, no repeater' ? 'no_eligible_relay' : relayReason, name);
+    assert.equal(o.relay.state, name === 'own online' || name === 'own offline, no repeater' ? 'unavailable' : 'available', name);
+    assert.equal(o.backend.reason, backendState === 'unavailable' ? 'no_eligible_relay' : null, name);
+    const s = w.send('att_1', 'agree');
+    assert.deepEqual([s.status, s.body.status, s.body.status_evidence.relay_origin?.label ?? null], [201, status, label], name);
+    assert.ok(w.b.radio.length <= 1, name);
+    assert.deepEqual(w.b.invariantErrors(), [], name);
+  }
+});
+
+test('a held relayed attempt is transmitted once when its repeater has time, through that repeater, and is not listed until then', () => {
+  const w = world();
+  down(w);
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'exhausted' });
+  const s = w.send('att_1', 'held');
+  assert.deepEqual([s.body.status, s.body.status_evidence.detail], ['duty_held', `duty_cycle_hold: ${NORTH}`]);
+  assert.ok(schemaValidator('SendAttempt')(s.body));
+  assert.equal(w.history().filter((m) => m.content.text === 'held').length, 0);
+  w.b.action('transmit-pending', {});
+  assert.equal(w.b.radio.length, 0);
+  up(w, 'alice_companion');
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.deepEqual(via(w), ['north_repeater']);
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.equal(w.b.radio.length, 1);
+  assert.equal(w.call('getSendAttempt', { path: { attempt_id: s.body.id } }).body.status, 'transmitted');
+  assert.equal(w.send('att_1', 'held').status, 200);
+  assert.equal(w.b.radio.length, 1);
+  assert.equal(w.history().filter((m) => m.content.text === 'held' && m.relay_origin.label === NORTH).length, 1);
+  // with transmission held, a released attempt waits for the switch like any other
+  const h = world();
+  down(h);
+  h.b.action('set-duty-cycle', { device: 'north_repeater', value: 'exhausted' });
+  h.b.action('set-switch', { switch: 'transmission', value: 'held' });
+  const t = h.send('att_1', 'held twice');
+  h.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.deepEqual([h.b.radio.length, h.call('getSendAttempt', { path: { attempt_id: t.body.id } }).body.status], [0, 'queued']);
+  h.b.action('transmit-pending', {});
+  assert.deepEqual(via(h), ['north_repeater']);
+});
+
+test('an attempt is never moved: a failed one stays failed when a repeater returns, and a repeat is the same attempt', () => {
+  const w = world();
+  down(w);
+  w.b.action('set-reachability', { device: 'north_repeater', value: 'offline' });
+  const failed = w.send('att_1', 'failed once');
+  assert.equal(failed.body.status, 'failed');
+  w.b.action('set-reachability', { device: 'north_repeater', value: 'online' });
+  const again = w.send('att_1', 'failed once');
+  assert.deepEqual([again.status, again.body.id, again.body.status], [200, failed.body.id, 'failed']);
+  assert.equal(w.b.radio.length, 0);
+  assert.equal(w.send('att_2', 'failed once').body.status, 'transmitted');
+  assert.equal(w.b.radio.length, 1);
+});
+
+test('the history names the origin, and an echo or an acknowledgement changes neither it nor the count of messages', () => {
+  const w = world();
+  down(w);
+  const s = w.send('att_1', 'relayed dm');
+  const [m] = outbound(w, 'relayed dm');
+  assert.deepEqual(m.relay_origin, s.body.status_evidence.relay_origin);
+  assert.ok(schemaValidator('Message')(m));
+  w.b.action('observe-echo', { packet_hash: m.packet_hash });
+  w.b.action('observe-ack', { packet_hash: m.packet_hash });
+  const [n] = outbound(w, 'relayed dm');
+  assert.equal(outbound(w, 'relayed dm').length, 1);
+  assert.deepEqual([n.message_id, n.heard.count, n.relay_origin], [m.message_id, 1, m.relay_origin]);
+  assert.equal(w.call('getSendAttempt', { path: { attempt_id: s.body.id } }).body.status, 'acked');
+  assert.deepEqual(w.call('getSendAttempt', { path: { attempt_id: s.body.id } }).body.status_evidence.relay_origin, m.relay_origin);
+  assert.equal(w.report('att_1', 'relayed dm').status, 409);
+});
+
+test('an identity that may not send, a contact that is not held and a switched-off Backend are refused as before and offer no relay', () => {
+  const w = world();
+  down(w);
+  const rx = w.options({ identity: w.idn('alice_rx') }).body.paths;
+  assert.deepEqual([rx.backend.reason, rx.relay], ['identity_receive_only', { state: 'unavailable', reason: 'identity_receive_only' }]);
+  const refused = w.send('att_1', 'rx', { identity: w.idn('alice_rx') });
+  assert.deepEqual([refused.status, refused.body.code], [403, 'identity_receive_only']);
+  const dan = w.call('listContacts').body.items.find((c) => c.display_name === 'Dan (synthetic)').id;
+  const o = w.call('getSendOptions', { query: { identity_id: w.idn('alice_id'), target_kind: 'contact', target_id: dan } }).body.paths;
+  assert.deepEqual([o.backend.reason, o.relay.reason], ['contact_not_held', 'contact_not_held']);
+  const d = w.call('createSendAttempt', { headers: { 'Idempotency-Key': 'att_d' }, body: { client_draft_id: 'd', client_attempt_id: 'att_d', identity_id: w.idn('alice_id'), target: { kind: 'contact', id: dan }, content: { kind: 'text', text: 'dan' } } });
+  assert.deepEqual([d.body.status, d.body.status_evidence.detail, d.body.status_evidence.relay_origin], ['failed', 'contact_not_held: Dan (synthetic)', null]);
+  w.b.action('set-switch', { switch: 'sending', value: 'off' });
+  assert.deepEqual([w.options().body.paths.relay, w.send('att_2', 'off').status], [{ state: 'unavailable', reason: 'sending_disabled' }, 403]);
+  assert.equal(w.b.radio.length, 0);
+});
+
+test('a relayed packet has the budget of any other and a refusal before dispatch records nothing', () => {
+  const w = world();
+  const own = w.options().body.budget;
+  down(w);
+  assert.deepEqual(w.options().body.budget, own);
+  const over = w.send('att_1', 'x'.repeat(own.max_bytes + 1));
+  assert.deepEqual([over.status, over.body.code], [422, 'over_budget']);
+  assert.equal(w.send('att_2', 'y'.repeat(own.max_bytes)).body.status, 'transmitted');
+  assert.equal(w.b.radio.length, 1);
+});
+
+test('an older client and an older Backend are unaffected: the new members are extras, and without the relay path nothing changes', () => {
+  const nu = world();
+  const draft12 = world({ relay: false });
+  const draft11 = world({ extensions: false });
+  assert.equal(draft12.options().body.paths.relay, undefined);
+  const strip = (x) => { const y = JSON.parse(JSON.stringify(x)); delete y.status_evidence?.relay_origin; delete y.relay_origin; if (y.paths) delete y.paths.relay; return y; };
+  for (const offline of [false, true]) {
+    for (const w of [nu, draft12, draft11]) if (offline) down(w);
+    const answers = [nu, draft12].map((w) => w.send(`att_${offline}`, 'same'));
+    const same = (x) => { const y = strip(x); delete y.id; delete y.scope_id; return y; }; // ids are minted per Backend
+    assert.deepEqual(same(answers[0].body), same(answers[1].body));
+    assert.equal(answers[1].body.status_evidence.relay_origin, undefined);
+    assert.equal(draft11.send(`att_${offline}`, 'same').status, 201);
+    assert.equal(strip(nu.history().find((m) => m.content.text === 'same' && m.attempt_id === answers[0].body.id)).relay_origin, undefined);
+    assert.ok(draft12.history().every((m) => m.relay_origin === undefined));
+    assert.ok(draft11.history().every((m) => m.relay_origin === undefined));
+    assert.deepEqual(Object.keys(nu.call('getSession').body.capabilities), Object.keys(draft12.call('getSession').body.capabilities));
+  }
+  // a Backend without the relay path sends through the own Companion as it always did, offline or not
+  assert.deepEqual(via(draft12), [null, null]);
+  assert.equal(draft12.b.radio.length, 2);
+  assert.ok(nu.b.radio[1].via);
+});
+
+test('the relay members are optional, strict and valid, and no required member or older status changed', () => {
+  const s = doc.components.schemas;
+  assert.deepEqual(s.SendAttempt.required, ['id', 'client_attempt_id', 'path', 'identity_id', 'status', 'status_evidence', 'created_at', 'updated_at']);
+  assert.deepEqual(s.SendAttempt.properties.status_evidence.required, ['accepted_at', 'source']);
+  assert.equal(s.SendAttempt.properties.path.const, 'backend');
+  assert.deepEqual(s.Message.required, ['message_id', 'conversation_id', 'identity_id', 'direction', 'source_path', 'observed_at', 'content']);
+  assert.deepEqual(s.SendOptions.properties.paths.required, ['backend', 'direct']);
+  assert.deepEqual(s.SendOptions.required, ['identity_id', 'target', 'send_authorization', 'scope_id', 'scopes', 'budget', 'paths', 'as_of']);
+  assert.deepEqual(s.SendStatus.enum, ['queued', 'duty_held', 'transmitted', 'acked', 'timed_out', 'failed', 'unknown']);
+  assert.ok(s.SendAttempt.properties.status_evidence.properties.relay_origin && s.Message.properties.relay_origin);
+  const origin = schemaValidator('RelayOrigin');
+  assert.ok(origin({ id: 'ref_1', label: 'Hill (synthetic)' }));
+  for (const bad of [{ id: 'ref_1' }, { label: 'x' }, { id: 'ref_1', label: 'x', fleet: 'north' }, { id: '', label: 'x' }, null]) assert.ok(!origin(bad), JSON.stringify(bad));
+  const w = world();
+  down(w);
+  const sent = w.send('att_1', 'valid');
+  assert.ok(schemaValidator('SendAttempt')(sent.body));
+  const bad = JSON.parse(JSON.stringify(sent.body));
+  bad.status_evidence.relay_origin = { id: 'r', label: 'x', fleet: 'north' };
+  assert.ok(!schemaValidator('SendAttempt')(bad));
+  const so = w.options().body;
+  assert.ok(schemaValidator('SendOptions')(so));
+  for (const mut of [(x) => { x.paths.relay.reason = 'busy'; }, (x) => { x.paths.relay.state = 'maybe'; }, (x) => { delete x.paths.relay.reason; }, (x) => { x.paths.relay.origin = 'north'; }, (x) => { x.paths.backend.reason = 'busy'; }]) {
+    const x = JSON.parse(JSON.stringify(so));
+    mut(x);
+    assert.ok(!schemaValidator('SendOptions')(x));
+  }
+  const noRelay = JSON.parse(JSON.stringify(so));
+  delete noRelay.paths.relay;
+  assert.ok(schemaValidator('SendOptions')(noRelay));
+  // every relay reason the reference gives is one the document lists
+  const reasons = doc.components.schemas.SendOptions.properties.paths.properties.relay.properties.reason.enum;
+  for (const r of ['own_companion_available', 'no_eligible_relay', 'sending_disabled', 'identity_receive_only', 'identity_device_absent', 'contact_not_held', null]) assert.ok(reasons.includes(r), String(r));
+  assert.ok(doc.components.schemas.SendOptions.properties.paths.properties.backend.properties.reason.enum.includes('no_eligible_relay'));
+});
+
+test('the invariants fail a relay through another fleet\'s repeater, through a device that is not a repeater, and through an offline own Companion', () => {
+  const w = world();
+  down(w);
+  w.send('att_1', 'ok');
+  assert.deepEqual(w.b.invariantErrors(), []);
+  const key = w.b.radio[0].key;
+  w.b.radio[0].via = 'south_repeater';
+  assert.ok(w.b.invariantErrors().some((m) => m.includes('not a repeater of the sender')));
+  w.b.radio[0].via = 'dora_companion';
+  assert.ok(w.b.invariantErrors().some((m) => m.includes('not a repeater of the sender')));
+  w.b.radio[0].via = null;
+  assert.ok(w.b.invariantErrors().some((m) => m.includes('offline')), key);
+});
+
+test('the world has repeaters in two fleets, one of them offline, and the actions refuse a device it does not have', () => {
+  const reps = Object.entries(WORLD.devices).filter(([, d]) => d.role === 'repeater');
+  assert.ok(reps.length >= 3);
+  assert.ok(reps.every(([, d]) => WORLD.fleets.includes(d.fleet)));
+  assert.deepEqual([...new Set(reps.map(([, d]) => d.fleet))].sort(), ['north', 'south']);
+  assert.ok(reps.some(([, d]) => d.reachable === false) && reps.some(([, d]) => d.reachable === true && d.fleet === 'south'));
+  assert.equal(new Set(reps.map(([, d]) => d.label)).size, reps.length);
+  const w = world();
+  assert.throws(() => w.b.action('set-reachability', { device: 'nowhere', value: 'offline' }));
+  assert.throws(() => w.b.action('set-duty-cycle', { device: 'alice_companion', value: 'exhausted' }));
+  for (const name of ['set-reachability', 'set-duty-cycle']) assert.ok(worlds.actions[name]);
+});
+
+test('the validator fails when no case asserts a relay reason, a held attempt or a relay action', () => {
+  const drop = (needle) => withCopy((rd, wr) => { for (const g of GROUPS) { const f = rd(`cases/${g}.json`); f.cases = f.cases.filter((c) => !JSON.stringify(c).includes(needle)); wr(`cases/${g}.json`, f); } });
+  assert.ok(drop('own_companion_available').messages.some((m) => m.includes('no case asserts the relay reason own_companion_available')));
+  assert.ok(drop('no_eligible_relay').messages.some((m) => m.includes('no case asserts the relay reason no_eligible_relay')));
+  assert.ok(drop('duty_held').messages.some((m) => m.includes('no case asserts a held attempt')));
+  assert.ok(drop('set-duty-cycle').messages.some((m) => m.includes('no case uses the action set-duty-cycle')));
+  assert.ok(drop('set-reachability').messages.some((m) => m.includes('no case uses the action set-reachability')));
+  assert.ok(drop('relay_origin').messages.some((m) => m.includes('no case asserts the member relay_origin')));
 });

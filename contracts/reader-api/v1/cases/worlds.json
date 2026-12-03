@@ -148,7 +148,7 @@
       }
     },
     "chat-send": {
-      "description": "The two-fleets world with the chat send extensions: alice has two Companions: the first carries her sendable identity `alice_id` and a delegated identity that only receives, the second carries a second sendable identity, and one more assigned identity has no device. One sendable identity per Companion, the others are receive-only delegates, and the label that goes on air is the sending identity's. The primary identity is the lowest-id sendable identity of the user (the first listed here). A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing on every send, a sender label (the identity's `sender_label` and a 2-byte separator) on channel sends, and three region scopes with their own overhead. A Backend maps the profile onto its own limits for the replay and an implementation's real numbers are its own; the cases state the profile's, never a firmware's. The default scope is the narrowest one offered for the target. Each case starts from a fresh copy with both switches on. A direct message is sent only through a Companion that holds the contact (`held_by`, and `also_held_by` where a second Companion holds it too): bob is held by both of alice's Companions, cara by the first only. Dan is held by carol's Companion and also by alice's second Companion, so alice sees him and only her second identity can send to him. The holders of a contact are `held_by` plus `also_held_by`; the same list decides who sees the contact and who can send to it. Dora's Companion is fresh: its contact inventory has not been read yet (`inventory_read: false`), so it holds no contact, although the contact records list it among bob's holders. A Companion whose inventory has not been read holds no contacts for the holder rule.",
+      "description": "The two-fleets world with the chat send extensions: alice has two Companions: the first carries her sendable identity `alice_id` and a delegated identity that only receives, the second carries a second sendable identity, and one more assigned identity has no device. One sendable identity per Companion, the others are receive-only delegates, and the label that goes on air is the sending identity's. The primary identity is the lowest-id sendable identity of the user (the first listed here). A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing on every send, a sender label (the identity's `sender_label` and a 2-byte separator) on channel sends, and three region scopes with their own overhead. A Backend maps the profile onto its own limits for the replay and an implementation's real numbers are its own; the cases state the profile's, never a firmware's. The default scope is the narrowest one offered for the target. Each case starts from a fresh copy with both switches on. A direct message is sent only through a Companion that holds the contact (`held_by`, and `also_held_by` where a second Companion holds it too): bob is held by both of alice's Companions, cara by the first only. Dan is held by carol's Companion and also by alice's second Companion, so alice sees him and only her second identity can send to him. The holders of a contact are `held_by` plus `also_held_by`; the same list decides who sees the contact and who can send to it. Dora's Companion is fresh: its contact inventory has not been read yet (`inventory_read: false`), so it holds no contact, although the contact records list it among bob's holders. A Companion whose inventory has not been read holds no contacts for the holder rule. Three repeaters carry the relay path: `north_repeater` (online) and `north_repeater_spare` (offline) belong to the north fleet, `south_repeater` (online) to the south fleet; a repeater belongs to the fleet named in its `fleet`, a Companion to the fleet of its user. Every Companion starts online and every repeater has duty-cycle time left; the `set-reachability` and `set-duty-cycle` actions change that. A repeater of another fleet is never used for a send: alice and dora are north, carol is south.",
       "fleets": [
         "north",
         "south"
@@ -213,6 +213,24 @@
           "label": "Dora companion (synthetic)",
           "reachable": true,
           "inventory_read": false
+        },
+        "north_repeater": {
+          "role": "repeater",
+          "label": "North repeater (synthetic)",
+          "reachable": true,
+          "fleet": "north"
+        },
+        "north_repeater_spare": {
+          "role": "repeater",
+          "label": "North spare repeater (synthetic)",
+          "reachable": false,
+          "fleet": "north"
+        },
+        "south_repeater": {
+          "role": "repeater",
+          "label": "South repeater (synthetic)",
+          "reachable": true,
+          "fleet": "south"
         }
       },
       "identities": {
@@ -495,6 +513,20 @@
         "packet_hash"
       ],
       "description": "As `observe-echo`, but the route reports the packet hash with lowercase hex digits. The Backend normalises it to uppercase, so it merges into the same message and raises its `heard.count`; it never adds a message, and the message's `packet_hash` stays uppercase."
+    },
+    "set-reachability": {
+      "args": [
+        "device",
+        "value"
+      ],
+      "description": "`value` is `online` or `offline`: whether the Backend can reach `device` (a Companion or a repeater of the world) now. An offline Companion cannot transmit what the Backend sends as its identity; an offline repeater is not a relay origin. A Companion or repeater that is not in the world's `devices` is an error in the case."
+    },
+    "set-duty-cycle": {
+      "args": [
+        "device",
+        "value"
+      ],
+      "description": "`value` is `exhausted` or `open`: whether `device` (a repeater) has radio duty-cycle time left to transmit a relayed packet. A relayed attempt accepted while its repeater is `exhausted` is held (`duty_held`) and not transmitted; setting the repeater `open` transmits every attempt held for it, once."
     }
   }
 }

@@ -5,15 +5,16 @@
 // two invariants that no expectation can forget: a key is transmitted at most once and never when it holds a local
 // report, and no attempt appears in more than one history message. It also refuses a case that cannot fail (a step with
 // no status, a case that never reads the history when it records something) and requires every refusal code, both new
-// operations and every new member to be asserted by at least one case. Called from validate.mjs.
+// operations, every new member, every reason a relay is unavailable, a held attempt and both relay actions to be
+// asserted or used by at least one case. Called from validate.mjs.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { ChatBackend, REFUSALS, CONTRACT_VERSION, SEND_AUTHORIZATIONS } from './reader-chat-send-reference.mjs';
+import { ChatBackend, REFUSALS, CONTRACT_VERSION, SEND_AUTHORIZATIONS, RELAY_REASONS } from './reader-chat-send-reference.mjs';
 
-export const GROUPS = ['identities', 'budget', 'scope', 'paths', 'history', 'compat'];
+export const GROUPS = ['identities', 'budget', 'scope', 'paths', 'history', 'compat', 'relay'];
 export const MIN_CASES = 15;
 const VAR = /\$\{([a-z][a-z0-9_]*)\}/g;
 
@@ -103,6 +104,8 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
   const codes = new Set();
   const ops = new Set();
   const members = new Set();
+  const values = new Set(); // every string an expectation names as a value
+  const actions = new Set();
   let total = 0;
   for (const g of GROUPS) {
     const data = read(`${g}.json`);
@@ -118,7 +121,9 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
       const wrote = c.steps.some((s) => s.request && ['createSendAttempt', 'reportLocalSend'].includes(s.request.operation) && [200, 201].includes(s.expect?.status) && s.expect.body?.['/status'] !== 'failed');
       if (wrote && !c.steps.some((s) => s.request?.operation === 'listMessages')) fail(`${c.id}: records a send and never reads the history`);
       for (const s of c.steps) {
+        if (s.action) actions.add(s.action);
         if (!s.request) continue;
+        for (const v of Object.values(s.expect.body ?? {})) if (typeof v === 'string') values.add(v);
         ops.add(s.request.operation);
         if (s.expect.body?.['/code']) codes.add(s.expect.body['/code']);
         for (const k of Object.keys(s.expect.body ?? {})) for (const seg of k.split('/')) members.add(seg);
@@ -135,10 +140,13 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
   else ok(`${total} chat send extension cases executed by the reference`);
   for (const code of Object.keys(REFUSALS)) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
   for (const op of ['getSendOptions', 'reportLocalSend', 'createSendAttempt', 'listIdentities', 'getSession']) if (!ops.has(op)) fail(`no case exercises ${op}`);
-  for (const m of ['primary', 'send_authorization', 'paths', 'scope_id', 'budget', 'used_bytes', 'backend_transmissions', 'matched', 'attempt_id', 'send_extensions', 'heard', 'packet_hash']) {
+  for (const m of ['primary', 'send_authorization', 'paths', 'scope_id', 'budget', 'used_bytes', 'backend_transmissions', 'matched', 'attempt_id', 'send_extensions', 'heard', 'packet_hash', 'relay_origin', 'relay']) {
     if (!members.has(m) && !members.has(`request:${m}`)) fail(`no case asserts the member ${m}`);
   }
   for (const a of SEND_AUTHORIZATIONS) if (!JSON.stringify(worlds.worlds['chat-send']).includes(`"${a}"`)) fail(`the world has no identity that is ${a}`);
+  for (const reason of RELAY_REASONS) if (!values.has(reason)) fail(`no case asserts the relay reason ${reason}`);
+  if (!values.has('duty_held')) fail('no case asserts a held attempt (duty_held)');
+  for (const a of ['set-reachability', 'set-duty-cycle']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   if (!ops.has('listMessages')) fail('no case reads the history');
   return { checked, failures };
 }

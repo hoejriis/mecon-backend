@@ -326,7 +326,9 @@ export interface paths {
          *     body returns the existing attempt; with a different body returns 409.
          *     A BLE-path attempt is never posted here. Until the Backend ships
          *     multi-origin coordination it sends only through the caller's own
-         *     assigned Companion (single origin), so `status_evidence.per_origin`
+         *     assigned Companion (single origin), or, on a Backend that serves the
+         *     relay path, through a repeater of the caller's own fleet when that
+         *     Companion cannot send (below), so `status_evidence.per_origin`
          *     is absent.
          *
          *     **Which failures are definite.** Only a 4xx answer (400, 403, 404,
@@ -379,6 +381,28 @@ export interface paths {
          *     the history. `GET /send-options` reports the same thing beforehand:
          *     `paths.backend` is `unavailable` and `paths.direct` `not_permitted`
          *     with reason `contact_not_held` for that identity and contact.
+         *
+         *     **Relay path** (a Backend that serves it; the same capability gates
+         *     it). When the sending identity's own Companion cannot send (it is
+         *     offline), the Backend builds the packet with that identity's key and
+         *     transmits it through a repeater of the caller's own fleet, by itself:
+         *     the client asks for nothing, adds no member to the request and
+         *     confirms nothing, and a client may not ask for a relay by name. The
+         *     attempt keeps `path: backend` (the client chose the Backend path) and
+         *     names the repeater in `status_evidence.relay_origin`, which the
+         *     message in the history repeats. Only a repeater of the caller's own
+         *     fleet that is online is eligible, never another fleet's. The budget,
+         *     scope and refusals above are the same as for the own Companion. If no
+         *     repeater is eligible when the attempt is dispatched, the attempt is
+         *     accepted and ends `failed` with `status_evidence.detail`
+         *     `no_eligible_relay: <the sending identity's name>`, and nothing is
+         *     transmitted. If the repeater has no duty-cycle time left, the attempt
+         *     is accepted and held (`duty_held`, detail `duty_cycle_hold: <repeater
+         *     label>`) and transmitted through that repeater when it has, once: the
+         *     radio's legal duty cycle is the only cap. An attempt is never moved to
+         *     another origin after it is dispatched. `GET /send-options` reports
+         *     the same beforehand: `paths.relay`, and `paths.backend` with reason
+         *     `no_eligible_relay` when neither can send.
          */
         post: operations["createSendAttempt"];
         delete?: never;
@@ -434,6 +458,11 @@ export interface paths {
          *     `send_authorization` says why, `budget` is `null`, `scopes` is empty
          *     and both paths are refused, so the client can show the reason. An
          *     identity or target the caller cannot see is 404, never 403.
+         *
+         *     On a Backend that serves the relay path, `paths.relay` says whether a
+         *     send now would be carried through a repeater of the caller's own
+         *     fleet because the identity's own Companion cannot send, and why not
+         *     otherwise. Reading it never sends and never reserves a repeater.
          */
         get: operations["getSendOptions"];
         put?: never;
@@ -924,6 +953,16 @@ export interface components {
                 count: number;
                 first_heard_at: components["schemas"]["Timestamp"] | null;
             };
+            /**
+             * @description Chat extensions. Present on an outbound message a Backend that serves
+             *     the relay path transmitted: the repeater it went through when the sending
+             *     identity's own Companion could not send it (the same origin as the
+             *     attempt's `status_evidence.relay_origin`), `null` when the own
+             *     Companion sent it. Absent on any other message and on a Backend
+             *     without the relay path. A relayed message is merged by its packet hash like
+             *     any other.
+             */
+            relay_origin?: components["schemas"]["RelayOrigin"] | null;
         };
         MessageList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["Message"][];
@@ -1005,6 +1044,20 @@ export interface components {
          */
         SendStatus: "queued" | "duty_held" | "transmitted" | "acked" | "timed_out" | "failed" | "unknown";
         /**
+         * @description Chat extensions. The repeater that transmitted a relayed send: when
+         *     the sending identity's own Companion could not, the Backend built the
+         *     packet with that identity's key and transmitted it through a repeater
+         *     of the caller's own fleet, and only ever one. `id` identifies the
+         *     repeater (opaque, stable for that repeater, never compared by a
+         *     client) and `label` is its name, so that a client can show "sent via
+         *     <label>". A repeater of another fleet is never named here and never
+         *     carries the packet.
+         */
+        RelayOrigin: {
+            id: components["schemas"]["OpaqueId"];
+            label: string;
+        };
+        /**
          * @description For a channel target `status` is never `acked` (see `SendStatus`); a
          *     client that receives it anyway shows the attempt as transmitted.
          */
@@ -1015,7 +1068,7 @@ export interface components {
             path: "backend";
             identity_id: components["schemas"]["OpaqueId"];
             status: components["schemas"]["SendStatus"];
-            /** @description What the Backend has actually seen. No gateway identities or fleet topology. */
+            /** @description What the Backend has actually seen. No gateway identities or fleet topology, except `relay_origin` (the one repeater of the caller's own fleet that a relayed send went through). */
             status_evidence: {
                 accepted_at: components["schemas"]["Timestamp"];
                 /** Format: date-time */
@@ -1024,8 +1077,22 @@ export interface components {
                 /** Format: date-time */
                 acked_at?: string | null;
                 /**
-                 * @description Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
-                 *     (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
+                 * @description Chat extensions. Present on a Backend that serves the relay path.
+                 *     The repeater that transmitted the attempt, or holds it for
+                 *     transmission, when the sending identity's own Companion could not (offline or unreachable):
+                 *     the Backend then sends the attempt, automatically and
+                 *     without a request from the client, through a repeater of the
+                 *     caller's own fleet. `null` when the own Companion sends and when
+                 *     the attempt failed before a repeater was chosen. The attempt's `path` stays
+                 *     `backend`: the client chose the Backend path, and the relay is how the
+                 *     Backend carried it, so a client that does not know this member is unaffected.
+                 */
+                relay_origin?: components["schemas"]["RelayOrigin"] | null;
+                /**
+                 * @description Why, in words. For an attempt that ended `failed` before it was transmitted, or that is held, it starts with the reason code and a colon
+                 *     (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact;
+                 *     `no_eligible_relay: <the sending identity's name>`: its Companion could not send and no repeater of the caller's own fleet could carry it;
+                 *     `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has).
                  */
                 detail?: string | null;
                 /**
@@ -1039,8 +1106,10 @@ export interface components {
                 /**
                  * @description Optional, absent until the Backend's multi-origin coordination
                  *     ships. Until then the Backend sends only through the caller's
-                 *     own assigned Companion and the top-level fields describe that
-                 *     single origin. Items never expose gateway identities.
+                 *     own assigned Companion, or, when it cannot (the relay path, see
+                 *     `relay_origin`), through one repeater of the caller's own fleet,
+                 *     and the top-level fields describe that single origin. Items never
+                 *     expose gateway identities.
                  */
                 per_origin?: {
                     /** @description Position within this attempt only; not a gateway identifier. */
@@ -1126,14 +1195,46 @@ export interface components {
              * @description `backend`: whether `POST /send-attempts` as this identity is offered
              *     now, and if not why. `direct`: whether the Backend authorizes a
              *     Bluetooth or USB send through `device_id`, and if not why. Neither
-             *     says a device is connected.
+             *     says a device is connected. `relay`: see below.
              */
             paths: {
+                /**
+                 * @description `unavailable` with `no_eligible_relay` when the identity's own
+                 *     Companion cannot send and no repeater of the caller's own fleet
+                 *     can carry the message: a send then ends `failed` with that
+                 *     reason (`status_evidence.detail`). Otherwise a Backend-path
+                 *     send is carried by the own Companion, or, when it cannot, by a
+                 *     relay (`relay`), with no change in `state`.
+                 */
                 backend: {
                     /** @enum {string} */
                     state: "available" | "unavailable";
                     /** @enum {string|null} */
-                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | null;
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | "no_eligible_relay" | null;
+                };
+                /**
+                 * @description Chat extensions, on a Backend that serves the relay path (absent
+                 *     otherwise: a client then assumes `unavailable`). Whether a send
+                 *     as this identity to this target would be carried through a
+                 *     repeater of the caller's own fleet. It is never a choice the
+                 *     client makes: the Backend uses the relay by itself when
+                 *     `available` and the identity's own Companion cannot send.
+                 *     `available` when the own Companion is offline and an eligible
+                 *     repeater (a repeater of the caller's own fleet that is online)
+                 *     exists. `unavailable` otherwise, with `own_companion_available`
+                 *     (the own Companion sends; no relay is needed),
+                 *     `no_eligible_relay` (the own Companion cannot send and no
+                 *     repeater of the caller's own fleet is online), or the reason
+                 *     the send itself is refused (`sending_disabled`,
+                 *     `identity_receive_only`, `identity_device_absent`,
+                 *     `contact_not_held`). It never says which repeater: the
+                 *     attempt's `status_evidence.relay_origin` does.
+                 */
+                relay?: {
+                    /** @enum {string} */
+                    state: "available" | "unavailable";
+                    /** @enum {string|null} */
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | "own_companion_available" | "no_eligible_relay" | null;
                 };
                 direct: {
                     /** @enum {string} */

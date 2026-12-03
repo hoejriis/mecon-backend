@@ -1182,6 +1182,18 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/Timestamp'
                 - type: 'null'
+        relay_origin:
+          description: |
+            Chat extensions. Present on an outbound message a Backend that serves
+            the relay path transmitted: the repeater it went through when the sending
+            identity's own Companion could not send it (the same origin as the
+            attempt's `status_evidence.relay_origin`), `null` when the own
+            Companion sent it. Absent on any other message and on a Backend
+            without the relay path. A relayed message is merged by its packet hash like
+            any other.
+          oneOf:
+            - $ref: '#/components/schemas/RelayOrigin'
+            - type: 'null'
 
     MessageList:
       allOf:
@@ -1289,6 +1301,23 @@ components:
         `queued`, `transmitted`, `acked` or `failed`. The Reader must never
         show `unknown` as failed.
 
+    RelayOrigin:
+      description: |
+        Chat extensions. The repeater that transmitted a relayed send: when
+        the sending identity's own Companion could not, the Backend built the
+        packet with that identity's key and transmitted it through a repeater
+        of the caller's own fleet, and only ever one. `id` identifies the
+        repeater (opaque, stable for that repeater, never compared by a
+        client) and `label` is its name, so that a client can show "sent via
+        <label>". A repeater of another fleet is never named here and never
+        carries the packet.
+      type: object
+      required: [id, label]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        label: { type: string }
+
     SendAttempt:
       description: |
         For a channel target `status` is never `acked` (see `SendStatus`); a
@@ -1304,17 +1333,33 @@ components:
         status_evidence:
           type: object
           required: [accepted_at, source]
-          description: What the Backend has actually seen. No gateway identities or fleet topology.
+          description: What the Backend has actually seen. No gateway identities or fleet topology, except `relay_origin` (the one repeater of the caller's own fleet that a relayed send went through).
           properties:
             accepted_at: { $ref: '#/components/schemas/Timestamp' }
             first_transmitted_at: { type: [string, 'null'], format: date-time }
             transmissions: { type: integer, minimum: 0 }
             acked_at: { type: [string, 'null'], format: date-time }
+            relay_origin:
+              description: |
+                Chat extensions. Present on a Backend that serves the relay path.
+                The repeater that transmitted the attempt, or holds it for
+                transmission, when the sending identity's own Companion could not (offline or unreachable):
+                the Backend then sends the attempt, automatically and
+                without a request from the client, through a repeater of the
+                caller's own fleet. `null` when the own Companion sends and when
+                the attempt failed before a repeater was chosen. The attempt's `path` stays
+                `backend`: the client chose the Backend path, and the relay is how the
+                Backend carried it, so a client that does not know this member is unaffected.
+              oneOf:
+                - $ref: '#/components/schemas/RelayOrigin'
+                - type: 'null'
             detail:
               type: [string, 'null']
               description: |
-                Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
-                (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
+                Why, in words. For an attempt that ended `failed` before it was transmitted, or that is held, it starts with the reason code and a colon
+                (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact;
+                `no_eligible_relay: <the sending identity's name>`: its Companion could not send and no repeater of the caller's own fleet could carry it;
+                `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has).
             source:
               type: string
               enum: [device, unsupported]
@@ -1328,8 +1373,10 @@ components:
               description: |
                 Optional, absent until the Backend's multi-origin coordination
                 ships. Until then the Backend sends only through the caller's
-                own assigned Companion and the top-level fields describe that
-                single origin. Items never expose gateway identities.
+                own assigned Companion, or, when it cannot (the relay path, see
+                `relay_origin`), through one repeater of the caller's own fleet,
+                and the top-level fields describe that single origin. Items never
+                expose gateway identities.
               items:
                 type: object
                 required: [origin_ordinal, status, transmitted_at]

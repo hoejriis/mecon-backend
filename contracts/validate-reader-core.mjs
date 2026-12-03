@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 // The Reader API's resource shapes the core answers with, and every schema they reference.
 export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListMeta', 'Device', 'DeviceList', 'Identity',
   'IdentityList', 'Target', 'Conversation', 'ConversationList', 'Message', 'MessageList', 'Contact', 'ContactList',
-  'Channel', 'ChannelList', 'SendRequest', 'SendStatus', 'SendAttempt', 'EventEnvelope', 'LeaseOperation',
+  'Channel', 'ChannelList', 'SendRequest', 'SendStatus', 'RelayOrigin', 'SendAttempt', 'EventEnvelope', 'LeaseOperation',
   'LeasePayload', 'LeaseToken', 'LeaseIssued', 'LeaseKey', 'LeaseKeyList'];
 // Pre-session operations: no caller reference.
 const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin']);

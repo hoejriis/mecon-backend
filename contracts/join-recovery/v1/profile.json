@@ -19,7 +19,6 @@
   "max_endpoints": 8,
   "max_chain": 16,
   "max_pending": 5,
-  "recovery_confirmations": 2,
   "recovery_version_step": 1048576,
   "hello_per_min": 20
  },
@@ -178,8 +177,8 @@
   {
    "item": "the recovery key",
    "what": "the genesis private key, wrapped by a passphrase",
-   "why": "It is the only way to rebuild the Deployment's identity when no trusted peer survives. Without it there is no recovery, and nobody else can make one.",
-   "kept": "offline, apart from every backup, and by no instance"
+   "why": "It is the only way to rebuild the Deployment's identity when no trusted peer survives. Without it there is no recovery, and nobody else can make one. There is no second copy and no second holder.",
+   "kept": "offline, one copy only, held by the owner alone, apart from every backup, and by no instance"
   },
   {
    "item": "its passphrase",
@@ -242,7 +241,7 @@
   "No scheduled job, renewal or deployment can start an old peer again, and no administrator is still using one.",
   "The owner states the highest catalogue version known to have been signed, from any old peer, a client or a note, as the floor.",
   "The backup is the newest one the owner has, and its digest is the one the owner recorded.",
-  "Two holders are present to confirm, and each can say what the recovery will revoke and what it will not give back."
+  "The owner has the recovery key file and its passphrase, and can say what the recovery will revoke and what it will not give back; no second person will check this."
  ],
  "refusals": [
   "unreachable",
@@ -297,7 +296,7 @@
   "recovery_key_wrong",
   "recovery_backup_foreign",
   "backup_tampered",
-  "recovery_confirmations_short",
+  "recovery_passphrase_wrong",
   "recovery_not_needed",
   "instance_revoked",
   "unknown_root",
@@ -469,7 +468,7 @@
   },
   {
    "id": "jr-recovery-key",
-   "text": "The Deployment's recovery key is its genesis private key. Creating a Deployment exports it once, wrapped by a passphrase of the owner's choosing, to the owner, and removes it from the instance: no peer ever holds it. It is the only key that can start a new chain for the same Deployment id, and it is never in a document, an event, a backup or a package. Without it no recovery is possible (recovery_key_required), and a key that does not hash to the Deployment id is refused recovery_key_wrong."
+   "text": "The Deployment's recovery key is its genesis private key. Creating a Deployment exports it once, wrapped by a passphrase of the owner's choosing, to the owner alone, and removes it from the instance: no peer ever holds it, and there is no second copy. It is the only key that can start a new chain for the same Deployment id, and it is never in a document, an event, a backup or a package. Without it no recovery is possible (recovery_key_required): if the owner loses the key, or its passphrase, the Deployment can never be recovered. A wrong passphrase is refused recovery_passphrase_wrong, which means that the wrapped key would not open with the given passphrase, and nothing is made; no Backend or tool stores the passphrase or a check value derived from it, so the refusal comes only from trying to unwrap the key; a key that does not hash to the Deployment id is refused recovery_key_wrong. The passphrase is kept apart from the key file."
   },
   {
    "id": "jr-recovery-matrix",
@@ -477,11 +476,11 @@
   },
   {
    "id": "jr-recovery-guard",
-   "text": "A recovery on a new host is refused unless every check passes, in this order: the recovery key is given and hashes to the Deployment id; the backup, if any, names the same Deployment (recovery_backup_foreign) and its digest holds (backup_tampered); no instance the backup's catalogue or the owner names answers from the new host (recovery_not_needed, because a surviving trusted peer means join, and two roots must never exist: this is a test of reachability from the new host and cannot show that a peer is gone, so the owner makes the checks of `before_recovery` first); the confirmations suffice; and the new instance id has not been used (instance_id_taken)."
+   "text": "A recovery on a new host is refused unless every check passes, in this order: the recovery key is given and hashes to the Deployment id; the backup, if any, names the same Deployment (recovery_backup_foreign) and its digest holds (backup_tampered); no instance the backup's catalogue or the owner names answers from the new host (recovery_not_needed, because a surviving trusted peer means join, and two roots must never exist: this is a test of reachability from the new host and cannot show that a peer is gone, so the owner makes the checks of `before_recovery` first); the passphrase of the recovery key is right (recovery_passphrase_wrong); and the new instance id has not been used (instance_id_taken)."
   },
   {
-   "id": "jr-recovery-confirmations",
-   "text": "A recovery needs 2 distinct holders to confirm it: names that differ, counted once each. Fewer is refused recovery_confirmations_short. Who may be a holder and how a confirmation is given in an interface are not defined here."
+   "id": "jr-recovery-single-holder",
+   "text": "One holder is enough: the owner, with the recovery key and its passphrase, recovers the Deployment, with no second confirmation and no second person. The owner's name is recorded in the recovery record and in the new peer's registry event. Nothing else checks the recovery, so the checks of `before_recovery` are the owner's own."
   },
   {
    "id": "jr-recovery-fresh",
@@ -497,7 +496,7 @@
   },
   {
    "id": "jr-recovery-state",
-   "text": "From a backup the recovery restores the events of its snapshot, by the federation rules. It then, in the new peer's own events: retires each old instance at the sequence the backup holds of it, with the recovering holders' confirmation and itself as the acknowledging peer; revokes every ingestion credential the backup shows active, so that every source is issued a new one; and records itself as active. Consent records and everything else stay. What happened after the backup is not recovered."
+   "text": "From a backup the recovery restores the events of its snapshot, by the federation rules. It then, in the new peer's own events: retires each old instance at the sequence the backup holds of it, with the recovering holder's name as the confirmation and itself as the acknowledging peer; revokes every ingestion credential the backup shows active, so that every source is issued a new one; and records itself as active. Consent records and everything else stay. What happened after the backup is not recovered."
   },
   {
    "id": "jr-recovery-void",
@@ -562,7 +561,7 @@
   },
   {
    "id": "dc-signers-only",
-   "by": "contract author, drafted to the most conservative choice (see the open choices)",
+   "by": "contract author, settled by the coder on 3 December 2026",
    "decision": "The root private key is held only by peers an administrator names signers, none by default, and moves only sealed to a converged peer. A compromised peer that is not a signer cannot sign a catalogue.",
    "rules": [
     "jr-root-delivery",
@@ -617,18 +616,19 @@
   },
   {
    "id": "dc-recovery-revokes-credentials",
-   "by": "contract author, drafted to the most conservative choice (see the open choices)",
+   "by": "contract author, settled by the coder on 3 December 2026",
    "decision": "Every ingestion credential the backup shows active is revoked by the recovery and must be issued again, because the reason for a cold recovery may be a compromise and a credential cannot be told from a stolen one.",
    "rules": [
     "jr-recovery-state"
    ]
   },
   {
-   "id": "dc-two-holders",
-   "by": "contract author, drafted to the most conservative choice (see the open choices)",
-   "decision": "A recovery needs two distinct holders to confirm it, because it can start a rival chain for the Deployment id and nothing else a Backend does is so hard to undo.",
+   "id": "dc-owner-alone",
+   "by": "owner, 3 December 2026: \"You alone, wrapped\" and \"No, one holder is enough\", both confirmed directly by the owner",
+   "decision": "The owner alone holds the recovery key, wrapped by a passphrase kept apart, with no second copy, and one holder's key and passphrase are enough for a recovery. The cost is that the loss of the key or its passphrase ends any recovery, and that no second person checks a recovery that could start a rival chain; the residual risks say so.",
    "rules": [
-    "jr-recovery-confirmations"
+    "jr-recovery-key",
+    "jr-recovery-single-holder"
    ]
   },
   {
@@ -693,12 +693,13 @@
   },
   {
    "contract": "an administrator interface (not yet written)",
-   "need": "Where an administrator creates, cancels and approves an invitation, confirms a retirement, names a signer and revokes a retired key; and where holders confirm a recovery."
+   "need": "Where an administrator creates, cancels and approves an invitation, confirms a retirement, names a signer and revokes a retired key; and where the owner runs a recovery."
   }
  ],
  "residual_risks": [
   "A stolen root key is the Deployment's identity, short of the genesis key: whoever holds it can sign a catalogue that lists their own peer, and can rotate to a root only they hold. Peers that follow the chain accept it. The remedy is a cold recovery, which needs the recovery key and ends every session.",
-  "The recovery key is also the one key that can start a rival chain for the Deployment id. Whoever steals it and its passphrase can build a second Deployment under the same id; peers and clients that already pinned the real root refuse it, new ones cannot tell. Losing it means no recovery. Wrapping and two holders reduce both and remove neither.",
+  "The recovery key is also the one key that can start a rival chain for the Deployment id. Whoever steals it and its passphrase can build a second Deployment under the same id; peers and clients that already pinned the real root refuse it, new ones cannot tell. Wrapping reduces the theft and does not remove it.",
+  "There is one copy of the recovery key and one holder: if the owner loses the key or its passphrase there is no cold recovery, ever, and no second person can supply either. The same single holder makes the recovery with no second check, so a mistaken or coerced recovery has no second person to stop it.",
   "A catalogue signed by a retired root still verifies from the genesis key for a client that holds no root. An invitation names the lowest version it accepts and the origin to ask over TLS, which defeat a stale document and a stranger, not an attacker who controls the named origin and holds an old root. The recovery marker settles this only for a client that has seen the recovery and only once endpoint discovery reads it.",
   "The recovery guard is reachability from the new host. It cannot tell a peer that is gone from one that is down for an hour, behind a closed network or cut off, so a recovery can fork the chain beside a live peer: a rival chain that goes on until it is revoked, and which a client that has seen only that chain still believes. The owner must check, before recovering, what `before_recovery` lists.",
   "A leaked code costs, at worst, a pending request that the administrator's fingerprint check refuses, and the real peer must be given a new invitation. The 64-bit fingerprint does not stop an attacker who can grind a key whose fingerprint matches one the administrator is about to read, which needs about 2^64 work per target; a longer fingerprint is a cheap change in a later draft.",
@@ -720,52 +721,21 @@
   "The format of the recovery file, of a backup on disk and of a Companion's continuity package beyond the fields named.",
   "How the first administrator of a new Deployment is made, in any profile; a recovery from the key alone leaves the Deployment with none.",
   "How a catalogue is renewed before it expires; the cases check the lifetime, not the schedule.",
-  "How an administrator confirms a retirement, approves a join or confirms a recovery in an interface, and who may be a holder.",
+  "How an administrator confirms a retirement, approves a join or confirms a recovery in an interface, and how the owner keeps the key.",
   "How many peers a real Deployment can hold: a catalogue lists at most eight endpoints.",
   "That a retired peer's disk is clean after a wipe, and that a restored backup is the state the peers held.",
   "Behaviour of devices, Readers and Companions during or after a move or a recovery.",
   "The cases replay the same reference on every peer; they do not run two different implementations against each other."
  ],
- "open_choices": [
-  {
-   "id": "ch-recovery-holders",
-   "question": "Who must hold the recovery key, and how many copies exist?",
-   "options": [
-    "The owner holds it wrapped by a passphrase kept apart, and one second named holder keeps a sealed copy of the wrapped file",
-    "The owner holds it alone, wrapped by a passphrase kept apart",
-    "The owner splits it so that any two of three named holders can rebuild it"
-   ],
-   "recommendation": "The owner holds it wrapped by a passphrase kept apart, and one second named holder keeps a sealed copy of the wrapped file",
-   "drafted_as": "The owner holds it wrapped by a passphrase kept apart, and one second named holder keeps a sealed copy of the wrapped file",
-   "rules": [
-    "jr-recovery-key",
-    "jr-recovery-confirmations"
-   ]
-  },
-  {
-   "id": "ch-recovery-two-people",
-   "question": "Does a cold recovery need two distinct people to confirm it?",
-   "options": [
-    "Yes: two distinct holders confirm",
-    "No: one holder is enough"
-   ],
-   "recommendation": "Yes: two distinct holders confirm",
-   "drafted_as": "Yes: two distinct holders confirm",
-   "rules": [
-    "jr-recovery-confirmations",
-    "jr-recovery-guard"
-   ]
-  },
+ "open_choices": [],
+ "decided": [
   {
    "id": "ch-signers",
+   "by": "coder",
+   "date": "2026-12-03",
    "question": "Which peers may hold the Deployment's root signing key?",
-   "options": [
-    "Only peers an administrator names a signer at approval, and none by default",
-    "Every full peer",
-    "One peer at a time, moved by rotation"
-   ],
-   "recommendation": "Only peers an administrator names a signer at approval, and none by default",
-   "drafted_as": "Only peers an administrator names a signer at approval, and none by default",
+   "answer": "Only named signers, none by default",
+   "rule": "The root signing key is held only by peers an administrator names signers at approval, and none is a signer by default. The coder settled this as technical security design, as drafted.",
    "rules": [
     "jr-root-delivery",
     "jr-last-signer",
@@ -774,47 +744,58 @@
   },
   {
    "id": "ch-recovery-credentials",
+   "by": "coder",
+   "date": "2026-12-03",
    "question": "After a cold recovery from a backup, are the ingestion credentials the backup shows active revoked?",
-   "options": [
-    "Yes: every one is revoked and the sources are issued new ones",
-    "No: they are kept unless an administrator revokes them"
-   ],
-   "recommendation": "Yes: every one is revoked and the sources are issued new ones",
-   "drafted_as": "Yes: every one is revoked and the sources are issued new ones",
+   "answer": "Yes, all revoked and re-issued",
+   "rule": "Every ingestion credential the backup shows active is revoked by the recovery and the sources are issued new ones. The coder settled this as technical security design, as drafted.",
    "rules": [
     "jr-recovery-state"
    ]
   },
   {
+   "id": "ch-code-lifetime",
+   "by": "coder",
+   "date": "2026-12-03",
+   "question": "How long does a pairing code live?",
+   "answer": "900 seconds",
+   "rule": "A pairing code lives 900 seconds. The coder settled this as technical security design, as drafted.",
+   "rules": [
+    "jr-code-ttl"
+   ]
+  },
+  {
+   "id": "ch-recovery-holders",
+   "date": "2026-12-03",
+   "question": "Who must hold the recovery key, and how many copies exist?",
+   "answer": "You alone, wrapped",
+   "rule": "The owner alone holds the recovery key, wrapped by a passphrase kept apart. There is no second copy, and losing the key or its passphrase means no cold recovery. The owner confirmed this answer directly.",
+   "rules": [
+    "jr-recovery-key"
+   ]
+  },
+  {
+   "id": "ch-recovery-two-people",
+   "date": "2026-12-03",
+   "question": "Does a cold recovery need two distinct people to confirm it?",
+   "answer": "No, one holder is enough",
+   "rule": "A cold recovery needs the key and passphrase of one holder and no second confirmation. The owner confirmed this answer directly.",
+   "rules": [
+    "jr-recovery-single-holder",
+    "jr-recovery-guard"
+   ]
+  },
+  {
    "id": "ch-unseen-events",
+   "date": "2026-12-03",
    "question": "When the owner decides to keep the events of a retired peer that returned holding events nobody else has, how do they reach the Deployment?",
-   "options": [
-    "They do not: the data stays on that peer and the owner exports it by hand outside this contract",
-    "A fresh instance imports a sealed export of them through a contract still to be written"
-   ],
-   "recommendation": "They do not: the data stays on that peer and the owner exports it by hand outside this contract",
-   "drafted_as": "They do not: the data stays on that peer and the owner exports it by hand outside this contract",
+   "answer": "Stays, exported by hand",
+   "rule": "They do not reach the Deployment through this contract: the data stays on that peer and the owner exports it by hand.",
    "rules": [
     "jr-retire-unreachable",
     "jr-retire-owner-revoke"
    ]
   },
-  {
-   "id": "ch-code-lifetime",
-   "question": "How long does a pairing code live?",
-   "options": [
-    "900 seconds",
-    "3600 seconds",
-    "86400 seconds"
-   ],
-   "recommendation": "900 seconds",
-   "drafted_as": "900 seconds",
-   "rules": [
-    "jr-code-ttl"
-   ]
-  }
- ],
- "decided": [
   {
    "id": "ch-wipe-after-convergence",
    "date": "2026-12-02",

@@ -40,7 +40,6 @@ const MUTANTS = [
   r('k8', 'a catalogue may list nine endpoints', 'max_endpoints: 8,', 'max_endpoints: 9,'),
   r('k9', 'a chain may hold seventeen links', 'max_chain: 16,', 'max_chain: 17,'),
   r('k10', 'a peer may hold six undecided package joins', 'max_pending: 5,', 'max_pending: 6,'),
-  r('k11', 'a recovery needs one holder', 'recovery_confirmations: 2,', 'recovery_confirmations: 1,'),
   r('k12', 'the code alphabet has an I for a 1', "export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';", "export const CODE_ALPHABET = '0123456789ABCDEFGHIKMNPQRSTVWXYZ';"),
   r('k13', 'the code pattern groups three and five', '/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/', '/^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{4}$/'),
   r('k14', 'an instance id may hold an underscore', 'export const INSTANCE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,59}$/;', 'export const INSTANCE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,59}$/;'),
@@ -229,9 +228,6 @@ const MUTANTS = [
   r('c6', 'recovery runs beside a peer that answers', "    if (survivors.length) return { status: 409, code: 'recovery_not_needed', answering: survivors };\n", ''),
   r('c7', 'a peer that is down counts as a survivor', '.filter((i) => this.peers[i]?.up);', '.filter((i) => this.peers[i]);'),
   r('c8', 'the instances the owner names are not looked for', '...new Set([...(backup ? instancesOf(backup.catalogue).map((e) => e.id) : []), ...known])]', '...new Set([...(backup ? instancesOf(backup.catalogue).map((e) => e.id) : [])])]'),
-  r('c9', 'one holder, counted twice, confirms', 'if (new Set(confirmations.map((c) => c.by).filter(Boolean)).size < PARAMS.recovery_confirmations)', 'if (confirmations.length < PARAMS.recovery_confirmations)'),
-  r('c10', 'a confirmation with no name counts', 'if (new Set(confirmations.map((c) => c.by).filter(Boolean)).size < PARAMS.recovery_confirmations)', 'if (new Set(confirmations.map((c) => c.by)).size < PARAMS.recovery_confirmations)'),
-  r('c11', 'the count of holders is wrong in the answer', 'have: new Set(confirmations.map((c) => c.by).filter(Boolean)).size, need', 'have: confirmations.length, need'),
   r('c12', 'a used instance id is used again', '    if (oldIds.includes(host) || !INSTANCE_ID_PATTERN.test(host))', '    if (!INSTANCE_ID_PATTERN.test(host))'),
   r('c13', 'any host id is used', '    if (oldIds.includes(host) || !INSTANCE_ID_PATTERN.test(host))', '    if (oldIds.includes(host))'),
   r('c14', 'a recovery continues the old chain from no link', 'const fresh = [link(key, rootLabel)];', 'const fresh = [];'),
@@ -251,7 +247,7 @@ const MUTANTS = [
   r('c28', 'a recovery revokes a credential into the same state', "{ ...v.event.data, state: 'revoked' } });", "{ ...v.event.data } });"),
   r('c29', 'a recovery records a different action', 'action: ACTIONS.recover, signer: true } } });', "action: ACTIONS.approve, signer: true } } });"),
   r('c30', 'a recovery gives the new peer no standing', "    fp.emit({ kind: 'peer', entity: host, data: { state: 'active', approval: { by, at: this.now, action: ACTIONS.recover, signer: true } } });\n", ''),
-  r('c31', 'a recovery names the recovering holder wrongly', 'const by = confirmations[0].by;', "const by = 'x';"),
+  
   // the package
   r('p1', 'a package checks no passphrase', "  if (sha(`${passphrase}:${pkg.body.package_id}`).slice(0, 16) !== pkg.check) return { status: 403, code: 'package_passphrase' };\n", ''),
   r('p2', 'a package checks no integrity', "  if (sha(canon(pkg.body)) !== pkg.digest) return { status: 409, code: 'package_tampered' };\n", ''),
@@ -327,6 +323,10 @@ const MUTANTS = [
   v('v56', 'the profile is not scanned', "scan('profile.json', JSON.stringify(profile), fail);", ''),
   v('v57', 'a case file is not scanned', 'scan(`cases/${f}`, JSON.stringify(doc), fail);', ''),
   v('v58', 'a sealed value can be listed as a recipient of a code', "code_sent_to: [...j.codeSentTo] };\n        break;\n      }\n      case 'present'", "};\n        break;\n      }\n      case 'present'"),
+  r('o1', 'a recovery runs with any passphrase', "    if (passphrase !== this.owner.passphrase) return { status: 403, code: 'recovery_passphrase_wrong' };\n", ''),
+  r('o2', 'a recovery runs with no passphrase', 'if (passphrase !== this.owner.passphrase) return', 'if (passphrase !== undefined && passphrase !== this.owner.passphrase) return'),
+  r('o3', 'a recovery records another name', 'const by = holder;', "const by = 'x';"),
+  r('o4', 'a recovery asks for the passphrase before it asks for the key', "    if (key === null || key === undefined) return { status: 403, code: 'recovery_key_required' };\n    if (passphrase !== this.owner.passphrase) return { status: 403, code: 'recovery_passphrase_wrong' };", "    if (passphrase !== this.owner.passphrase) return { status: 403, code: 'recovery_passphrase_wrong' };\n    if (key === null || key === undefined) return { status: 403, code: 'recovery_key_required' };"),
   // round two: the approval binds the key, hello is limited, the recovered catalogue is numbered and marked
   r('fp1', 'an approval needs no fingerprint', "    if (typeof fingerprint !== 'string' || fingerprint === '') return { status: 400, code: 'fingerprint_required' };\n", ''),
   r('fp2', 'a fingerprint that is not the presenter\'s approves', "    if (normFingerprint(fingerprint) !== rec.fingerprint) { rec.state = 'rejected'; return { status: 403, code: 'fingerprint_mismatch' }; }\n", ''),

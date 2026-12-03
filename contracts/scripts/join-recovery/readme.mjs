@@ -16,7 +16,7 @@ const needs = P.needs_from_other_contracts.map((n) => `- **${n.contract}:** ${n.
 const notEst = P.not_established.map((n) => `- ${n}`).join('\n');
 const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAll('_', ' ')}:** ${v}`).join('\n');
 const refusals = P.refusals.map((r) => `\`${r}\``).join(', ');
-const decided = P.decided.map((d) => `- **${d.question}** The owner answered on ${d.date}: "${d.answer}". Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
+const decided = P.decided.map((d) => `- **${d.question}** ${d.by === 'coder' ? 'The coder decided' : 'The owner answered'} on ${d.date}: "${d.answer}".${d.rule.includes('confirmed this answer directly') ? ' He confirmed it directly after it came through the runner.' : ''} Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
 const open = P.open_choices.map((c, i) => `${i + 1}. **${c.question}** (\`${c.id}\`; rules ${c.rules.map((r) => `\`${r}\``).join(', ')})\n${c.options.map((o) => `   - ${o}`).join('\n')}\n   ${c.recommendation === c.drafted_as ? `Recommendation, and the option the contract is drafted to: ${c.recommendation}.` : `Recommendation: ${c.recommendation}. The contract is drafted to: ${c.drafted_as}.`}`).join('\n');
 const routeRows = P.routes.map((r) => `| \`${r.method} ${r.path}\` | ${r.auth} | ${r.note} |`).join('\n');
 const proofRows = P.proofs.map((p) => `| ${p.side} | ${p.proves} | ${p.how} |`).join('\n');
@@ -32,14 +32,14 @@ const caseRows = [
   ['approval.json', 'a leaked code presented first and the fingerprint that refuses it, a package join bound to the key, the limit on hellos, a join then converge, an unapproved join and the window at its edge, who may approve, rejection, the catalogue version and its refresh, rollback and conflict, a ninth endpoint, the root key and its delivery, a Proxy address, a continuity package and the limit on undecided ones'],
   ['continuity.json', 'a move from Cloud Only to Local Only keeping the Deployment id, to Local + Proxy, to many peers and a Proxy, and to Local Only; root key rotation, the chain\'s limit, a Proxy replaced, the last peer'],
   ['retire.json', 'retirement in order, a peer retired while unreachable that returns with and without events nobody else has, removal from the catalogue, the signed report, the owner\'s revocation, the root rotated'],
-  ['recovery.json', 'recovery from the key and a backup, from the key alone, refused without the key, with a wrong key, a foreign or altered backup, too few holders, beside a live peer; what the old peers can no longer do; the version and marker of the recovered catalogue, a rival chain and a marker that does not verify; enrolling after a recovery'],
+  ['recovery.json', 'recovery from the key and a backup, from the key alone, refused without the key, with a wrong key, a foreign or altered backup, a wrong passphrase, beside a live peer, one holder being enough; what the old peers can no longer do; the version and marker of the recovered catalogue, a rival chain and a marker that does not verify; enrolling after a recovery'],
 ].map(([f, t]) => `| \`cases/${f}\` | ${counts[f]} cases: ${t}. |`).join('\n');
 
 const md = `# Join and recovery contract v1 (draft)
 
 How a new instance joins a Deployment (an invitation with a pairing code, or the continuity package of a Companion; what each side proves; the approval; the catalogue version that admits it; the first catch-up through federation), how a Deployment changes profile and keeps its identity (add the new place, converge, retire the old; the root key rotates), how a peer is retired and removed from the catalogue, and how a Deployment is rebuilt from its recovery key and a backup when no trusted Backend survives, with what that can and cannot give back. Version \`${P.version}\`.
 
-**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a fake world of peers, a clock the cases move and federation links that are up or cut, never a real Backend, network, key or code. The ids, hosts and codes in the fixtures are made up and use reserved example domains. Six choices are open and queued for the owner ([open choices](#open-choices-for-the-owner)); until they are answered the contract is written to the first, most conservative, option of each.
+**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a fake world of peers, a clock the cases move and federation links that are up or cut, never a real Backend, network, key or code. The ids, hosts and codes in the fixtures are made up and use reserved example domains. No choice is open ([open choices](#open-choices-for-the-owner)). The owner has decided the custody of the recovery key, that one holder is enough for a recovery, and what becomes of a returning retired peer's data, and the coder settled the root key holders, the revocation of restored credentials and the life of a pairing code as technical security design ([decided](#decided)).
 
 It builds on four contracts and changes none of them: the [federation contract](../../federation/v1/README.md) (the registry, the final sequence, the owner confirmation and the wipe rule of retirement, the signed requests, the catch-up this contract's join ends in), [endpoint discovery](../../endpoint-discovery/v1/README.md) (the Deployment id derived from the genesis key, the signed catalogue, the root chain, the instance keys and the identity proof), [cross-peer sends](../../cross-peer-sends/v1/README.md) and [coverage ingestion](../../coverage-ingestion/v1/README.md) (whose credentials are restored, and revoked, by a recovery). Where this contract says what the federation contract left out (\`fd-retire-scope\`), it adds to it and does not restate its rules.
 
@@ -124,7 +124,7 @@ When no trusted Backend survives, a join is impossible: there is no peer to prov
 | --- | --- | --- | --- |
 ${holdRows}
 
-The recovery key is the Deployment's genesis private key (\`jr-recovery-key\`, \`dc-genesis-is-recovery\`). It is made when the Deployment is created, exported once to the owner and removed from the instance, so that no peer, backup, package or log ever holds it. It is the one key that can start a chain for the Deployment id again, and so the one to protect most and the one whose theft is worst (see the residual risks).
+The recovery key is the Deployment's genesis private key (\`jr-recovery-key\`, \`dc-genesis-is-recovery\`). The refusal \`recovery_passphrase_wrong\` means that the wrapped key would not open with the given passphrase: no Backend or tool stores the passphrase or a check value derived from it, and the reference's string comparison is only a stand-in for unwrapping the key. It is made when the Deployment is created, exported once to the owner and removed from the instance, so that no peer, backup, package or log ever holds it. It is the one key that can start a chain for the Deployment id again, and so the one to protect most and the one whose theft is worst (see the residual risks).
 
 ### What is possible from what is held
 
@@ -134,7 +134,7 @@ ${matrixRows}
 
 ### What a recovery does
 
-A recovery on a new host (\`jr-recovery-guard\` lists the checks, in order, and \`jr-recovery-confirmations\` the holders it needs) makes:
+A recovery on a new host (\`jr-recovery-guard\` lists the checks, in order, and \`jr-recovery-single-holder\`: one holder, with the key and its passphrase) makes:
 
 - one **new instance** with a new key, a **new root** and a one-link chain from the genesis key, and a catalogue of the same Deployment id that lists that instance alone, one version above the backup's, with every old instance revoked (\`jr-recovery-fresh\`, \`dc-recovery-forks-the-chain\`);
 - from a backup, the **events of its snapshot**, applied by the federation rules, then, as its own events: every old instance **retired** at the sequence the backup holds of it, every ingestion credential the backup shows active **revoked** for re-issue, and itself recorded as active (\`jr-recovery-state\`, \`dc-recovery-revokes-credentials\`, \`dc-backup-is-a-snapshot\`).
@@ -193,9 +193,7 @@ ${notEst}
 
 ## Open choices for the owner
 
-These ${P.open_choices.length} choices are queued for the owner. Each has options, a recommendation and the option the contract is drafted to meanwhile; nothing here is decided until the owner answers. The contract is written to the first option of each, the most conservative.
-
-${open}
+${P.open_choices.length ? `These ${P.open_choices.length} choices are queued for the owner. Each has options, a recommendation and the option the contract is drafted to meanwhile; nothing here is decided until the owner answers. The contract is written to the first option of each, the most conservative.\n\n${open}` : 'None. The six choices this draft raised are decided: three by the owner on 3 December 2026 and three by the coder as technical security design, all below.'}
 
 ## Decided
 

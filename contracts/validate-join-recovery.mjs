@@ -137,7 +137,7 @@ export function replayCase(c) {
         break;
       }
       case 'recover': {
-        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, confirmations: st.confirmations, known: st.known, floor: st.floor });
+        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, holder: st.holder, passphrase: st.passphrase === undefined ? 'owner-passphrase' : st.passphrase === 'none' ? undefined : st.passphrase, known: st.known, floor: st.floor });
         if (r.status === 200) r = { ...r, serving: peer(st.host).serving, authz_age_s: peer(st.host).fed.authzAge(), marker_ok: peer(st.host).doc.recovery !== undefined && recoveryMarkerOk(peer(st.host).doc), recovery_at: peer(st.host).doc.recovery.at };
         break;
       }
@@ -258,7 +258,7 @@ export function validateJoinRecovery(dir = 'join-recovery/v1') {
     if (!readme.includes(`\`${d.id}\``)) fail(`README.md does not name the open choice ${d.id}`);
   }
   if (profile.open_choices.length && !/queued for the owner/i.test(readme)) fail('README.md does not say that the open choices are queued for the owner');
-  for (const d of profile.decided) { if (!readme.includes(`"${d.answer}"`) || !readme.includes(d.question)) fail(`README.md does not state the decision ${d.id} with the owner's answer`); }
+  for (const d of profile.decided) { if (!readme.includes(`"${d.answer}"`) || !readme.includes(d.question)) fail(`README.md does not state the decision ${d.id} with its answer`); }
   ok('README.md references every file, rule, decision, open choice and refusal; no unreserved host name, address, issue number, private name or token');
 
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));

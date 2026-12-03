@@ -115,7 +115,7 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
       for (const e of errors) fail(e);
       // A case that cannot fail proves nothing.
       for (const [i, s] of c.steps.entries()) if (s.request && !s.expect?.status) fail(`${c.id} step ${i + 1}: a request that expects no status`);
-      const wrote = c.steps.some((s) => s.request && ['createSendAttempt', 'reportLocalSend'].includes(s.request.operation) && [200, 201].includes(s.expect?.status));
+      const wrote = c.steps.some((s) => s.request && ['createSendAttempt', 'reportLocalSend'].includes(s.request.operation) && [200, 201].includes(s.expect?.status) && s.expect.body?.['/status'] !== 'failed');
       if (wrote && !c.steps.some((s) => s.request?.operation === 'listMessages')) fail(`${c.id}: records a send and never reads the history`);
       for (const s of c.steps) {
         if (!s.request) continue;

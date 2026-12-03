@@ -470,14 +470,18 @@ paths:
           text. There is no hidden split into several packets.
         * 422 `scope_not_available`: the named `scope_id` is not one this send
           can use. The Backend never sends in a wider scope in its place.
-        * 422 `contact_not_held`: a direct message is sent only through a
-          Companion that holds the contact. If the Companion of the sending
-          identity does not hold it, the attempt is refused, nothing is
-          transmitted (it is never sent blind) and it never appears in the
-          history. No existing code fits: `invalid` means a malformed body,
-          and `forbidden` a missing grant, while the request is well formed and
-          permitted but cannot be carried by that Companion.
-        * 409 `path_conflict`: the key already holds a local send report.
+
+        **Accept, then fail.** Everything checkable before the attempt row
+        exists is a 4xx with no row; a refusal at dispatch is a recorded
+        attempt answered 201 that ends `failed`, never a 4xx that could hide
+        an attempt that reached the device. A direct message is sent only
+        through a Companion that holds the contact: if the sending identity's
+        Companion does not, the attempt is accepted and ends `failed` with
+        `status_evidence.detail` `contact_not_held: <the contact's name>`,
+        nothing is transmitted, no message is created and it is not listed in
+        the history. `GET /send-options` reports the same thing beforehand:
+        `paths.backend` is `unavailable` and `paths.direct` `not_permitted`
+        with reason `contact_not_held` for that identity and contact.
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - name: Idempotency-Key
@@ -951,7 +955,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, contact_not_held, path_conflict] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
@@ -1362,7 +1366,11 @@ components:
             first_transmitted_at: { type: [string, 'null'], format: date-time }
             transmissions: { type: integer, minimum: 0 }
             acked_at: { type: [string, 'null'], format: date-time }
-            detail: { type: [string, 'null'] }
+            detail:
+              type: [string, 'null']
+              description: |
+                Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
+                (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
             source:
               type: string
               enum: [device, unsupported]
@@ -1500,7 +1508,7 @@ components:
               additionalProperties: false
               properties:
                 state: { type: string, enum: [available, unavailable] }
-                reason: { type: [string, 'null'], enum: [sending_disabled, identity_receive_only, identity_device_absent, null] }
+                reason: { type: [string, 'null'], enum: [sending_disabled, identity_receive_only, identity_device_absent, contact_not_held, null] }
             direct:
               type: object
               required: [state, device_id, reason]
@@ -1508,7 +1516,7 @@ components:
               properties:
                 state: { type: string, enum: [permitted, not_permitted] }
                 device_id: { type: [string, 'null'] }
-                reason: { type: [string, 'null'], enum: [identity_receive_only, identity_device_absent, null] }
+                reason: { type: [string, 'null'], enum: [identity_receive_only, identity_device_absent, contact_not_held, null] }
         as_of: { $ref: '#/components/schemas/Timestamp' }
 
     SendRefusal:

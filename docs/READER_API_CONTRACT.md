@@ -89,7 +89,7 @@ For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel 
 
 ## Chat send extensions (M4 draft)
 
-**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 65 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 68 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
 
 What it adds, for the chat composer: which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
 
@@ -113,7 +113,7 @@ Every addition is optional or new, and nothing is renamed, removed or made requi
 
 **One sendable identity per Companion** (decided by the coder, following the real model): a Companion carries one linked, sendable identity and any other identity on it is a receive-only delegate, so the label that goes on air is the sending identity's. A caller with several sendable identities has several Companions.
 
-**A direct message is sent only through a Companion that holds the contact.** If the Companion of the sending identity does not hold the contact, the attempt is refused with 422 `contact_not_held`, `retryable: false`: it is never sent blind, nothing is transmitted or recorded, and it never appears in the history (an identity on another Companion that does hold the contact can send it).
+**A direct message is sent only through a Companion that holds the contact, and a refusal at dispatch is an accepted attempt that ends `failed`.** Everything checkable before the attempt row exists is a 4xx with no row; a refusal at dispatch is a recorded attempt answered 201 that fails, never a 4xx that could hide an attempt that reached the device. If the sending identity's Companion does not hold the contact, `POST /send-attempts` answers 201 and the attempt ends `failed` with `status_evidence.detail` `contact_not_held: <the contact's name>` (the existing field; no parallel one), nothing is transmitted, no message is created and it is not listed in the history; `GET /send-attempts/{id}` returns it. `GET /send-options` says the same beforehand, per target: `paths.backend` is `unavailable` and `paths.direct` `not_permitted` with reason `contact_not_held`. A Companion whose contact inventory has not been read yet holds no contacts for this rule: a direct message through it fails the same way and its options show the backend path unavailable with that reason, so nothing is ever sent blind. The holders of a contact are one list, used both for who sees the contact and for who can send to it.
 
 **Conversations.** They are listed most recently active first (decided by the coder). A Backend may fold the direct messages of all of a user's identities with one contact into one conversation, or keep one conversation per identity and contact (decided by the coder); either way every direct message carries its own `identity_id` and a send lands in exactly one conversation.
 
@@ -164,13 +164,14 @@ Compatible: both members are optional and a client that does not know them ignor
 
 ### Refusals added
 
+`contact_not_held` is not a refusal: it is the failure reason of an accepted attempt (see above).
+
 | Code | Status | Where | Meaning |
 |---|---|---|---|
 | `identity_receive_only` | 403 | send, report | The identity receives only. |
 | `identity_device_absent` | 403 | send, report | The identity's device is not assigned. |
 | `over_budget` | 422 | send | The text does not fit the budget; the answer carries `budget` and `used_bytes`. |
 | `scope_not_available` | 422 | send, options | The scope is not one this identity and target can use. |
-| `contact_not_held` | 422 | send | A direct message is sent only through a Companion that holds the contact; the sending identity's Companion does not, so nothing is transmitted and nothing is listed. No existing code fits (`invalid` is a malformed body, `forbidden` a missing grant), so this one is new (decided by the coder). |
 | `path_conflict` | 409 | send, report | The key already holds an attempt on the other path. |
 
 All are `retryable: false`, and a refused request records nothing.

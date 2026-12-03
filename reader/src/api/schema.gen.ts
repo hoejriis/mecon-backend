@@ -367,14 +367,18 @@ export interface paths {
          *       text. There is no hidden split into several packets.
          *     * 422 `scope_not_available`: the named `scope_id` is not one this send
          *       can use. The Backend never sends in a wider scope in its place.
-         *     * 422 `contact_not_held`: a direct message is sent only through a
-         *       Companion that holds the contact. If the Companion of the sending
-         *       identity does not hold it, the attempt is refused, nothing is
-         *       transmitted (it is never sent blind) and it never appears in the
-         *       history. No existing code fits: `invalid` means a malformed body,
-         *       and `forbidden` a missing grant, while the request is well formed and
-         *       permitted but cannot be carried by that Companion.
-         *     * 409 `path_conflict`: the key already holds a local send report.
+         *
+         *     **Accept, then fail.** Everything checkable before the attempt row
+         *     exists is a 4xx with no row; a refusal at dispatch is a recorded
+         *     attempt answered 201 that ends `failed`, never a 4xx that could hide
+         *     an attempt that reached the device. A direct message is sent only
+         *     through a Companion that holds the contact: if the sending identity's
+         *     Companion does not, the attempt is accepted and ends `failed` with
+         *     `status_evidence.detail` `contact_not_held: <the contact's name>`,
+         *     nothing is transmitted, no message is created and it is not listed in
+         *     the history. `GET /send-options` reports the same thing beforehand:
+         *     `paths.backend` is `unavailable` and `paths.direct` `not_permitted`
+         *     with reason `contact_not_held` for that identity and contact.
          */
         post: operations["createSendAttempt"];
         delete?: never;
@@ -688,7 +692,6 @@ export interface components {
              * @example identity_device_absent
              * @example over_budget
              * @example scope_not_available
-             * @example contact_not_held
              * @example path_conflict
              */
             code: string;
@@ -1020,6 +1023,10 @@ export interface components {
                 transmissions?: number;
                 /** Format: date-time */
                 acked_at?: string | null;
+                /**
+                 * @description Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
+                 *     (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
+                 */
                 detail?: string | null;
                 /**
                  * @description `device`: the status was reported by the transmitting device
@@ -1126,14 +1133,14 @@ export interface components {
                     /** @enum {string} */
                     state: "available" | "unavailable";
                     /** @enum {string|null} */
-                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | null;
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | null;
                 };
                 direct: {
                     /** @enum {string} */
                     state: "permitted" | "not_permitted";
                     device_id: string | null;
                     /** @enum {string|null} */
-                    reason: "identity_receive_only" | "identity_device_absent" | null;
+                    reason: "identity_receive_only" | "identity_device_absent" | "contact_not_held" | null;
                 };
             };
             as_of: components["schemas"]["Timestamp"];

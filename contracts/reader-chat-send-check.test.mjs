@@ -109,7 +109,7 @@ test('a budget is the native payload less its three overheads, for every identit
       }
     }
   }
-  assert.equal(n, 5 * 2 * 2);
+  assert.equal(n, Object.keys(WORLD.identities).length * 2 * 2);
   const a = WORLD.identities.alice_id;
   const by = (kind, name) => budgetFor(WORLD, a, kind, scopesFor(WORLD, kind, 'north').find((s) => s.name === name)).max_bytes;
   assert.deepEqual([by('contact', 'local'), by('contact', 'regional'), by('channel', 'regional'), by('channel', 'wide')], [94, 92, 85, 89]);
@@ -576,23 +576,54 @@ test('observations and reports merge in every order: one message per hash, the f
   assert.equal(far.history().filter((m) => m.content.text === 'no hash').length, 2);
 });
 
-test('a direct message goes only through a Companion that holds the contact, and a refused one is never listed', () => {
+test('a direct message goes only through a Companion that holds the contact: accepted, then failed, never listed', () => {
   const w = world();
   const cara = w.call('listContacts').body.items.find((c) => c.display_name === 'Cara (synthetic)').id;
-  const dm = (att, identity, text) => w.call('createSendAttempt', { headers: { 'Idempotency-Key': att }, body: { client_draft_id: 'd', client_attempt_id: att, identity_id: identity, target: { kind: 'contact', id: cara }, content: { kind: 'text', text } } });
+  const dm = (att, identity, text, who) => w.call('createSendAttempt', { headers: { 'Idempotency-Key': att }, body: { client_draft_id: 'd', client_attempt_id: att, identity_id: identity, target: { kind: 'contact', id: who ?? cara }, content: { kind: 'text', text } } });
   const blind = dm('att_1', w.idn('alice_alt'), 'blind');
-  assert.deepEqual([blind.status, blind.body.code, blind.body.retryable], [422, 'contact_not_held', false]);
-  assert.ok(schemaValidator('SendRefusal')(blind.body));
+  assert.equal(blind.status, 201);
+  assert.ok(schemaValidator('SendAttempt')(blind.body));
+  assert.deepEqual([blind.body.status, blind.body.status_evidence.detail], ['failed', 'contact_not_held: Cara (synthetic)']);
   assert.equal(w.b.radio.length, 0);
-  assert.equal(w.call('getSendAttempt', { path: { attempt_id: 'att_1' } }).status, 404);
+  const read = w.call('getSendAttempt', { path: { attempt_id: blind.body.id } });
+  assert.deepEqual([read.status, read.body.status], [200, 'failed']);
+  assert.deepEqual([dm('att_1', w.idn('alice_alt'), 'blind').status, dm('att_1', w.idn('alice_alt'), 'blind').body.id], [200, blind.body.id]);
   assert.equal(w.call('listConversations').body.items.filter((c) => c.target.id === cara).length, 0);
-  assert.equal(dm('att_2', w.idn('alice_id'), 'held').status, 201);
-  // bob is held by both Companions, so either identity may send to him
-  assert.equal(w.send('att_3', 'both', { identity: w.idn('alice_alt') }).status, 201);
-  assert.equal(w.send('att_4', 'both too').status, 201);
-  // a channel has no holder
-  assert.equal(w.send('att_5', 'chan', { channel: true, identity: w.idn('alice_alt') }).status, 201);
+  assert.deepEqual(w.b.invariantErrors(), []);
+  assert.equal(dm('att_2', w.idn('alice_id'), 'held').body.status, 'transmitted');
+  assert.equal(w.send('att_3', 'both', { identity: w.idn('alice_alt') }).body.status, 'transmitted');
+  assert.equal(w.send('att_5', 'chan', { channel: true, identity: w.idn('alice_alt') }).body.status, 'transmitted');
   assert.deepEqual(w.b.holders('bob'), ['alice_companion', 'alice_companion_2']);
+  // the 4xx refusals still come first, with no row: an over-budget text to a contact that is not held
+  const over = dm('att_6', w.idn('alice_alt'), 'x'.repeat(200));
+  assert.deepEqual([over.status, over.body.code], [422, 'over_budget']);
+  assert.equal(w.call('getSendAttempt', { path: { attempt_id: 'att_6' } }).status, 404);
+});
+
+test('the options say beforehand what the send does, and one holder list decides visibility and sending', () => {
+  const w = world();
+  const cara = w.call('listContacts').body.items.find((c) => c.display_name === 'Cara (synthetic)').id;
+  const opts = (identity, target) => w.call('getSendOptions', { query: { identity_id: identity, target_kind: 'contact', target_id: target } }).body;
+  const no = opts(w.idn('alice_alt'), cara);
+  assert.ok(schemaValidator('SendOptions')(no));
+  assert.deepEqual(no.paths.backend, { state: 'unavailable', reason: 'contact_not_held' });
+  assert.deepEqual([no.paths.direct.state, no.paths.direct.reason], ['not_permitted', 'contact_not_held']);
+  assert.deepEqual(opts(w.idn('alice_id'), cara).paths.backend, { state: 'available', reason: null });
+  assert.equal(opts(w.idn('alice_id'), w.bob).paths.backend.state, 'available');
+  // a contact whose first holder is in another fleet and that your second Companion also holds is visible and sendable
+  const dan = w.call('listContacts').body.items.find((c) => c.display_name === 'Dan (synthetic)')?.id;
+  assert.ok(dan);
+  assert.equal(opts(w.idn('alice_alt'), dan).paths.backend.state, 'available');
+  assert.equal(opts(w.idn('alice_id'), dan).paths.backend.reason, 'contact_not_held');
+  assert.equal(w.call('createSendAttempt', { headers: { 'Idempotency-Key': 'att_d' }, body: { client_draft_id: 'd', client_attempt_id: 'att_d', identity_id: w.idn('alice_alt'), target: { kind: 'contact', id: dan }, content: { kind: 'text', text: 'dan' } } }).body.status, 'transmitted');
+  // a Companion whose inventory has not been read holds no contact, although the contact lists it
+  w.b.action('sign-in', { client: 'd', user: 'dora' });
+  const dora = w.b.handle('d', { operation: 'listIdentities' }).body.items[0].id;
+  const bob = w.b.handle('d', { operation: 'listContacts' }).body.items.find((c) => c.display_name === 'Bob (synthetic)').id;
+  const dopt = w.b.handle('d', { operation: 'getSendOptions', query: { identity_id: dora, target_kind: 'contact', target_id: bob } }).body;
+  assert.deepEqual(dopt.paths.backend, { state: 'unavailable', reason: 'contact_not_held' });
+  const sent = w.b.handle('d', { operation: 'createSendAttempt', headers: { 'Idempotency-Key': 'att_e' }, body: { client_draft_id: 'd', client_attempt_id: 'att_e', identity_id: dora, target: { kind: 'contact', id: bob }, content: { kind: 'text', text: 'fresh' } } });
+  assert.deepEqual([sent.status, sent.body.status, sent.body.status_evidence.detail], [201, 'failed', 'contact_not_held: Bob (synthetic)']);
 });
 
 test('no session, no answer: every new operation needs one', () => {

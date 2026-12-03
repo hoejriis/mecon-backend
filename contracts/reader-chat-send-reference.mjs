@@ -11,7 +11,6 @@ export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.12';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {
-  contact_not_held: 422,
   identity_receive_only: 403,
   identity_device_absent: 403,
   over_budget: 422,
@@ -114,8 +113,8 @@ export class ChatBackend {
     return { backend, direct };
   }
   /** The Companions that hold a contact: only a send through one of them can reach it. */
-  holders(name) { const c = this.world.contacts[name]; return [c.held_by, ...(c.also_held_by ?? [])]; }
-  visibleContact(user, name) { const f = this.user(user).fleet; const c = this.world.contacts[name]; return c && this.world.users && Object.values(this.world.users).some((u) => u.fleet === f && u.devices.includes(c.held_by)) ? c : null; }
+  holders(name) { const c = this.world.contacts[name]; return [c.held_by, ...(c.also_held_by ?? [])].filter((d) => this.world.devices[d]?.inventory_read !== false); }
+  visibleContact(user, name) { const f = this.user(user).fleet; const c = this.world.contacts[name]; return c && Object.values(this.world.users).some((u) => u.fleet === f && this.holders(name).some((d) => u.devices.includes(d))) ? c : null; }
   visibleChannel(user, name) { const c = this.world.channels[name]; return c && c.fleets.includes(this.user(user).fleet) ? c : null; }
   targetName(user, target) {
     const name = this.nameOf(target?.id);
@@ -267,6 +266,11 @@ export class ChatBackend {
     const { ident } = r;
     const auth = this.authorization(ident);
     const paths = this.pathsOf(ident);
+    // The read is per target: a contact the identity's Companion does not hold cannot be sent to by either path.
+    if (auth === 'authorized' && target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) {
+      paths.direct = { state: 'not_permitted', device_id: paths.direct.device_id, reason: 'contact_not_held' };
+      if (paths.backend.state === 'available') paths.backend = { state: 'unavailable', reason: 'contact_not_held' };
+    }
     const base = { identity_id: q.identity_id, target, send_authorization: auth, paths, as_of: '2030-01-01T00:00:00Z' };
     if (auth !== 'authorized') return ok(200, { ...base, scope_id: null, scopes: [], budget: null });
     const scopes = scopesFor(this.world, target.kind, this.user(user).fleet);
@@ -302,8 +306,6 @@ export class ChatBackend {
       const auth = this.authorization(ident);
       if (auth !== 'authorized') return denial(auth);
     } else if (!ident.can_send) return err(403, 'forbidden');
-    // A direct message goes only through a Companion that holds the contact; otherwise it is refused, never sent blind.
-    if (this.extensions && b.target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) return err(422, 'contact_not_held');
     let scope = null;
     if (this.extensions) {
       const scopes = scopesFor(this.world, b.target.kind, this.user(user).fleet);
@@ -313,22 +315,29 @@ export class ChatBackend {
       const used = textBytes(b.content.text);
       if (used > budget.max_bytes) return err(422, 'over_budget', { budget, used_bytes: used });
     }
-    const conv = this.conversation(user, ident.name, b.target.kind, r.tname);
-    const rec = { path: 'backend', key, kind: b.target.kind, convKey: conv.key, text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
+    const rec = { path: 'backend', key, kind: b.target.kind, convArgs: [user, ident.name, b.target.kind, r.tname], text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
+    // Everything above is checkable before the attempt row exists and is a 4xx with no row. A refusal at dispatch is a
+    // recorded failed attempt answered 201: a direct message goes only through a Companion that holds the contact.
+    if (this.extensions && b.target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) {
+      rec.pending = false;
+      rec.failed = `contact_not_held: ${this.world.contacts[r.tname].display_name}`;
+      return ok(201, this.attemptBody(rec));
+    }
     if (this.switches.transmission === 'on') this.transmit(rec);
     return ok(201, this.attemptBody(rec));
   }
   /** The Backend transmits the attempt: one transmission, and from this moment one history message, heard or not. */
   transmit(rec) {
     rec.pending = false;
+    rec.convKey = this.conversation(...rec.convArgs).key;
     this.radio.push({ key: rec.key });
     this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, identity: rec.identity, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
   }
   attemptBody(rec) {
-    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
-      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device' }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
+    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.failed ? 'failed' : rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
+      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device', ...(rec.failed ? { detail: rec.failed } : {}) }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
     if (this.extensions && rec.scope) out.scope_id = rec.scope;
     return out;
   }
@@ -391,7 +400,7 @@ export class ChatBackend {
       if (n > 1) out.push(`${key} was transmitted ${n} times`);
       if (this.attempts.get(key)?.path !== 'backend') out.push(`${key} holds a local report and the Backend transmitted it`);
     }
-    for (const [key, rec] of this.attempts) if (rec.path === 'backend' && !rec.pending && !counts.has(key)) out.push(`${key} is a Backend attempt that was never queued for transmission`);
+    for (const [key, rec] of this.attempts) if (rec.path === 'backend' && !rec.pending && !rec.failed && !counts.has(key)) out.push(`${key} is a Backend attempt that was never queued for transmission`);
     return out;
   }
   /** Messages in all conversations that share one attempt key more than once. */

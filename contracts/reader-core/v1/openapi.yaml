@@ -1310,7 +1310,11 @@ components:
             first_transmitted_at: { type: [string, 'null'], format: date-time }
             transmissions: { type: integer, minimum: 0 }
             acked_at: { type: [string, 'null'], format: date-time }
-            detail: { type: [string, 'null'] }
+            detail:
+              type: [string, 'null']
+              description: |
+                Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
+                (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
             source:
               type: string
               enum: [device, unsupported]

@@ -1,0 +1,679 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "confirm",
+ "cases": [
+  {
+   "id": "cf-01",
+   "title": "Lowering a retention needs the confirmation token of its preview: without it, with a wrong one and with the right one",
+   "rules": [
+    "ss-confirm",
+    "ss-apply",
+    "ss-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 30
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true,
+       "changes": [
+        {
+         "key": "retention.observations_days",
+         "effect": "set",
+         "before": 365,
+         "after": 30,
+         "requires_confirmation": true,
+         "delivery": "backend"
+        }
+       ]
+      },
+      "fixture": "preview-confirm"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "ct_wrong",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "retention.observations_days": {
+        "value": 365,
+        "version": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1",
+       "results": [
+        {
+         "key": "retention.observations_days",
+         "result": "applied",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "retention.observations_days": {
+        "value": 30,
+        "version": 1
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-02",
+   "title": "Raising a retention deletes nothing and needs no confirmation; an unchanged value needs none either",
+   "rules": [
+    "ss-confirm"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 400
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 400
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false,
+       "changes": [
+        {
+         "key": "retention.observations_days",
+         "effect": "unchanged",
+         "before": 400,
+         "after": 400,
+         "requires_confirmation": false,
+         "delivery": "backend"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "reset": true
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true,
+       "changes": [
+        {
+         "key": "retention.observations_days",
+         "effect": "reset",
+         "before": 400,
+         "after": 365,
+         "requires_confirmation": true,
+         "delivery": "backend",
+         "reset": true
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-03",
+   "title": "A confirmation token belongs to its own preview",
+   "rules": [
+    "ss-confirm"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 30
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.coverage_days",
+       "value": 30
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-04",
+   "title": "Switching on observation sharing is confirmed, and so is switching it off: the owner is shown what the change does before it is made",
+   "rules": [
+    "ss-confirm",
+    "ss-matrix"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "sharing.observations",
+       "value": true
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "sharing.observations",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "sharing.anonymous",
+       "value": true
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "sharing.observations",
+       "value": true
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-05",
+   "title": "Switching a backup off is confirmed and switching it on again is not",
+   "rules": [
+    "ss-confirm",
+    "ss-matrix"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "backup.enabled",
+       "value": false
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "backup.enabled",
+       "value": true
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "backup.interval_hours",
+       "value": 0
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "backup.interval_hours",
+       "value": 12
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": false
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "backup.enabled",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "changes": [
+      {
+       "key": "no.such_key",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-06",
+   "title": "One change that needs confirmation makes the whole preview need it, and each change says whether it is the one",
+   "rules": [
+    "ss-confirm",
+    "ss-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "deployment.name",
+       "value": "Home"
+      },
+      {
+       "key": "retention.coverage_days",
+       "value": 90
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true,
+       "changes": [
+        {
+         "key": "deployment.name",
+         "effect": "set",
+         "before": "deployment",
+         "after": "Home",
+         "requires_confirmation": false,
+         "delivery": "backend"
+        },
+        {
+         "key": "retention.coverage_days",
+         "effect": "set",
+         "before": 365,
+         "after": 90,
+         "requires_confirmation": true,
+         "delivery": "backend"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "deployment.name",
+         "result": "applied",
+         "version": 1
+        },
+        {
+         "key": "retention.coverage_days",
+         "result": "applied",
+         "version": 1
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cf-07",
+   "title": "The fixed retention of a disabled account cannot be changed or previewed, and an owner cannot preview deployment retention at all",
+   "rules": [
+    "ss-retention-fixed",
+    "ss-readonly",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.disabled_user_days",
+       "value": 1
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 0
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 1
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-both",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "changes": [
+      {
+       "key": "retention.observations_days",
+       "value": 1
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "requires_confirmation": true
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

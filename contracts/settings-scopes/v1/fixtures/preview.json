@@ -1,0 +1,26 @@
+{
+ "preview_id": "prv-1",
+ "scope": "device",
+ "subject_id": "dev-1",
+ "subject_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": false,
+ "changes": [
+  {
+   "key": "radio.preset",
+   "effect": "set",
+   "before": "preset-a",
+   "after": "preset-b",
+   "requires_confirmation": false,
+   "delivery": "device_job"
+  },
+  {
+   "key": "device.name",
+   "effect": "set",
+   "before": "",
+   "after": "Hut",
+   "requires_confirmation": false,
+   "delivery": "device_job"
+  }
+ ]
+}

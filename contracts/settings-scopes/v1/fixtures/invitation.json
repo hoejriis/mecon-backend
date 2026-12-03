@@ -1,0 +1,12 @@
+{
+ "id": "inv-1",
+ "kind": "deployment_account",
+ "subject_id": "dep-sample-1",
+ "invitee": "ref-new-1",
+ "role": "device_user",
+ "state": "pending",
+ "created_by": "u-admin",
+ "created_at": 1000000,
+ "expires_at": 1604800,
+ "audit_id": "aud-1"
+}

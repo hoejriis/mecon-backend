@@ -1,0 +1,19 @@
+{
+ "preview_id": "prv-1",
+ "scope": "deployment",
+ "subject_id": "dep-sample-1",
+ "subject_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_1e12b0d90edd845dda2288dd35f98d39",
+ "changes": [
+  {
+   "key": "retention.observations_days",
+   "effect": "set",
+   "before": 365,
+   "after": 30,
+   "requires_confirmation": true,
+   "delivery": "backend"
+  }
+ ]
+}

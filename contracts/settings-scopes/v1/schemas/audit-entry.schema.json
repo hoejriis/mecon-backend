@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:settings-scopes:v1:audit-entry",
+  "title": "An audit entry of the settings and fleet scopes contract",
+  "description": "What was done, by whom, to what: key names and ids, never a value. The same shape as AuditEntry in openapi.yaml, which the validator checks against every entry the reference writes.",
+  "type": "object",
+  "required": ["id", "at", "actor_id", "action", "scope", "subject_id", "keys", "request_id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
+    "at": {"type": "integer", "minimum": 0},
+    "actor_id": {"type": "string", "minLength": 1},
+    "action": {"enum": ["job_expired", "setting_conflict", "setting_changed", "secret_provisioned", "changes_applied", "invitation_created", "invitation_accepted", "invitation_revoked", "owner_removed", "ownership_transferred"]},
+    "scope": {"enum": ["user", "application", "device", "fleet", "deployment", "infrastructure"]},
+    "subject_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "keys": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 64}},
+    "request_id": {"type": "string", "pattern": "^req-[0-9]+$"},
+    "preview_id": {"type": "string", "pattern": "^prv-[0-9]+$"},
+    "fleet_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "target_id": {"type": "string", "minLength": 1},
+    "stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$"},
+    "applied_stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9_-]+:[0-9]+$"}
+  }
+}

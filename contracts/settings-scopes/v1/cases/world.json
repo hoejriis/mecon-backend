@@ -56,6 +56,7 @@
     "fleet": "fl-a",
     "assigned": "u-user-1",
     "connected_by": "u-user-1",
+    "connection_peer": "peer-a",
     "capabilities": [
      "display.brightness",
      "sound.enabled",

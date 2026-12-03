@@ -27,7 +27,7 @@ const OPERATION = { read: 'readSettings', write: 'writeSetting', preview: 'previ
 const OWNER_OPERATION = { remove: 'removeFleetOwner', transfer: 'transferFleetOwnership' };
 const OK_SCHEMA = { readSettings: 'SettingsList', writeSetting: 'WriteResult', previewChanges: 'Preview', applyChanges: 'ApplyResult', readSecretStatus: 'SecretStatus', provisionSecret: 'ProvisionResult', getCapabilities: 'Capabilities', createInvitation: 'Invitation', listInvitations: 'InvitationList', acceptInvitation: 'Invitation', revokeInvitation: 'Invitation', removeFleetOwner: 'OwnerOperationResult', transferFleetOwnership: 'OwnerOperationResult', readAudit: 'AuditPage' };
 const REQUEST_SCHEMA = { writeSetting: 'WriteSettingRequest', previewChanges: 'PreviewRequest', provisionSecret: 'ProvisionSecretRequest', createInvitation: 'CreateInvitationRequest', removeFleetOwner: 'OwnerRemoveRequest', transferFleetOwnership: 'OwnerTransferRequest', applyChanges: 'ApplyRequest' };
-const WORLD_ACTIONS = new Set(['tick', 'ack', 'world', 'peek']);
+const WORLD_ACTIONS = new Set(['tick', 'ack', 'world', 'peek', 'sync', 'deliver']);
 
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
 // The private names are written in pieces so that this file carries none of them; a name here would be a leak of its own.
@@ -48,7 +48,9 @@ const scan = (name, text, fail) => {
 export function replayCase(c, ctx) {
   const { baseWorld, check, seen, planted } = ctx;
   const errors = [];
-  const d = new Deployment(mergeWorld(baseWorld, c.setup ?? {}));
+  const merged = mergeWorld(baseWorld, c.setup ?? {});
+  const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Deployment({ ...merged, instance: n })]));
+  let d;
   const vars = {};
   const at = (i, s) => `${c.id} step ${i + 1} (${s.do})`;
   const val = (v) => (typeof v === 'string' && v.startsWith('$') ? vars[v.slice(1)]?.id : v);
@@ -58,6 +60,8 @@ export function replayCase(c, ctx) {
     const where = at(i, st);
     let r;
     let op;
+    d = peers[st.peer ?? 'peer-a'];
+    if (!d) { errors.push(`${where}: peer ${st.peer} is not in the case`); return; }
     switch (st.do) {
       case 'read': op = 'readSettings'; r = d.readSettings(st.actor, st.scope, st.subject); break;
       case 'write': op = 'writeSetting'; r = d.writeSetting(st.actor, st.scope, st.subject, st.key, st.body); break;
@@ -72,7 +76,23 @@ export function replayCase(c, ctx) {
       case 'revoke': op = 'revokeInvitation'; r = d.revokeInvitation(st.actor, val(st.invitation)); break;
       case 'owners': op = OWNER_OPERATION[st.op]; r = d.ownership(st.actor, st.fleet, st.op, resolveBody(st.body)); if (st.as && r.body) vars[st.as] = { id: r.body.preview_id, token: r.body.confirm_token }; break;
       case 'audit': op = 'readAudit'; r = d.readAudit(st.actor, { scope: st.scope, subject_id: st.subject, after: st.after }); break;
-      case 'tick': d.now += st.seconds; break;
+      case 'tick': for (const p of Object.values(peers)) p.now += st.seconds; break;
+      case 'sync': {
+        const from = peers[st.from];
+        const to = peers[st.to];
+        if (!from || !to) { errors.push(`${where}: unknown peer`); break; }
+        const got = from.events.map((ev) => to.receive(ev));
+        const sync = { delivered: got.filter((x) => x.received).length, conflicts: got.filter((x) => x.conflict).length };
+        if (st.expect && !subset(st.expect, sync)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(sync)}`);
+        break;
+      }
+      case 'deliver': {
+        const got = d.deliver(st.job);
+        if (!st.expect) errors.push(`${where}: a delivery that asserts nothing`);
+        else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+        else if (got.reason) seen.reasons.add(got.reason);
+        break;
+      }
       case 'ack': d.acknowledge(st.device, st.key); break;
       case 'world': {
         if (st.op === 'remove_owner') { d.fleets[st.fleet].owners = d.fleets[st.fleet].owners.filter((u) => u !== st.user); d.bump('fleet', st.fleet); } else if (st.op === 'disable') d.users[st.user].disabled = true;
@@ -129,13 +149,14 @@ export function replayCase(c, ctx) {
         else if (!st.schema_invalid && !valid) errors.push(`${where}: request body does not match ${REQUEST_SCHEMA[op]}: ${JSON.stringify(check[REQUEST_SCHEMA[op]].errors)}`);
       } else if (st.schema_invalid) errors.push(`${where}: schema_invalid on a step with no request body`);
     }
-    for (const m of d.invariants(planted)) errors.push(`${where}: ${m}`);
+    for (const p of Object.values(peers)) for (const m of p.invariants(planted)) errors.push(`${where}: ${m}`);
   });
   const last = c.steps[c.steps.length - 1];
   if (!last.expect) errors.push(`${c.id}: the case does not end on an assertion`);
-  for (const ev of d.events) if (!check.SettingEntity(ev)) errors.push(`${c.id}: a federated event does not match schemas/setting-entity.schema.json: ${JSON.stringify(ev)}`);
-  if (check.FederationSetting) for (const ev of d.events) if (!check.FederationSetting(ev.data)) errors.push(`${c.id}: a federated event does not match the setting entity of the federation contract: ${JSON.stringify(ev)}`);
-  for (const a of d.audit) if (!check.AuditEntry(a)) errors.push(`${c.id}: an audit entry does not match AuditEntry in the document: ${JSON.stringify(a)}`);
+  const all = Object.values(peers);
+  for (const ev of all.flatMap((p) => p.events)) if (!check.SettingEntity(ev)) errors.push(`${c.id}: a federated event does not match schemas/setting-entity.schema.json: ${JSON.stringify(ev)}`);
+  if (check.FederationSetting) for (const ev of all.flatMap((p) => p.events)) if (!check.FederationSetting(ev.data)) errors.push(`${c.id}: a federated event does not match the setting entity of the federation contract: ${JSON.stringify(ev)}`);
+  for (const a of all.flatMap((p) => p.audit)) if (!check.AuditEntry(a)) errors.push(`${c.id}: an audit entry does not match AuditEntry in the document: ${JSON.stringify(a)}`);
   return errors;
 }
 
@@ -202,7 +223,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'provision' && st.body?.action === 'set' && st.expect?.status === 200 && typeof st.body.value === 'string' && st.body.value.length >= 8) planted.push(st.body.value);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), keys: new Set(), featureStates: new Set(), peeks: new Set(), unsupportedView: false };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), keys: new Set(), featureStates: new Set(), peeks: new Set(), reasons: new Set(), unsupportedView: false };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
@@ -319,6 +340,8 @@ export function validateSettingsScopes(dir = DIR, { write = false } = {}) {
   const caseText = JSON.stringify(files);
   for (const c of CATALOGUE) if (!caseText.includes(`"${c.key}"`)) fail(`no case names the key ${c.key}`);
   for (const s of ['available', 'not_enabled']) if (!seen.featureStates.has(s)) fail(`no case shows a feature as ${s}`);
+  for (const r of ['not_owner', 'no_connection', 'already_sent']) if (!seen.reasons.has(r)) fail(`no case asserts the delivery refusal ${r}`);
+  if (!caseText.includes('setting_conflict')) fail('no case asserts a setting_conflict entry');
   for (const w of ['events', 'jobs', 'audit']) if (!seen.peeks.has(w)) fail(`no case reads the ${w}`);
   if (!seen.unsupportedView) fail('no case shows an unsupported key in a read');
   if (new Set(planted).size < 3) fail('fewer than three different secret literals are planted');

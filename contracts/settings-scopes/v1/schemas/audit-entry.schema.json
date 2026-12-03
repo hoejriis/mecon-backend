@@ -10,13 +10,15 @@
     "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
     "at": {"type": "integer", "minimum": 0},
     "actor_id": {"type": "string", "minLength": 1},
-    "action": {"enum": ["setting_changed", "secret_provisioned", "changes_applied", "invitation_created", "invitation_accepted", "invitation_revoked", "owner_removed", "ownership_transferred"]},
+    "action": {"enum": ["setting_conflict", "setting_changed", "secret_provisioned", "changes_applied", "invitation_created", "invitation_accepted", "invitation_revoked", "owner_removed", "ownership_transferred"]},
     "scope": {"enum": ["user", "application", "device", "fleet", "deployment", "infrastructure"]},
     "subject_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
     "keys": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 64}},
     "request_id": {"type": "string", "pattern": "^req-[0-9]+$"},
     "preview_id": {"type": "string", "pattern": "^prv-[0-9]+$"},
     "fleet_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
-    "target_id": {"type": "string", "minLength": 1}
+    "target_id": {"type": "string", "minLength": 1},
+    "stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9._-]+$"},
+    "applied_stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9._-]+$"}
   }
 }

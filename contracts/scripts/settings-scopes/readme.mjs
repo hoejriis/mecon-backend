@@ -51,6 +51,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/people.json\` | ${counts['people.json']} cases: scoped invitations, co-owners, the last owner, transfers, self grants. |
 | \`cases/audit.json\` | ${counts['audit.json']} cases: what is audited, who reads it, an audit that is down. |
 | \`cases/discovery.json\` | ${counts['discovery.json']} cases: capability discovery. |
+| \`cases/peers.json\` | ${counts['peers.json']} cases: two peers, a put received from the other, concurrent writes and the conflict entry, the peer that owns a device job. |
 
 ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`settings-scopes-reference.mjs\`. \`node scripts/gen-settings-scopes.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-settings-scopes.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
@@ -105,6 +106,8 @@ Every applied write, provisioning, invitation step and owner operation is one au
 \`getCapabilities\` lists the subjects the caller has a standing in, whether they may read and write them, and the features with their state (\`available\` or \`not_enabled\` with a reason). With a subject it lists its keys with \`read\`, \`write\` and \`availability\`. A key a device does not advertise is \`unsupported\` in the read and in the capabilities and is \`unsupported\` (501) when written: no control is shown for it and no write is made blindly (\`ss-unsupported\`).
 
 ## Federation
+
+A peer that receives a put changes the state of its subject like a local write (\`ss-peer-receive\`). Every put carries its stamp and \`based_on\`, and two writes against one version at two peers can both pass, which is a residual risk that the contract makes visible and does not prevent (\`ss-version-peers\`, \`ss-conflict-visible\`). A device job belongs to the peer that accepted the apply (\`ss-job-owner\`).
 
 Every applied write of a non-secret key is one \`setting\` entity put, last writer wins, with the entity id \`<scope>/<subject_id>/<key>\`; a reset is a put with \`removed\` true and the default; a secret is carried as its state and the time it was set only (\`ss-federate\`, \`schemas/setting-entity.schema.json\`). Nothing is a tombstone, so a key can be set again.
 

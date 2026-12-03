@@ -19,7 +19,7 @@ export const CONFIRM_MODES = ['never', 'always', 'decrease', 'to_false'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['co_owners', 'ownership_transfer', 'device_settings', 'secret_provisioning', 'audit', 'retention_settings', 'backup_settings'];
 export const INVITATION_KINDS = { deployment_account: 'device_user', fleet_membership: 'device_user', co_owner: 'co_owner' };
-export const AUDIT_ACTIONS = ['setting_changed', 'secret_provisioned', 'changes_applied', 'invitation_created', 'invitation_accepted', 'invitation_revoked', 'owner_removed', 'ownership_transferred'];
+export const AUDIT_ACTIONS = ['setting_conflict', 'setting_changed', 'secret_provisioned', 'changes_applied', 'invitation_created', 'invitation_accepted', 'invitation_revoked', 'owner_removed', 'ownership_transferred'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, secret_not_readable: 403, self_grant: 403, not_found: 404, preview_not_found: 404,
   version_conflict: 409, preview_required: 409, stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409,
@@ -95,6 +95,9 @@ export const NO_PREVIEW_FOR = (spec) => spec.device || spec.confirm !== 'never';
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const clone = (v) => JSON.parse(JSON.stringify(v));
+/** A stamp is `<lamport>@<instance id>`: the higher lamport wins, and an equal one goes to the higher instance id (by code point). */
+export const stampOf = (s) => ({ lamport: Number(s.split('@')[0]), origin: s.slice(s.indexOf('@') + 1) });
+export const compareStamps = (a, b) => { const x = stampOf(a); const y = stampOf(b); return x.lamport !== y.lamport ? x.lamport - y.lamport : x.origin < y.origin ? -1 : x.origin > y.origin ? 1 : 0; };
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
 
 /** Checks one value against its catalogue entry; returns an error message or null. */
@@ -132,6 +135,12 @@ export function mergeWorld(base, patch) {
 export class Deployment {
   constructor(setup) {
     this.id = setup.deployment_id;
+    /** This peer's instance id. A Deployment of several peers is several of these over the same world. */
+    this.instance = setup.instance ?? 'peer-a';
+    this.lamport = 0;
+    /** entity -> the stamp of the put this peer holds for it. */
+    this.applied = new Map();
+    this.seenStamps = new Set();
     this.now = setup.now ?? 1000000;
     this.users = clone(setup.users);
     this.fleets = clone(setup.fleets);
@@ -238,8 +247,45 @@ export class Deployment {
     this.audit.push(entry);
     return entry.id;
   }
-  emit(scope, subject, key, data) {
-    this.events.push({ kind: 'setting', entity: `${scope}/${subject}/${key}`, data: { scope, subject_id: subject, key, ...data } });
+  /** One federated put: stamped by this peer, and based on the stamp of the version its writer saw (null if none). */
+  emit(scope, subject, key, data, basedOn) {
+    const entity = `${scope}/${subject}/${key}`;
+    const stamp = `${++this.lamport}@${this.instance}`;
+    this.events.push({ kind: 'setting', entity, stamp, data: { scope, subject_id: subject, key, ...data, based_on: basedOn === undefined ? this.applied.get(entity) ?? null : basedOn } });
+    this.applied.set(entity, stamp);
+  }
+  /** A put received through federation: it changes the state of its subject like a local write, the later stamp wins, and a put based on a version older than the one this peer holds is recorded as a conflict. */
+  receive(ev) {
+    if (this.seenStamps.has(ev.stamp) || stampOf(ev.stamp).origin === this.instance) return { received: false };
+    this.seenStamps.add(ev.stamp);
+    this.lamport = Math.max(this.lamport, stampOf(ev.stamp).lamport);
+    const { scope, subject_id: subject, key } = ev.data;
+    const spec = specOf(scope, key);
+    const held = this.applied.get(ev.entity);
+    let conflict = false;
+    if (held !== undefined && (ev.data.based_on === null || compareStamps(ev.data.based_on, held) < 0)) {
+      conflict = true;
+      this.writeAudit(stampOf(ev.stamp).origin, 'setting_conflict', scope, subject, [key], { stamp: ev.stamp, applied_stamp: held });
+    }
+    const wins = held === undefined || compareStamps(ev.stamp, held) > 0;
+    if (wins) {
+      const prev = this.stored(scope, subject, key);
+      const removed = ev.data.removed === true;
+      const rec = spec.secret ? { removed, version: (prev?.version ?? 0) + 1, ...(removed ? {} : { set_at: ev.data.value.set_at }) } : { value: ev.data.value, removed, version: (prev?.version ?? 0) + 1, acknowledged: prev?.acknowledged ?? null };
+      this.store.set(`${scope}/${subject}/${key}`, rec);
+      this.applied.set(ev.entity, ev.stamp);
+    }
+    this.bump(scope, subject);
+    return { received: true, conflict, applied: wins };
+  }
+  /** The peer that accepted an apply owns its jobs and is the only one that delivers them, and only while it holds a connection to the device. */
+  deliver(jobId) {
+    const job = this.jobs.find((j) => j.id === jobId);
+    if (!job || job.peer_id !== this.instance) return { delivered: false, reason: 'not_owner' };
+    if (this.devices[job.subject_id].connection_peer !== this.instance) return { delivered: false, reason: 'no_connection' };
+    if (job.state !== 'queued') return { delivered: false, reason: 'already_sent' };
+    job.state = 'sent';
+    return { delivered: true };
   }
   view(spec, subject) {
     const rec = this.stored(spec.scope, subject, spec.key);
@@ -314,11 +360,11 @@ export class Deployment {
     return this.ok(200, { key, scope, subject_id: subject, version: written.version, value: this.effective(k.spec, subject), source: body.reset === true ? 'default' : 'override', audit_id, subject_rev: this.revOf(scope, subject) });
   }
   /** One versioned put: a reset is a put with removed true, never a deletion. */
-  put(scope, subject, spec, change) {
+  put(scope, subject, spec, change, basedOn) {
     const prev = this.stored(scope, subject, spec.key);
     const rec = { value: change.reset === true ? spec.default : change.value, removed: change.reset === true, version: (prev?.version ?? 0) + 1, acknowledged: prev?.acknowledged ?? null };
     this.store.set(`${scope}/${subject}/${spec.key}`, rec);
-    this.emit(scope, subject, spec.key, { value: rec.value, ...(rec.removed ? { removed: true } : {}) });
+    this.emit(scope, subject, spec.key, { value: rec.value, ...(rec.removed ? { removed: true } : {}) }, basedOn);
     return rec;
   }
 
@@ -344,7 +390,7 @@ export class Deployment {
     if (set) this.secretValues.set(`${scope}/${subject}/${key}`, body.value); else this.secretValues.delete(`${scope}/${subject}/${key}`);
     this.emit(scope, subject, key, set ? { value: { state: 'set', set_at: this.now } } : { value: { state: 'unset' }, removed: true });
     const out = { key, scope, subject_id: subject, state: set ? 'set' : 'unset', ...(set ? { set_at: this.now } : {}), replaced: set && wasSet, delivery: spec.device ? 'queued' : 'stored' };
-    if (spec.device) { out.job_id = this.next('job'); this.jobs.push({ id: out.job_id, scope, subject_id: subject, keys: [key], state: 'queued' }); }
+    if (spec.device) { out.job_id = this.next('job'); out.peer_id = this.instance; this.jobs.push({ id: out.job_id, scope, subject_id: subject, keys: [key], state: 'queued', peer_id: this.instance }); }
     out.audit_id = this.writeAudit(actor, 'secret_provisioned', scope, subject, [key]);
     this.bump(scope, subject);
     return this.ok(200, out);
@@ -410,9 +456,9 @@ export class Deployment {
       const spec = specOf(p.scope, c.key);
       const rec = this.put(p.scope, p.subject, spec, c.reset === true ? { reset: true } : { value: c.after });
       if (spec.device) {
-        const job = { id: this.next('job'), scope: p.scope, subject_id: p.subject, keys: [c.key], state: 'queued', version: rec.version };
+        const job = { id: this.next('job'), scope: p.scope, subject_id: p.subject, keys: [c.key], state: 'queued', version: rec.version, peer_id: this.instance };
         this.jobs.push(job);
-        results.push({ key: c.key, result: 'queued', job_id: job.id, version: rec.version });
+        results.push({ key: c.key, result: 'queued', job_id: job.id, peer_id: this.instance, version: rec.version });
       } else results.push({ key: c.key, result: 'applied', version: rec.version });
     }
     let audit_id = null;

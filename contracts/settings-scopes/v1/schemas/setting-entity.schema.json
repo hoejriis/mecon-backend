@@ -4,14 +4,15 @@
   "title": "A setting as the federation of application state carries it",
   "description": "One put of the `setting` entity kind, last writer wins. The entity id is the scope, the subject and the key. A reset is a put with `removed` true and the default value, never a tombstone. A secret is carried as its state and when it was set, never as a value: any other field is refused.",
   "type": "object",
-  "required": ["kind", "entity", "data"],
+  "required": ["kind", "entity", "stamp", "data"],
   "additionalProperties": false,
   "properties": {
     "kind": {"const": "setting"},
     "entity": {"type": "string", "pattern": "^(user|application|device|fleet|deployment|infrastructure)/[A-Za-z0-9._-]{1,64}/[a-z0-9_]+(\\.[a-z0-9_]+)*$"},
+    "stamp": {"type": "string", "pattern": "^[0-9]+@[A-Za-z0-9._-]+$", "description": "The federation stamp, `<lamport>@<instance id>`: the higher lamport wins and an equal one goes to the higher instance id."},
     "data": {
       "type": "object",
-      "required": ["scope", "subject_id", "key", "value"],
+      "required": ["scope", "subject_id", "key", "value", "based_on"],
       "additionalProperties": false,
       "properties": {
         "scope": {"enum": ["user", "application", "device", "fleet", "deployment", "infrastructure"]},
@@ -23,6 +24,7 @@
             {"type": "object", "required": ["state"], "additionalProperties": false, "properties": {"state": {"enum": ["set", "unset"]}, "set_at": {"type": "integer", "minimum": 0}}}
           ]
         },
+        "based_on": {"type": ["string", "null"], "pattern": "^[0-9]+@[A-Za-z0-9._-]+$", "description": "The stamp of the version of this setting that the writer saw, or null if there was none. A put based on a version older than the one a receiver holds is recorded there as a conflict."},
         "removed": {"const": true}
       }
     }

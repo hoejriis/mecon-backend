@@ -22,7 +22,7 @@ export const WORLD = {
     'fl-c': { owners: ['u-both'], members: [] },
   },
   devices: {
-    'dev-1': { fleet: 'fl-a', assigned: 'u-user-1', connected_by: 'u-user-1', capabilities: ALL_DEVICE_KEYS },
+    'dev-1': { fleet: 'fl-a', assigned: 'u-user-1', connected_by: 'u-user-1', connection_peer: 'peer-a', capabilities: ALL_DEVICE_KEYS },
     'dev-2': { fleet: 'fl-a', assigned: 'u-user-2', connected_by: null, capabilities: ALL_DEVICE_KEYS },
     'dev-3': { fleet: 'fl-a', assigned: null, connected_by: 'u-outsider', capabilities: ALL_DEVICE_KEYS },
     'dev-4': { fleet: 'fl-a', assigned: 'u-owner-a', connected_by: null, capabilities: ['display.brightness', 'sound.enabled', 'bluetooth.discoverable'] },

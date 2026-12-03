@@ -9,12 +9,14 @@
    "key": "radio.preset",
    "result": "queued",
    "job_id": "job-1",
+   "peer_id": "peer-a",
    "version": 1
   },
   {
    "key": "device.name",
    "result": "queued",
    "job_id": "job-2",
+   "peer_id": "peer-a",
    "version": 1
   }
  ]

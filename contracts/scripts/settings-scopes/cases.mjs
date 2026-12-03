@@ -21,6 +21,9 @@ const revoke = (actor, inv, expect) => ({ do: 'revoke', actor, invitation: inv, 
 const owners = (actor, fleet, op, body, expect, as) => ({ do: 'owners', actor, fleet, op, body, ...(as ? { as } : {}), expect });
 const audit = (actor, scope, subject, expect, after) => ({ do: 'audit', actor, scope, subject, ...(after ? { after } : {}), expect });
 const bad = (step) => ({ ...step, schema_invalid: true });
+const at = (peer, step) => ({ ...step, peer });
+const sync = (from, to, expect) => ({ do: 'sync', from, to, ...(expect ? { expect } : {}) });
+const deliver = (peer, job, expect) => ({ do: 'deliver', peer, job, expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const ack = (device, key) => ({ do: 'ack', device, key });
 const world = (op, o = {}) => ({ do: 'world', op, ...o });
@@ -828,6 +831,77 @@ const discovery = file('discovery', [
   ]),
 ]);
 
+const TWO = { peers: ['peer-a', 'peer-b'] };
+const winnerName = (v) => ({ views: { 'fleet.name': { value: v } } });
+const peersFile = file('peers', [
+  c('peer-01', 'A put received from another peer changes the state of its subject, so a preview made before it is stale at apply', ['ss-stale', 'ss-peer-receive'], [
+    at('peer-a', preview('u-owner-a', 'fleet', 'fl-a', [{ key: 'fleet.name', value: 'Home' }], e(200, null, { body: { subject_rev: 0 } }), 'p1')),
+    at('peer-b', write('u-owner-a', 'fleet', 'fl-a', 'alerts.default_level', { value: 'critical', expected_version: 0 }, e(200, null, { body: { subject_rev: 1 } }))),
+    at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, { body: { subject_rev: 0 }, views: { 'alerts.default_level': { value: 'warning', version: 0 } } }))),
+    sync('peer-b', 'peer-a', { delivered: 1, conflicts: 0 }),
+    sync('peer-b', 'peer-a', { delivered: 0 }),
+    at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, { body: { subject_rev: 1 }, views: { 'alerts.default_level': { value: 'critical', version: 1 } } }))),
+    at('peer-a', apply('u-owner-a', '$p1', 'k-1', e(409, 'stale_preview'))),
+    at('peer-a', preview('u-owner-a', 'fleet', 'fl-a', [{ key: 'fleet.name', value: 'Home' }], e(200, null, { body: { subject_rev: 1 } }), 'p2')),
+    at('peer-a', apply('u-owner-a', '$p2', 'k-2', e(200))),
+  ], TWO),
+  c('peer-02', 'Two writes made at two peers against the same version both pass; the later stamp wins at both, and each peer records the conflict where whoever reads that audit can see it', ['ss-version-peers', 'ss-conflict-visible', 'ss-federate'], [
+    at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'From A', expected_version: 0 }, e(200, null, { body: { version: 1 } }))),
+    at('peer-b', write('u-owner-a2', 'fleet', 'fl-a', 'fleet.name', { value: 'From B', expected_version: 0 }, e(200, null, { body: { version: 1 } }))),
+    sync('peer-a', 'peer-b', { delivered: 1, conflicts: 1 }),
+    sync('peer-b', 'peer-a', { delivered: 1, conflicts: 1 }),
+    at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, winnerName('From B')))),
+    at('peer-b', read('u-owner-a2', 'fleet', 'fl-a', e(200, null, winnerName('From B')))),
+    at('peer-a', audit('u-owner-a', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a' }, { action: 'setting_conflict', actor_id: 'peer-b', keys: ['fleet.name'], stamp: '1@peer-b', applied_stamp: '1@peer-a', scope: 'fleet', subject_id: 'fl-a' }] } }))),
+    at('peer-b', audit('u-owner-a2', 'fleet', 'fl-a', e(200, null, { body: { entries: [{ action: 'setting_changed', actor_id: 'u-owner-a2' }, { action: 'setting_conflict', actor_id: 'peer-a', keys: ['fleet.name'], stamp: '1@peer-a', applied_stamp: '1@peer-b' }] } }))),
+    at('peer-a', audit('u-user-1', 'fleet', 'fl-a', e(403, 'forbidden'))),
+    at('peer-a', peek('events', { count: 1, items: [{ stamp: '1@peer-a', data: { value: 'From A', based_on: null } }] })),
+    at('peer-b', peek('events', { count: 1, items: [{ stamp: '1@peer-b', data: { value: 'From B', based_on: null } }] })),
+  ], { ...TWO, ...COWNERS }),
+  c('peer-03', 'A put based on the version a peer already holds is no conflict, and the later write wins without a trace in the audit', ['ss-version-peers', 'ss-conflict-visible'], [
+    at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'One', expected_version: 0 }, e(200))),
+    sync('peer-a', 'peer-b', { delivered: 1, conflicts: 0 }),
+    at('peer-b', write('u-owner-a2', 'fleet', 'fl-a', 'fleet.name', { value: 'Two', expected_version: 1 }, e(200, null, { body: { version: 2 } }))),
+    sync('peer-b', 'peer-a', { delivered: 1, conflicts: 0 }),
+    at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, winnerName('Two')))),
+    at('peer-a', peek('audit', { count: 1 })),
+    at('peer-b', peek('audit', { count: 1 })),
+    at('peer-b', peek('events', { count: 1, items: [{ stamp: '2@peer-b', data: { value: 'Two', based_on: '1@peer-a' } }] })),
+  ], { ...TWO, ...COWNERS }),
+  c('peer-04', 'A put received late and based on an older version loses to the one held, is recorded as a conflict, and its value stays in the log', ['ss-version-peers', 'ss-conflict-visible'], [
+    at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A1', expected_version: 0 }, e(200))),
+    at('peer-a', write('u-owner-a', 'fleet', 'fl-a', 'fleet.name', { value: 'A2', expected_version: 1 }, e(200))),
+    at('peer-b', write('u-owner-a2', 'fleet', 'fl-a', 'fleet.name', { value: 'B1', expected_version: 0 }, e(200))),
+    sync('peer-b', 'peer-a', { delivered: 1, conflicts: 1 }),
+    at('peer-a', read('u-owner-a', 'fleet', 'fl-a', e(200, null, winnerName('A2')))),
+    sync('peer-a', 'peer-b', { delivered: 2, conflicts: 2 }),
+    at('peer-b', read('u-owner-a2', 'fleet', 'fl-a', e(200, null, winnerName('A2')))),
+    at('peer-a', peek('events', { count: 2 })),
+    at('peer-b', peek('events', { count: 1, items: [{ data: { value: 'B1' } }] })),
+  ], { ...TWO, ...COWNERS }),
+  c('peer-05', 'The peer that accepted an apply owns the device job and delivers it when it holds the connection; no other peer delivers or duplicates it', ['ss-job-owner', 'ss-job'], [
+    at('peer-a', preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', value: 'preset-b' }], e(200), 'p1')),
+    at('peer-a', apply('u-owner-a', '$p1', 'k-1', e(200, null, { body: { results: [{ key: 'radio.preset', result: 'queued', job_id: 'job-1', peer_id: 'peer-a', version: 1 }] } }))),
+    sync('peer-a', 'peer-b', { delivered: 1 }),
+    at('peer-b', read('u-owner-a', 'device', 'dev-1', e(200, null, { views: { 'radio.preset': { value: 'preset-b', acknowledged: null } } }))),
+    at('peer-b', peek('jobs', { count: 0 })),
+    deliver('peer-b', 'job-1', { delivered: false, reason: 'not_owner' }),
+    at('peer-b', peek('jobs', { count: 0 })),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'already_sent' }),
+    at('peer-a', peek('jobs', { count: 1, items: [{ id: 'job-1', peer_id: 'peer-a', state: 'sent' }] })),
+  ], TWO),
+  c('peer-06', 'A peer that does not hold the connection to the device keeps the job queued, and does not hand it to a peer that does', ['ss-job-owner'], [
+    at('peer-b', preview('u-owner-a', 'device', 'dev-1', [{ key: 'radio.preset', value: 'preset-b' }], e(200), 'p1')),
+    at('peer-b', apply('u-owner-a', '$p1', 'k-1', e(200, null, { body: { results: [{ key: 'radio.preset', result: 'queued', job_id: 'job-1', peer_id: 'peer-b' }] } }))),
+    deliver('peer-b', 'job-1', { delivered: false, reason: 'no_connection' }),
+    sync('peer-b', 'peer-a', { delivered: 1 }),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'not_owner' }),
+    at('peer-a', peek('jobs', { count: 0 })),
+    at('peer-b', peek('jobs', { count: 1, items: [{ state: 'queued', peer_id: 'peer-b' }] })),
+  ], TWO),
+]);
+
 const worldFile = { contract: `mecon-settings-scopes/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, write: writes, device, confirm, secrets, people, audit: auditCases, discovery })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, write: writes, device, confirm, secrets, people, audit: auditCases, discovery, peers: peersFile })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

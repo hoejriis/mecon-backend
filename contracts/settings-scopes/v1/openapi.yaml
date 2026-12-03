@@ -730,6 +730,7 @@ components:
               result: { type: string, enum: [applied, queued, unchanged] }
               version: { type: integer, minimum: 1 }
               job_id: { type: string, pattern: '^job-[0-9]+$' }
+              peer_id: { type: string, description: 'The peer that accepted the apply and owns the job: the only one that delivers it.' }
 
     SecretStatus:
       type: object
@@ -765,6 +766,7 @@ components:
         replaced: { type: boolean }
         delivery: { type: string, enum: [stored, queued] }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
+        peer_id: { type: string, description: 'The peer that owns the job.' }
         audit_id: { type: string, pattern: '^aud-[0-9]+$' }
 
     CreateInvitationRequest:
@@ -857,7 +859,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { type: string }
-        action: { type: string, enum: [setting_changed, secret_provisioned, changes_applied, invitation_created, invitation_accepted, invitation_revoked, owner_removed, ownership_transferred] }
+        action: { type: string, enum: [setting_conflict, setting_changed, secret_provisioned, changes_applied, invitation_created, invitation_accepted, invitation_revoked, owner_removed, ownership_transferred] }
         scope: { $ref: '#/components/schemas/Scope' }
         subject_id: { $ref: '#/components/schemas/SubjectId' }
         keys: { type: array, items: { $ref: '#/components/schemas/Key' } }
@@ -865,6 +867,8 @@ components:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         fleet_id: { $ref: '#/components/schemas/SubjectId' }
         target_id: { type: string }
+        stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9._-]+$', description: 'Of a setting_conflict: the stamp of the put that was received.' }
+        applied_stamp: { type: string, pattern: '^[0-9]+@[A-Za-z0-9._-]+$', description: 'Of a setting_conflict: the stamp of the put this peer already held, which the received put was not based on.' }
 
     AuditPage:
       type: object

@@ -580,6 +580,7 @@ describe('sent messages: whether anyone heard them', () => {
     await user.type(screen.getByLabelText('Message'), 'ping');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Delivered to device (acknowledged)');
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Delivered to device (acknowledged)');
     expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · not heard by any observer yet');
   });
 
@@ -594,6 +595,8 @@ describe('sent messages: whether anyone heard them', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Transmitted');
     expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 2');
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Transmitted');
+    expect(bubbleOf('Sent from the Reader')).not.toHaveTextContent('Delivered to device (acknowledged)');
     expect(screen.queryByText('Delivered to device (acknowledged)')).not.toBeInTheDocument();
   });
 

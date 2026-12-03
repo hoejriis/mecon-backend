@@ -611,6 +611,11 @@ test('the validator refuses a private name, an issue number, a host name and a l
   assert.equal(ok.failures, 0, ok.messages);
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replace('## Open choices for the owner', '## Open')); }, /no "Open choices for the owner" section/, 'a README with no open choices');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`ss-hide`', 'ss-hide')); }, /does not state the rule ss-hide/, 'a README that omits a rule');
+  // a throwaway open choice, so that the checks on open choices stay exercised while the contract has none
+  const choice = { id: 'oc-throwaway', question: 'Is this a throwaway question?', options: ['Yes', 'No'], recommendation: 'Yes' };
+  refuses((r, w) => { const p = r('profile.json'); p.open_choices = [choice]; w('profile.json', p); }, /does not state the open choice oc-throwaway/, 'a README that omits an open choice');
+  const stated = withCopy((r, w, dir) => { const p = r('profile.json'); p.open_choices = [choice]; w('profile.json', p); const m = join(dir, 'README.md'); writeFileSync(m, readFileSync(m, 'utf8').replace('## Open choices for the owner\n\nNone.', `## Open choices for the owner\n\nOne question.\n\n| Question | Options | Recommendation |\n| --- | --- | --- |\n| ${choice.question} | 1. Yes<br>2. No | Yes |`)); });
+  assert.equal(stated.failures, 0, stated.messages);
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`dc-hide`', 'dc-hide')); }, /does not state the decision dc-hide/, 'a README that omits a decision');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); writeFileSync(p, readFileSync(p, 'utf8').replaceAll('`cases/people.json`', 'people')); }, /does not reference cases\/people.json/, 'a README that omits a file');
   refuses((r, w, dir) => { const p = join(dir, 'README.md'); const pr = JSON.parse(readFileSync(join(dir, 'profile.json'), 'utf8')); writeFileSync(p, readFileSync(p, 'utf8').replaceAll(pr.decided[0].question, 'omitted')); }, /does not state the decision dd-admin-fleet-oversight with its answer/, 'a README that omits a decided question');

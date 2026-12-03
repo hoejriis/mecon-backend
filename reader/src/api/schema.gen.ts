@@ -367,6 +367,13 @@ export interface paths {
          *       text. There is no hidden split into several packets.
          *     * 422 `scope_not_available`: the named `scope_id` is not one this send
          *       can use. The Backend never sends in a wider scope in its place.
+         *     * 422 `contact_not_held`: a direct message is sent only through a
+         *       Companion that holds the contact. If the Companion of the sending
+         *       identity does not hold it, the attempt is refused, nothing is
+         *       transmitted (it is never sent blind) and it never appears in the
+         *       history. No existing code fits: `invalid` means a malformed body,
+         *       and `forbidden` a missing grant, while the request is well formed and
+         *       permitted but cannot be carried by that Companion.
          *     * 409 `path_conflict`: the key already holds a local send report.
          */
         post: operations["createSendAttempt"];
@@ -681,6 +688,7 @@ export interface components {
              * @example identity_device_absent
              * @example over_budget
              * @example scope_not_available
+             * @example contact_not_held
              * @example path_conflict
              */
             code: string;

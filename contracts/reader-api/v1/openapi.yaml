@@ -470,6 +470,13 @@ paths:
           text. There is no hidden split into several packets.
         * 422 `scope_not_available`: the named `scope_id` is not one this send
           can use. The Backend never sends in a wider scope in its place.
+        * 422 `contact_not_held`: a direct message is sent only through a
+          Companion that holds the contact. If the Companion of the sending
+          identity does not hold it, the attempt is refused, nothing is
+          transmitted (it is never sent blind) and it never appears in the
+          history. No existing code fits: `invalid` means a malformed body,
+          and `forbidden` a missing grant, while the request is well formed and
+          permitted but cannot be carried by that Companion.
         * 409 `path_conflict`: the key already holds a local send report.
       parameters:
         - $ref: '#/components/parameters/Csrf'
@@ -944,7 +951,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, contact_not_held, path_conflict] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }

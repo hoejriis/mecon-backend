@@ -30,6 +30,7 @@ EXPECTED_FAILURES = {
     "identities-02": NO_HISTORY,
     "identities-03": NO_HISTORY,
     "identities-10": NO_MEMBERS,
+    "identities-11": "a send through a Companion that does not hold the contact is accepted (201) where the extension refuses it with contact_not_held",
     "identities-04": NO_AUTH,
     "identities-05": NO_AUTH,
     "identities-08": NO_AUTH,

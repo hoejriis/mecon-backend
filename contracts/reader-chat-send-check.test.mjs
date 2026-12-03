@@ -576,6 +576,25 @@ test('observations and reports merge in every order: one message per hash, the f
   assert.equal(far.history().filter((m) => m.content.text === 'no hash').length, 2);
 });
 
+test('a direct message goes only through a Companion that holds the contact, and a refused one is never listed', () => {
+  const w = world();
+  const cara = w.call('listContacts').body.items.find((c) => c.display_name === 'Cara (synthetic)').id;
+  const dm = (att, identity, text) => w.call('createSendAttempt', { headers: { 'Idempotency-Key': att }, body: { client_draft_id: 'd', client_attempt_id: att, identity_id: identity, target: { kind: 'contact', id: cara }, content: { kind: 'text', text } } });
+  const blind = dm('att_1', w.idn('alice_alt'), 'blind');
+  assert.deepEqual([blind.status, blind.body.code, blind.body.retryable], [422, 'contact_not_held', false]);
+  assert.ok(schemaValidator('SendRefusal')(blind.body));
+  assert.equal(w.b.radio.length, 0);
+  assert.equal(w.call('getSendAttempt', { path: { attempt_id: 'att_1' } }).status, 404);
+  assert.equal(w.call('listConversations').body.items.filter((c) => c.target.id === cara).length, 0);
+  assert.equal(dm('att_2', w.idn('alice_id'), 'held').status, 201);
+  // bob is held by both Companions, so either identity may send to him
+  assert.equal(w.send('att_3', 'both', { identity: w.idn('alice_alt') }).status, 201);
+  assert.equal(w.send('att_4', 'both too').status, 201);
+  // a channel has no holder
+  assert.equal(w.send('att_5', 'chan', { channel: true, identity: w.idn('alice_alt') }).status, 201);
+  assert.deepEqual(w.b.holders('bob'), ['alice_companion', 'alice_companion_2']);
+});
+
 test('no session, no answer: every new operation needs one', () => {
   const b = new ChatBackend(WORLD);
   for (const op of ['getSendOptions', 'reportLocalSend', 'createSendAttempt']) assert.equal(b.handle('nobody', { operation: op }).status, 401);

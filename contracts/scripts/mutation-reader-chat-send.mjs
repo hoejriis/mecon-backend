@@ -172,6 +172,11 @@ const MUTANTS = [
   m('p5', 'a message carries the identity of its conversation, not of its sender', R, ["msg.identity = m.identity ?? conv.identity;", "msg.identity = conv.identity;"]),
   m('p6', 'conversations are listed oldest activity first', R, ["items.sort((a, b) => b.activity - a.activity);", "items.sort((a, b) => a.activity - b.activity);"]),
   m('p7', 'the world may put two sendable identities on one Companion', V, ["for (const [dev, names] of Object.entries(sendable)) if (names.length > 1) fail(", "for (const [dev, names] of Object.entries(sendable)) if (names.length > 99) fail("]),
+  m('q1', 'a direct message is sent through a Companion that does not hold the contact', R, ["!this.holders(r.tname).includes(ident.device)) return err(422, 'contact_not_held');", "false) return err(422, 'contact_not_held');"]),
+  m('q2', 'only the first Companion that holds a contact counts as a holder', R, ["return [c.held_by, ...(c.also_held_by ?? [])];", "return [c.held_by];"]),
+  m('q3', 'a refusal for a contact that is not held is a 403', R, ["return err(422, 'contact_not_held');", "return err(403, 'contact_not_held');"]),
+  m('q4', 'a channel send needs a holder too', R, ["b.target.kind === 'contact' && !this.holders", "!this.holders"]),
+  m('q5', 'any Companion of the user counts as a holder', R, ["return [c.held_by, ...(c.also_held_by ?? [])];", "return Object.keys(this.world.devices);"]),
   // the validator
   m('x1', 'the replay ignores the status', V, ["if (res.status !== e.status) {", "if (false) {"]),
   m('x2', 'the replay does not validate the body against its schema', V, ["      if (e.schema) {\n        const v", "      if (false) {\n        const v"]),

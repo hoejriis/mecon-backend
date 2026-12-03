@@ -11,6 +11,7 @@ export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.12';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {
+  contact_not_held: 422,
   identity_receive_only: 403,
   identity_device_absent: 403,
   over_budget: 422,
@@ -112,6 +113,8 @@ export class ChatBackend {
     const direct = a !== 'authorized' ? { state: 'not_permitted', device_id: null, reason } : { state: 'permitted', device_id: identity.device ? this.idOf(identity.device, 'dev') : null, reason: null };
     return { backend, direct };
   }
+  /** The Companions that hold a contact: only a send through one of them can reach it. */
+  holders(name) { const c = this.world.contacts[name]; return [c.held_by, ...(c.also_held_by ?? [])]; }
   visibleContact(user, name) { const f = this.user(user).fleet; const c = this.world.contacts[name]; return c && this.world.users && Object.values(this.world.users).some((u) => u.fleet === f && u.devices.includes(c.held_by)) ? c : null; }
   visibleChannel(user, name) { const c = this.world.channels[name]; return c && c.fleets.includes(this.user(user).fleet) ? c : null; }
   targetName(user, target) {
@@ -299,6 +302,8 @@ export class ChatBackend {
       const auth = this.authorization(ident);
       if (auth !== 'authorized') return denial(auth);
     } else if (!ident.can_send) return err(403, 'forbidden');
+    // A direct message goes only through a Companion that holds the contact; otherwise it is refused, never sent blind.
+    if (this.extensions && b.target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) return err(422, 'contact_not_held');
     let scope = null;
     if (this.extensions) {
       const scopes = scopesFor(this.world, b.target.kind, this.user(user).fleet);

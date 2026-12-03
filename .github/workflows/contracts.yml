@@ -40,5 +40,7 @@ jobs:
         run: node scripts/mutation-join-recovery.mjs
       - name: Settings and fleet scopes checks, mutation check
         run: node scripts/mutation-settings-scopes.mjs
+      - name: Admin API checks, mutation check
+        run: node scripts/mutation-admin-api.mjs
       - name: Device management checks, mutation check
         run: node scripts/mutation-device-management.mjs

@@ -1,0 +1,3035 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "access",
+ "cases": [
+  {
+   "id": "acc-01",
+   "title": "No session, and the session of a disabled account, is refused on every route before anything is looked at",
+   "rules": [
+    "ad-session"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": null,
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": null,
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": null,
+     "id": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": null,
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": null,
+     "id": "node-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": null,
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": null,
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": null,
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": null,
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-gone",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-gone",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-gone",
+     "id": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-gone",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-gone",
+     "id": "node-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-gone",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-gone",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-gone",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-gone-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-gone-admin",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-gone-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-gone-admin",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-gone-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-gone-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-gone-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-gone-admin",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-gone-admin",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-nobody",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-nobody",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-nobody",
+     "id": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-nobody",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-nobody",
+     "id": "node-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-nobody",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-nobody",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-nobody",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-nobody",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-02",
+   "title": "A Fleet Owner who is not an Instance Admin reaches no admin route, and nothing is written by the attempt",
+   "rules": [
+    "ad-admin-only"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden",
+      "fixture": "error-forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-owner-a",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-owner-a",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-owner-a",
+     "id": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-owner-a",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-owner-a",
+     "id": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-owner-a",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-owner-a",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-owner-a",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-owner-b",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-owner-b",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-owner-b",
+     "id": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-owner-b",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-owner-b",
+     "id": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-owner-b",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-owner-b",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-owner-b",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-owner-b",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-03",
+   "title": "A Device User, a member and an outsider are refused too, and the answer is the same for an id that exists and one that does not",
+   "rules": [
+    "ad-admin-only"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-user-1",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-user-1",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-user-1",
+     "id": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-user-1",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-user-1",
+     "id": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-user-1",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-user-1",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-user-1",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-outsider",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-outsider",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-outsider",
+     "id": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-outsider",
+     "key": "k-2",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-outsider",
+     "id": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-outsider",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-outsider",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-outsider",
+     "preview": "prv-1",
+     "key": "k-4",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-outsider",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-user-2",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-user-2",
+     "id": "u-nobody",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-user-2",
+     "id": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-user-2",
+     "id": "fl-nobody",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-owner-b",
+     "id": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-owner-b",
+     "id": "node-nobody",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-user-2",
+     "key": "k-9",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-nobody"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-user-2",
+     "key": "k-9",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-owner-a",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-owner-a",
+     "preview": "prv-77",
+     "key": "k-8",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-gone",
+     "id": "u-gone",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-04",
+   "title": "An account that is both an Instance Admin and an owner holds no fleet principal here: its own fleet is shown as any other, in three fields",
+   "rules": [
+    "ad-no-fleet-role",
+    "ad-fleet-oversight"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-both",
+     "id": "fl-c",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "fl-c",
+       "name": "Workshop",
+       "owners": [
+        "u-both"
+       ],
+       "sharing_observations": false
+      },
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-both",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "fl-a",
+       "name": "Home",
+       "owners": [
+        "u-owner-a"
+       ],
+       "sharing_observations": false
+      },
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-both",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "fl-a",
+       "fl-b",
+       "fl-c"
+      ],
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-both",
+     "method": "PUT",
+     "path": "/fleets/fl-c",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-both",
+     "method": "GET",
+     "path": "/fleets/fl-c/devices",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-both",
+     "method": "GET",
+     "path": "/fleets/fl-c/settings",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-05",
+   "title": "An Instance Admin without a fleet grant reads three fields of a fleet and touches nothing of it",
+   "rules": [
+    "ad-fleet-oversight",
+    "ad-no-fleet-role"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "fl-a",
+       "fl-b",
+       "fl-c"
+      ],
+      "items": {
+       "fl-a": {
+        "name": "Home",
+        "owners": [
+         "u-owner-a"
+        ],
+        "sharing_observations": false
+       },
+       "fl-b": {
+        "name": "Cabin",
+        "owners": [
+         "u-owner-b"
+        ],
+        "sharing_observations": true
+       }
+      },
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PATCH",
+     "path": "/fleets/fl-a",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/fleets/fl-a",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "DELETE",
+     "path": "/fleets/fl-a",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/fleets/fl-a",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/fleets/fl-a/devices",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/fleets/fl-a/devices",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/fleets/fl-a/members",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/fleets/fl-a/settings",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/fleets/fl-a/settings/fleet.name",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/fleets/fl-a/observations",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "fl-a"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.drain",
+      "target_id": "fl-a"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "dev-1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-06",
+   "title": "An Instance Admin cannot read private messages or any message content: no route, no field, no answer",
+   "rules": [
+    "ad-no-content",
+    "ad-recovery-key"
+   ],
+   "steps": [
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/messages/msg-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/accounts/u-user-1/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/accounts/u-user-1/keys",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/accounts/u-user-1/identities",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/accounts/u-user-1/contacts",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/devices/dev-1/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/fleets/fl-a/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/conversations",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "DELETE",
+     "path": "/accounts/u-user-1",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/accounts/u-user-1",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/accounts",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "u-user-1",
+       "address": "user-1@example.org",
+       "state": "active",
+       "instance_admin": false,
+       "owned_fleets": [],
+       "assigned_devices": 2
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owned_fleets": [
+        "fl-a"
+       ],
+       "assigned_devices": 0
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listFleets",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5,
+      "items": [
+       {
+        "id": "msg-1"
+       },
+       {
+        "id": "msg-2"
+       },
+       {
+        "id": "msg-3"
+       },
+       {
+        "id": "msg-4"
+       },
+       {
+        "id": "msg-5"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-07",
+   "title": "A path that is not a route is not found, and a route with another method is not allowed, with or without a session",
+   "rules": [
+    "ad-route"
+   ],
+   "steps": [
+    {
+     "do": "route",
+     "actor": null,
+     "method": "GET",
+     "path": "/nothing",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/accounts/u-user-1/devices",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/status",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/status/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": null,
+     "method": "DELETE",
+     "path": "/accounts/u-user-1",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/actions",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/actions/previews",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/actions/previews/prv-1/apply",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/audit",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PATCH",
+     "path": "/sources",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "DELETE",
+     "path": "/nodes/node-1",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/nodes",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/status/federation",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/retention",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/backup",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/capabilities",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/status/brokers",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/status/proxy",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-08",
+   "title": "An account that loses the Instance Admin role is refused at its next request, and one that is disabled is not signed in",
+   "rules": [
+    "ad-revoke-now",
+    "ad-admin-role",
+    "ad-disable"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-both"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.revoke_admin",
+       "target_id": "u-both",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-both",
+     "id": "fl-c",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-both",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-admin2"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-admin2",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin2",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-09",
+   "title": "An apply by an account that has lost the role since the preview is told so, never that the preview is stale",
+   "rules": [
+    "ad-revoke-now",
+    "ad-order"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin2",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin2"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-1",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.revoke_admin",
+       "target_id": "u-admin2",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin2",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin2",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-11",
+   "title": "An id that is also a property of every object is an id like any other, and names nothing",
+   "rules": [
+    "ad-session",
+    "ad-accounts",
+    "ad-route"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "constructor",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "__proto__",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "toString",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "hasOwnProperty",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "constructor"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "__proto__"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "node.drain",
+      "target_id": "valueOf"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "backup.run",
+      "target_id": "constructor"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "name": "Barn",
+      "owner_id": "constructor"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "name": "Barn",
+      "owner_id": "__proto__"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "constructor",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "__proto__",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-6",
+     "body": {
+      "action": "toString",
+      "target_id": "u-gone"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-7",
+     "body": {
+      "action": "constructor",
+      "target_id": "u-gone"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "__proto__",
+      "target_id": "u-gone"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-8",
+     "body": {
+      "action": [
+       "account.enable"
+      ],
+      "target_id": "u-gone"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 5
+     }
+    }
+   ]
+  },
+  {
+   "id": "acc-10",
+   "title": "A preview is its maker's: another administrator and a missing preview are answered alike",
+   "rules": [
+    "ad-apply"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin2",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found",
+      "retryable": false
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "prv-77",
+     "key": "k-2",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-3",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  }
+ ]
+}

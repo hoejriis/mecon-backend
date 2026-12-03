@@ -1,0 +1,1304 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "infra",
+ "cases": [
+  {
+   "id": "nod-01",
+   "title": "The inventory lists every node with a health that says stale, down and unknown, and never a credential",
+   "rules": [
+    "ad-nodes",
+    "ad-health",
+    "ad-credential-write-only"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "node-1",
+       "node-2",
+       "node-3",
+       "node-4",
+       "node-5",
+       "node-6",
+       "node-7"
+      ],
+      "items": {
+       "node-1": {
+        "kind": "backend",
+        "label": "Backend one",
+        "connectivity": "connected",
+        "version": "0.9.0",
+        "last_report_at": 999900,
+        "health": "ok",
+        "admin_state": "in_service",
+        "serves_count": 1
+       },
+       "node-2": {
+        "kind": "backend",
+        "health": "ok",
+        "serves_count": 2
+       },
+       "node-3": {
+        "kind": "broker",
+        "health": "ok",
+        "credential": {
+         "state": "set",
+         "rotated_at": 500000
+        }
+       },
+       "node-4": {
+        "kind": "broker",
+        "connectivity": "unreachable",
+        "health": "down"
+       },
+       "node-5": {
+        "kind": "connector",
+        "connectivity": "connected",
+        "health": "stale",
+        "credential": {
+         "state": "set",
+         "rotated_at": 400000
+        }
+       },
+       "node-6": {
+        "kind": "proxy",
+        "health": "ok"
+       },
+       "node-7": {
+        "kind": "connector",
+        "connectivity": "unknown",
+        "health": "unknown",
+        "credential": {
+         "state": "unset"
+        }
+       }
+      },
+      "fixture": "nodes"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "node-1",
+       "kind": "backend"
+      },
+      "absent": [
+       "credential",
+       "last_action"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": {
+        "state": "set",
+        "rotated_at": 500000
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-02",
+   "title": "A connected node is stale only after more than 900 seconds without a report, and one that has never reported is unknown",
+   "rules": [
+    "ad-health"
+   ],
+   "setup": {
+    "nodes": {
+     "node-1": {
+      "last_report_at": 999100
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": "ok"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-1",
+     "set": {
+      "last_report_at": 999099
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": "stale"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-1",
+     "set": {
+      "last_report_at": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "connectivity": "connected",
+       "health": "unknown"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-1",
+     "set": {
+      "connectivity": "unreachable",
+      "last_report_at": 999999
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "health": "down"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-03",
+   "title": "Draining and resuming a Backend instance or a broker are direct and need the state that allows them",
+   "rules": [
+    "ad-node-actions",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.drain",
+       "target_id": "node-1",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_state": "draining"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.resume",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_state": "in_service"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "node.resume",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-6",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-5"
+     },
+     "expect": {
+      "status": 422,
+      "code": "action_not_applicable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-7",
+     "body": {
+      "action": "node.resume",
+      "target_id": "node-6"
+     },
+     "expect": {
+      "status": 422,
+      "code": "action_not_applicable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-8",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "node_drained",
+        "scope": "node",
+        "subject_id": "node-1"
+       },
+       {
+        "action": "node_resumed",
+        "scope": "node",
+        "subject_id": "node-1"
+       },
+       {
+        "action": "node_drained",
+        "scope": "node",
+        "subject_id": "node-3"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-04",
+   "title": "The last Backend instance in service is not drained; a down one that is marked in service still counts",
+   "rules": [
+    "ad-last-backend"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_backend"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.resume",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-2"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_backend"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-11",
+   "title": "Draining a broker is not stopped by the last Backend instance, which only a Backend instance is",
+   "rules": [
+    "ad-last-backend"
+   ],
+   "setup": {
+    "nodes": {
+     "node-1": {
+      "admin_state": "draining"
+     },
+     "node-2": {
+      "admin_state": "draining"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "node.resume",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_backend"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-4"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-05",
+   "title": "Draining an instance is allowed while the other, which is down, is still marked in service: the check counts what the administrator set",
+   "rules": [
+    "ad-last-backend"
+   ],
+   "setup": {
+    "nodes": {
+     "node-2": {
+      "connectivity": "unreachable"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_state": "draining"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-06",
+   "title": "A restart is previewed and confirmed, answered requested, and shows its later state as the node reports it",
+   "rules": [
+    "ad-node-actions",
+    "ad-direct",
+    "ad-confirm",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "interrupts": true
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.restart",
+       "target_id": "node-3",
+       "result": "requested"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "last_action": {
+        "action": "node.restart",
+        "state": "requested",
+        "at": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-3",
+     "set": {
+      "last_action": {
+       "action": "node.restart",
+       "state": "succeeded",
+       "at": 1000005
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "last_action": {
+        "state": "succeeded",
+        "at": 1000005
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "node_restart_requested",
+        "scope": "node",
+        "subject_id": "node-3",
+        "preview_id": "prv-1"
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-07",
+   "title": "A restart needs a node that is connected, and is allowed for every kind of node",
+   "rules": [
+    "ad-node-actions"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-4"
+     },
+     "expect": {
+      "status": 409,
+      "code": "node_unreachable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-7"
+     },
+     "expect": {
+      "status": 409,
+      "code": "node_unreachable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-5"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-6"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-9"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-08",
+   "title": "Rotating a transport credential is previewed and confirmed, shows only when it was rotated, and never the credential",
+   "rules": [
+    "ad-credential-write-only",
+    "ad-node-actions",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "invalidates_credential": true
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.rotate_credential",
+       "target_id": "node-3",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": {
+        "state": "set",
+        "rotated_at": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-5"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.rotate_credential",
+       "target_id": "node-5",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "node-5": {
+        "credential": {
+         "state": "set",
+         "rotated_at": 1000000
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "action_not_applicable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-4"
+     },
+     "expect": {
+      "status": 409,
+      "code": "node_unreachable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-7"
+     },
+     "expect": {
+      "status": 409,
+      "code": "node_unreachable"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "node_credential_rotated",
+        "scope": "node",
+        "subject_id": "node-3"
+       },
+       {
+        "action": "node_credential_rotated",
+        "scope": "node",
+        "subject_id": "node-5"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-12",
+   "title": "Rotating the credential of a node that had none sets it",
+   "rules": [
+    "ad-credential-write-only",
+    "ad-node-actions"
+   ],
+   "setup": {
+    "nodes": {
+     "node-5": {
+      "credential_set": false,
+      "rotated_at": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": {
+        "state": "unset"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-5"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.rotate_credential",
+       "target_id": "node-5",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": {
+        "state": "set",
+        "rotated_at": 1000000
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-09",
+   "title": "A node that is not connected or is draining is removed, with a preview and a confirmation, and leaves the inventory",
+   "rules": [
+    "ad-node-actions",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-4"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "unregisters": true
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.remove",
+       "target_id": "node-4",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-4",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "node-1",
+       "node-2",
+       "node-3",
+       "node-5",
+       "node-6",
+       "node-7"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-6"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-7"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.remove",
+       "target_id": "node-7",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-3"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p3",
+     "key": "k-4",
+     "confirm": "$p3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "node.remove",
+       "target_id": "node-3",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {
+        "action": "node_removed",
+        "scope": "node",
+        "subject_id": "node-4"
+       },
+       {
+        "action": "node_removed",
+        "scope": "node",
+        "subject_id": "node-7"
+       },
+       {
+        "action": "node_drained",
+        "scope": "node",
+        "subject_id": "node-3"
+       },
+       {
+        "action": "node_removed",
+        "scope": "node",
+        "subject_id": "node-3"
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": []
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-10",
+   "title": "A Backend instance is not removed here: a peer leaves by the retirement of the federation contract",
+   "rules": [
+    "ad-peer-retirement"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "use_peer_retirement"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-2"
+     },
+     "expect": {
+      "status": 422,
+      "code": "use_peer_retirement"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-2"
+     },
+     "expect": {
+      "status": 422,
+      "code": "action_not_applicable"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -6,7 +6,7 @@ import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { sessionWith } from '../test/backend';
 import { dmConversation, dmMessages, page } from '../test/m2';
 import { MessagingProvider, useMessaging, type MessagingValue } from './MessagingContext';
-import { RefetchGate } from './refetchGate';
+import { MAX_CONSECUTIVE_FAILURES, RefetchGate } from './refetchGate';
 
 const WINDOW = 2000;
 const latest: { current: MessagingValue | null } = { current: null };
@@ -294,6 +294,160 @@ describe('429 on a gated fetch', () => {
     await flush(WINDOW + 1);
     expect(listCalls()).toBe(2);
     expect(live.conversations.status).toBe('ready');
+  });
+});
+
+describe('load-more and refresh do not drop each other', () => {
+  const older = { ...dmConversation, id: 'conv_older', title: 'Older' };
+  const changed = { ...dmConversation, title: 'Changed' };
+  async function withCursor() {
+    await start();
+    listConversations.mockImplementation(async (o: { cursor: string | null }) =>
+      o.cursor ? page([older]) : page([dmConversation], 'cur_2'),
+    );
+    act(() => live.loadConversations());
+    await flush(WINDOW + 1);
+    expect(live.conversations.nextCursor).toBe('cur_2');
+    listConversations.mockClear();
+  }
+
+  it('a load-more during a gated refresh: both results land', async () => {
+    await withCursor();
+    let release: () => void = () => undefined;
+    listConversations.mockImplementationOnce(() => new Promise((r) => (release = () => r(page([changed], 'cur_2')))));
+    await emit('message'); // the refresh is in flight
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(live.conversations.items.map((c) => c.id)).toContain('conv_older');
+    release();
+    await flush(0);
+    expect(live.conversations.items.find((c) => c.id === dmConversation.id)?.title).toBe('Changed');
+    expect(live.conversations.items.map((c) => c.id)).toContain('conv_older');
+    expect(live.conversations.loadingMore).toBe(false);
+  });
+
+  it('a refresh during a slow load-more: both results land', async () => {
+    await withCursor();
+    let release: () => void = () => undefined;
+    listConversations.mockImplementationOnce(() => new Promise((r) => (release = () => r(page([older])))));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(live.conversations.loadingMore).toBe(true);
+    listConversations.mockImplementationOnce(async () => page([changed], 'cur_2'));
+    await emit('message');
+    expect(live.conversations.loadingMore).toBe(true); // the refresh does not end the load-more
+    release();
+    await flush(0);
+    expect(live.conversations.items.find((c) => c.id === dmConversation.id)?.title).toBe('Changed');
+    expect(live.conversations.items.map((c) => c.id)).toContain('conv_older');
+    expect(live.conversations.loadingMore).toBe(false);
+  });
+
+  it('a resync drops a load-more that was in flight', async () => {
+    await withCursor();
+    let release: () => void = () => undefined;
+    listConversations.mockImplementationOnce(() => new Promise((r) => (release = () => r(page([older])))));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    await emit('resync_required');
+    release();
+    await flush(0);
+    expect(live.conversations.items.map((c) => c.id)).not.toContain('conv_older');
+    expect(live.conversations.status).toBe('ready');
+  });
+
+  it('messages: a resync drops a load-more that was in flight', async () => {
+    await start();
+    const oldMsg = { ...dmMessages[0]!, message_id: 'msg_older', observed_at: '2030-01-01T00:00:00Z' };
+    listMessages.mockImplementation(async () => page(dmMessages, 'old_1'));
+    act(() => live.loadMessages(dmConversation.id));
+    await flush(WINDOW + 1);
+    let release: () => void = () => undefined;
+    listMessages.mockImplementationOnce(() => new Promise((r) => (release = () => r(page([oldMsg])))));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    await emit('resync_required');
+    release();
+    await flush(0);
+    expect(live.messagesFor(dmConversation.id).items.map((m) => m.message_id)).not.toContain('msg_older');
+  });
+
+  it('load-more with no cursor does not set loadingMore', async () => {
+    await start();
+    expect(live.conversations.nextCursor).toBeNull();
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(live.conversations.loadingMore).toBe(false);
+    expect(listCalls()).toBe(0);
+  });
+
+  it('messages: a load-more and a gated refresh drop neither', async () => {
+    await start();
+    const oldMsg = { ...dmMessages[0]!, message_id: 'msg_older', observed_at: '2030-01-01T00:00:00Z' };
+    listMessages.mockImplementation(async (_id: string, o: { cursor: string | null }) =>
+      o.cursor ? page([oldMsg]) : page(dmMessages, 'old_1'),
+    );
+    act(() => live.loadMessages(dmConversation.id));
+    await flush(WINDOW + 1);
+    let release: () => void = () => undefined;
+    listMessages.mockImplementationOnce(() => new Promise((r) => (release = () => r(page([oldMsg])))));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    await emit('message'); // a refresh runs while the load-more is slow
+    expect(live.messagesFor(dmConversation.id).loadingMore).toBe(true);
+    release();
+    await flush(0);
+    expect(live.messagesFor(dmConversation.id).items.map((m) => m.message_id)).toContain('msg_older');
+    expect(live.messagesFor(dmConversation.id).loadingMore).toBe(false);
+  });
+});
+
+describe('failed gated fetches', () => {
+  const down = () => new ApiError(503, { code: 'unavailable', message: 'x', request_id: 'r', retryable: true }, 'x');
+
+  it('a 5xx keeps the items and is retried once after the window', async () => {
+    await start();
+    listConversations.mockRejectedValueOnce(down());
+    listMessages.mockRejectedValueOnce(down());
+    await emit('message');
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.items).toHaveLength(1);
+    expect(live.messagesFor(dmConversation.id).items.length).toBeGreaterThan(0);
+    await flush(WINDOW - 1);
+    expect(listCalls()).toBe(1);
+    await flush(2);
+    expect(listCalls()).toBe(2);
+    expect(msgCalls()).toBe(2);
+    expect(live.conversations.error).toBeNull();
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(2);
+  });
+
+  it('a network error is retried the same way', async () => {
+    await start();
+    listConversations.mockRejectedValueOnce(new TypeError('network'));
+    await emit('message');
+    await flush(WINDOW + 1);
+    expect(listCalls()).toBe(2);
+    expect(live.conversations.status).toBe('ready');
+    expect(live.conversations.error).toBeNull();
+  });
+
+  it('stops after consecutive failures; the next event or a visible poke starts again', async () => {
+    await start();
+    listConversations.mockRejectedValue(down());
+    await emit('message');
+    await flush(20 * WINDOW);
+    expect(listCalls()).toBe(MAX_CONSECUTIVE_FAILURES);
+    await flush(100 * WINDOW);
+    expect(listCalls()).toBe(MAX_CONSECUTIVE_FAILURES);
+    await emit('message');
+    await flush(20 * WINDOW);
+    expect(listCalls()).toBe(2 * MAX_CONSECUTIVE_FAILURES);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await flush(20 * WINDOW);
+    expect(listCalls()).toBe(3 * MAX_CONSECUTIVE_FAILURES);
   });
 });
 

@@ -9,7 +9,9 @@ export const REFETCH_WINDOW_MS = 2000;
 export const MAX_RETRY_DELAY_MS = 60_000;
 
 /** What a gated fetch returns: nothing, or `{ retryAfterMs }` when the server said "try again later". */
-export type GateOutcome = void | { retryAfterMs: number };
+export type GateOutcome = void | { retryAfterMs: number; failed?: boolean };
+/** Consecutive failed fetches after which the gate waits for the next event or a visible poke. */
+export const MAX_CONSECUTIVE_FAILURES = 3;
 
 export interface RefetchGateOptions {
   windowMs?: number;
@@ -24,6 +26,9 @@ export class RefetchGate {
   private gen = 0;
   private notBefore = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private failures = 0;
+  /** Too many failures in a row: wait for the next event or a visible poke. */
+  private halted = false;
   private disposed = false;
   private readonly windowMs: number;
   private readonly hidden: () => boolean;
@@ -39,11 +44,13 @@ export class RefetchGate {
   request(fn: () => Promise<GateOutcome>): void {
     this.fn = fn;
     this.dirty = true;
+    this.resume();
     this.pump();
   }
 
   /** The page may have become visible, or a timer fired: serve a dirty mark if the gate allows. */
   poke(): void {
+    this.resume();
     this.pump();
   }
 
@@ -53,6 +60,7 @@ export class RefetchGate {
    */
   prompt(fn: () => Promise<GateOutcome>): void {
     this.fn = fn;
+    this.resume();
     if (this.inflight) {
       this.dirty = true;
       return;
@@ -63,6 +71,7 @@ export class RefetchGate {
   /** A resync: whatever is pending is dropped, the fetch starts now and supersedes one in flight. */
   reset(fn: () => Promise<GateOutcome>): void {
     this.fn = fn;
+    this.resume();
     this.start(fn); // clears the dirty mark and any timer
   }
 
@@ -79,8 +88,13 @@ export class RefetchGate {
     this.clear();
   }
 
+  private resume(): void {
+    this.failures = 0;
+    this.halted = false;
+  }
+
   private pump(): void {
-    if (this.disposed || !this.dirty || !this.fn || this.inflight || this.hidden()) return;
+    if (this.disposed || this.halted || !this.dirty || !this.fn || this.inflight || this.hidden()) return;
     const wait = this.notBefore - this.now();
     if (wait > 0) {
       if (this.timer === undefined) {
@@ -109,8 +123,10 @@ export class RefetchGate {
     if (g !== this.gen || this.disposed) return; // superseded by a reset or cleared
     this.inflight = false;
     this.notBefore = this.now() + this.windowMs;
-    if (out && typeof out === 'object') {
+    if (out) {
       this.dirty = true;
+      // Too many failures in a row: stop retrying; the next event or a visible poke starts again.
+      if (out.failed && ++this.failures >= MAX_CONSECUTIVE_FAILURES) this.halted = true;
       const after = Math.min(Math.max(out.retryAfterMs, 0), MAX_RETRY_DELAY_MS);
       this.notBefore = Math.max(this.notBefore, this.now() + after);
     }

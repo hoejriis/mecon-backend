@@ -83,6 +83,14 @@ function failure(e: unknown): { error: string; requestId: string | null } {
   return { error: 'Could not reach the Backend.', requestId: null };
 }
 
+/** The response was dropped as stale: the gate marks the resource dirty and a trailing fetch serves it. */
+const DROPPED: GateOutcome = { retryAfterMs: 0 };
+
+/** A failed gated fetch: keep what is shown, retry after the window (or Retry-After), a few times. */
+function failedOutcome(e: unknown): GateOutcome {
+  return { retryAfterMs: e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0, failed: true };
+}
+
 function isTooManyRequests(e: unknown): e is ApiError {
   return e instanceof ApiError && e.status === 429;
 }
@@ -208,8 +216,10 @@ export function MessagingProvider({
   // Drafts live in memory only; message text never goes to web storage.
   const drafts = useRef(new Map<string, { draftId: string; text: string }>());
   const active = useRef<string | null>(null);
-  const seq = useRef({ conv: 0, ident: 0, chan: 0, contact: 0 });
+  // First-page refreshes and load-more are separate sequences, so neither drops the other; a reset bumps both.
+  const seq = useRef({ conv: 0, convMore: 0, ident: 0, chan: 0, contact: 0 });
   const msgSeq = useRef(new Map<string, number>());
+  const msgTick = useRef(0);
   const attemptsRef = useRef<LocalAttempt[]>([]);
   attemptsRef.current = attempts;
   // Rehydrated attempts whose server state is read back once sends are available.
@@ -274,15 +284,17 @@ export function MessagingProvider({
   const fetchConversations = useCallback(
     async (mode: 'first' | 'more' | 'reset'): Promise<GateOutcome> => {
       if (!messaging) return;
-      const n = ++seq.current.conv;
+      const cursor = mode === 'more' ? conversationsRef.current.nextCursor : null;
+      if (mode === 'more' && !cursor) return;
+      const n = mode === 'more' ? ++seq.current.convMore : ++seq.current.conv;
+      if (mode === 'reset') seq.current.convMore++;
+      const current = () => (mode === 'more' ? seq.current.convMore : seq.current.conv);
       if (mode === 'more') setConversations((c) => ({ ...c, loadingMore: true }));
       else if (mode === 'reset') setConversations({ ...idle<Conversation>(), status: 'loading' });
       else setConversations((c) => (c.status === 'idle' ? { ...c, status: 'loading' } : c));
       try {
-        const cursor = mode === 'more' ? conversationsRef.current.nextCursor : null;
-        if (mode === 'more' && !cursor) return;
         const page = await api.listConversations({ cursor, limit: PAGE_SIZE });
-        if (n !== seq.current.conv) return;
+        if (n !== current()) return DROPPED;
         setConversations((c) => {
           const items =
             mode === 'reset'
@@ -294,19 +306,26 @@ export function MessagingProvider({
             status: 'ready',
             items,
             nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
-            loadingMore: false,
+            loadingMore: mode === 'first' ? c.loadingMore : false,
             error: null,
             requestId: null,
           };
         });
       } catch (e) {
-        if (n !== seq.current.conv) return;
+        if (n !== current()) return DROPPED;
+        const retry = mode === 'more' ? undefined : failedOutcome(e);
         if (isTooManyRequests(e)) {
           // The Backend asked for fewer concurrent reads: keep what is shown, no error, retry later.
-          setConversations((c) => ({ ...c, loadingMore: false }));
-          return { retryAfterMs: e.retryAfterMs ?? 0 };
+          setConversations((c) => ({ ...c, loadingMore: mode === 'first' ? c.loadingMore : false }));
+          return retry;
         }
-        setConversations((c) => ({ ...c, status: c.items.length ? 'ready' : 'error', loadingMore: false, ...failure(e) }));
+        setConversations((c) => ({
+          ...c,
+          status: c.items.length ? 'ready' : 'error',
+          loadingMore: mode === 'first' ? c.loadingMore : false,
+          ...failure(e),
+        }));
+        return retry;
       }
     },
     [api, messaging],
@@ -411,11 +430,12 @@ export function MessagingProvider({
   const fetchMessages = useCallback(
     async (id: string, mode: 'first' | 'more' | 'reset'): Promise<GateOutcome> => {
       if (!messaging) return;
-      const n = (msgSeq.current.get(id) ?? 0) + 1;
-      msgSeq.current.set(id, n);
       const cur = messagesRef.current[id] ?? idle<Message>();
       const cursor = mode === 'more' ? cur.nextCursor : null;
       if (mode === 'more' && !cursor) return;
+      const n = ++msgTick.current;
+      const key = mode === 'more' ? `${id}\u0000more` : id;
+      msgSeq.current.set(key, n);
       setMessages((m) => {
         const c = m[id] ?? idle<Message>();
         if (mode === 'more') return { ...m, [id]: { ...c, loadingMore: true } };
@@ -424,7 +444,7 @@ export function MessagingProvider({
       });
       try {
         const page = await api.listMessages(id, { cursor, limit: PAGE_SIZE });
-        if (msgSeq.current.get(id) !== n) return;
+        if (msgSeq.current.get(key) !== n) return DROPPED;
         setMessages((m) => {
           const c = m[id] ?? idle<Message>();
           const items =
@@ -438,25 +458,30 @@ export function MessagingProvider({
               status: 'ready',
               items,
               nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
-              loadingMore: false,
+              loadingMore: mode === 'first' ? c.loadingMore : false,
               error: null,
               requestId: null,
             },
           };
         });
       } catch (e) {
-        if (msgSeq.current.get(id) !== n) return;
+        if (msgSeq.current.get(key) !== n) return DROPPED;
+        const retry = mode === 'more' ? undefined : failedOutcome(e);
         if (isTooManyRequests(e)) {
           setMessages((m) => {
             const c = m[id] ?? idle<Message>();
-            return { ...m, [id]: { ...c, loadingMore: false } };
+            return { ...m, [id]: { ...c, loadingMore: mode === 'first' ? c.loadingMore : false } };
           });
-          return { retryAfterMs: e.retryAfterMs ?? 0 };
+          return retry;
         }
         setMessages((m) => {
           const c = m[id] ?? idle<Message>();
-          return { ...m, [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: false, ...failure(e) } };
+          return {
+            ...m,
+            [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: mode === 'first' ? c.loadingMore : false, ...failure(e) },
+          };
         });
+        return retry;
       }
     },
     [api, messaging],

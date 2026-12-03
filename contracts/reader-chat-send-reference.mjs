@@ -19,15 +19,28 @@ export const REFUSALS = {
 };
 const SEND_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content'];
 const REPORT_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content', 'local_path', 'status', 'sent_at'];
+const HASH_IN = /^[0-9A-Fa-f]{16}$/;
 const REPORT_STATUSES = ['transmitted', 'acked', 'timed_out', 'failed', 'unknown'];
+
+/** The packet hash as the Backend keeps it: exactly 16 uppercase hex digits, whatever case a route reports it in. */
+export const normaliseHash = (h) => h.toUpperCase();
 
 /** The bytes a text takes as the native packet counts it: UTF-8. A character is 1 to 4 bytes. */
 export const textBytes = (s) => new TextEncoder().encode(s).length;
 
-/** The scopes a world offers for a target kind, narrowest first. The first is the default. */
-export function scopesFor(world, kind) {
-  const all = Object.entries(world.scopes).filter(([, s]) => s.targets.includes(kind));
-  return all.sort((a, b) => a[1].breadth - b[1].breadth).map(([name, s], i) => ({ name, ...s, default: i === 0 }));
+/** The window within which a report with no packet evidence may be linked to a transmission the Backend observed. */
+export const LINK_WINDOW_S = 60;
+
+/**
+ * The scopes a world offers for a target kind, narrowest first. The default is the fleet's configured default scope
+ * for that kind when the fleet has one and it is offered for the target, and otherwise the narrowest scope offered.
+ * `wider_than_default` marks the scopes that are broader than the default.
+ */
+export function scopesFor(world, kind, fleet) {
+  const all = Object.entries(world.scopes).filter(([, s]) => s.targets.includes(kind)).sort((a, b) => a[1].breadth - b[1].breadth);
+  const configured = world.fleet_default_scopes?.[fleet]?.[kind];
+  const dflt = all.find(([name]) => name === configured) ?? all[0];
+  return all.map(([name, s]) => ({ name, ...s, default: name === dflt[0], wider_than_default: s.breadth > dflt[1].breadth }));
 }
 
 /** The budget of one send: the native payload less the overhead, in UTF-8 bytes. */
@@ -117,7 +130,7 @@ export class ChatBackend {
     return this.conversations.get(key);
   }
   addMessage(conv, m) {
-    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, packetHash: m.packetHash ?? null, heard: m.packetHash ? { count: 0, first_heard_at: null } : null };
+    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null };
     this.messages.get(conv.key).unshift(msg);
     return msg;
   }
@@ -127,9 +140,11 @@ export class ChatBackend {
     if (name === 'sign-in') { this.sessions.set(args.client, args.user); return; }
     if (name === 'set-switch') { this.switches[args.switch] = args.value; return; }
     if (name === 'transmit-pending') { for (const rec of this.byId.values()) if (rec.pending) this.transmit(rec); return; }
-    if (name === 'observe-echo' || name === 'observe-ack') {
-      // An observed packet is matched to a message by its packet hash, never by its text.
-      const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === args.packet_hash && !r.pending);
+    if (name === 'observe-echo' || name === 'observe-echo-lower' || name === 'observe-ack') {
+      // An observed packet is matched to a message by its packet hash, never by its text. A route reports the hash in
+      // either case; the Backend normalises it to uppercase before it is the merge key.
+      const hash = normaliseHash(name === 'observe-echo-lower' ? args.packet_hash.toLowerCase() : args.packet_hash);
+      const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === hash && !r.pending);
       if (!rec) return;
       if (name === 'observe-ack') { if (rec.kind === 'contact') rec.acked = true; return; }
       const msg = this.messages.get(rec.convKey).find((m) => m.packetHash === rec.packetHash);
@@ -140,7 +155,7 @@ export class ChatBackend {
     if (name === 'observe-outbound') {
       const user = Object.keys(this.world.users).find((u) => this.world.users[u].identities.includes(args.identity));
       const conv = this.conversation(user, args.identity, 'contact', args.peer);
-      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, observed: true });
+      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, observed: true, observedAt: '2030-01-01T00:00:00Z', packetHash: normaliseHash(args.packet_hash) });
       return;
     }
     throw new Error(`unknown action ${name}`);
@@ -200,7 +215,7 @@ export class ChatBackend {
     const items = this.messages.get(c.key).map((m) => ({
       message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(c.identity, 'idn') : null, direction: m.direction,
       source_path: m.source_path, observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: m.text }, attempt_id: m.attempt_id, sender_label: null,
-      ...(this.extensions && m.heard ? { packet_hash: m.packetHash, heard: { ...m.heard } } : {}) }));
+      ...(this.extensions && m.packetHash ? { packet_hash: m.packetHash, ...(m.heard ? { heard: { ...m.heard } } : {}) } : {}) }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
   }
 
@@ -224,10 +239,10 @@ export class ChatBackend {
     const paths = this.pathsOf(ident);
     const base = { identity_id: q.identity_id, target, send_authorization: auth, paths, as_of: '2030-01-01T00:00:00Z' };
     if (auth !== 'authorized') return ok(200, { ...base, scope_id: null, scopes: [], budget: null });
-    const scopes = scopesFor(this.world, target.kind);
-    const chosen = q.scope_id === undefined ? scopes[0] : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === q.scope_id);
+    const scopes = scopesFor(this.world, target.kind, this.user(user).fleet);
+    const chosen = q.scope_id === undefined ? scopes.find((s) => s.default) : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === q.scope_id);
     if (!chosen) return err(422, 'scope_not_available');
-    return ok(200, { ...base, scope_id: this.idOf(`scope/${chosen.name}`, 'scp'), scopes: scopes.map((s) => ({ id: this.idOf(`scope/${s.name}`, 'scp'), label: s.label, breadth: s.breadth, default: s.default })), budget: budgetFor(this.world, ident, target.kind, chosen) });
+    return ok(200, { ...base, scope_id: this.idOf(`scope/${chosen.name}`, 'scp'), scopes: scopes.map((s) => ({ id: this.idOf(`scope/${s.name}`, 'scp'), label: s.label, breadth: s.breadth, default: s.default, wider_than_default: s.wider_than_default })), budget: budgetFor(this.world, ident, target.kind, chosen) });
   }
 
   validSend(b) {
@@ -242,9 +257,9 @@ export class ChatBackend {
   createSendAttempt(user, req) {
     const b = req.body;
     if (!this.validSend(b) || !keyMatches(req, b)) return err(422, 'invalid');
-    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
     const r = this.resolve(user, b.identity_id, b.target);
     if (r.fail) return r.fail;
+    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
     const { ident } = r;
     const key = `${ident.name}/${b.client_attempt_id}`;
     const held = this.attempts.get(key);
@@ -259,15 +274,15 @@ export class ChatBackend {
     } else if (!ident.can_send) return err(403, 'forbidden');
     let scope = null;
     if (this.extensions) {
-      const scopes = scopesFor(this.world, b.target.kind);
-      scope = b.scope_id === undefined ? scopes[0] : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === b.scope_id);
+      const scopes = scopesFor(this.world, b.target.kind, this.user(user).fleet);
+      scope = b.scope_id === undefined ? scopes.find((s) => s.default) : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === b.scope_id);
       if (!scope) return err(422, 'scope_not_available');
       const budget = budgetFor(this.world, ident, b.target.kind, scope);
       const used = textBytes(b.content.text);
       if (used > budget.max_bytes) return err(422, 'over_budget', { budget, used_bytes: used });
     }
     const conv = this.conversation(user, ident.name, b.target.kind, r.tname);
-    const rec = { path: 'backend', key, kind: b.target.kind, convKey: conv.key, text: b.content.text, packetHash: createHash('sha256').update(key).digest('hex').slice(0, 16), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
+    const rec = { path: 'backend', key, kind: b.target.kind, convKey: conv.key, text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
     if (this.switches.transmission === 'on') this.transmit(rec);
@@ -277,7 +292,7 @@ export class ChatBackend {
   transmit(rec) {
     rec.pending = false;
     this.radio.push({ key: rec.key });
-    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, packetHash: rec.packetHash });
+    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
   }
   attemptBody(rec) {
     const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
@@ -292,8 +307,9 @@ export class ChatBackend {
   }
 
   validReport(b) {
-    if (!isObj(b) || !REPORT_MEMBERS.every((k) => k in b) || !Object.keys(b).every((k) => [...REPORT_MEMBERS, 'scope_id'].includes(k))) return false;
+    if (!isObj(b) || !REPORT_MEMBERS.every((k) => k in b) || !Object.keys(b).every((k) => [...REPORT_MEMBERS, 'scope_id', 'packet_hash'].includes(k))) return false;
     if (![b.client_draft_id, b.client_attempt_id, b.identity_id].every(id64) || !isObj(b.target) || !['contact', 'channel'].includes(b.target.kind) || !id64(b.target.id)) return false;
+    if ('packet_hash' in b && !HASH_IN.test(b.packet_hash)) return false;
     if (!['ble', 'usb'].includes(b.local_path) || !REPORT_STATUSES.includes(b.status) || typeof b.sent_at !== 'string' || Number.isNaN(Date.parse(b.sent_at))) return false;
     return validContent(b.content);
   }
@@ -314,10 +330,17 @@ export class ChatBackend {
     if (auth !== 'authorized') return denial(auth);
     const conv = this.conversation(user, ident.name, b.target.kind, r.tname);
     const list = this.messages.get(conv.key);
-    const seen = list.find((m) => m.observed && m.direction === 'outbound' && m.attempt_id === null && m.text === b.content.text);
+    // Only a send that went out (transmitted or acknowledged) is part of the history; a failed, timed-out or unknown
+    // one is recorded and listed nowhere. A report is linked to a transmission the Backend observed only on packet
+    // evidence: its packet hash, or without one the same text within a bounded window of its device time, oldest
+    // unlinked first. Never by text alone.
+    const wentOut = b.status === 'transmitted' || b.status === 'acked';
+    const unlinked = [...list].reverse().filter((m) => m.observed && m.direction === 'outbound' && m.attempt_id === null);
+    const seen = !wentOut ? undefined : 'packet_hash' in b ? unlinked.find((m) => m.packetHash === normaliseHash(b.packet_hash))
+      : unlinked.find((m) => m.text === b.content.text && Math.abs(Date.parse(b.sent_at) - Date.parse(m.observedAt)) <= LINK_WINDOW_S * 1000);
     const rec = { path: b.local_path, key, id: this.mint('lsr'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, status: b.status, matched: !!seen, messageId: null };
     if (seen) { seen.attempt_id = rec.id; rec.messageId = seen.message_id; }
-    else { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id }).message_id; }
+    else if (wentOut) { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id, packetHash: 'packet_hash' in b ? normaliseHash(b.packet_hash) : null }).message_id; }
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
     return ok(201, this.recordBody(rec));

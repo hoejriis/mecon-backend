@@ -683,7 +683,7 @@ from mecon_reader_backend.core_schema import check, compiled  # noqa: E402
 PATTERNED = {
     "^[0-9a-f]{2}$": ("a3", 1),
     "^[0-9a-f]{2,16}$": ("0f3a", 2),
-    "^[0-9a-f]{16}$": ("0f3a9b7c2d4e6f81", 2),
+    "^[0-9A-F]{16}$": ("0F3A9B7C2D4E6F81", 2),
     "^[A-Za-z0-9_-]{43}$": ("A" * 20 + "3" + "b_-" + "c" * 19, 20),
     "^1\\.[0-9]+$": ("1.3", 2),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),

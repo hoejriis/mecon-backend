@@ -464,11 +464,31 @@ export interface paths {
          *     a switch of endpoint, and the rule that an uncertain *send* is never
          *     retried does not apply to it.
          *
-         *     If the Backend already holds its own observation of the transmission
-         *     (the device was online and the Backend saw its outbound message), the
-         *     record is linked to that message (`matched: true`) and the history
-         *     gains none. Otherwise the report adds one outbound message to the
-         *     history, with `attempt_id` set to the record's `id`.
+         *     **Linking, and what is listed.** Only a send that went out
+         *     (`status` `transmitted` or `acked`) is part of the history. A report
+         *     of `failed`, `timed_out` or `unknown` is recorded (the record says
+         *     so, `message_id` is null) and adds no message, as an uncertain send
+         *     is never listed. A report of a send that went out is linked to a
+         *     message the Backend itself observed only on packet evidence: the
+         *     report's `packet_hash` equals that message's packet hash; or, when
+         *     the report carries none, it has the same text and its `sent_at` is
+         *     within 60 seconds of the observation, taking the oldest message not
+         *     yet linked first. Never by text alone, and a report whose
+         *     `packet_hash` differs from the observed message's is a different
+         *     send. A linked record has `matched: true` and the history gains no
+         *     message; otherwise the report adds one outbound message, with
+         *     `attempt_id` set to the record's `id`.
+         *
+         *     **Privacy.** A report gives the Backend the text of a message it may
+         *     not have observed, so: it goes only to the user's own Backend over
+         *     their authenticated session (401 without one), and a Reader sends
+         *     none while signed out and shows the user anything queued while
+         *     signed out before it is sent; it is stored under the same retention
+         *     and access rules as an observed message, readable only by those who
+         *     could read that conversation; and it is held by the peer that
+         *     received it and never forwarded, with its text, to a federated peer
+         *     that did not observe it (only the key, with a digest of the body and
+         *     no text, travels, so that no peer transmits the same key).
          *
          *     The history message's `source_path` is `ble` for a Bluetooth report
          *     and `unknown` for a USB one: the enum has no `usb`, and a value an
@@ -840,10 +860,15 @@ export interface components {
             };
             attempt_id?: string | null;
             /**
-             * @description Chat extensions. For an outbound message the Backend transmitted:
+             * @description Chat extensions. For an outbound message the Backend transmitted,
+             *     observed or was told of by a report that carried one:
              *     the 16 hex digits that identify the native packet. It is the merge
              *     key: an observed packet with the same hash IS this message, never
-             *     another one, and a message is never merged by its text. `null` or
+             *     another one, and a message is never merged by its text. It is
+             *     exactly 16 uppercase hex digits. A Backend stores it uppercase
+             *     and normalises a lowercase hash it receives from a route to
+             *     uppercase before it uses it as the merge key, so an echo reported
+             *     in lowercase merges into the same message. `null` or
              *     absent on any other message and on a Backend without the extensions.
              */
             packet_hash?: string | null;
@@ -994,13 +1019,21 @@ export interface components {
         /**
          * @description A region scope a send may use. `breadth` orders the scopes offered for
          *     one identity and target from narrowest (0) to widest; ids are opaque
-         *     and clients never compare them. Exactly one is the default.
+         *     and clients never compare them. Exactly one is the default: the
+         *     fleet's configured default scope for that kind of target when the
+         *     fleet has one and it is offered for this target, and otherwise the
+         *     narrowest scope offered (decided by the owner, 2026-12-03). The
+         *     default may therefore be wider than the narrowest scope.
+         *     `wider_than_default` is true for every scope broader than the
+         *     default, so that a Reader can ask for confirmation before the user
+         *     names one.
          */
         RegionScope: {
             id: components["schemas"]["OpaqueId"];
             label: string;
             breadth: number;
             default: boolean;
+            wider_than_default: boolean;
         };
         /**
          * @description What one text may be, counted by the Backend as the native packet
@@ -1020,7 +1053,11 @@ export interface components {
             /** @description The most the native packet carries as message payload. */
             native_payload_bytes: number;
             overhead: {
-                /** @description The sender's label the packet carries in front of the text (channel messages); 0 for a direct message. */
+                /**
+                 * @description The label of the sending identity (the one `identity_id` names, never the primary identity of the conversation) that the packet
+                 *     carries in front of the text, with its separator: channel messages only; 0 for a direct message. The budget and the
+                 *     packet use this same label.
+                 */
                 sender_label_bytes: number;
                 /** @description What the region scope adds. */
                 scope_bytes: number;
@@ -1099,6 +1136,12 @@ export interface components {
                 text: string;
             };
             scope_id?: components["schemas"]["OpaqueId"];
+            /**
+             * @description The hash of the native packet the device transmitted, in either case of hex digits (the Backend
+             *     normalises it to uppercase). It is the evidence that links the report to a transmission the Backend
+             *     observed.
+             */
+            packet_hash?: string;
             /** @enum {string} */
             local_path: "ble" | "usb";
             /**

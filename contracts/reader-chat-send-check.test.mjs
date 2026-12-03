@@ -49,7 +49,7 @@ const world = (opts) => {
   });
   const report = (att, text, o = {}) => call('reportLocalSend', {
     headers: { 'Idempotency-Key': att },
-    body: { client_draft_id: `drf_${att}`, client_attempt_id: att, identity_id: o.identity ?? idn('alice_id'), target: { kind: 'contact', id: bob }, content: { kind: 'text', text }, local_path: o.path ?? 'ble', status: o.status ?? 'transmitted', sent_at: '2030-01-01T00:00:00Z' },
+    body: { client_draft_id: `drf_${att}`, client_attempt_id: att, identity_id: o.identity ?? idn('alice_id'), target: { kind: 'contact', id: bob }, content: { kind: 'text', text }, local_path: o.path ?? 'ble', status: o.status ?? 'transmitted', sent_at: o.sentAt ?? '2030-01-01T00:00:00Z', ...(o.phash ? { packet_hash: o.phash } : {}) },
   });
   const options = (o = {}) => call('getSendOptions', { query: { identity_id: o.identity ?? idn('alice_id'), target_kind: o.channel ? 'channel' : 'contact', target_id: o.channel ? ops : bob, ...(o.scope ? { scope_id: o.scope } : {}) } });
   const history = (kind = 'contact') => {
@@ -97,7 +97,7 @@ test('a budget is the native payload less its three overheads, for every identit
   let n = 0;
   for (const ident of Object.values(WORLD.identities)) {
     for (const kind of ['contact', 'channel']) {
-      for (const sc of scopesFor(WORLD, kind)) {
+      for (const sc of scopesFor(WORLD, kind, 'north')) {
         const b = budgetFor(WORLD, ident, kind, sc);
         assert.equal(b.max_bytes, b.native_payload_bytes - b.overhead.sender_label_bytes - b.overhead.scope_bytes - b.overhead.framing_bytes);
         assert.equal(b.overhead.sender_label_bytes, kind === 'channel' ? textBytes(ident.sender_label) + WORLD.radio.label_separator_bytes : 0);
@@ -111,20 +111,21 @@ test('a budget is the native payload less its three overheads, for every identit
   }
   assert.equal(n, 5 * 2 * 2);
   const a = WORLD.identities.alice_id;
-  const by = (kind, name) => budgetFor(WORLD, a, kind, scopesFor(WORLD, kind).find((s) => s.name === name)).max_bytes;
+  const by = (kind, name) => budgetFor(WORLD, a, kind, scopesFor(WORLD, kind, 'north').find((s) => s.name === name)).max_bytes;
   assert.deepEqual([by('contact', 'local'), by('contact', 'regional'), by('channel', 'regional'), by('channel', 'wide')], [94, 92, 85, 89]);
 });
 
-test('scopes are offered narrowest first, exactly one is the default and it is the narrowest', () => {
+test('scopes are offered narrowest first, exactly one is the default and it is the fleet configured one or the narrowest', () => {
   for (const kind of ['contact', 'channel']) {
-    const s = scopesFor(WORLD, kind);
+    const s = scopesFor(WORLD, kind, 'north');
     assert.ok(s.length >= 2);
     assert.equal(s.filter((x) => x.default).length, 1);
-    assert.equal(s.findIndex((x) => x.default), 0);
+    assert.equal(s.findIndex((x) => x.default), kind === 'channel' ? 1 : 0); // the north fleet configures the wide scope for channels
+    assert.equal(scopesFor(WORLD, kind, 'south').findIndex((x) => x.default), 0); // a fleet with none: the narrowest
     assert.deepEqual(s.map((x) => x.breadth), [...s.map((x) => x.breadth)].sort((x, y) => x - y));
   }
   assert.deepEqual(scopesFor(WORLD, 'contact').map((x) => x.name), ['local', 'regional']);
-  assert.deepEqual(scopesFor(WORLD, 'channel').map((x) => x.name), ['regional', 'wide']);
+  assert.deepEqual(scopesFor(WORLD, 'channel', 'north').map((x) => x.name), ['regional', 'wide']);
 });
 
 test('the options answer states the budget the send is held to, for the default and for a named scope', () => {
@@ -138,8 +139,8 @@ test('the options answer states the budget the send is held to, for the default 
   const r = w.options({ scope: regional.id });
   assert.equal(r.body.budget.max_bytes, 92);
   assert.equal(r.body.scope_id, regional.id);
-  assert.equal(w.options({ channel: true }).body.budget.max_bytes, 85);
-  assert.equal(w.options({ channel: true, identity: w.idn('alice_alt') }).body.budget.max_bytes, 81);
+  assert.equal(w.options({ channel: true }).body.budget.max_bytes, 89);
+  assert.equal(w.options({ channel: true, identity: w.idn('alice_alt') }).body.budget.max_bytes, 85);
   assert.equal(w.options({ scope: 'scp_unknown_synthetic' }).status, 422);
   assert.equal(w.options({ scope: 'scp_unknown_synthetic' }).body.code, 'scope_not_available');
   assert.equal(w.call('getSendOptions', { query: { identity_id: w.idn('alice_id'), target_kind: 'rooms', target_id: w.bob } }).status, 422);
@@ -196,10 +197,10 @@ test('bytes count, not characters: 47 two-byte characters fit, 48 do not, and an
 
 test('the overhead of a channel send is the sender label and its separator, so another identity has another limit', () => {
   const w = world();
-  assert.equal(w.send('att_1', 'c'.repeat(85), { channel: true }).status, 201);
-  assert.equal(w.send('att_2', 'c'.repeat(86), { channel: true }).status, 422);
-  assert.equal(w.send('att_3', 'c'.repeat(81), { channel: true, identity: w.idn('alice_alt') }).status, 201);
-  assert.equal(w.send('att_4', 'c'.repeat(82), { channel: true, identity: w.idn('alice_alt') }).status, 422);
+  assert.equal(w.send('att_1', 'c'.repeat(89), { channel: true }).status, 201);
+  assert.equal(w.send('att_2', 'c'.repeat(90), { channel: true }).status, 422);
+  assert.equal(w.send('att_3', 'c'.repeat(85), { channel: true, identity: w.idn('alice_alt') }).status, 201);
+  assert.equal(w.send('att_4', 'c'.repeat(86), { channel: true, identity: w.idn('alice_alt') }).status, 422);
 });
 
 test('a scope that cannot carry the send is refused, a wider one is used only when named, and the default is echoed', () => {
@@ -216,9 +217,10 @@ test('a scope that cannot carry the send is refused, a wider one is used only wh
   assert.equal(w.send('att_3', 'n').body.scope_id, contact.find((s) => s.default).id);
   assert.equal(w.send('att_4', 'n', { channel: true, scope: wide }).body.scope_id, wide);
   assert.equal(w.send('att_5', 'n', { channel: true }).body.scope_id, chan.find((s) => s.default).id);
-  // 86 bytes fit the wide scope only
-  assert.equal(w.send('att_6', 'z'.repeat(86), { channel: true }).status, 422);
-  assert.equal(w.send('att_7', 'z'.repeat(86), { channel: true, scope: wide }).status, 201);
+  // 86 bytes fit the fleet's default (wide) scope, and not the narrower regional one when it is named
+  const regional = chan.find((s) => s.label === 'Regional (synthetic)').id;
+  assert.equal(w.send('att_6', 'z'.repeat(86), { channel: true, scope: regional }).status, 422);
+  assert.equal(w.send('att_7', 'z'.repeat(86), { channel: true }).status, 201);
   assert.equal(w.send('att_8', 'z'.repeat(90), { channel: true, scope: wide }).status, 422);
 });
 
@@ -316,23 +318,77 @@ test('a key is one attempt on one path: a send and a report under one key refuse
   assert.deepEqual(w.b.duplicateMessages(), []);
 });
 
-test('a transmission the Backend already observed is linked to the report, and the history gains no message', () => {
+test('a transmission the Backend already observed is linked only on packet evidence, never by text alone, and oldest first', () => {
   const w = world();
-  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'seen first' });
+  const seen = (text, hash) => w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text, packet_hash: hash });
+  seen('seen first', '0a1b2c3d4e5f6071');
   assert.equal(w.history().filter((m) => m.content.text === 'seen first').length, 1);
-  const r = w.report('att_1', 'seen first');
+  assert.equal(w.history().find((m) => m.content.text === 'seen first').packet_hash, '0A1B2C3D4E5F6071');
+  const r = w.report('att_1', 'seen first', { phash: '0a1b2c3d4e5f6071' });
   assert.equal(r.body.matched, true);
   const msgs = w.history().filter((m) => m.content.text === 'seen first');
   assert.equal(msgs.length, 1);
   assert.equal(msgs[0].attempt_id, r.body.id);
   assert.equal(r.body.message_id, msgs[0].message_id);
-  // a second report of the same text under another key is another send, not a second link
-  const second = w.report('att_2', 'seen first');
-  assert.equal(second.body.matched, false);
-  assert.equal(w.history().filter((m) => m.content.text === 'seen first').length, 2);
+  // the same text under another packet hash is another send, and so is the same text with no hash outside the window
+  seen('ok', '1111111111111111');
+  assert.equal(w.report('att_2', 'ok', { phash: '2222222222222222' }).body.matched, false);
+  assert.equal(w.history().filter((m) => m.content.text === 'ok').length, 2);
+  seen('window', '3333333333333333');
+  assert.equal(w.report('att_3', 'window', { sentAt: '2030-01-01T00:02:00Z' }).body.matched, false);
+  assert.equal(w.report('att_4', 'window', { sentAt: '2030-01-01T00:00:59Z' }).body.matched, true);
+  assert.equal(w.history().filter((m) => m.content.text === 'window').length, 2);
+  // two observed messages with the same text: the oldest unlinked one is linked first
+  seen('twin', '4444444444444444');
+  seen('twin', '5555555555555555');
+  const first = w.report('att_5', 'twin');
+  const [newer, older] = w.history().filter((m) => m.content.text === 'twin');
+  assert.equal(older.attempt_id, first.body.id);
+  assert.equal(newer.attempt_id, null);
   // a different text is never linked to the observation
-  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'other' });
-  assert.equal(w.report('att_3', 'unrelated').body.matched, false);
+  assert.equal(w.report('att_6', 'unrelated').body.matched, false);
+});
+
+test('only a send that went out is listed: a failed, timed-out or unknown report is recorded and adds no message', () => {
+  const w = world();
+  for (const s of ['failed', 'timed_out', 'unknown']) {
+    const r = w.report(`att_${s}`, `outcome ${s}`, { status: s });
+    assert.deepEqual([r.status, r.body.status, r.body.message_id], [201, s, null]);
+    assert.equal(w.history().filter((m) => m.content.text === `outcome ${s}`).length, 0);
+  }
+  for (const s of ['transmitted', 'acked']) {
+    const r = w.report(`att_${s}`, `outcome ${s}`, { status: s });
+    assert.ok(r.body.message_id);
+    assert.equal(w.history().filter((m) => m.content.text === `outcome ${s}`).length, 1);
+  }
+  assert.equal(w.report('att_h1', 'bad hash', { phash: 'xyz' }).status, 422);
+  assert.equal(w.report('att_h2', 'bad hash', { phash: '0123456789ABCDEFG' }).status, 422);
+  assert.equal(w.report('att_h3', 'good hash', { phash: '0123456789abcdef' }).status, 201);
+  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'observed only', packet_hash: 'CCCCCCCCCCCCCCCC' });
+  const obs = w.history().find((m) => m.content.text === 'observed only');
+  assert.equal(obs.packet_hash, 'CCCCCCCCCCCCCCCC');
+  assert.equal(obs.heard, undefined);
+  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'seen but failed', packet_hash: 'AAAAAAAAAAAAAAAA' });
+  assert.equal(w.report('att_x', 'seen but failed', { status: 'failed', phash: 'AAAAAAAAAAAAAAAA' }).body.matched, false);
+  assert.equal(w.history().find((m) => m.content.text === 'seen but failed').attempt_id, null);
+});
+
+test('with sending switched off an identity of another user is 404, not 403, and the fleet default scope applies per fleet', () => {
+  const w = world();
+  w.b.action('set-switch', { switch: 'sending', value: 'off' });
+  w.b.action('sign-in', { client: 'c', user: 'carol' });
+  const pub = w.b.handle('c', { operation: 'listChannels' }).body.items.find((c) => c.name === 'Public (synthetic)').id;
+  const foreign = w.b.handle('c', { operation: 'createSendAttempt', headers: { 'Idempotency-Key': 'att_1' }, body: { client_draft_id: 'd', client_attempt_id: 'att_1', identity_id: w.idn('alice_id'), target: { kind: 'channel', id: pub }, content: { kind: 'text', text: 'x' } } });
+  assert.deepEqual([foreign.status, foreign.body.code], [404, 'not_found']);
+  assert.equal(w.send('att_2', 'x').body.code, 'sending_disabled');
+  const north = scopesFor(WORLD, 'channel', 'north');
+  const south = scopesFor(WORLD, 'channel', 'south');
+  assert.equal(north.find((s) => s.default).name, 'wide');
+  assert.equal(south.find((s) => s.default).name, 'regional');
+  assert.deepEqual(north.map((s) => s.wider_than_default), [false, false]);
+  assert.deepEqual(south.map((s) => s.wider_than_default), [false, true]);
+  assert.deepEqual(scopesFor(WORLD, 'contact', 'north').map((s) => s.wider_than_default), [false, true]);
+  assert.equal(scopesFor(WORLD, 'contact', 'north').filter((s) => s.default).length, 1);
 });
 
 test('a report as an identity that may not send is refused and records nothing; the switch off does not stop a report of a past send', () => {
@@ -355,7 +411,7 @@ test('a report is refused for the Backend as its path, for a status that is not 
   assert.equal(w.report('att_2', 'x', { status: 'queued' }).status, 422);
   assert.equal(w.report('att_3', 'x', { status: 'duty_held' }).status, 422);
   for (const s of ['transmitted', 'acked', 'timed_out', 'failed', 'unknown']) assert.equal(w.report(`att_${s}`, `s ${s}`, { status: s }).status, 201);
-  w.b.action('observe-outbound', { identity: 'alice_alt', peer: 'bob', text: 'elsewhere' });
+  w.b.action('observe-outbound', { identity: 'alice_alt', peer: 'bob', text: 'elsewhere', packet_hash: 'BBBBBBBBBBBBBBBB' });
   const r = w.report('att_4', 'elsewhere');
   assert.equal(r.body.matched, false);
   assert.equal(w.history().filter((m) => m.content.text === 'elsewhere').length, 1);
@@ -370,7 +426,7 @@ test('a transmitted send is in the history once, heard or not, with its attempt,
   const [m] = outbound(w, 'nobody hears this', 'channel');
   assert.equal(outbound(w, 'nobody hears this', 'channel').length, 1);
   assert.deepEqual([m.direction, m.source_path, m.attempt_id], ['outbound', 'backend', r.body.id]);
-  assert.match(m.packet_hash, /^[0-9a-f]{16}$/);
+  assert.match(m.packet_hash, /^[0-9A-F]{16}$/);
   assert.deepEqual(m.heard, { count: 0, first_heard_at: null });
   assert.ok(schemaValidator('Message')(m));
   const rep = w.report('att_2', 'local');
@@ -387,7 +443,7 @@ test('an echo merges by packet hash into the same message, never by text, and ne
   assert.notEqual(a.packet_hash, b.packet_hash);
   w.b.action('observe-echo', { packet_hash: a.packet_hash });
   w.b.action('observe-echo', { packet_hash: a.packet_hash });
-  w.b.action('observe-echo', { packet_hash: 'ffffffffffffffff' });
+  w.b.action('observe-echo', { packet_hash: 'FFFFFFFFFFFFFFFF' });
   w.b.action('observe-echo', { packet_hash: b.packet_hash });
   const after = outbound(w, 'same words', 'channel');
   assert.equal(after.length, 2);
@@ -396,6 +452,21 @@ test('an echo merges by packet hash into the same message, never by text, and ne
   assert.equal(x.heard.count, 2);
   assert.ok(x.heard.first_heard_at);
   assert.equal(y.heard.count, 1);
+});
+
+test('the packet hash is kept uppercase, and an echo reported in either case merges into the same message', () => {
+  const w = world();
+  w.send('att_1', 'case test', { channel: true });
+  const [m] = outbound(w, 'case test', 'channel');
+  assert.match(m.packet_hash, /^[0-9A-F]{16}$/);
+  w.b.action('observe-echo-lower', { packet_hash: m.packet_hash });
+  w.b.action('observe-echo', { packet_hash: m.packet_hash.toLowerCase() });
+  const after = outbound(w, 'case test', 'channel');
+  assert.equal(after.length, 1);
+  assert.equal(after[0].message_id, m.message_id);
+  assert.equal(after[0].heard.count, 2);
+  assert.equal(after[0].packet_hash, m.packet_hash);
+  assert.ok(schemaValidator('Message')(after[0]));
 });
 
 test('an attempt that is held stays an attempt only, a refused one is never listed, and the ack is not an echo', () => {
@@ -553,13 +624,20 @@ test('the schemas refuse what the contract forbids', () => {
   bad('SendOptions', { ...o, scopes: [{ ...o.scopes[0], breadth: -1 }] });
   const rep = { client_draft_id: 'd', client_attempt_id: 'a', identity_id: 'i', target: { kind: 'contact', id: 'c' }, content: { kind: 'text', text: 'x' }, local_path: 'ble', status: 'transmitted', sent_at: '2030-01-01T00:00:00Z' };
   assert.ok(schemaValidator('LocalSendReport')(rep));
+  assert.ok(schemaValidator('LocalSendReport')({ ...rep, packet_hash: '0123456789abcdef' }));
+  bad('LocalSendReport', { ...rep, packet_hash: 'xyz' });
+  const scope = JSON.parse(readFileSync(`${DIR}/fixtures/send-options.json`, 'utf8')).scopes[0];
+  assert.ok(schemaValidator('RegionScope')(scope));
+  const { wider_than_default: dropped, ...noFlag } = scope;
+  void dropped;
+  bad('RegionScope', noFlag);
   bad('LocalSendReport', { ...rep, local_path: 'backend' });
   bad('LocalSendReport', { ...rep, status: 'queued' });
   bad('LocalSendReport', { ...rep, content: { kind: 'location', text: 'x' } });
-  const msg = { message_id: 'm', conversation_id: 'c', identity_id: null, direction: 'outbound', source_path: 'backend', observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: 'x' }, attempt_id: 'a', packet_hash: '0123456789abcdef', heard: { count: 0, first_heard_at: null } };
+  const msg = { message_id: 'm', conversation_id: 'c', identity_id: null, direction: 'outbound', source_path: 'backend', observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: 'x' }, attempt_id: 'a', packet_hash: '0123456789ABCDEF', heard: { count: 0, first_heard_at: null } };
   assert.ok(schemaValidator('Message')(msg));
   bad('Message', { ...msg, packet_hash: 'xyz' });
-  bad('Message', { ...msg, packet_hash: '0123456789ABCDEF' });
+  bad('Message', { ...msg, packet_hash: '0123456789abcdef' });
   bad('Message', { ...msg, heard: { count: -1, first_heard_at: null } });
   bad('Message', { ...msg, heard: { count: 1 } });
   bad('Message', { ...msg, heard: { count: 1, first_heard_at: null, extra: 1 } });
@@ -702,7 +780,7 @@ test('the validator fails a request that expects no status, a wrong version and 
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
   const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.12', 'version: 1.0.0-draft.13')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
-  const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 87; wr('cases/scope.json', f); });
+  const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 88; wr('cases/scope.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('used_bytes')), tampered.messages.slice(0, 3).join('|'));
   assert.ok(MIN_CASES >= 15 && GROUPS.length === 6);
 });

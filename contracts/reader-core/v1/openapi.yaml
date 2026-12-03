@@ -1146,14 +1146,19 @@ components:
         attempt_id: { type: [string, 'null'] }
         packet_hash:
           description: |
-            Chat extensions. For an outbound message the Backend transmitted:
+            Chat extensions. For an outbound message the Backend transmitted,
+            observed or was told of by a report that carried one:
             the 16 hex digits that identify the native packet. It is the merge
             key: an observed packet with the same hash IS this message, never
-            another one, and a message is never merged by its text. `null` or
+            another one, and a message is never merged by its text. It is
+            exactly 16 uppercase hex digits. A Backend stores it uppercase
+            and normalises a lowercase hash it receives from a route to
+            uppercase before it uses it as the merge key, so an echo reported
+            in lowercase merges into the same message. `null` or
             absent on any other message and on a Backend without the extensions.
           oneOf:
             - type: string
-              pattern: '^[0-9a-f]{16}$'
+              pattern: '^[0-9A-F]{16}$'
             - type: 'null'
         heard:
           description: |

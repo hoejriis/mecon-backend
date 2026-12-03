@@ -63,6 +63,16 @@ EXPECTED_FAILURES = {
     "history-06": NO_LISTED,
     "history-07": NO_LISTED,
     "history-08": NO_LISTED,
+    "identities-09": "with sending switched off the facade answers 403 sending_disabled before it asks the core, so a foreign identity is not a 404 as the extension requires",
+    "history-09": NO_LISTED,
+    "paths-10": NO_REPORT,
+    "paths-12": NO_REPORT,
+    "paths-13": NO_REPORT,
+    "paths-17": NO_REPORT,
+    "paths-18": NO_REPORT,
+    "scope-09": NO_ROUTE,
+    "scope-10": NO_ROUTE,
+    "scope-11": NO_ROUTE,
     "compat-01": NO_HISTORY,
     "compat-02": NO_MEMBERS,
 }
@@ -70,6 +80,8 @@ EXPECTED_FAILURES = {
 NOT_APPLICABLE = {
     "paths-08": "action observe-outbound is not mapped for reader-api",
     "history-05": "unknown switch transmission",
+    "paths-14": "action observe-outbound is not mapped for reader-api",
+    "paths-15": "action observe-outbound is not mapped for reader-api",
 }
 
 

@@ -361,7 +361,12 @@
           ]
         }
       },
-      "default_scope_rule": "The narrowest scope offered for the target."
+      "default_scope_rule": "The fleet's configured default scope for the target kind (`fleet_default_scopes`) when it is offered for the target; the narrowest scope offered when the fleet has none. The north fleet's default for channels is the wide scope; the south fleet has none.",
+      "fleet_default_scopes": {
+        "north": {
+          "channel": "wide"
+        }
+      }
     }
   },
   "actions": {
@@ -419,9 +424,10 @@
       "args": [
         "identity",
         "peer",
-        "text"
+        "text",
+        "packet_hash"
       ],
-      "description": "The Backend observes a message the identity's Companion transmitted to `peer` by itself (for example over a direct connection, with the Companion online), with no Backend attempt and no client attempt id: it appears in that conversation as one outbound message with `source_path` `unknown` and no `attempt_id`."
+      "description": "The Backend observes a message the identity's Companion transmitted to `peer` by itself (for example over a direct connection, with the Companion online), with no Backend attempt and no client attempt id, at 2030-01-01T00:00:00Z and with this native packet hash: it appears in that conversation as one outbound message with `source_path` `unknown`, that `packet_hash` (uppercase) and no `attempt_id`."
     },
     "observe-echo": {
       "args": [
@@ -438,6 +444,12 @@
     "transmit-pending": {
       "args": [],
       "description": "Every attempt accepted while the `transmission` switch was `held` is now transmitted (it joins the history). With the switch `on` there is nothing pending."
+    },
+    "observe-echo-lower": {
+      "args": [
+        "packet_hash"
+      ],
+      "description": "As `observe-echo`, but the route reports the packet hash with lowercase hex digits. The Backend normalises it to uppercase, so it merges into the same message and raises its `heard.count`; it never adds a message, and the message's `packet_hash` stays uppercase."
     }
   }
 }

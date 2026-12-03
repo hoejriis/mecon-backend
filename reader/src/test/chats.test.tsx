@@ -485,3 +485,139 @@ describe('update guards from the messaging state', () => {
     expect(collectBlockers().drafts).toBe(0);
   });
 });
+
+describe('sent messages: whether anyone heard them', () => {
+  const sent = (over: Partial<(typeof dmMessages)[number]> = {}) => ({
+    message_id: 'msg_dm_sent_1',
+    conversation_id: dmConversation.id,
+    identity_id: 'ident_demo_0001',
+    direction: 'outbound' as const,
+    sender_label: null,
+    source_path: 'backend' as const,
+    observed_at: '2030-01-15T10:00:00Z',
+    content: { kind: 'text' as const, text: 'Sent from the Reader' },
+    attempt_id: 'att_srv_0001',
+    packet_hash: '0123456789abcdef',
+    heard: { count: 0, first_heard_at: null },
+    ...over,
+  });
+  const withHistory = (messages: unknown[]) => {
+    routes();
+    b.on('GET /session', json(sessionWith({ messaging: 'available', send: 'available', events: 'unavailable', send_extensions: 'available' })));
+    b.on(`GET /conversations/${dmConversation.id}/messages?limit=50`, json(page(messages as never[])));
+  };
+  const bubbleOf = (text: string) => screen.getByText(text).closest('li')!;
+  const bubbles = (text: string) => screen.getAllByText(text);
+  const open = async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.click(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+    await screen.findByText('Sent from the Reader');
+    return user;
+  };
+
+  it('an unheard send reads "Sent · not heard by any observer yet"', async () => {
+    withHistory([sent()]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · not heard by any observer yet');
+  });
+
+  it('heard by 1 shows the count', async () => {
+    withHistory([sent({ heard: { count: 1, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 1');
+    expect(bubbleOf('Sent from the Reader')).not.toHaveTextContent(/not heard/);
+  });
+
+  it('heard by 3', async () => {
+    withHistory([sent({ heard: { count: 3, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 3');
+  });
+
+  it('an echo raises the count on the same message and adds no second bubble', async () => {
+    withHistory([sent({ heard: { count: 1, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    const user = await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 1');
+    // The echo arrives: the same message_id now carries a higher count.
+    withHistory([sent({ heard: { count: 2, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    await user.click(screen.getByRole('link', { name: /Demo Channel/ }));
+    await user.click(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+    await waitFor(() => expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 2'));
+    expect(bubbles('Sent from the Reader')).toHaveLength(1);
+  });
+
+  it('a reload with no local state shows the history message alone', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    withHistory([sent({ heard: { count: 2, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    await open();
+    expect(bubbles('Sent from the Reader')).toHaveLength(1);
+    expect(screen.queryByText(/not yet in history/)).not.toBeInTheDocument();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 2');
+    expect(screen.queryByText('Delivered to device (acknowledged)')).not.toBeInTheDocument();
+  });
+
+  it('a pending local bubble is replaced by its history message: one bubble', async () => {
+    withHistory([sent()]);
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'transmitted')), { status: 201 }));
+    const user = await open();
+    await user.type(screen.getByLabelText('Message'), 'Sent from the Reader');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Transmitted');
+    expect(bubbles('Sent from the Reader').filter((e) => e.className.includes('msg-text'))).toHaveLength(1);
+    expect(screen.queryByText(/not yet in history/)).not.toBeInTheDocument();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · not heard by any observer yet');
+  });
+
+  it('a DM acked but not heard keeps the ack separate from heard', async () => {
+    withHistory([sent()]);
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'acked')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.click(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+    await screen.findByText('Sent from the Reader');
+    await user.type(screen.getByLabelText('Message'), 'ping');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Delivered to device (acknowledged)');
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · not heard by any observer yet');
+  });
+
+  it('a DM heard but not acked shows heard and no ack', async () => {
+    withHistory([sent({ heard: { count: 2, first_heard_at: '2030-01-15T10:00:05Z' } })]);
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'transmitted')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.click(await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+    await screen.findByText('Sent from the Reader');
+    await user.type(screen.getByLabelText('Message'), 'ping');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Transmitted');
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent · heard by 2');
+    expect(screen.queryByText('Delivered to device (acknowledged)')).not.toBeInTheDocument();
+  });
+
+  it('an inbound message never shows sent or heard text, even if heard is present', async () => {
+    withHistory([sent(), sent({ message_id: 'msg_dm_in_1', direction: 'inbound', identity_id: null, sender_label: 'Peer', attempt_id: null, content: { kind: 'text', text: 'Inbound text' }, heard: { count: 4, first_heard_at: null } })]);
+    await open();
+    expect(bubbleOf('Inbound text')).not.toHaveTextContent(/Sent ·|heard by/);
+  });
+
+  it('an older Backend (no heard, no attempt_id) behaves as before', async () => {
+    const old = sent();
+    delete (old as Partial<typeof old>).heard;
+    delete (old as Partial<typeof old>).packet_hash;
+    delete (old as Partial<typeof old>).attempt_id;
+    routes();
+    b.on(`GET /conversations/${dmConversation.id}/messages?limit=50`, json(page([old] as never[])));
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'queued')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await open();
+    expect(bubbleOf('Sent from the Reader')).not.toHaveTextContent(/Sent ·|heard/);
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('via Backend');
+    await user.type(screen.getByLabelText('Message'), 'pending text');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/You · not yet in history · via /)).toBeInTheDocument();
+    expect(screen.queryByText(/heard/)).not.toBeInTheDocument();
+  });
+});

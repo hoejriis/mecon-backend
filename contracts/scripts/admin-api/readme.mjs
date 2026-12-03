@@ -57,7 +57,7 @@ ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \
 
 - **Instance Admin:** an account that holds the \`${P.principal}\` principal of the settings contract. It holds no fleet principal (\`ad-no-fleet-role\`): an account that is also a Fleet Owner is checked against each separately, and here only as an Instance Admin.
 - **Action:** one of the ${Object.keys(P.actions).length} named changes in the table below, on an account, a source, a node or the backup. A **destructive** action is previewed and then applied with a confirmation token; the others are direct.
-- **Admin revision:** one counter of everything an administrator may change. A preview records it; an apply with another is \`stale_preview\` (\`ad-stale\`).
+- **Admin revision:** one counter of everything this API changes; what a node, a source, a peer or the backup reports about itself does not move it. A preview records it; an apply with another is \`stale_preview\` (\`ad-stale\`).
 - **Preview and apply:** the preview checks the action and writes nothing; the apply names it, returns its token and does it once.
 
 ## Who may call, and what an Instance Admin sees of a fleet
@@ -94,7 +94,7 @@ The inventory lists every node with its health stated as \`ok\`, \`stale\`, \`do
 | --- | --- | --- | --- | --- |
 ${actionRows}
 
-A destructive action run directly is \`preview_required\`; a direct one previewed is \`not_destructive\` (\`ad-direct\`). \`previewAction\` writes nothing (\`ad-preview\`) and answers what it would do, the admin revision, an expiry of ${p.preview_ttl_s} seconds and a token bound to the preview, its maker, the action and the target (\`ad-confirm\`). \`applyAction\` checks in this order: session, the Instance Admin principal, the key, that the preview is the caller's, a replay, used, expired, stale, the token, the audit (\`ad-order\`, \`ad-apply\`, \`ad-expiry\`, \`ad-stale\`, \`ad-idempotent\`). A creation or a direct action needs an \`Idempotency-Key\` too.
+A destructive action run directly is \`preview_required\`; a direct one previewed is \`not_destructive\` (\`ad-direct\`). \`previewAction\` writes nothing (\`ad-preview\`) and answers what it would do, the admin revision, an expiry of ${p.preview_ttl_s} seconds and a token bound to the preview, its maker, the action and the target (\`ad-confirm\`). \`applyAction\` checks in this order: session, the Instance Admin principal, the key, that the preview is the caller's, a replay, used, expired, stale, the token, the guards of the action again against the state found now, the audit (\`ad-order\`, \`ad-apply\`, \`ad-expiry\`, \`ad-stale\`, \`ad-idempotent\`). A creation or a direct action needs an \`Idempotency-Key\` too.
 
 ## Audit
 

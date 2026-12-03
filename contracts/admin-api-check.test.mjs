@@ -62,10 +62,10 @@ const destroy = (w, actor, action, target, key) => {
   return w.applyAction(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
 };
 
-test('the Admin API contract validates, with 83 cases', () => {
+test('the Admin API contract validates, with 89 cases', () => {
   const r = quiet(() => validateAdminApi());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 83);
+  assert.equal(r.cases, 89);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -215,7 +215,8 @@ test('the contract\'s own checks hold, and catch each way a power could widen', 
   assert.deepEqual(contractProblems(model({ ROUTES: [...ROUTES, ['POST', '/actions/previews/{preview_id}/apply2']] })), [], 'the preview id is a parameter of the actions, not a nesting under an account, a fleet, a node or a source');
   assert.ok(FORBIDDEN_FIELD.test('content') && FORBIDDEN_FIELD.test('Password') && FORBIDDEN_FIELD.test('recovery_key') && FORBIDDEN_FIELD.test('holder') && !FORBIDDEN_FIELD.test('confirm_token') && !FORBIDDEN_FIELD.test('message') && !FORBIDDEN_FIELD.test('address'));
   for (const n of ['content', 'text', 'body', 'plaintext', 'ciphertext', 'payload', 'message_text', 'private_key', 'signing_key', 'key_material', 'secret', 'secret_value', 'password', 'passphrase', 'credential_value', 'api_key', 'recovery_key', 'wrapped_key', 'holder', 'session', 'cookie']) assert.ok(FORBIDDEN_FIELD.test(n), n);
-  for (const n of ['contents', 'texture', 'bodies', 'confirm_token', 'message', 'address', 'credential', 'secrets']) assert.equal(FORBIDDEN_FIELD.test(n), false, n);
+  for (const n of ['transport_password', 'mqtt_secret', 'backup_passphrase', 'node_session', 'user_content', 'raw_payload', 'cookie_jar', 'secret']) assert.ok(FORBIDDEN_FIELD.test(n), n);
+  for (const n of ['contents', 'texture', 'bodies', 'confirm_token', 'message', 'address', 'credential', 'secrets', 'passwords', 'sessions', 'preview_id']) assert.equal(FORBIDDEN_FIELD.test(n), false, n);
   for (const n of ['messages', 'message', 'keys', 'key', 'secrets', 'secret', 'recovery', 'restore', 'devices', 'members', 'settings', 'observations', 'contacts', 'identities']) assert.ok(FORBIDDEN_SEGMENT.test(n), n);
   for (const n of ['accounts', 'fleets', 'audit', 'status', 'actions', 'previews', 'apply', 'backup', 'federation']) assert.equal(FORBIDDEN_SEGMENT.test(n), false, n);
 });
@@ -265,7 +266,7 @@ test('an apply checks in order: session, role, key, owner of the preview, replay
   assert.equal(ap(A, p.preview_id, 'k', 'ct_wrong').error.code, 'confirmation_invalid');
   assert.equal(ap(A, p.preview_id, 'k', p.confirm_token).error.code, 'unavailable');
   w.auditDown = false;
-  w.adjust('node', 'node-3', { version: '9' });
+  w.runAction(A, 'zz', { action: 'source.pause', target_id: 'src-1' });
   assert.equal(ap(A, p.preview_id, 'k', undefined).error.code, 'stale_preview', 'stale before the token');
   w.now += PREVIEW_TTL_S;
   assert.equal(ap(A, p.preview_id, 'k', undefined).error.code, 'preview_expired', 'expired before stale');
@@ -273,13 +274,33 @@ test('an apply checks in order: session, role, key, owner of the preview, replay
   assert.equal(ap(A, q.preview_id, 'k', q.confirm_token).status, 200);
   const q2 = ap(A, q.preview_id, 'k', q.confirm_token);
   assert.equal(q2.status, 200);
-  assert.equal(w.audit.length, 1, 'a replay does nothing again');
+  assert.equal(w.audit.length, 2, 'a replay does nothing again: the pause and the one apply');
   assert.equal(ap(A, q.preview_id, 'k2', q.confirm_token).error.code, 'preview_consumed', 'used before stale');
   const other = mk('node.restart', 'node-3');
   assert.equal(ap(A, other.preview_id, 'k', other.confirm_token).error.code, 'idempotency_conflict');
   w.now += PREVIEW_TTL_S;
   assert.equal(ap(A, q.preview_id, 'k2', undefined).error.code, 'preview_consumed', 'used before expired');
   assert.equal(ap(A, q.preview_id, 'k', undefined).status, 200, 'a replay before used');
+});
+
+test('a report does not move the revision, and the guards run again at the apply against what changed without this API', () => {
+  const w = world({ fleets: { 'fl-c': { owners: ['u-both', 'u-owner-a'] } } });
+  const p = preview(w, A, 'account.disable', 'u-both').body;
+  for (const [kind, id, set] of [['node', 'node-1', { last_report_at: 5 }], ['source', 'src-1', { last_seen_at: 5 }], ['peer', 'peer-b', { last_converged_at: 5 }], ['backup', undefined, { running: true }], ['retention', undefined, { coverage_days: 7 }]]) { w.adjust(kind, id, set); assert.equal(w.rev, 0, kind); }
+  w.adjust('fleet', 'fl-c', { owners: ['u-both'] });
+  assert.equal(w.rev, 0);
+  assert.equal(w.fleets['fl-c'].owners.length, 1);
+  assert.equal(w.applyAction(A, p.preview_id, { idempotency_key: 'k0' }).error.code, 'confirmation_required', 'the token before the guards');
+  assert.equal(w.applyAction(A, p.preview_id, { idempotency_key: 'k0', confirm_token: 'ct_x' }).error.code, 'confirmation_invalid');
+  assert.equal(w.applyAction(A, p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).error.code, 'sole_owner');
+  assert.equal(w.users['u-both'].disabled, undefined);
+  assert.deepEqual([w.audit.length, w.events.length, w.previews.get(p.preview_id).consumed], [0, 0, false]);
+  assert.deepEqual(w.invariants([]), []);
+  w.adjust('device', 'dev-2', { assigned: 'u-user-1' });
+  assert.equal(w.devices['dev-2'].assigned, 'u-user-1');
+  const q = preview(w, A, 'account.disable', 'u-user-1').body;
+  w.adjust('device', 'dev-4', { assigned: 'u-user-1' });
+  assert.equal(w.applyAction(A, q.preview_id, { idempotency_key: 'k2', confirm_token: q.confirm_token }).error.code, 'stale_preview');
 });
 
 test('a replay returns a copy of the first answer: changing it changes nothing the contract remembers', () => {
@@ -364,7 +385,8 @@ test('the deletion by time deletes only what is past its retention, with its mem
   w.auditDown = false;
   assert.deepEqual(w.sweep(), { purged: ['u-gone', 'u-gone-admin'], messages_deleted: 1 });
   assert.deepEqual([w.fleets['fl-a'].members, w.fleets['fl-a'].owners], [['u-user-1', 'u-user-2'], ['u-owner-a']]);
-  assert.deepEqual(w.messages.map((m) => m.id), ['msg-1', 'msg-2', 'msg-3']);
+  assert.deepEqual(w.messages.map((m) => m.id), ['msg-1', 'msg-2', 'msg-3', 'msg-5']);
+  assert.equal(w.observations.length, 2, 'no observation is deleted with an account');
   assert.equal(w.users['u-gone'], undefined);
   assert.deepEqual(w.audit.map((a) => [a.actor_id, a.action, a.scope, a.subject_id]), [['system', 'account_purged', 'account', 'u-gone'], ['system', 'account_purged', 'account', 'u-gone-admin']]);
   assert.equal(w.rev, 2);
@@ -385,7 +407,7 @@ test('disabling an account revokes it, unassigns its devices, keeps its data and
   const u = w.users['u-user-1'];
   assert.deepEqual([u.disabled, u.disabled_at, u.purge_at, u.revocation_id], [true, w.now, w.now + 30 * DAY_S, 'revocation-1']);
   assert.deepEqual([w.devices['dev-1'].assigned, w.devices['dev-3'].assigned, w.devices['dev-2'].assigned], [null, null, 'u-user-2']);
-  assert.equal(w.messages.length, 4);
+  assert.equal(w.messages.length, 5);
   assert.equal(w.session('u-user-1'), null);
   assert.deepEqual(w.events.map((e) => [e.kind, e.entity_id]), [['revocation', 'revocation-1'], ['assignment', 'dev-1'], ['assignment', 'dev-3']]);
   assert.equal(w.runAction(A, 'k2', { action: 'account.enable', target_id: 'u-user-1' }).status, 200);
@@ -731,7 +753,7 @@ test('a case that could prove nothing is refused', () => {
   refuses(editCases('access', (f) => { findCase(f, 'acc-07').id = 'acc-06'; }), /id repeats/, 'an id that repeats');
   refuses(editCases('access', (f) => { findCase(f, 'acc-07').steps[0].method = 'POST'; findCase(f, 'acc-07').steps[0].path = '/accounts'; }), /is not found, expected|status 405, expected 404/, 'a route that is the contract\'s');
   refuses(editCases('access', (f) => { findCase(f, 'acc-07').steps[0] = { ...findCase(f, 'acc-07').steps[0], method: 'GET', path: '/accounts', expect: { status: 200 } }; }), /is a route of the contract/, 'a route step that is a route');
-  refuses(editCases('access', (f) => { findCase(f, 'acc-06').steps.at(-1).expect.count = 5; }), /expected 5/, 'a wrong count of a peek');
+  refuses(editCases('access', (f) => { findCase(f, 'acc-06').steps.at(-1).expect.count = 7; }), /expected 7/, 'a wrong count of a peek');
   refuses(editCases('access', (f) => { findCase(f, 'acc-06').steps.at(-1).expect.items[0].id = 'msg-9'; }), /messages\[0\]/, 'a wrong item of a peek');
   refuses(editCases('access', (f) => { delete findCase(f, 'acc-06').steps.at(-1).expect; }), /a peek that asserts nothing/, 'a peek that asserts nothing');
   refuses(editCases('access', (f) => { findCase(f, 'acc-06').steps.at(-1).what = 'planet'; }), /unknown peek/, 'an unknown peek');
@@ -797,6 +819,7 @@ test('a document that could carry content, a credential or a key is refused, and
   refuses(edit((d) => { d.components.schemas.AccountView.properties.messages_text = { type: 'string' }; d.components.schemas.AccountView.properties.content = { type: 'string' }; }), /property named content/, 'a content field');
   refuses(edit((d) => { d.components.schemas.NodeView.properties.password = { type: 'string' }; }), /property named password/, 'a password field');
   refuses(edit((d) => { d.components.schemas.Backup.properties.recovery_key = { type: 'string' }; }), /property named recovery_key/, 'a recovery key field');
+  for (const name of ['transport_password', 'mqtt_secret', 'backup_passphrase', 'node_session', 'message_text', 'api_key', 'admin_cookie']) refuses(edit((d) => { d.components.schemas.NodeView.properties[name] = { type: 'string' }; }), new RegExp(`property named ${name}`), `a field named ${name}`);
   refuses(edit((d) => { d.components.schemas.Backup.properties.holder = { type: 'string' }; }), /property named holder/, 'a holder field');
   refuses(edit((d) => { d.paths['/messages'] = { get: d.paths['/accounts'].get }; }), /routes differ/, 'a route that the reference does not have');
   refuses(edit((d) => { delete d.paths['/retention']; }), /routes differ/, 'a route the document lacks');
@@ -864,8 +887,6 @@ test('a README that leaves out a file, a rule, a decision, an answer or the open
   refuses(text((t) => t.replaceAll('`ad-route`', 'x')), /does not state the rule ad-route/, 'a rule');
   refuses(text((t) => t.replaceAll('`dc-no-restore`', 'x')), /does not state the decision dc-no-restore/, 'a decision');
   refuses(text((t) => t.replaceAll('"No, keep its data"', 'x')), /does not state the decision dd-retired-returns with its answer/, 'an answer');
-  refuses(text((t) => t.replaceAll('May an Instance Admin create a fleet and name themselves its owner?', 'x')), /does not state the open choice oc-admin-self-fleet/, 'the open choice question');
-  refuses(text((t) => t.replaceAll('Option 1: a single-site', 'x')), /does not state the open choice oc-admin-self-fleet/, 'the open choice recommendation');
   refuses(text((t) => t.replace('## Open choices for the owner', '## Open choices')), /no "Open choices for the owner" section/, 'the section');
 });
 

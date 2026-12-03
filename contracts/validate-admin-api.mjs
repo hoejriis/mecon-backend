@@ -34,7 +34,7 @@ const OK_SCHEMA = {
 const REQUEST_SCHEMA = { createFleet: 'CreateFleetRequest', createSource: 'CreateSourceRequest', runAction: 'ActionRequest', previewAction: 'ActionRequest', applyAction: 'ApplyRequest' };
 const WORLD_STEPS = new Set(['tick', 'sweep', 'world', 'peek']);
 /** The field names no schema of this contract may carry: content of a message, key material, a credential, a recovery key. */
-export const FORBIDDEN_FIELD = /^(content|text|body|plaintext|ciphertext|payload|message_text|private_key|signing_key|key_material|secret|secret_value|password|passphrase|credential_value|api_key|recovery_key|wrapped_key|holder|session|cookie)$/i;
+export const FORBIDDEN_FIELD = /(^|_)(content|text|body|plaintext|ciphertext|payload|secret|password|passphrase|holder|session|cookie)(_|$)|(private|signing|api|recovery|wrapped)_key|key_material|credential_value|message_text/i;
 /** The path segments no route of this contract may have: nothing under a fleet or an account but the fields the contract lists, and nothing of recovery. */
 export const FORBIDDEN_SEGMENT = /^(messages|message|keys|key|secrets|secret|recovery|restore|devices|members|settings|observations|contacts|identities)$/i;
 
@@ -103,10 +103,10 @@ export function replayCase(c, ctx) {
       if (!st.expect) errors.push(`${where}: a sweep that asserts nothing`); else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
     } else if (st.do === 'world') {
       if (st.change === 'audit') d.auditDown = st.down === true;
-      else if (['node', 'source', 'peer', 'user', 'backup', 'retention'].includes(st.change)) d.adjust(st.change, st.id, st.set);
+      else if (['node', 'source', 'peer', 'user', 'backup', 'retention', 'fleet', 'device'].includes(st.change)) d.adjust(st.change, st.id, st.set);
       else errors.push(`${where}: unknown world change ${st.change}`);
     } else if (st.do === 'peek') {
-      const list = { events: d.events, audit: d.audit, messages: d.messages.map((m) => ({ id: m.id })), devices: Object.entries(d.devices).map(([id, x]) => ({ id, ...x })) }[st.what];
+      const list = { events: d.events, audit: d.audit, messages: d.messages.map((m) => ({ id: m.id })), devices: Object.entries(d.devices).map(([id, x]) => ({ id, ...x })), observations: d.observations }[st.what];
       if (!list) errors.push(`${where}: unknown peek ${st.what}`);
       else if (!st.expect) errors.push(`${where}: a peek that asserts nothing`);
       else {
@@ -387,7 +387,7 @@ export function validateAdminApi(dir = DIR, { write = false } = {}) {
   for (const h of ['ok', 'stale', 'down', 'unknown']) if (!seen.health.has(h)) fail(`no case shows a node as ${h}`);
   for (const h of ['ok', 'stale', 'unknown', 'inactive']) if (!seen.health.has(`source:${h}`)) fail(`no case shows a source as ${h}`);
   for (const k of ['user:put', 'user:tombstone', 'membership:put', 'setting:put', 'revocation:put', 'lift:put', 'assignment:put']) if (!seen.eventKinds.has(k)) fail(`no case makes a federation event ${k}`);
-  for (const w of ['events', 'audit', 'messages', 'devices']) if (!seen.peeks.has(w)) fail(`no case reads the ${w}`);
+  for (const w of ['events', 'audit', 'messages', 'devices', 'observations']) if (!seen.peeks.has(w)) fail(`no case reads the ${w}`);
   if (new Set(planted).size < 3) fail('fewer than three different secret literals are planted');
   if (new Set(context.baseWorld.messages.map((m) => m.text)).size < 3) fail('fewer than three different private messages are planted');
   ok(`every rule is cited; every error code, operation, declared status, action and audit action is asserted (${caseCount} cases)`);

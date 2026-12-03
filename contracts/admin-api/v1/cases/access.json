@@ -804,7 +804,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     }
    ]
@@ -1223,7 +1223,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     },
     {
@@ -1761,7 +1761,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     },
     {
@@ -2108,7 +2108,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     }
    ]
@@ -2325,7 +2325,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4,
+      "count": 5,
       "items": [
        {
         "id": "msg-1"
@@ -2338,6 +2338,9 @@
        },
        {
         "id": "msg-4"
+       },
+       {
+        "id": "msg-5"
        }
       ]
      }
@@ -2966,7 +2969,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     }
    ]

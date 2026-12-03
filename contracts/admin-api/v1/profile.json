@@ -325,7 +325,7 @@
   },
   {
    "id": "ad-purge",
-   "text": "When the retention of a disabled account ends its data is deleted by time: the account, its memberships and its messages, with a `user` tombstone and membership removals, and one audit entry whose actor is `system`. The deletion is not made while the audit is down."
+   "text": "When the retention of a disabled account ends its data is deleted by time: the account, its memberships and its messages, with a `user` tombstone and membership removals, and one audit entry whose actor is `system`. The deletion is not made while the audit is down. It deletes only the account's own copies of its messages: another member's copy of a message the account sent or received, and every observation, stay under their own retention of at most 365 days, and the deletion is permanent."
   },
   {
    "id": "ad-admin-role",
@@ -385,15 +385,15 @@
   },
   {
    "id": "ad-apply",
-   "text": "An apply names its preview and carries an `Idempotency-Key` and the token. It does what the preview showed, once. A preview that is not the caller's, or does not exist, is 404 `preview_not_found`, the same answer for both; one that is used is 409 `preview_consumed`."
+   "text": "An apply names its preview and carries an `Idempotency-Key` and the token. It does what the preview showed, once, and runs the guards of the action again against the state it finds: a guard that now fails (the only enabled owner of a fleet, the last administrator, an account that is no longer in the state it was, a node that is no longer connected) is refused with its own error, and an action whose effects are no longer what the preview showed is `stale_preview`. `self_target` cannot change between the two, and `last_backend` guards only a direct action. A preview that is not the caller's, or does not exist, is 404 `preview_not_found`, the same answer for both; one that is used is 409 `preview_consumed`."
   },
   {
    "id": "ad-order",
-   "text": "An apply checks, in this order: the session, the Instance Admin principal, the key (400 `bad_request` without), that the preview is the caller's, a replay of the same key, that the preview is unused, unexpired and not stale, the confirmation, and the audit."
+   "text": "An apply checks, in this order: the session, the Instance Admin principal, the key (400 `bad_request` without), that the preview is the caller's, a replay of the same key, that the preview is unused, unexpired and not stale, the confirmation, the guards of the action again against the state found now, and the audit."
   },
   {
    "id": "ad-stale",
-   "text": "The state of the Admin API has one revision. It rises with every change an administrator may make (an account, a role, a fleet, a source, a node, the backup), with a purge by time and with a change a node, a source, a peer or the backup reports about itself. A preview records it and an apply with another is 409 `stale_preview`."
+   "text": "The state of the Admin API has one revision. It rises with every change this API makes (an account, a role, a fleet, a source, a node, a deletion by time) and with nothing else: what a node, a source, a peer or the backup reports about itself does not move it, so a routine report never stops an apply. A preview records it and an apply with another is 409 `stale_preview`. What changed without this API is met by the guards that run again at the apply."
   },
   {
    "id": "ad-expiry",
@@ -541,8 +541,8 @@
   },
   {
    "id": "dc-self-owned-fleet",
-   "by": "contract author, as drafted; the question is open",
-   "decision": "An Instance Admin may create a fleet owned by themselves only when theirs is the only enabled account of the Deployment, which is the first fleet of a single-site setup. With any other account present the owner is another account. This is drafted to the narrower reading of the three that the open choice lists.",
+   "by": "the owner, 2026-12-03",
+   "decision": "An Instance Admin may create a fleet owned by themselves only when theirs is the only enabled account of the Deployment, which is the first fleet of a single-site setup. With any other account present the owner is another account.",
    "rules": [
     "ad-fleet-create"
    ]
@@ -576,7 +576,7 @@
   {
    "id": "dc-one-revision",
    "by": "contract author",
-   "decision": "The Admin API state has one revision, so that an apply can never act on a state the administrator did not see. The cost, that one administrator's change makes the preview of another stale, is accepted: administrators are few.",
+   "decision": "The Admin API state has one revision, so that an apply can never act on a state the administrator did not see. The cost, that one administrator's change makes the preview of another stale, is accepted: administrators are few. What nodes, sources, peers and the backup report about themselves does not move it, and what changes outside this API is found by the guards that run again at the apply.",
    "rules": [
     "ad-stale"
    ]
@@ -665,18 +665,7 @@
   "Rate limits, and the retention of the audit itself.",
   "The cases replay one reference; no second implementation has run them."
  ],
- "open_choices": [
-  {
-   "id": "oc-admin-self-fleet",
-   "question": "May an Instance Admin create a fleet and name themselves its owner?",
-   "options": [
-    "Only when theirs is the only enabled account of the Deployment",
-    "Never: the owner of a new fleet is always another account",
-    "Always, with a confirmation token and an audit entry"
-   ],
-   "recommendation": "Option 1: a single-site setup can make its first fleet without inviting a second account, and an Instance Admin with other accounts present never gives themselves ownership, as the settings contract already says of a transfer."
-  }
- ],
+ "open_choices": [],
  "decided": [
   {
    "by": "owner",
@@ -725,6 +714,22 @@
    "question": "When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway?",
    "answer": "No, keep its data",
    "effect": "The federation status shows such a peer's data as `kept` and says the owner exports it by hand."
+  },
+  {
+   "by": "owner",
+   "id": "dd-admin-self-fleet",
+   "date": "2026-12-03",
+   "question": "May an Instance Admin create a fleet and name themselves its owner?",
+   "answer": "Only if sole account",
+   "effect": "Decided by the owner, 2026-12-03: an Instance Admin may name themselves the owner of a new fleet only when theirs is the only enabled account of the Deployment; otherwise `self_grant`."
+  },
+  {
+   "by": "owner",
+   "id": "dd-delete-own-copies",
+   "date": "2026-12-03",
+   "question": "When a disabled account is deleted after its retention, what of its messages is deleted?",
+   "answer": "Delete own copies only",
+   "effect": "Decided by the owner, 2026-12-03: only that account's own copies of its messages are removed; other people's copies and the observations stay, under their own retention of at most 365 days."
   },
   {
    "by": "owner",

@@ -351,7 +351,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     }
    ]
@@ -1006,7 +1006,7 @@
   },
   {
    "id": "acct-11",
-   "title": "When the retention ends the data is deleted by time: the account, its membership and its messages, by the system, with its events",
+   "title": "When the retention ends the data is deleted by time: the account, its membership and its own copies of its messages, by the system, with its events; another member's copy and the observations stay",
    "rules": [
     "ad-purge",
     "ad-federate",
@@ -1076,7 +1076,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 3,
+      "count": 4,
       "items": [
        {
         "id": "msg-1"
@@ -1086,6 +1086,24 @@
        },
        {
         "id": "msg-3"
+       },
+       {
+        "id": "msg-5"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "observations",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "id": "obs-1"
+       },
+       {
+        "id": "obs-2"
        }
       ]
      }
@@ -1281,7 +1299,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     },
     {
@@ -1303,7 +1321,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 3
+      "count": 4
      }
     }
    ]
@@ -1519,7 +1537,7 @@
      "do": "peek",
      "what": "messages",
      "expect": {
-      "count": 4
+      "count": 5
      }
     }
    ]

@@ -353,7 +353,8 @@ paths:
       description: |
         Applies the previewed action once. The checks run in this order: session, the Instance Admin principal, the
         `Idempotency-Key`, that the preview is the caller's, a replay, that it is unused, unexpired and not stale, the
-        confirmation, and the audit. An account that has lost the Instance Admin role is told so, never that the preview
+        confirmation, the guards of the action again against the state found now (an answer of the action's own
+        error, or `stale_preview` when what it would do has changed), and the audit. An account that has lost the Instance Admin role is told so, never that the preview
         is stale.
       security:
         - sessionCookie: []

@@ -33,7 +33,9 @@ export const WORLD = {
     { id: 'msg-2', owner: 'u-user-2', text: 'PRIVATE-NOTE-BRAVO-8' },
     { id: 'msg-3', owner: 'u-owner-a', text: 'PRIVATE-NOTE-CHARLIE-9' },
     { id: 'msg-4', owner: 'u-gone', text: 'PRIVATE-NOTE-DELTA-5' },
+    { id: 'msg-5', owner: 'u-user-2', text: 'PRIVATE-NOTE-ECHO-3' },
   ],
+  observations: [{ id: 'obs-1', source: 'src-1' }, { id: 'obs-2', source: 'src-2' }],
   sources: {
     'src-1': { name: 'Public feed A', state: 'active', last_seen_at: 999000 },
     'src-2': { name: 'Public feed B', state: 'active', last_seen_at: 992000 },

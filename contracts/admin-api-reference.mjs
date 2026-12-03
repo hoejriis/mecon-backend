@@ -93,6 +93,8 @@ export class AdminDeployment {
     this.fleets = clone(setup.fleets);
     this.devices = clone(setup.devices ?? {});
     this.messages = clone(setup.messages ?? []);
+    /** Observations of the public sources; the deletion of an account touches none of them. */
+    this.observations = clone(setup.observations ?? []);
     this.sources = clone(setup.sources ?? {});
     this.nodes = clone(setup.nodes ?? {});
     this.peers = clone(setup.peers ?? {});
@@ -518,6 +520,10 @@ export class AdminDeployment {
     if (this.rev !== pv.rev) return this.fail('stale_preview');
     if (token === undefined) return this.fail('confirmation_required');
     if (token !== pv.confirm_token) return this.fail('confirmation_invalid');
+    // The guards run again against the state found now: a change nobody made through this API (an owner who left a fleet, a node that went away) is not in the revision.
+    const again = this.plan(actor, pv.action, pv.target);
+    if (again.err) return again.err;
+    if (canon(again.effects) !== canon(pv.effects)) return this.fail('stale_preview');
     if (this.auditDown) return this.fail('unavailable');
     const body = this.execute(actor, pv.action, pv.target, { preview_id: pv.id });
     pv.consumed = true;
@@ -560,14 +566,13 @@ export class AdminDeployment {
     }
     return { purged, messages_deleted: messagesDeleted };
   }
-  /** A change of the world that is not a request: a node reports, a source is seen, a backup ends, a peer converges. It changes what a preview was made against. */
+  /** A change of the world that is not a request: a node reports, a source is seen, a backup ends, a peer converges, an owner leaves a fleet. It does not move the revision: a report must not stop an administrator applying, and a change that matters to an action is found by the guards that run again at the apply. */
   adjust(kind, id, set) {
-    const target = { node: this.nodes, source: this.sources, peer: this.peers, user: this.users }[kind]?.[id];
+    const target = { node: this.nodes, source: this.sources, peer: this.peers, user: this.users, fleet: this.fleets, device: this.devices }[kind]?.[id];
     if (kind === 'backup') Object.assign(this.backup, set);
     else if (kind === 'retention') Object.assign(this.retention, set);
     else if (kind === 'user' && target === undefined) this.users[id] = clone(set);
     else Object.assign(target, set);
-    this.rev++;
   }
 
   /** What must hold after every step of every case, whatever the step was. */

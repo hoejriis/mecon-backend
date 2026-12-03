@@ -31,7 +31,7 @@
       "properties": {
         "do": {"enum": ["call", "route", "tick", "sweep", "world", "peek"]},
         "op": {"enum": ["getCapabilities", "listAccounts", "getAccount", "listFleets", "createFleet", "getFleet", "listSources", "createSource", "listNodes", "getNode", "runAction", "previewAction", "applyAction", "readAudit", "getBackup", "getRetention", "getFederationStatus", "getBrokerStatus", "getProxyStatus"], "description": "Of a call: the operationId."},
-        "change": {"enum": ["audit", "node", "source", "peer", "user", "backup", "retention"], "description": "Of a world step: what changes."},
+        "change": {"enum": ["audit", "node", "source", "peer", "user", "backup", "retention", "fleet", "device"], "description": "Of a world step: what changes."},
         "actor": {"type": ["string", "null"], "description": "The account the request is made as; null is a request with no session."},
         "schema_invalid": {"const": true, "description": "The request body is one the schema refuses; the reference answers it all the same, as a server that does not validate the schema would."},
         "expect": {"type": "object", "minProperties": 1}

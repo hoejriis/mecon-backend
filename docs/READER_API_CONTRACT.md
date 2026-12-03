@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.11`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.12`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -33,6 +33,8 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /channels` | Authorized public and private channels, favourites where supported |
 | `POST /send-attempts` | Explicit Backend-path send with idempotency key, selected identity, target and content |
 | `GET /send-attempts/{id}` | Send attempt and evidenced state |
+| `GET /send-options` | (M4 draft) The payload budget in bytes, region scopes and paths for one identity and target |
+| `POST /local-send-reports` | (M4 draft) Record a send made directly over Bluetooth or USB; never a send |
 | `GET /events?cursor=` (or `Last-Event-ID`) | SSE authorized incremental updates |
 | `POST /leases`, `GET /leases/keys` | Offline lease issue or renew, and its verification keys (see below) |
 
@@ -85,13 +87,124 @@ Fixtures: `lease-issued.json` and `lease-keys.json` are synthetic and signed wit
 
 For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel send, Reader chooses the authorized sender identity and destination, **not Repeater Gateway origins**. Backend coordinates an eligible Companion-first, otherwise random-gateway-first RF transmission and observation-driven sequential fallback across gateways. Each subsequent origin is selected only after a 10–15-second window **measured from confirmed actual RF transmission**, if that gateway has neither heard nor transmitted the same native packet. Backend retains one logical send attempt, per-origin outcomes and native packet identity where valid; normal RF repeating continues. Report truthful progress and uncertainty. No automatic fallback from an uncertain **BLE-path** send to Backend; BLE/Backend remain explicit separate paths. See the [decision register](ARCHITECTURE_DECISIONS.md). This is target behavior, not a claim of an implemented endpoint.
 
+## Chat send extensions (M4 draft)
+
+**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 47 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+
+What it adds, for the chat composer: which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
+
+### Compatible with every older client and server
+
+Every addition is optional or new, and nothing is renamed, removed or made required:
+
+- **Older client, newer Backend.** The required members of `Identity`, `SendRequest`, `SendAttempt` and `Session` are unchanged, and so are the required capabilities. The new members are extras an older client never reads. Every existing operation keeps every status it declared. The two new operations are never called by a client that does not know them. The one declared status that is new is `404` on `POST /send-attempts` (below), which an older client already treats as a definite refusal, like the `403` that some Backends answered.
+- **Newer client, older Backend.** An older Backend rejects an unknown member of a send with 422 and has no new operation. A client therefore **sends a new member or calls a new operation only when `GET /session` reports `capabilities.send_extensions` as `available`**; an absent member is `unavailable`.
+- **Executed.** The `compat` cases show an older client served as before, the session advertising the extension beside the five older capabilities, and an unknown member still refused. The unit tests of the reference model run a draft 11 Backend and a client that gates on the capability, compare the older members of every answer with the older Backend's, and freeze the required members and statuses of the existing schemas and operations.
+
+### Which identity sends
+
+`GET /identities` gains three optional members on each identity:
+
+| Member | Meaning |
+|---|---|
+| `primary` | `true` for the one identity the Backend designates as the caller's primary (the canonical identity of the primary Companion). At most one. The Reader's default sender is the primary identity; with none, it asks. |
+| `send_authorization` | `authorized` (may send; `can_send` is true), `receive_only` (a delegated identity: receives and never sends, on any path) or `device_absent` (assigned, its device is not; `can_send` is false). `can_send` stays and is true exactly when this is `authorized`. |
+| `paths` | `backend`: `available` or `unavailable`; `direct`: `permitted` or `not_permitted`. Whether the Backend offers a Backend-path send, and whether it authorizes a direct send through the identity's own device. Never a statement that a device is connected. |
+
+**No substitution.** A send names its identity and `identity_id` is required: the Backend never defaults one. A send as an identity that may not send is refused with **403 `identity_receive_only`** or **`identity_device_absent`**, `retryable: false`, records nothing and transmits nothing; it is never sent as the primary or as any other identity. An identity of another user, and one that does not exist, is 404 `not_found`. The attempt's `identity_id` is the one that was named.
+
+### The payload budget
+
+`GET /send-options?identity_id=&target_kind=&target_id=[&scope_id=]` states, for one identity, one target and one scope, what a send can carry, before it is sent. It reads and sends nothing, and it is served only when `send_extensions` is `available` (otherwise 404).
+
+- **`budget`**: `max_bytes` is the most **UTF-8 bytes** of the text the Backend accepts, and `max_bytes = native_payload_bytes - sender_label_bytes - scope_bytes - framing_bytes` (the three overheads are stated). A character is 1 to 4 bytes, so a client counts bytes, never characters. A channel message carries the sender's label in front of the text, so the budget differs by identity and by target kind; a region scope costs bytes of its own.
+- **`scopes`**, **`scope_id`**, **`paths`**: below. For an identity that is not `authorized` the answer is still 200, with `budget: null`, no scopes and both paths refused with the reason, so the Reader can say why.
+- **An over-budget send is refused.** `POST /send-attempts` answers **422 `over_budget`**, `retryable: false`, with the `budget` it was measured against and the `used_bytes` of the text. Nothing is recorded or transmitted. There is **no hidden multi-packet send**, no cut-short text and no retry: a repeat of the same request gets the same answer; the user shortens the draft and sends it as a new attempt (the draft is kept). The 422 of a send is now declared as `SendRefusal`, an `Error` with the two optional members; every `Error` body is a valid `SendRefusal`.
+- The check is the Backend's, at the send: the options answer is advice for counting down, and the Backend measures again against the scope the send names.
+
+### Region scope
+
+A send may name `scope_id`, one of the ids `GET /send-options` lists for that identity and target (`breadth` orders them narrowest first; exactly one is `default`). Omitted, the default scope is used. The attempt reports the `scope_id` it was accepted in.
+
+- **Never widened.** The Backend sends in exactly that scope or refuses with **422 `scope_not_available`** (`retryable: false`, nothing recorded or sent): never in a wider scope, and never in the default scope in place of one that was named. A scope the target cannot use, and an id that was never offered, are the same refusal. A scope wider than the default is used only when it is named.
+- **One scope per attempt.** The scope in force is part of the logical attempt and is the same for every origin the Backend sequences for it (see automatic Backend-origin coordination above): a later gateway origin never transmits in another scope.
+
+### Paths: Backend, Bluetooth, USB
+
+The Backend path is `POST /send-attempts`. A send over Bluetooth or USB is made by the Reader's own device and is never posted there (ADR-012). The Backend states what it permits (`paths`); only the Reader knows what is connected and that the connected device is the identity's own (its key starts with `public_key_prefix`). If the connected, authorized device can send as the selected identity, the Reader prefers it; if it cannot, the Reader does not substitute another identity: it says so and offers the Backend path or a compatible identity, explicitly. A path is never switched after an attempt starts, and an uncertain attempt is never retried on another path.
+
+**Reconciling a direct send: `POST /local-send-reports`** (only when `send_extensions` is `available`). The Reader reports the send its own device made (`local_path` `ble` or `usb`, the device's own `status`, `sent_at`). **A report is a record, never a send:** the Backend transmits nothing because of it (`backend_transmissions` is always 0), whichever peer receives it.
+
+- **One key, one path.** The key of a report is the key of a send, as [cross-peer sends](../contracts/cross-peer-sends/v1/README.md) defines it (the sending identity and the client attempt id, which `Idempotency-Key` must equal). A key that holds a Backend attempt refuses a report with **409 `path_conflict`**, and a key that holds a report refuses a Backend send with **409 `path_conflict`**: an attempt is never moved from one path to the other, so it is never transmitted twice (the no-duplicate-RF invariant of that contract). The same report repeated is 200, the same key with another body is 409 `conflict`.
+- **One message in the history.** If the Backend already observed the transmission itself (the device was online), the record is linked to that message (`matched: true`) and the history gains none; otherwise the report adds one outbound message, with `attempt_id` set to the record's `id`. A Backend send also appears once, with its own attempt id. A direct send reported over USB is shown with `source_path` `unknown`: the existing enum has no `usb`, and a value an older client does not know could break it.
+- **Safe to repeat.** A report cannot transmit, so repeating it after a 5xx, a lost answer or a switch of endpoint is always safe, and the rule that an uncertain send is never retried does not apply to it. The refusals `403 identity_receive_only` and `identity_device_absent` apply to a report too: such a local send cannot have happened.
+- **Across peers.** The record is federated under the same key. A peer that holds it treats the key as possibly transmitted and never transmits it, which is the rule cross-peer sends already states for a state it does not know; naming the state in that contract is listed under what is needed from other contracts.
+- **Endpoint discovery.** The bounded repost of an ambiguous send (the same instance, at most twice) is unchanged. `over_budget`, `scope_not_available`, `identity_receive_only` and `identity_device_absent` are definite 4xx refusals: nothing waits on them and nothing is posted again. A 429 and a 401 keep the pending treatment that contract gives them.
+
+### A transmitted send is in the history
+
+A send attempt the Backend has **transmitted** is part of the caller's conversation history as one `outbound` message built from its attempt record, **whether or not any observer heard it**. Before this, a channel send nobody heard was only a local bubble in one Reader and was gone after a reload or on another device. The message carries `attempt_id`, `source_path: backend`, `observed_at` set to the attempt's first transmission time, and two optional members:
+
+- **`packet_hash`**: the 16 hex digits that identify the native packet. It is the **merge key**: an observed packet with the same hash IS that message. A message is never merged by its text, so two sends of the same words are two messages.
+- **`heard: {count, first_heard_at}`**: how many observers echoed the packet. `count` 0 means transmitted and heard by nothing yet. A later echo raises `count` on the **same** message (the `message_id` does not change); it never adds a second copy.
+
+What stays out: a refused attempt (any 4xx, such as a 409 `path_conflict` or a 422 refusal) is never listed, and an attempt that is queued, held or uncertain stays an attempt only until the Backend has transmitted it. A second device of the same user lists the same message. **`heard` is not an acknowledgement:** a direct message's delivery ACK (the recipient confirmed it) is the `acked` status of the attempt and changes nothing in `heard`, and an echo changes nothing in the attempt's status; a channel send has no ACK. The Reader can therefore say "sent, not heard by any observer yet", "heard by N" or "acknowledged" truthfully. The cross-peer rule is unchanged: one key, one attempt, and the merge is by the packet hash of that attempt.
+
+Compatible: both members are optional and a client that does not know them ignores them; a Backend without the extensions lists neither. The `history` cases execute the rules (unheard then listed with count 0; an echo later, the same message id with count 1 and no duplicate; refused then not listed; a second reader sees the unheard send; held then transmitted; a direct message heard but not acknowledged and the reverse; merging by hash, not by text).
+
+### Location sharing
+
+**Out of scope for this contract**, by the owner's decision of 2 December 2026: it is deferred behind the consent rules. `content.kind` stays `text`; a message of any other kind, a location included, is 422 `invalid`. The budget, scope and path rules above are written so that a later minor version can add a content kind without changing them.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `identity_receive_only` | 403 | send, report | The identity receives only. |
+| `identity_device_absent` | 403 | send, report | The identity's device is not assigned. |
+| `over_budget` | 422 | send | The text does not fit the budget; the answer carries `budget` and `used_bytes`. |
+| `scope_not_available` | 422 | send, options | The scope is not one this identity and target can use. |
+| `path_conflict` | 409 | send, report | The key already holds an attempt on the other path. |
+
+All are `retryable: false`, and a refused request records nothing.
+
+### Decided by the coder
+
+- **Bytes, UTF-8.** The budget is counted in UTF-8 bytes because the native packet counts bytes; a character count would let a multibyte message through that does not fit.
+- **One refusal, no split.** An over-budget text is refused, not split into packets, because a split is a second transmission with its own uncertainty, which the send-safety decision forbids hiding.
+- **One options operation.** Budget, scopes and paths are one read for one identity and target, because they depend on each other (the label depends on the target kind, the overhead on the scope).
+- **The extension is negotiated by one capability** rather than by the contract minor version, so a Backend and a client can each adopt it independently and a client never has to guess from a version string.
+- **A report is its own operation**, not a second kind of send attempt, so that nothing that can transmit shares a route with something that cannot.
+- **404 for a send to something the caller cannot see**, as every other read already answers, so that a send is no existence oracle.
+- **A report is not refused for its length**: the device has already sent it.
+- **USB history shows `unknown`** as the source path (above).
+- **Scope is part of the attempt**, the same for every origin of one coordinated send.
+
+### Open choices for the owner
+
+Each is drafted as the most conservative option; the contract works whichever is chosen.
+
+1. **The default region scope when the user names none.** Drafted: the narrowest scope the Backend offers for that target. The alternative is the fleet's configured default scope, which may be wider.
+2. **Confirmation before a wider scope.** Drafted: the Reader always asks the user to confirm before a send in a scope wider than the default, every time. The alternative is to ask once per conversation or never.
+3. **Reporting a direct send.** Drafted: a direct send is reported to the Backend only when the user chooses to, because a report gives the Backend the text of a message it has not seen. The alternative is to report automatically whenever the Reader is signed in and online.
+
+### Not established
+
+- Real numbers: the native payload, the framing, the sender label and the scope overhead come from the firmware's packet format. The cases use a synthetic radio profile (100 bytes of payload, 4 of framing, a 2-byte label separator, scope overheads of 2, 4 and 0); nothing here has been compared with a packet on air.
+- How a Backend learns a transmission of its own device (the observation a report is linked to) and how long that takes.
+- The matching of a report to an observation is by identity, conversation, direction and exact text. Two identical messages sent in quick succession could be linked the other way round; no rule distinguishes them.
+- `reader-core` carries the shared schemas (draft 4) but has no operation for options or reports yet, so a core cannot supply them through the facade until a later draft adds them.
+- The packet hash is the Backend's own identifier of the packet it transmitted; how an observer's packet is matched to it (the hash a real observer can compute) is the reference implementation's and is not specified here.
+- The per-operation rate limit of a report, and what a Backend does with a flood of reports.
+- No implementation, and no run against hardware or a real Backend.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.11`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.12`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

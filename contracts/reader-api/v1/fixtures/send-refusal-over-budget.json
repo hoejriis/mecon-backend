@@ -1,0 +1,1 @@
+{"code":"over_budget","message":"The text is 93 bytes; at most 85 fit.","request_id":"req_synthetic_0001","retryable":false,"budget":{"unit":"bytes","encoding":"utf-8","max_bytes":85,"native_payload_bytes":100,"overhead":{"sender_label_bytes":7,"scope_bytes":4,"framing_bytes":4}},"used_bytes":93}

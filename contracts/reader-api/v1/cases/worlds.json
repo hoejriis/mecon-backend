@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.11",
+  "contract": "mecon-reader-api/1.0.0-draft.12",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -146,6 +146,222 @@
         "sending": "on",
         "lease_signing": "on"
       }
+    },
+    "chat-send": {
+      "description": "The two-fleets world with the chat send extensions: alice has a primary identity, a second identity that may send a delegated identity that only receives, all on her one Companion, and an assigned identity whose device is absent. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing on every send, a sender label (the identity's `sender_label` and a 2-byte separator) on channel sends, and three region scopes with their own overhead. A Backend maps the profile onto its own limits for the replay and an implementation's real numbers are its own; the cases state the profile's, never a firmware's. The default scope is the narrowest one offered for the target. Each case starts from a fresh copy with both switches on.",
+      "fleets": [
+        "north",
+        "south"
+      ],
+      "users": {
+        "alice": {
+          "email": "alice@example.test",
+          "display_name": "Alice (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "alice_companion"
+          ],
+          "identities": [
+            "alice_id",
+            "alice_alt",
+            "alice_rx",
+            "alice_nodev"
+          ]
+        },
+        "carol": {
+          "email": "carol@example.test",
+          "display_name": "Carol (synthetic)",
+          "fleet": "south",
+          "devices": [
+            "carol_companion"
+          ],
+          "identities": [
+            "carol_id"
+          ]
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        }
+      },
+      "devices": {
+        "alice_companion": {
+          "role": "companion",
+          "label": "Alice companion (synthetic)",
+          "reachable": true
+        },
+        "carol_companion": {
+          "role": "companion",
+          "label": "Carol companion (synthetic)",
+          "reachable": true
+        }
+      },
+      "identities": {
+        "alice_id": {
+          "display_name": "Alice (synthetic)",
+          "public_key_prefix": "a1a1a1a1",
+          "device": "alice_companion",
+          "can_send": true,
+          "primary": true,
+          "send_authorization": "authorized",
+          "sender_label": "alice"
+        },
+        "carol_id": {
+          "display_name": "Carol (synthetic)",
+          "public_key_prefix": "c3c3c3c3",
+          "device": "carol_companion",
+          "can_send": true,
+          "primary": true,
+          "send_authorization": "authorized",
+          "sender_label": "carol"
+        },
+        "alice_alt": {
+          "display_name": "Alice alt (synthetic)",
+          "public_key_prefix": "a2a2a2a2",
+          "device": "alice_companion",
+          "can_send": true,
+          "primary": false,
+          "send_authorization": "authorized",
+          "sender_label": "alice-alt"
+        },
+        "alice_rx": {
+          "display_name": "Alice delegate (synthetic)",
+          "public_key_prefix": "a3a3a3a3",
+          "device": "alice_companion",
+          "can_send": false,
+          "primary": false,
+          "send_authorization": "receive_only",
+          "sender_label": "alice-rx"
+        },
+        "alice_nodev": {
+          "display_name": "Alice spare (synthetic)",
+          "public_key_prefix": "a4a4a4a4",
+          "device": null,
+          "can_send": false,
+          "primary": false,
+          "send_authorization": "device_absent",
+          "sender_label": "alice-spare"
+        }
+      },
+      "contacts": {
+        "bob": {
+          "display_name": "Bob (synthetic)",
+          "public_key_prefix": "b0b0b0b0",
+          "kind": "companion",
+          "held_by": "alice_companion"
+        },
+        "erin": {
+          "display_name": "Erin (synthetic)",
+          "public_key_prefix": "e5e5e5e5",
+          "kind": "companion",
+          "held_by": "carol_companion"
+        }
+      },
+      "channels": {
+        "public": {
+          "name": "Public (synthetic)",
+          "visibility": "public",
+          "fleets": [
+            "north",
+            "south"
+          ]
+        },
+        "north_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ]
+        },
+        "south_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "south"
+          ]
+        }
+      },
+      "messages": [
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "outbound",
+          "text": "hi bob (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alice (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "alice_id",
+          "channel": "north_ops",
+          "direction": "inbound",
+          "sender_label": "Bob (synthetic)",
+          "text": "ops note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "carol_id",
+          "peer": "erin",
+          "direction": "inbound",
+          "text": "hello carol (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "carol_id",
+          "channel": "south_ops",
+          "direction": "inbound",
+          "sender_label": "Erin (synthetic)",
+          "text": "south note (synthetic)",
+          "read": true
+        }
+      ],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on",
+        "transmission": "on"
+      },
+      "radio": {
+        "native_payload_bytes": 100,
+        "framing_bytes": 4,
+        "label_separator_bytes": 2,
+        "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - sender_label_bytes - scope_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message."
+      },
+      "scopes": {
+        "local": {
+          "label": "Local (synthetic)",
+          "breadth": 0,
+          "scope_bytes": 2,
+          "targets": [
+            "contact"
+          ]
+        },
+        "regional": {
+          "label": "Regional (synthetic)",
+          "breadth": 1,
+          "scope_bytes": 4,
+          "targets": [
+            "contact",
+            "channel"
+          ]
+        },
+        "wide": {
+          "label": "Wide (synthetic)",
+          "breadth": 2,
+          "scope_bytes": 0,
+          "targets": [
+            "channel"
+          ]
+        }
+      },
+      "default_scope_rule": "The narrowest scope offered for the target."
     }
   },
   "actions": {
@@ -167,7 +383,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`)."
     },
     "events-checkpoint": {
       "args": [],
@@ -198,6 +414,30 @@
     "session-authority-up": {
       "args": [],
       "description": "Undo `session-authority-down`: sessions resolve again."
+    },
+    "observe-outbound": {
+      "args": [
+        "identity",
+        "peer",
+        "text"
+      ],
+      "description": "The Backend observes a message the identity's Companion transmitted to `peer` by itself (for example over a direct connection, with the Companion online), with no Backend attempt and no client attempt id: it appears in that conversation as one outbound message with `source_path` `unknown` and no `attempt_id`."
+    },
+    "observe-echo": {
+      "args": [
+        "packet_hash"
+      ],
+      "description": "An observer feeding the Backend hears the native packet with this hash: the history message of the Backend send with that `packet_hash` has its `heard.count` raised by one (and `first_heard_at` set the first time). A packet hash that no transmitted send has is ignored. Never adds a message."
+    },
+    "observe-ack": {
+      "args": [
+        "packet_hash"
+      ],
+      "description": "The recipient's native acknowledgement of the direct message with this packet hash arrives: the attempt becomes `acked`. It changes nothing in `heard`. Ignored for a channel send, which has no acknowledgement."
+    },
+    "transmit-pending": {
+      "args": [],
+      "description": "Every attempt accepted while the `transmission` switch was `held` is now transmitted (it joins the history). With the switch `on` there is nothing pending."
     }
   }
 }

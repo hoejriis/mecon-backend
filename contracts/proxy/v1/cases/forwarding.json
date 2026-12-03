@@ -69,6 +69,59 @@
        }
       }
      }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/send-options",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getSendOptions",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/send-options",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/local-send-reports",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-2"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.reportLocalSend",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/local-send-reports",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-2"
+       }
+      }
+     }
     }
    ]
   },

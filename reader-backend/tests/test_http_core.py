@@ -143,7 +143,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.3"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.4"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -683,6 +683,7 @@ from mecon_reader_backend.core_schema import check, compiled  # noqa: E402
 PATTERNED = {
     "^[0-9a-f]{2}$": ("a3", 1),
     "^[0-9a-f]{2,16}$": ("0f3a", 2),
+    "^[0-9a-f]{16}$": ("0f3a9b7c2d4e6f81", 2),
     "^[A-Za-z0-9_-]{43}$": ("A" * 20 + "3" + "b_-" + "c" * 19, 20),
     "^1\\.[0-9]+$": ("1.3", 2),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),
@@ -704,7 +705,7 @@ def _patterned(schema, where, out):
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 6, [w for w, _ in found]
+    assert len(found) == 7, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -1014,6 +1014,46 @@ components:
         public_key_prefix: { type: string, pattern: '^[0-9a-f]{2,16}$' }
         device_id: { type: [string, 'null'] }
         can_send: { type: boolean }
+        primary:
+          type: boolean
+          description: |
+            Chat extensions. `true` for the one identity the Backend designates
+            as the caller's primary (the canonical identity of the caller's
+            primary Companion). At most one identity of a caller is primary.
+            A caller with identities and no `primary: true` has no primary:
+            the client then has no default sender and asks the user. Absent on
+            a Backend that does not serve the chat extensions; the client then
+            assumes nothing.
+        send_authorization:
+          type: string
+          enum: [authorized, receive_only, device_absent]
+          description: |
+            Chat extensions. `authorized`: the identity may send, and `can_send`
+            is `true`. `receive_only`: the identity may receive (a delegated
+            identity) and never send, whichever path; `can_send` is `false`.
+            `device_absent`: the identity is assigned but its device is not
+            (`device_id` is `null`); `can_send` is `false`. `can_send` is `true`
+            exactly when this is `authorized`. A client that does not know the
+            member reads `can_send`, which is always present. Absent on a
+            Backend that does not serve the chat extensions.
+        paths:
+          type: object
+          required: [backend, direct]
+          additionalProperties: false
+          description: |
+            Chat extensions. What the Backend permits for this identity, whatever
+            the target. `backend`: whether a Backend-path send as this identity
+            is offered (`available`) or not (`unavailable`). `direct`: whether the
+            Backend authorizes a direct send through the identity's own device
+            over Bluetooth or USB (`permitted`) or not (`not_permitted`); it is
+            never a statement that the device is connected, which only the
+            Reader can know. Both are `unavailable` and `not_permitted` for an
+            identity that is not `authorized`. The Reader's own check that the
+            connected device is this identity's device (its key starts with
+            `public_key_prefix`) still applies.
+          properties:
+            backend: { type: string, enum: [available, unavailable] }
+            direct: { type: string, enum: [permitted, not_permitted] }
 
     IdentityList:
       allOf:
@@ -1104,6 +1144,35 @@ components:
             kind: { type: string, enum: [text] }
             text: { type: string }
         attempt_id: { type: [string, 'null'] }
+        packet_hash:
+          description: |
+            Chat extensions. For an outbound message the Backend transmitted:
+            the 16 hex digits that identify the native packet. It is the merge
+            key: an observed packet with the same hash IS this message, never
+            another one, and a message is never merged by its text. `null` or
+            absent on any other message and on a Backend without the extensions.
+          oneOf:
+            - type: string
+              pattern: '^[0-9a-f]{16}$'
+            - type: 'null'
+        heard:
+          description: |
+            Chat extensions. Delivery evidence of a transmitted channel or
+            direct message: how many observers echoed the packet. `count` 0
+            means transmitted and heard by nothing yet. It is not an
+            acknowledgement: a direct message's delivery ACK (the recipient
+            confirmed it) is the `acked` status of the attempt, and neither
+            implies the other. Present on an outbound message the Backend
+            transmitted; absent otherwise.
+          type: object
+          required: [count, first_heard_at]
+          additionalProperties: false
+          properties:
+            count: { type: integer, minimum: 0 }
+            first_heard_at:
+              oneOf:
+                - $ref: '#/components/schemas/Timestamp'
+                - type: 'null'
 
     MessageList:
       allOf:
@@ -1177,6 +1246,18 @@ components:
           properties:
             kind: { type: string, enum: [text] }
             text: { type: string, minLength: 1 }
+        scope_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: |
+            Chat extensions. The region scope the message is sent in, an `id`
+            of the `scopes` that `GET /send-options` lists for this identity and
+            target. Omitted: the default scope that answer names. The Backend
+            sends in exactly this scope or refuses with 422 `scope_not_available`;
+            it never uses a wider one, nor the default, in its place. A client
+            sends this member only when `capabilities.send_extensions` is
+            `available`: a Backend without the extensions refuses an unknown
+            member with 422.
 
     SendStatus:
       type: string
@@ -1244,6 +1325,13 @@ components:
                   origin_ordinal: { type: integer, minimum: 0, description: 'Position within this attempt only; not a gateway identifier.' }
                   status: { $ref: '#/components/schemas/SendStatus' }
                   transmitted_at: { type: [string, 'null'], format: date-time }
+        scope_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: |
+            Chat extensions. The region scope the attempt was accepted in: the
+            scope the request named, or the default one. Never another. Absent
+            on a Backend that does not serve the chat extensions.
         created_at: { $ref: '#/components/schemas/Timestamp' }
         updated_at: { $ref: '#/components/schemas/Timestamp' }
 

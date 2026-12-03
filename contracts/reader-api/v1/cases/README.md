@@ -10,7 +10,8 @@ What several peers of one Deployment do about the same send attempt (its identit
 
 - `cases.schema.json`: the shape of a case file.
 - `worlds.json`: the precondition worlds the cases start from (users, fleets, devices, identities, contacts, channels, messages, switches), and the runner actions a case may take.
-- `session.json`, `devices.json`, `messaging.json`, `send.json`, `events.json`, `leases.json`: one file of cases per group.
+- `session.json`, `devices.json`, `messaging.json`, `send.json`, `events.json`, `leases.json`: one file of cases per group, in the `two-fleets` world.
+- `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`: the chat send extensions (draft 12), 47 cases in the `chat-send` world; see below.
 
 ## Replaying a case
 
@@ -37,6 +38,17 @@ What several peers of one Deployment do about the same send attempt (its identit
 A case whose action the implementation cannot express (for example `lease_signing: absent` on a Backend that always offers leases) is reported as not applicable, never as passed.
 
 A case fails at its first unmet expectation. Order within a case matters; cases are independent of each other.
+
+## Chat send extension cases
+
+The five extension files test what [the extension section of the contract text](../../../../docs/READER_API_CONTRACT.md#chat-send-extensions-m4-draft) states: primary and receive-only identities, the byte budget, region scopes, the two paths, and compatibility.
+
+- **World.** `chat-send` is `two-fleets` with a synthetic radio profile (`radio` and `scopes` in `worlds.json`) that fixes the numbers the cases rely on: a native payload of 100 bytes, 4 bytes of framing, a 2-byte separator after a sender label, and three scopes with their own overhead. An implementation maps the profile onto its own limits for the replay; the real numbers of a firmware are its own, and a case never states them. Alice has four identities on her one Companion: a primary, a second that may send, a delegated one that only receives, and one whose device is absent.
+- **Actions.** `observe-echo` and `observe-ack` (by packet hash, captured from the history), `transmit-pending` and the `transmission` switch (`held`) model delivery evidence; see `worlds.json`.
+- **Action.** `observe-outbound` makes the Backend observe a message the Companion transmitted by itself (no attempt, no client attempt id). A runner that cannot express it reports the one case that uses it as not applicable.
+- **Captures in selectors.** A `where` of a capture may use `${name}`, as a `match` does.
+- **What each case reads.** A case that records or refuses a send reads the conversation's history afterwards, so that "nothing was recorded" and "one message, not two" are observed, not assumed.
+- **Not yet passing.** A Backend that does not serve the extensions fails most of these cases; that is expected and is recorded as a strict expected failure, never as a pass. A Backend that serves no extension passes the six that need only refusals it already gives. `contracts/` executes every case against a reference model (`reader-chat-send-reference.mjs`), with the no-duplicate-transmission and one-message invariants checked after every step.
 
 ## Adding a case
 

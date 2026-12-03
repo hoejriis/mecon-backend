@@ -125,6 +125,22 @@
    "body": "none"
   },
   {
+   "id": "reader-api.getSendOptions",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/send-options",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.reportLocalSend",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/local-send-reports",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "reader-api.streamEvents",
    "contract": "reader-api/v1",
    "method": "GET",

@@ -94,6 +94,7 @@ HOLD_REGISTRY: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "hold_request_timeouts_total": ("counter", "Relayed requests abandoned after the device wait; never resent", ()),
     "hold_frames_ignored_total": ("counter", "Backend frames ignored, by reason", ("reason",)),
     "hold_hello_total": ("counter", "The Connector's own hello requests by outcome", ("result",)),
+    "hold_hello_dropped_total": ("counter", "Kept hellos not uploaded because they were not read on this link in this boot, by reason", ("reason",)),
     "hold_hello_pages_total": ("counter", "Extra hello pages the Connector asked for after the first (cursor requests)", ()),
     "hold_dfu_active": ("gauge", "1 while a bootloader DFU keeps the hold without a device link (section 12 of the hold contract)", ()),
     "hold_dfu_states_total": ("counter", "dfu_state values the Connector reached, by state", ("state",)),
@@ -109,13 +110,14 @@ HOLD_REASONS = {
     "hold_frames_ignored_total": {"invalid_json", "not_object", "no_type", "unknown_type", "binary", "malformed_req",
                                   "malformed_dfu_job", "dfu_disabled", "dfu_busy", "dfu_no_device", "dfu_needs_uf2",
                                   "dfu_no_hello"},
-    "hold_hello_total": {"ok", "refused", "malformed", "timeout"},
+    "hold_hello_total": {"ok", "refused", "malformed", "timeout", "reboot"},
+    "hold_hello_dropped_total": {"stale_boot", "not_read_on_this_link"},
     "hold_dfu_states_total": {"fetching", "ready", "waiting-bootloader", "transferring", "rebooting", "installed-pending-hello",
                               "failed", "needs-uf2-recovery"},
     "hold_dfu_transfer_attempts_total": {"ok", "failed"},
 }
 _HOLD_LABEL_KEY = {"hold_connect_attempts_total": "result", "hold_uploads_total": "kind", "hold_acks_total": "outcome",
-                   "hold_frames_ignored_total": "reason", "hold_hello_total": "result", "hold_dfu_states_total": "state",
+                   "hold_frames_ignored_total": "reason", "hold_hello_total": "result", "hold_hello_dropped_total": "reason", "hold_dfu_states_total": "state",
                    "hold_dfu_transfer_attempts_total": "result"}
 
 

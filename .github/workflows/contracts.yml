@@ -38,3 +38,5 @@ jobs:
         run: node scripts/mutation-federation.mjs
       - name: Join and recovery checks, mutation check
         run: node scripts/mutation-join-recovery.mjs
+      - name: Settings and fleet scopes checks, mutation check
+        run: node scripts/mutation-settings-scopes.mjs

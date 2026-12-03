@@ -1,0 +1,10 @@
+{
+ "key": "profile.display_name",
+ "scope": "user",
+ "subject_id": "u-user-1",
+ "version": 1,
+ "value": "First",
+ "source": "override",
+ "audit_id": "aud-1",
+ "subject_rev": 1
+}

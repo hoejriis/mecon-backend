@@ -1,0 +1,289 @@
+{
+ "note": "Synthetic. A golden audit entry and setting entity, and documents the schemas must refuse.",
+ "audit_entry": {
+  "id": "aud-1",
+  "at": 1000000,
+  "actor_id": "u-owner-a",
+  "action": "changes_applied",
+  "scope": "device",
+  "subject_id": "dev-1",
+  "keys": [
+   "radio.preset",
+   "device.name"
+  ],
+  "request_id": "req-3",
+  "preview_id": "prv-1",
+  "fleet_id": "fl-a"
+ },
+ "setting_entity": {
+  "kind": "setting",
+  "entity": "fleet/fl-a/fleet.name",
+  "stamp": "3@peer-a:2",
+  "data": {
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "key": "fleet.name",
+   "value": "Home",
+   "based_on": "2@peer-b:1"
+  }
+ },
+ "setting_entity_reset": {
+  "kind": "setting",
+  "entity": "fleet/fl-a/fleet.name",
+  "stamp": "3@peer-a:2",
+  "data": {
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "key": "fleet.name",
+   "value": "fleet",
+   "based_on": "2@peer-b:1",
+   "removed": true
+  }
+ },
+ "setting_entity_secret_state": {
+  "kind": "setting",
+  "entity": "fleet/fl-a/defaults.wifi.psk",
+  "stamp": "1@peer-a:1",
+  "data": {
+   "scope": "fleet",
+   "subject_id": "fl-a",
+   "key": "defaults.wifi.psk",
+   "value": {
+    "state": "set",
+    "set_at": 1000000
+   },
+   "based_on": null
+  }
+ },
+ "invalid": {
+  "audit_with_a_value": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a",
+   "value": "preset-b"
+  },
+  "audit_with_a_secret": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a",
+   "secret": "x"
+  },
+  "audit_without_actor": {
+   "id": "aud-1",
+   "at": 1000000,
+   "action": "changes_applied",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a"
+  },
+  "audit_unknown_action": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "secret_read",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a"
+  },
+  "audit_unknown_scope": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "planet",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a"
+  },
+  "audit_keys_not_names": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "Radio Preset"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a"
+  },
+  "setting_secret_with_a_value": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "defaults.wifi.psk",
+    "value": {
+     "state": "set",
+     "set_at": 1,
+     "value": "x"
+    },
+    "based_on": null
+   }
+  },
+  "setting_secret_as_a_field": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1",
+    "secret": "x"
+   }
+  },
+  "setting_without_subject": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": null
+   }
+  },
+  "setting_entity_without_subject": {
+   "kind": "setting",
+   "entity": "fleet/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1"
+   }
+  },
+  "setting_without_stamp": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1"
+   }
+  },
+  "setting_without_based_on": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home"
+   }
+  },
+  "setting_stamp_without_instance": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1"
+   }
+  },
+  "audit_stamp_not_a_stamp": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "changes_applied",
+   "scope": "device",
+   "subject_id": "dev-1",
+   "keys": [
+    "radio.preset",
+    "device.name"
+   ],
+   "request_id": "req-3",
+   "preview_id": "prv-1",
+   "fleet_id": "fl-a",
+   "stamp": "later"
+  },
+  "setting_other_kind": {
+   "kind": "membership",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1"
+   }
+  },
+  "setting_removed_false": {
+   "kind": "setting",
+   "entity": "fleet/fl-a/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "fleet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1",
+    "removed": false
+   }
+  },
+  "setting_unknown_scope": {
+   "kind": "setting",
+   "entity": "planet/x/fleet.name",
+   "stamp": "3@peer-a:2",
+   "data": {
+    "scope": "planet",
+    "subject_id": "fl-a",
+    "key": "fleet.name",
+    "value": "Home",
+    "based_on": "2@peer-b:1"
+   }
+  }
+ }
+}

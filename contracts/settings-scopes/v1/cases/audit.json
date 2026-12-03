@@ -1,0 +1,939 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "audit",
+ "cases": [
+  {
+   "id": "aud-01",
+   "title": "Every applied write is one audit entry written with the write, naming the actor, the action and the keys, and never a value",
+   "rules": [
+    "ss-audit-write",
+    "ss-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Hidden-value-1",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "provision",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "defaults.wifi.psk",
+     "body": {
+      "action": "set",
+      "value": "Hunter-two-synthetic-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "alerts.default_level",
+       "value": "info"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "at": 1000000,
+         "actor_id": "u-owner-a",
+         "action": "setting_changed",
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "keys": [
+          "fleet.name"
+         ],
+         "fleet_id": "fl-a"
+        },
+        {
+         "id": "aud-2",
+         "at": 1000000,
+         "actor_id": "u-owner-a",
+         "action": "secret_provisioned",
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "keys": [
+          "defaults.wifi.psk"
+         ],
+         "fleet_id": "fl-a"
+        },
+        {
+         "id": "aud-3",
+         "actor_id": "u-owner-a",
+         "action": "changes_applied",
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "keys": [
+          "alerts.default_level"
+         ],
+         "preview_id": "prv-1",
+         "fleet_id": "fl-a"
+        }
+       ]
+      },
+      "fixture": "audit-page"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-02",
+   "title": "Who reads which audit: the Admin the Deployment and infrastructure, an owner the fleet and its devices, and nobody the audit of a user or an installation",
+   "rules": [
+    "ss-audit-read",
+    "ss-hide",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "notifications.enabled",
+     "body": {
+      "value": false,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "key": "ui.theme",
+     "body": {
+      "value": "dark",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "deployment.name",
+     "body": {
+      "value": "Home",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "node.label",
+     "body": {
+      "value": "Hall",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-2",
+     "key": "node.label",
+     "body": {
+      "value": "Barn",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Home",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-both",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "setting_changed",
+         "actor_id": "u-admin",
+         "keys": [
+          "deployment.name"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "setting_changed",
+         "keys": [
+          "node.label"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "setting_changed",
+         "keys": [
+          "fleet.name"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-b",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "changes_applied",
+         "scope": "device",
+         "subject_id": "dev-1",
+         "keys": [
+          "display.brightness"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-outsider",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": null,
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-03",
+   "title": "If the audit cannot be written the change is not made: every kind of write is refused with a retryable answer and leaves the state as it was",
+   "rules": [
+    "ss-audit-write",
+    "ss-audit-fail-closed"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 50
+      }
+     ],
+     "as": "p0",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p0",
+     "idem": "k-0",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": null
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Home",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "provision",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "defaults.wifi.psk",
+     "body": {
+      "action": "set",
+      "value": "Hunter-two-synthetic-1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "fleet",
+        "version": 0
+       },
+       "defaults.wifi.psk": {
+        "secret": {
+         "state": "unset"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "display.brightness": {
+        "value": 50,
+        "version": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-04",
+   "title": "The audit is read after a cursor, and a refused attempt is not an entry",
+   "rules": [
+    "ss-audit-read",
+    "ss-audit-refused"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "One",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Refused",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Late",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "version_conflict"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Two",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1"
+        },
+        {
+         "id": "aud-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "after": "aud-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "after": "aud-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-05",
+   "title": "An audit that is down also refuses the acceptance and the revocation of an invitation and the execution of an owner operation",
+   "rules": [
+    "ss-audit-write",
+    "ss-audit-fail-closed"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "as": "i2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "$i2",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "preview_id": "$o2",
+      "confirm_token": "$o2"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-outsider",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "$i2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "revoked"
+      }
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    }
+   ]
+  }
+ ]
+}

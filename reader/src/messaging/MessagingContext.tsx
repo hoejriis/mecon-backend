@@ -27,6 +27,7 @@ import { registerUpdateGuard } from '../update/guards';
 import { describeAttempt, isUncertainAttempt, pathOf, type LocalAttempt, type LocalPath, type LocalTarget } from './attemptStatus';
 import { destFor, type Directory } from './directory';
 import { preflightLocal, runLocalSend } from './localSend';
+import { REFETCH_WINDOW_MS, RefetchGate, type GateOutcome } from './refetchGate';
 import {
   DEFAULT_RETRY_DELAYS_MS,
   newAttemptId,
@@ -80,6 +81,18 @@ function failure(e: unknown): { error: string; requestId: string | null } {
   }
   if (e instanceof CapabilityError) return { error: 'This is not available.', requestId: null };
   return { error: 'Could not reach the Backend.', requestId: null };
+}
+
+/** The response was dropped as stale: the gate marks the resource dirty and a trailing fetch serves it. */
+const DROPPED: GateOutcome = { retryAfterMs: 0 };
+
+/** A failed gated fetch: keep what is shown, retry after the window (or Retry-After), a few times. */
+function failedOutcome(e: unknown): GateOutcome {
+  return { retryAfterMs: e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0, failed: true };
+}
+
+function isTooManyRequests(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.status === 429;
 }
 
 /** A conversation fetched by id because it was not in the loaded list pages. */
@@ -167,12 +180,15 @@ export interface MessagingProviderProps {
   retryDelaysMs?: readonly number[];
   /** Polling for non-terminal attempts when no live stream; 0 disables. */
   pollMs?: number;
+  /** Quiet time after a live-event refetch before the next one may start. */
+  refetchWindowMs?: number;
 }
 
 export function MessagingProvider({
   children,
   retryDelaysMs = DEFAULT_RETRY_DELAYS_MS,
   pollMs = 4000,
+  refetchWindowMs = REFETCH_WINDOW_MS,
 }: MessagingProviderProps) {
   const { api, session, refreshSession } = useAuth();
   const devices = useDevices();
@@ -200,8 +216,10 @@ export function MessagingProvider({
   // Drafts live in memory only; message text never goes to web storage.
   const drafts = useRef(new Map<string, { draftId: string; text: string }>());
   const active = useRef<string | null>(null);
-  const seq = useRef({ conv: 0, ident: 0, chan: 0, contact: 0 });
+  // First-page refreshes and load-more are separate sequences, so neither drops the other; a reset bumps both.
+  const seq = useRef({ conv: 0, convMore: 0, ident: 0, chan: 0, contact: 0 });
   const msgSeq = useRef(new Map<string, number>());
+  const msgTick = useRef(0);
   const attemptsRef = useRef<LocalAttempt[]>([]);
   attemptsRef.current = attempts;
   // Rehydrated attempts whose server state is read back once sends are available.
@@ -226,20 +244,57 @@ export function MessagingProvider({
     );
   }, []);
 
+  /* ---------------- refetch gates ---------------- */
+
+  // Live events refetch through these: one in flight, a quiet window after it, one trailing fetch.
+  const convGate = useMemo(() => new RefetchGate({ windowMs: refetchWindowMs }), [refetchWindowMs]);
+  const msgGates = useRef(new Map<string, RefetchGate>());
+  const messagesGate = useCallback(
+    (id: string) => {
+      let g = msgGates.current.get(id);
+      if (!g) {
+        g = new RefetchGate({ windowMs: refetchWindowMs });
+        msgGates.current.set(id, g);
+      }
+      return g;
+    },
+    [refetchWindowMs],
+  );
+  useEffect(
+    () => () => {
+      convGate.dispose();
+      for (const g of msgGates.current.values()) g.dispose();
+      msgGates.current.clear();
+    },
+    [convGate],
+  );
+  // A page that was hidden refetches once when it is shown again.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      convGate.poke();
+      for (const g of msgGates.current.values()) g.poke();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [convGate]);
+
   /* ---------------- snapshots ---------------- */
 
   const fetchConversations = useCallback(
-    async (mode: 'first' | 'more' | 'reset') => {
+    async (mode: 'first' | 'more' | 'reset'): Promise<GateOutcome> => {
       if (!messaging) return;
-      const n = ++seq.current.conv;
+      const cursor = mode === 'more' ? conversationsRef.current.nextCursor : null;
+      if (mode === 'more' && !cursor) return;
+      const n = mode === 'more' ? ++seq.current.convMore : ++seq.current.conv;
+      if (mode === 'reset') seq.current.convMore++;
+      const current = () => (mode === 'more' ? seq.current.convMore : seq.current.conv);
       if (mode === 'more') setConversations((c) => ({ ...c, loadingMore: true }));
       else if (mode === 'reset') setConversations({ ...idle<Conversation>(), status: 'loading' });
       else setConversations((c) => (c.status === 'idle' ? { ...c, status: 'loading' } : c));
       try {
-        const cursor = mode === 'more' ? conversationsRef.current.nextCursor : null;
-        if (mode === 'more' && !cursor) return;
         const page = await api.listConversations({ cursor, limit: PAGE_SIZE });
-        if (n !== seq.current.conv) return;
+        if (n !== current()) return DROPPED;
         setConversations((c) => {
           const items =
             mode === 'reset'
@@ -251,14 +306,26 @@ export function MessagingProvider({
             status: 'ready',
             items,
             nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
-            loadingMore: false,
+            loadingMore: mode === 'first' ? c.loadingMore : false,
             error: null,
             requestId: null,
           };
         });
       } catch (e) {
-        if (n !== seq.current.conv) return;
-        setConversations((c) => ({ ...c, status: c.items.length ? 'ready' : 'error', loadingMore: false, ...failure(e) }));
+        if (n !== current()) return DROPPED;
+        const retry = mode === 'more' ? undefined : failedOutcome(e);
+        if (isTooManyRequests(e)) {
+          // The Backend asked for fewer concurrent reads: keep what is shown, no error, retry later.
+          setConversations((c) => ({ ...c, loadingMore: mode === 'first' ? c.loadingMore : false }));
+          return retry;
+        }
+        setConversations((c) => ({
+          ...c,
+          status: c.items.length ? 'ready' : 'error',
+          loadingMore: mode === 'first' ? c.loadingMore : false,
+          ...failure(e),
+        }));
+        return retry;
       }
     },
     [api, messaging],
@@ -361,13 +428,14 @@ export function MessagingProvider({
   messagesRef.current = messages;
 
   const fetchMessages = useCallback(
-    async (id: string, mode: 'first' | 'more' | 'reset') => {
+    async (id: string, mode: 'first' | 'more' | 'reset'): Promise<GateOutcome> => {
       if (!messaging) return;
-      const n = (msgSeq.current.get(id) ?? 0) + 1;
-      msgSeq.current.set(id, n);
       const cur = messagesRef.current[id] ?? idle<Message>();
       const cursor = mode === 'more' ? cur.nextCursor : null;
       if (mode === 'more' && !cursor) return;
+      const n = ++msgTick.current;
+      const key = mode === 'more' ? `${id}\u0000more` : id;
+      msgSeq.current.set(key, n);
       setMessages((m) => {
         const c = m[id] ?? idle<Message>();
         if (mode === 'more') return { ...m, [id]: { ...c, loadingMore: true } };
@@ -376,7 +444,7 @@ export function MessagingProvider({
       });
       try {
         const page = await api.listMessages(id, { cursor, limit: PAGE_SIZE });
-        if (msgSeq.current.get(id) !== n) return;
+        if (msgSeq.current.get(key) !== n) return DROPPED;
         setMessages((m) => {
           const c = m[id] ?? idle<Message>();
           const items =
@@ -390,18 +458,30 @@ export function MessagingProvider({
               status: 'ready',
               items,
               nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
-              loadingMore: false,
+              loadingMore: mode === 'first' ? c.loadingMore : false,
               error: null,
               requestId: null,
             },
           };
         });
       } catch (e) {
-        if (msgSeq.current.get(id) !== n) return;
+        if (msgSeq.current.get(key) !== n) return DROPPED;
+        const retry = mode === 'more' ? undefined : failedOutcome(e);
+        if (isTooManyRequests(e)) {
+          setMessages((m) => {
+            const c = m[id] ?? idle<Message>();
+            return { ...m, [id]: { ...c, loadingMore: mode === 'first' ? c.loadingMore : false } };
+          });
+          return retry;
+        }
         setMessages((m) => {
           const c = m[id] ?? idle<Message>();
-          return { ...m, [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: false, ...failure(e) } };
+          return {
+            ...m,
+            [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: mode === 'first' ? c.loadingMore : false, ...failure(e) },
+          };
         });
+        return retry;
       }
     },
     [api, messaging],
@@ -467,15 +547,17 @@ export function MessagingProvider({
 
   const resetSnapshots = useCallback(() => {
     msgSeq.current.clear();
+    for (const g of msgGates.current.values()) g.dispose();
+    msgGates.current.clear();
     setMessages({});
     deepLinksRef.current = {};
     setDeepLinks({});
-    void fetchConversations('reset');
+    convGate.reset(() => fetchConversations('reset'));
     void fetchIdentities();
     void fetchChannels();
     void fetchContacts();
-    if (active.current) void fetchMessages(active.current, 'reset');
-  }, [fetchConversations, fetchIdentities, fetchChannels, fetchContacts, fetchMessages]);
+    if (active.current) messagesGate(active.current).reset(() => fetchMessages(active.current!, 'reset'));
+  }, [convGate, messagesGate, fetchConversations, fetchIdentities, fetchChannels, fetchContacts, fetchMessages]);
 
   /* ---------------- live updates ---------------- */
 
@@ -485,8 +567,9 @@ export function MessagingProvider({
   }>({});
   const onEvent = (e: EventEnvelope) => {
     if (e.kind === 'message' || e.kind === 'conversation') {
-      void fetchConversations('first');
-      if (active.current) void fetchMessages(active.current, 'first');
+      convGate.request(() => fetchConversations('first'));
+      const id = active.current;
+      if (id) messagesGate(id).request(() => fetchMessages(id, 'first'));
     } else if (e.kind === 'attempt_status') {
       const hit = attemptsRef.current.filter(
         (a) => a.attempt?.id === e.resource_id || a.clientAttemptId === e.resource_id,
@@ -495,7 +578,8 @@ export function MessagingProvider({
         ? hit
         : attemptsRef.current.filter((a) => a.phase === 'accepted' && !describeAttempt(a, a.request.target.kind).terminal);
       todo.forEach((a) => void refreshAttempt(a));
-      if (active.current) void fetchMessages(active.current, 'first');
+      const id = active.current;
+      if (id) messagesGate(id).request(() => fetchMessages(id, 'first'));
     }
     // device_status concerns Nodes, not messaging.
   };
@@ -548,6 +632,8 @@ export function MessagingProvider({
   // Drop everything when messaging stops being available (sign-out, revocation).
   useEffect(() => {
     if (messaging) return;
+    convGate.clear();
+    for (const g of msgGates.current.values()) g.clear();
     msgSeq.current.clear();
     setConversations(idle());
     setIdentities(idle());
@@ -560,7 +646,7 @@ export function MessagingProvider({
     setAttempts([]);
     pendingRefresh.current.clear();
     drafts.current.clear();
-  }, [messaging]);
+  }, [messaging, convGate]);
 
   /* ---------------- sending ---------------- */
 
@@ -573,9 +659,9 @@ export function MessagingProvider({
       });
       if (out.phase === 'accepted') {
         patchAttempt(a.clientAttemptId, { phase: 'accepted', attempt: out.attempt, error: null });
-        void fetchConversations('first');
+        convGate.prompt(() => fetchConversations('first'));
         const conv = conversationsRef.current.items.find((c) => targetKey(c.target) === targetKey(a.request.target));
-        if (conv) void fetchMessages(conv.id, 'first');
+        if (conv) messagesGate(conv.id).prompt(() => fetchMessages(conv.id, 'first'));
       } else if (out.phase === 'ambiguous') {
         patchAttempt(a.clientAttemptId, { phase: 'ambiguous' });
       } else {
@@ -585,7 +671,7 @@ export function MessagingProvider({
         if (out.error.code === 'sending_disabled') void refreshSession();
       }
     },
-    [api, retryDelaysMs, patchAttempt, fetchConversations, fetchMessages, refreshSession],
+    [api, retryDelaysMs, patchAttempt, convGate, messagesGate, fetchConversations, fetchMessages, refreshSession],
   );
 
   const identitiesRef = useRef(identities);
@@ -712,7 +798,7 @@ export function MessagingProvider({
   // Stable action identities: components list them as effect dependencies.
   const actions = useMemo(
     () => ({
-      loadConversations: () => void fetchConversations('first'),
+      loadConversations: () => convGate.prompt(() => fetchConversations('first')),
       loadMoreConversations: () => void fetchConversations('more'),
       loadChannels: () => void fetchChannels(),
       loadContacts: () => void fetchContacts(),
@@ -722,7 +808,7 @@ export function MessagingProvider({
       },
       loadConversation: (id: string) => void fetchConversation(id),
       markRead: (id: string, upTo: string) => void markRead(id, upTo),
-      loadMessages: (id: string) => void fetchMessages(id, 'first'),
+      loadMessages: (id: string) => messagesGate(id).prompt(() => fetchMessages(id, 'first')),
       loadOlderMessages: (id: string) => void fetchMessages(id, 'more'),
       draftText: (t: Target) => drafts.current.get(targetKey(t))?.text ?? '',
       setDraftText: (t: Target, text: string) => {
@@ -743,7 +829,7 @@ export function MessagingProvider({
       sendAgain,
       recheck,
     }),
-    [rehydrate, fetchConversations, fetchChannels, fetchContacts, fetchIdentities, fetchMessages, fetchConversation, markRead, send, sendAgain, recheck],
+    [rehydrate, convGate, messagesGate, fetchConversations, fetchChannels, fetchContacts, fetchIdentities, fetchMessages, fetchConversation, markRead, send, sendAgain, recheck],
   );
 
   const value = useMemo<MessagingValue>(

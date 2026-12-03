@@ -31,14 +31,17 @@ export class ApiError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly retryable: boolean;
+  /** The `Retry-After` header in milliseconds, when the response had a usable one. */
+  readonly retryAfterMs: number | null;
 
-  constructor(status: number, body: Partial<ApiErrorBody> | null, fallback: string) {
+  constructor(status: number, body: Partial<ApiErrorBody> | null, fallback: string, retryAfterMs: number | null = null) {
     super(body?.message || fallback);
     this.name = 'ApiError';
     this.status = status;
     this.code = body?.code ?? 'unknown';
     this.requestId = body?.request_id ?? null;
     this.retryable = body?.retryable ?? false;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -161,7 +164,9 @@ async function readError(res: Response): Promise<ApiError> {
   } catch {
     /* not JSON */
   }
-  return new ApiError(res.status, body, `Request failed (${res.status})`);
+  const ra = Number(res.headers.get('Retry-After'));
+  const retryAfterMs = Number.isFinite(ra) && ra >= 0 && res.headers.get('Retry-After') !== null ? ra * 1000 : null;
+  return new ApiError(res.status, body, `Request failed (${res.status})`, retryAfterMs);
 }
 
 export function createApiClient(opts: ApiClientOptions = {}): ApiClient {

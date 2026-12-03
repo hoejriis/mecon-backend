@@ -1,0 +1,52 @@
+{
+ "entries": [
+  {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-admin",
+   "action": "fleet_created",
+   "scope": "fleet",
+   "subject_id": "fleet-1",
+   "request_id": "req-1",
+   "target_id": "u-user-2"
+  },
+  {
+   "id": "aud-2",
+   "at": 1000000,
+   "actor_id": "u-admin",
+   "action": "source_created",
+   "scope": "source",
+   "subject_id": "src-5",
+   "request_id": "req-2"
+  },
+  {
+   "id": "aud-3",
+   "at": 1000000,
+   "actor_id": "u-admin",
+   "action": "source_paused",
+   "scope": "source",
+   "subject_id": "src-1",
+   "request_id": "req-3"
+  },
+  {
+   "id": "aud-4",
+   "at": 1000000,
+   "actor_id": "u-admin",
+   "action": "account_disabled",
+   "scope": "account",
+   "subject_id": "u-user-1",
+   "request_id": "req-4",
+   "preview_id": "prv-1"
+  },
+  {
+   "id": "aud-5",
+   "at": 1000000,
+   "actor_id": "u-admin",
+   "action": "backup_requested",
+   "scope": "deployment",
+   "subject_id": "dep-sample-1",
+   "request_id": "req-5"
+  }
+ ],
+ "next_after": null
+}

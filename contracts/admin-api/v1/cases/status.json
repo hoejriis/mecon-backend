@@ -1,0 +1,379 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "status",
+ "cases": [
+  {
+   "id": "sta-01",
+   "title": "The federation status shows each peer, its authorization age and whether it is isolated",
+   "rules": [
+    "ad-fed-status",
+    "ad-isolated-accepts"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "instance_id": "peer-a",
+       "isolated_after_s": 3600
+      },
+      "ids": [
+       "peer-a",
+       "peer-b",
+       "peer-c"
+      ],
+      "items": {
+       "peer-a": {
+        "self": true,
+        "state": "active",
+        "last_converged_at": 999990,
+        "authorization_age_s": 10,
+        "isolated": false,
+        "issues_grants": true,
+        "accepts_ingestion": true,
+        "local_data": "present",
+        "owner_action": null
+       },
+       "peer-b": {
+        "self": false,
+        "authorization_age_s": 1000,
+        "isolated": false,
+        "issues_grants": true
+       },
+       "peer-c": {
+        "authorization_age_s": 10000,
+        "isolated": true,
+        "issues_grants": false,
+        "accepts_ingestion": true,
+        "local_data": "present"
+       }
+      },
+      "fixture": "status-federation"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-02",
+   "title": "A peer is isolated after more than 3600 seconds and not at 3600, and one with no peers is never isolated",
+   "rules": [
+    "ad-fed-status"
+   ],
+   "setup": {
+    "peers": {
+     "peer-c": {
+      "last_converged_at": 996400
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "peer-c": {
+        "authorization_age_s": 3600,
+        "isolated": false,
+        "issues_grants": true
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "peer",
+     "id": "peer-c",
+     "set": {
+      "last_converged_at": 996399
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "peer-c": {
+        "authorization_age_s": 3601,
+        "isolated": true,
+        "issues_grants": false
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "peer",
+     "id": "peer-c",
+     "set": {
+      "alone": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "peer-c": {
+        "last_converged_at": null,
+        "authorization_age_s": 0,
+        "isolated": false,
+        "issues_grants": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-03",
+   "title": "An isolated peer still accepts ingestion credentials and consent, and does not issue grants; a retired peer accepts nothing",
+   "rules": [
+    "ad-isolated-accepts",
+    "ad-fed-status"
+   ],
+   "setup": {
+    "peers": {
+     "peer-d": {
+      "state": "retired",
+      "last_converged_at": 900000,
+      "wiped": true,
+      "unreplicated_events": 0
+     },
+     "peer-g": {
+      "state": "retiring",
+      "last_converged_at": 999990
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "peer-c": {
+        "isolated": true,
+        "accepts_ingestion": true,
+        "issues_grants": false
+       },
+       "peer-d": {
+        "state": "retired",
+        "isolated": false,
+        "accepts_ingestion": false,
+        "issues_grants": false
+       },
+       "peer-g": {
+        "state": "retiring",
+        "isolated": false,
+        "accepts_ingestion": true,
+        "issues_grants": false
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-04",
+   "title": "A retired peer's data is awaiting its wipe, wiped, or kept when it returned holding events nobody else has, which the owner exports by hand",
+   "rules": [
+    "ad-retired-data"
+   ],
+   "setup": {
+    "peers": {
+     "peer-d": {
+      "state": "retired",
+      "last_converged_at": 900000,
+      "wiped": true,
+      "unreplicated_events": 0
+     },
+     "peer-e": {
+      "state": "retired",
+      "last_converged_at": 900000,
+      "wiped": false,
+      "unreplicated_events": 4
+     },
+     "peer-f": {
+      "state": "retired",
+      "last_converged_at": 900000,
+      "wiped": false,
+      "unreplicated_events": 0
+     },
+     "peer-h": {
+      "state": "retired",
+      "last_converged_at": 900000,
+      "wiped": true,
+      "unreplicated_events": 2
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "peer-a": {
+        "local_data": "present",
+        "owner_action": null
+       },
+       "peer-d": {
+        "local_data": "wiped",
+        "owner_action": null
+       },
+       "peer-e": {
+        "local_data": "kept",
+        "owner_action": "export_by_hand"
+       },
+       "peer-f": {
+        "local_data": "awaiting_wipe",
+        "owner_action": null
+       },
+       "peer-h": {
+        "local_data": "kept",
+        "owner_action": "export_by_hand"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-05",
+   "title": "The broker status shows each broker's devices online, unknown and offline, and no credential",
+   "rules": [
+    "ad-broker-status",
+    "ad-health"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "node-3",
+       "node-4"
+      ],
+      "items": {
+       "node-3": {
+        "label": "Broker primary",
+        "role": "primary",
+        "connectivity": "connected",
+        "health": "ok",
+        "last_report_at": 999990,
+        "devices": {
+         "online": 3,
+         "unknown": 1,
+         "offline": 2
+        }
+       },
+       "node-4": {
+        "role": "secondary",
+        "connectivity": "unreachable",
+        "health": "down",
+        "devices": {
+         "online": 0,
+         "unknown": 0,
+         "offline": 5
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "sta-06",
+   "title": "The Proxy status shows the tunnel and the routes it forwards, and nothing of a client",
+   "rules": [
+    "ad-proxy-status",
+    "ad-health"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "node-6"
+      ],
+      "items": {
+       "node-6": {
+        "label": "Proxy one",
+        "connectivity": "connected",
+        "health": "ok",
+        "tunnel": "registered",
+        "routes": 6
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-6",
+     "set": {
+      "connectivity": "unreachable",
+      "tunnel": "unregistered",
+      "routes": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "node-6": {
+        "health": "down",
+        "tunnel": "unregistered",
+        "routes": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-6",
+     "set": {
+      "connectivity": "unknown"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "node-6": {
+        "health": "unknown"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

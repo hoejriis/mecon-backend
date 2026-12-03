@@ -1,0 +1,906 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "sources",
+ "cases": [
+  {
+   "id": "src-01",
+   "title": "The sources are listed with their state and a health that is stated, never guessed",
+   "rules": [
+    "ad-health",
+    "ad-sources"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "src-1",
+       "src-2",
+       "src-3",
+       "src-4"
+      ],
+      "items": {
+       "src-1": {
+        "name": "Public feed A",
+        "state": "active",
+        "health": "ok",
+        "last_seen_at": 999000
+       },
+       "src-2": {
+        "health": "stale"
+       },
+       "src-3": {
+        "state": "paused",
+        "health": "inactive"
+       },
+       "src-4": {
+        "state": "active",
+        "health": "unknown",
+        "last_seen_at": null
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-02",
+   "title": "An active source is stale only after more than 3600 seconds without a sighting",
+   "rules": [
+    "ad-health"
+   ],
+   "setup": {
+    "sources": {
+     "src-2": {
+      "last_seen_at": 996400
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-2": {
+        "health": "ok"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "source",
+     "id": "src-2",
+     "set": {
+      "last_seen_at": 996399
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-2": {
+        "health": "stale"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "source",
+     "id": "src-2",
+     "set": {
+      "state": "retired",
+      "marker_kept_until": 5000000
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-2": {
+        "health": "inactive",
+        "state": "retired",
+        "marker_kept_until": 5000000
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-03",
+   "title": "A source is registered with a name, starts active with no sighting, and is audited; no fleet's sharing changes",
+   "rules": [
+    "ad-sources",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "name": "Public feed E"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "src-5",
+       "name": "Public feed E",
+       "state": "active",
+       "health": "unknown",
+       "last_seen_at": null
+      },
+      "absent": [
+       "contact",
+       "marker_kept_until"
+      ],
+      "fixture": "source-created"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "src-1",
+       "src-2",
+       "src-3",
+       "src-4",
+       "src-5"
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "source_created",
+        "scope": "source",
+        "subject_id": "src-5",
+        "actor_id": "u-admin"
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "sharing_observations": true
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "sharing_observations": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-04",
+   "title": "A contact is kept only when the source opted in, and is otherwise dropped, not refused",
+   "rules": [
+    "ad-source-contact"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "name": "Feed one",
+      "contact": "ops@example.org"
+     },
+     "expect": {
+      "status": 201,
+      "absent": [
+       "contact"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "name": "Feed two",
+      "contact": "ops@example.org",
+      "contact_opt_in": false
+     },
+     "expect": {
+      "status": 201,
+      "absent": [
+       "contact"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "name": "Feed three",
+      "contact": "ops@example.org",
+      "contact_opt_in": true
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "contact": "ops@example.org"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "name": "Feed four",
+      "contact_opt_in": true
+     },
+     "expect": {
+      "status": 201,
+      "absent": [
+       "contact"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "name": "Feed five",
+      "contact": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "contact_opt_in": true
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-6",
+     "body": {
+      "name": "Feed six",
+      "contact": "",
+      "contact_opt_in": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-7",
+     "body": {
+      "name": "Feed seven",
+      "contact": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "contact_opt_in": true
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-8",
+     "body": {
+      "name": "Feed eight",
+      "contact_opt_in": "yes"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-5": {
+        "name": "Feed one"
+       },
+       "src-7": {
+        "contact": "ops@example.org"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-9",
+     "body": {
+      "name": "Feed nine",
+      "contact": "ops@example.org",
+      "contact_opt_in": false
+     },
+     "expect": {
+      "status": 201,
+      "absent": [
+       "contact"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-05",
+   "title": "A source name is unique, 1 to 64 characters, and a registration is idempotent",
+   "rules": [
+    "ad-sources",
+    "ad-idempotent"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "name": "Public feed A"
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_exists"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-1b",
+     "body": {
+      "name": "Public feed C"
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_exists"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "",
+     "body": {
+      "name": "Fresh feed"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "body": {
+      "name": "Fresh feed"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "name": ""
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "src-5"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "src-5"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "name": "Another"
+     },
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin2",
+     "key": "k-4",
+     "body": {
+      "name": "Another"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "src-6"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-06",
+   "title": "A source is paused and resumed directly, and only from the state that allows it",
+   "rules": [
+    "ad-source-states",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "source.pause",
+       "target_id": "src-1",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-1": {
+        "state": "paused",
+        "health": "inactive"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-1": {
+        "state": "active",
+        "health": "ok"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-9"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-6",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-3"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "source_paused",
+        "scope": "source",
+        "subject_id": "src-1"
+       },
+       {
+        "action": "source_resumed",
+        "scope": "source",
+        "subject_id": "src-1"
+       },
+       {
+        "action": "source_resumed",
+        "scope": "source",
+        "subject_id": "src-3"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-07",
+   "title": "Retiring a source is previewed and confirmed, keeps its marker for the retention and 30 days, and is final",
+   "rules": [
+    "ad-source-retire",
+    "ad-source-states",
+    "ad-retention"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "marker_kept_days": 395,
+        "fleet_sharing_changed": false
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "source.retire",
+       "target_id": "src-3",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-3": {
+        "state": "retired",
+        "health": "inactive",
+        "marker_kept_until": 35128000
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-9"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "sharing_observations": true
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "source_retired",
+        "scope": "source",
+        "subject_id": "src-3",
+        "preview_id": "prv-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "src-08",
+   "title": "The marker of a retired source is kept for the effective retention, never above 365 days, and 30 days more",
+   "rules": [
+    "ad-source-retire",
+    "ad-retention"
+   ],
+   "setup": {
+    "retention": {
+     "coverage_days": 1000
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "marker_kept_days": 395
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "retention",
+     "set": {
+      "coverage_days": 100
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-1"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "marker_kept_days": 130
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-1",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-1": {
+        "marker_kept_until": 12232000
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

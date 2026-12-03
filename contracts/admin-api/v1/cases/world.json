@@ -1,0 +1,281 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
+ "world": {
+  "deployment_id": "dep-sample-1",
+  "now": 1000000,
+  "instance": "peer-a",
+  "users": {
+   "u-admin": {
+    "address": "admin@example.org",
+    "admin": true
+   },
+   "u-admin2": {
+    "address": "admin2@example.org",
+    "admin": true
+   },
+   "u-both": {
+    "address": "both@example.org",
+    "admin": true
+   },
+   "u-owner-a": {
+    "address": "owner-a@example.org"
+   },
+   "u-owner-b": {
+    "address": "owner-b@example.org"
+   },
+   "u-user-1": {
+    "address": "user-1@example.org"
+   },
+   "u-user-2": {
+    "address": "user-2@example.org"
+   },
+   "u-user-3": {
+    "address": "user-3@example.org"
+   },
+   "u-outsider": {
+    "address": "outsider@example.org"
+   },
+   "u-gone": {
+    "address": "gone@example.org",
+    "disabled": true,
+    "disabled_at": 900000,
+    "purge_at": 3492000,
+    "revocation_id": "revocation-w1"
+   },
+   "u-gone-admin": {
+    "address": "gone-admin@example.org",
+    "admin": true,
+    "disabled": true,
+    "disabled_at": 900000,
+    "purge_at": 3492000,
+    "revocation_id": "revocation-w2"
+   }
+  },
+  "fleets": {
+   "fl-a": {
+    "name": "Home",
+    "owners": [
+     "u-owner-a"
+    ],
+    "members": [
+     "u-user-1",
+     "u-user-2"
+    ],
+    "sharing_observations": false
+   },
+   "fl-b": {
+    "name": "Cabin",
+    "owners": [
+     "u-owner-b"
+    ],
+    "members": [
+     "u-user-3"
+    ],
+    "sharing_observations": true
+   },
+   "fl-c": {
+    "name": "Workshop",
+    "owners": [
+     "u-both"
+    ],
+    "members": [],
+    "sharing_observations": false
+   }
+  },
+  "devices": {
+   "dev-1": {
+    "fleet": "fl-a",
+    "assigned": "u-user-1"
+   },
+   "dev-2": {
+    "fleet": "fl-a",
+    "assigned": "u-user-2"
+   },
+   "dev-3": {
+    "fleet": "fl-a",
+    "assigned": "u-user-1"
+   },
+   "dev-4": {
+    "fleet": "fl-b",
+    "assigned": "u-user-3"
+   },
+   "dev-5": {
+    "fleet": "fl-c",
+    "assigned": "u-both"
+   }
+  },
+  "messages": [
+   {
+    "id": "msg-1",
+    "owner": "u-user-1",
+    "text": "PRIVATE-NOTE-ALPHA-7"
+   },
+   {
+    "id": "msg-2",
+    "owner": "u-user-2",
+    "text": "PRIVATE-NOTE-BRAVO-8"
+   },
+   {
+    "id": "msg-3",
+    "owner": "u-owner-a",
+    "text": "PRIVATE-NOTE-CHARLIE-9"
+   },
+   {
+    "id": "msg-4",
+    "owner": "u-gone",
+    "text": "PRIVATE-NOTE-DELTA-5"
+   }
+  ],
+  "sources": {
+   "src-1": {
+    "name": "Public feed A",
+    "state": "active",
+    "last_seen_at": 999000
+   },
+   "src-2": {
+    "name": "Public feed B",
+    "state": "active",
+    "last_seen_at": 992000
+   },
+   "src-3": {
+    "name": "Public feed C",
+    "state": "paused",
+    "last_seen_at": 990000
+   },
+   "src-4": {
+    "name": "Public feed D",
+    "state": "active",
+    "last_seen_at": null
+   }
+  },
+  "nodes": {
+   "node-1": {
+    "kind": "backend",
+    "label": "Backend one",
+    "connectivity": "connected",
+    "version": "0.9.0",
+    "last_report_at": 999900,
+    "admin_state": "in_service",
+    "serves": [
+     "fl-a"
+    ]
+   },
+   "node-2": {
+    "kind": "backend",
+    "label": "Backend two",
+    "connectivity": "connected",
+    "version": "0.9.0",
+    "last_report_at": 999950,
+    "admin_state": "in_service",
+    "serves": [
+     "fl-b",
+     "fl-c"
+    ]
+   },
+   "node-3": {
+    "kind": "broker",
+    "label": "Broker primary",
+    "role": "primary",
+    "connectivity": "connected",
+    "version": "2.0.0",
+    "last_report_at": 999990,
+    "admin_state": "in_service",
+    "serves": [],
+    "credential_set": true,
+    "rotated_at": 500000,
+    "devices": {
+     "online": 3,
+     "unknown": 1,
+     "offline": 2
+    }
+   },
+   "node-4": {
+    "kind": "broker",
+    "label": "Broker secondary",
+    "role": "secondary",
+    "connectivity": "unreachable",
+    "version": "2.0.0",
+    "last_report_at": 900000,
+    "admin_state": "in_service",
+    "serves": [],
+    "credential_set": true,
+    "rotated_at": 500000,
+    "devices": {
+     "online": 0,
+     "unknown": 0,
+     "offline": 5
+    }
+   },
+   "node-5": {
+    "kind": "connector",
+    "label": "Connector one",
+    "connectivity": "connected",
+    "version": "0.4.0",
+    "last_report_at": 990000,
+    "admin_state": "in_service",
+    "serves": [
+     "fl-a"
+    ],
+    "credential_set": true,
+    "rotated_at": 400000
+   },
+   "node-6": {
+    "kind": "proxy",
+    "label": "Proxy one",
+    "connectivity": "connected",
+    "version": "0.2.0",
+    "last_report_at": 999500,
+    "admin_state": "in_service",
+    "serves": [],
+    "credential_set": true,
+    "rotated_at": 450000,
+    "tunnel": "registered",
+    "routes": 6
+   },
+   "node-7": {
+    "kind": "connector",
+    "label": "Connector two",
+    "connectivity": "unknown",
+    "version": "0.4.0",
+    "last_report_at": 0,
+    "admin_state": "in_service",
+    "serves": [],
+    "credential_set": false
+   }
+  },
+  "peers": {
+   "peer-a": {
+    "state": "active",
+    "last_converged_at": 999990
+   },
+   "peer-b": {
+    "state": "active",
+    "last_converged_at": 999000
+   },
+   "peer-c": {
+    "state": "active",
+    "last_converged_at": 990000
+   }
+  },
+  "backup": {
+   "enabled": true,
+   "interval_hours": 24,
+   "last_run_at": 900000,
+   "last_result": "succeeded",
+   "running": false,
+   "offhost_set": true
+  },
+  "retention": {
+   "observations_days": 365,
+   "coverage_days": 365
+  },
+  "secrets": {
+   "backup.offhost_credential": "SYNTHETIC-OFFHOST-CREDENTIAL-1",
+   "node-3.credential": "SYNTHETIC-BROKER-CREDENTIAL-2",
+   "node-4.credential": "SYNTHETIC-BROKER-CREDENTIAL-3",
+   "node-6.credential": "SYNTHETIC-PROXY-CREDENTIAL-4"
+  }
+ }
+}

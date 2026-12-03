@@ -1,0 +1,922 @@
+openapi: 3.1.0
+info:
+  title: MECON Admin API
+  version: 1.0.0-draft.1
+  summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
+  description: |
+    Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
+    today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
+    conformance cases.
+
+    Every route needs the `instance_admin` principal of the settings and fleet scopes contract and nothing else: an
+    account that is a Fleet Owner, a Device User, or both and not an Instance Admin is refused with `forbidden` on every
+    route, before any id in the path is looked at. An Instance Admin holds no fleet principal: the fleets are listed with
+    their name, their owners and their sharing state, which is all of a fleet the settings contract lets an Admin read, and
+    no route here reads or writes anything else of a fleet, a device or a message. No answer carries message content, a
+    key, or the value of a credential. Authentication is the Reader API's session cookie and CSRF token; both are
+    unchanged and are not repeated here.
+
+    Invitations are the settings contract's (`createInvitation` for a Deployment account, `listInvitations`,
+    `revokeInvitation`); an account that accepts one is the account `listAccounts` then shows. The settings of the
+    Deployment, including retention and backup, are written by the settings contract; this one reads what is in force.
+
+    Three kinds of change:
+
+    - `createFleet` and `createSource`: a creation, audited, with an `Idempotency-Key`.
+    - `runAction`: an action that is not destructive, in one request, audited, with an `Idempotency-Key`.
+    - `previewAction` and `applyAction`: an action that is destructive (disabling an account, granting or revoking the
+      Instance Admin role, retiring a source, restarting a node, rotating a node's credential, removing a node). The
+      preview writes nothing and carries a confirmation token; the apply names the preview, returns the token and is
+      refused when anything an administrator may change moved since the preview.
+
+    Every change writes one audit entry with it; when the entry cannot be written the change is not made. Errors use the
+    Reader API's body: `{code, message, request_id, retryable}`. A path that is not a route of this contract is
+    `not_found` whoever asks; a route requested with another method is `method_not_allowed`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/admin/v1
+    description: 'Same origin as the Backend; never reachable through the Proxy'
+tags:
+  - name: discovery
+    description: What the caller may do.
+  - name: accounts
+    description: The accounts of the Deployment.
+  - name: fleets
+    description: The fleets, as an Instance Admin oversees them.
+  - name: sources
+    description: Public observation sources.
+  - name: infrastructure
+    description: The inventory and health of nodes.
+  - name: actions
+    description: Actions on accounts, sources, nodes and the backup, direct or previewed.
+  - name: audit
+    description: The audit of the Admin API.
+  - name: backup
+    description: Backup and retention state.
+  - name: status
+    description: Federation, broker and Proxy status.
+
+paths:
+  /capabilities:
+    get:
+      tags: [discovery]
+      operationId: getCapabilities
+      summary: The actions an Instance Admin may take, and which need a preview
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The actions and the limits.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+              examples:
+                admin: { externalValue: fixtures/capabilities.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /accounts:
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: List the accounts
+      description: |
+        Operational metadata of each account: its login address, whether it is active or disabled, whether it holds the
+        Instance Admin role, the fleets it owns by id, and how many devices are assigned to it. Never a message, a key or a
+        device's content. A disabled account carries the time its data is deleted.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'Every account.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountList' }
+              examples:
+                accounts: { externalValue: fixtures/accounts.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /accounts/{account_id}:
+    get:
+      tags: [accounts]
+      operationId: getAccount
+      summary: Read one account
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/AccountId' }
+      responses:
+        '200':
+          description: 'The account.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /fleets:
+    get:
+      tags: [fleets]
+      operationId: listFleets
+      summary: List the fleets with their name, owners and sharing state
+      description: |
+        Exactly the three keys of a fleet that an Instance Admin who is not its owner reads in the settings contract
+        (`fleet.name`, `fleet.owners`, `sharing.observations`), and nothing else: no device, no member, no setting, no
+        observation, no message. An account that is both an Instance Admin and an owner of a fleet sees the same here; its
+        own fleet is managed through the settings contract as an owner.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'Every fleet.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [fleets]
+      operationId: createFleet
+      summary: Create a fleet for an owner
+      description: |
+        Creates an empty fleet with a name and one owner, an existing enabled account. An Instance Admin does not name
+        themselves the owner (`self_grant`), unless theirs is the only enabled account of the Deployment. Nothing else of a
+        fleet is written here, then or later. The same `Idempotency-Key` and body return the first answer; the same key
+        with another body is `idempotency_conflict`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFleetRequest' }
+      responses:
+        '201':
+          description: 'The fleet, as an Instance Admin sees it.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetView' }
+              examples:
+                created: { externalValue: fixtures/fleet-created.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /fleets/{fleet_id}:
+    get:
+      tags: [fleets]
+      operationId: getFleet
+      summary: Read one fleet's name, owners and sharing state
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/FleetId' }
+      responses:
+        '200':
+          description: 'The fleet.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /sources:
+    get:
+      tags: [sources]
+      operationId: listSources
+      summary: List the public observation sources with their state and health
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'Every source.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [sources]
+      operationId: createSource
+      summary: Register a public observation source
+      description: |
+        A source has a unique name. A contact is kept only when the request says `contact_opt_in: true`; otherwise it is
+        dropped, not refused, and the answer does not show it. A new source has no sighting, so its health is `unknown`.
+        Registering a source changes no fleet's sharing: public sources are available whatever the fleets share.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSourceRequest' }
+      responses:
+        '201':
+          description: 'The source.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceView' }
+              examples:
+                created: { externalValue: fixtures/source-created.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /nodes:
+    get:
+      tags: [infrastructure]
+      operationId: listNodes
+      summary: The infrastructure inventory with health
+      description: |
+        Every node (Backend instance, broker, Connector, Proxy) with what it reports, a health that says `stale`, `down`
+        or `unknown` rather than guessing, whether it is in service or draining, and for a node that holds a transport
+        credential whether it is set and when it was last rotated, never its value.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'Every node.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeList' }
+              examples:
+                nodes: { externalValue: fixtures/nodes.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /nodes/{node_id}:
+    get:
+      tags: [infrastructure]
+      operationId: getNode
+      summary: Read one node
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/NodeId' }
+      responses:
+        '200':
+          description: 'The node.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeView' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /actions:
+    post:
+      tags: [actions]
+      operationId: runAction
+      summary: Run an action that is not destructive
+      description: |
+        Enabling an account within its retention, pausing and resuming a source, draining and resuming a node, and
+        starting a backup. A destructive action is `preview_required`. Replay: the same `Idempotency-Key` and the same
+        action and target return the first answer and do nothing again.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 'Done, or requested of the node or the backup.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /actions/previews:
+    post:
+      tags: [actions]
+      operationId: previewAction
+      summary: Preview a destructive action
+      description: |
+        Writes nothing. Checks the action as it would be applied and answers what it would do and a confirmation token
+        bound to this preview, its maker, the action and its target. The preview is good for 300 seconds and for the state
+        of the Admin API as it is now.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionRequest' }
+      responses:
+        '200':
+          description: 'The preview.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preview' }
+              examples:
+                disable: { externalValue: fixtures/preview-disable.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /actions/previews/{preview_id}/apply:
+    post:
+      tags: [actions]
+      operationId: applyAction
+      summary: Apply a previewed action with its confirmation token
+      description: |
+        Applies the previewed action once. The checks run in this order: session, the Instance Admin principal, the
+        `Idempotency-Key`, that the preview is the caller's, a replay, that it is unused, unexpired and not stale, the
+        confirmation, and the audit. An account that has lost the Instance Admin role is told so, never that the preview
+        is stale.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/PreviewId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyRequest' }
+      responses:
+        '200':
+          description: 'Applied, or the same answer again.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResult' }
+              examples:
+                applied: { externalValue: fixtures/action-result.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '428': { $ref: '#/components/responses/ConfirmationRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /audit:
+    get:
+      tags: [audit]
+      operationId: readAudit
+      summary: Read the audit of the Admin API
+      description: |
+        The entries of every change this contract makes, in order, after a cursor. They name the actor (`system` for a
+        purge by time), the action, the kind of subject and its id, and the ids involved, never a value, a message or a
+        credential. A refused attempt is not an entry. Reading is not itself an entry.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: string, pattern: '^aud-[0-9]+$' }, description: Entries after this id. }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 }, description: 'At most this many entries; 50 when absent.' }
+      responses:
+        '200':
+          description: 'A page of entries.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+              examples:
+                page: { externalValue: fixtures/audit-page.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /backup:
+    get:
+      tags: [backup]
+      operationId: getBackup
+      summary: The state of the backup
+      description: |
+        Whether backups are on, how often, when the last ran and how it ended, whether one is running, when the next is
+        due, and whether the off-host credential is set (`set` or `unset`, never the credential). Writing the schedule is
+        the settings contract's; starting one now is the action `backup.run`. There is no restore here: a restore is the
+        cold recovery of the join and recovery contract, and this API never reads, stores or exports its key.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The backup state.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Backup' }
+              examples:
+                backup: { externalValue: fixtures/backup.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /retention:
+    get:
+      tags: [backup]
+      operationId: getRetention
+      summary: The retention in force
+      description: |
+        The configured and the effective retention of observations and of coverage (never above 365 days), how long a
+        disabled account's data is kept (30 days) and how long a marker is kept beyond the retention (30 days). Setting
+        a retention is the settings contract's.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The retention.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retention' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /status/federation:
+    get:
+      tags: [status]
+      operationId: getFederationStatus
+      summary: The peers of the Deployment, their isolation and what becomes of a retired peer's data
+      description: |
+        For each peer: its registry state, when it last converged, its authorization age and whether it is isolated
+        (more than 3600 seconds), whether it issues grants, whether it accepts ingestion credentials and consent (an
+        isolated peer still does; a retired peer does not), and what it holds locally: `present`, `wiped`,
+        `awaiting_wipe`, or `kept` for a retired peer that returned holding events nobody else has, which the owner
+        exports by hand.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The peers.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FederationStatus' }
+              examples:
+                peers: { externalValue: fixtures/status-federation.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /status/brokers:
+    get:
+      tags: [status]
+      operationId: getBrokerStatus
+      summary: The brokers and how many devices each sees online, unknown and offline
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The brokers.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BrokerStatus' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /status/proxy:
+    get:
+      tags: [status]
+      operationId: getProxyStatus
+      summary: The Proxy's tunnel and the number of routes it forwards
+      description: Route counts and tunnel state only; the Proxy keeps no client address, payload or credential, and none is shown.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The Proxies.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyStatus' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mecon_session
+
+  parameters:
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+      description: 'The Reader API''s CSRF token, on every state-changing request.'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    AccountId:
+      name: account_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    FleetId:
+      name: fleet_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    NodeId:
+      name: node_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    PreviewId:
+      name: preview_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^prv-[0-9]+$' }
+
+  responses:
+    BadRequest:
+      description: 'A required header is missing (`bad_request`). Not retryable unchanged.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthenticated:
+      description: 'No session, or the session of a disabled account (`unauthenticated`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: |
+        The caller is not an Instance Admin (`forbidden`), whatever else they are and whatever the id in the path;
+        or an Instance Admin who named themselves the owner of a new fleet (`self_grant`) or tried to disable
+        themselves (`self_target`).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-forbidden.json } } } }
+    NotFound:
+      description: 'The account, fleet, node or source does not exist, or the preview is not the caller''s or does not exist (`preview_not_found`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: |
+        The request is right and the state is not: `preview_required`, `stale_preview`, `preview_expired`, `preview_consumed`,
+        `confirmation_invalid`, `idempotency_conflict`, `invalid_state`, `last_admin`, `sole_owner`, `last_backend`,
+        `node_unreachable`, `retention_ended`, `backup_running`, `already_exists`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-stale-preview.json } } } }
+    Unprocessable:
+      description: 'The request is refused: `invalid_value`, `action_not_applicable`, `use_peer_retirement`, `not_destructive`.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ConfirmationRequired:
+      description: 'The preview carries a confirmation token and the request carried none (`confirmation_required`).'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unavailable:
+      description: 'The audit cannot be written, so nothing was changed (`unavailable`). Retryable.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id, retryable]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [bad_request, unauthenticated, forbidden, self_grant, self_target, not_found, preview_not_found, method_not_allowed, preview_required, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_state, last_admin, sole_owner, last_backend, node_unreachable, retention_ended, backup_running, already_exists, invalid_value, action_not_applicable, use_peer_retirement, not_destructive, confirmation_required, unavailable]
+        message: { type: string }
+        request_id: { type: string, pattern: '^req-[0-9]+$' }
+        retryable: { type: boolean }
+
+    Id:
+      description: 'The id of an account, fleet, source, node or the Deployment. ASCII.'
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,64}$'
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 64
+
+    Capabilities:
+      type: object
+      required: [contract, caller, actions, limits]
+      additionalProperties: false
+      properties:
+        contract: { type: string, pattern: '^mecon-admin-api/[0-9]+\.[0-9]+\.[0-9]+(-draft\.[0-9]+)?$' }
+        caller:
+          type: object
+          required: [user_id]
+          additionalProperties: false
+          properties:
+            user_id: { $ref: '#/components/schemas/Id' }
+        actions:
+          type: array
+          items:
+            type: object
+            required: [action, target, destructive]
+            additionalProperties: false
+            properties:
+              action: { $ref: '#/components/schemas/ActionName' }
+              target: { type: string, enum: [account, source, node, deployment] }
+              destructive: { type: boolean, description: 'True when the action is previewed and applied with a confirmation token.' }
+        limits:
+          type: object
+          required: [preview_ttl_s, page_default, page_max]
+          additionalProperties: false
+          properties:
+            preview_ttl_s: { type: integer, minimum: 1 }
+            page_default: { type: integer, minimum: 1 }
+            page_max: { type: integer, minimum: 1 }
+
+    AccountView:
+      description: 'Operational metadata of an account. Never a message, a key or a device''s content.'
+      type: object
+      required: [id, address, state, instance_admin, owned_fleets, assigned_devices]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        address: { type: string, description: 'The login address.' }
+        state: { type: string, enum: [active, disabled] }
+        instance_admin: { type: boolean }
+        owned_fleets: { type: array, items: { $ref: '#/components/schemas/Id' } }
+        assigned_devices: { type: integer, minimum: 0 }
+        disabled_at: { type: integer, minimum: 0 }
+        purge_at: { type: integer, minimum: 0, description: 'When the data of a disabled account is deleted, unless it is enabled before.' }
+    AccountList:
+      type: object
+      required: [accounts]
+      additionalProperties: false
+      properties:
+        accounts: { type: array, items: { $ref: '#/components/schemas/AccountView' } }
+
+    FleetView:
+      description: 'What an Instance Admin who does not own a fleet reads of it: its name, its owners and its sharing state, and nothing else.'
+      type: object
+      required: [id, name, owners, sharing_observations]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        owners: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Id' } }
+        sharing_observations: { type: boolean }
+    FleetList:
+      type: object
+      required: [fleets]
+      additionalProperties: false
+      properties:
+        fleets: { type: array, items: { $ref: '#/components/schemas/FleetView' } }
+    CreateFleetRequest:
+      type: object
+      required: [name, owner_id]
+      additionalProperties: false
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        owner_id: { $ref: '#/components/schemas/Id' }
+
+    SourceView:
+      type: object
+      required: [id, name, state, health, last_seen_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { $ref: '#/components/schemas/Name' }
+        state: { type: string, enum: [active, paused, retired] }
+        health: { type: string, enum: [ok, stale, unknown, inactive], description: '`inactive` for a paused or retired source; `unknown` when it has never been seen.' }
+        last_seen_at: { type: [integer, 'null'], minimum: 0 }
+        contact: { type: string, maxLength: 128, description: 'Present only when the source opted in to its contact being kept.' }
+        marker_kept_until: { type: integer, minimum: 0, description: 'Of a retired source: when its retirement marker is forgotten.' }
+    SourceList:
+      type: object
+      required: [sources]
+      additionalProperties: false
+      properties:
+        sources: { type: array, items: { $ref: '#/components/schemas/SourceView' } }
+    CreateSourceRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        contact: { type: string, maxLength: 128 }
+        contact_opt_in: { type: boolean, description: 'The contact is kept only when this is true; otherwise it is dropped.' }
+
+    NodeView:
+      type: object
+      required: [id, kind, label, connectivity, version, last_report_at, health, admin_state, serves_count]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [backend, broker, connector, proxy] }
+        label: { type: string }
+        connectivity: { type: string, enum: [connected, unreachable, unknown] }
+        version: { type: string }
+        last_report_at: { type: integer, minimum: 0 }
+        health: { type: string, enum: [ok, stale, down, unknown] }
+        admin_state: { type: string, enum: [in_service, draining] }
+        serves_count: { type: integer, minimum: 0, description: 'How many fleets it serves; their ids are not listed.' }
+        credential:
+          description: 'Of a broker, Connector or Proxy: whether its transport credential is set and when it was last rotated. Never the credential.'
+          type: object
+          required: [state]
+          additionalProperties: false
+          properties:
+            state: { type: string, enum: [set, unset] }
+            rotated_at: { type: integer, minimum: 0 }
+        last_action:
+          type: object
+          required: [action, state, at]
+          additionalProperties: false
+          properties:
+            action: { $ref: '#/components/schemas/ActionName' }
+            state: { type: string, enum: [requested, succeeded, failed] }
+            at: { type: integer, minimum: 0 }
+    NodeList:
+      type: object
+      required: [nodes]
+      additionalProperties: false
+      properties:
+        nodes: { type: array, items: { $ref: '#/components/schemas/NodeView' } }
+
+    ActionName:
+      type: string
+      enum: [account.enable, account.disable, account.grant_admin, account.revoke_admin, source.pause, source.resume, source.retire, node.drain, node.resume, node.restart, node.rotate_credential, node.remove, backup.run]
+    ActionRequest:
+      type: object
+      required: [action, target_id]
+      additionalProperties: false
+      properties:
+        action: { $ref: '#/components/schemas/ActionName' }
+        target_id: { $ref: '#/components/schemas/Id', description: 'The account, source or node; the Deployment id for `backup.run`.' }
+    Effects:
+      description: 'What the action would do, as the preview shows it.'
+      type: object
+      additionalProperties: false
+      properties:
+        sessions_revoked: { type: boolean }
+        devices_unassigned: { type: array, items: { $ref: '#/components/schemas/Id' } }
+        retention_days: { type: integer, minimum: 1, description: 'How long a disabled account''s data is kept before it is deleted.' }
+        admin_after: { type: boolean }
+        marker_kept_days: { type: integer, minimum: 1, description: 'The retention plus the days a marker is kept.' }
+        fleet_sharing_changed: { type: boolean, const: false }
+        interrupts: { type: boolean }
+        invalidates_credential: { type: boolean }
+        unregisters: { type: boolean }
+    Preview:
+      type: object
+      required: [preview_id, action, target_id, admin_rev, expires_at, confirm_token, effects]
+      additionalProperties: false
+      properties:
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        action: { $ref: '#/components/schemas/ActionName' }
+        target_id: { $ref: '#/components/schemas/Id' }
+        admin_rev: { type: integer, minimum: 0, description: 'The revision of the Admin API state the preview was made against.' }
+        expires_at: { type: integer, minimum: 0 }
+        confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+        effects: { $ref: '#/components/schemas/Effects' }
+    ApplyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+    ActionResult:
+      type: object
+      required: [action, target_id, result, audit_id, admin_rev]
+      additionalProperties: false
+      properties:
+        action: { $ref: '#/components/schemas/ActionName' }
+        target_id: { $ref: '#/components/schemas/Id' }
+        result: { type: string, enum: [applied, requested], description: '`requested` of a node restart and of a backup, whose end is a later state.' }
+        audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+        admin_rev: { type: integer, minimum: 0 }
+
+    AuditEntry:
+      description: 'What was done, by whom, to what. Ids, never values.'
+      type: object
+      required: [id, at, actor_id, action, scope, subject_id, request_id]
+      additionalProperties: false
+      properties:
+        id: { type: string, pattern: '^aud-[0-9]+$' }
+        at: { type: integer, minimum: 0 }
+        actor_id: { type: string, description: 'An account, or `system` for a purge by time.' }
+        action: { type: string, enum: [fleet_created, source_created, account_purged, account_enabled, account_disabled, admin_granted, admin_revoked, source_paused, source_resumed, source_retired, node_drained, node_resumed, node_restart_requested, node_credential_rotated, node_removed, backup_requested] }
+        scope: { type: string, enum: [account, source, node, fleet, deployment] }
+        subject_id: { $ref: '#/components/schemas/Id' }
+        request_id: { type: string, pattern: '^req-[0-9]+$' }
+        preview_id: { type: string, pattern: '^prv-[0-9]+$' }
+        target_id: { type: string }
+    AuditPage:
+      type: object
+      required: [entries, next_after]
+      additionalProperties: false
+      properties:
+        entries: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+        next_after: { type: [string, 'null'], pattern: '^aud-[0-9]+$', description: 'The cursor of the next page, or null when this is the last.' }
+
+    Backup:
+      type: object
+      required: [enabled, interval_hours, last_run_at, last_result, running, next_due_at, offhost_credential]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        interval_hours: { type: integer, minimum: 1 }
+        last_run_at: { type: integer, minimum: 0 }
+        last_result: { type: string, enum: [none, succeeded, failed] }
+        running: { type: boolean }
+        next_due_at: { type: [integer, 'null'], minimum: 0 }
+        offhost_credential:
+          type: object
+          required: [state]
+          additionalProperties: false
+          properties:
+            state: { type: string, enum: [set, unset] }
+    RetentionDays:
+      type: object
+      required: [configured, effective]
+      additionalProperties: false
+      properties:
+        configured: { type: integer, minimum: 1 }
+        effective: { type: integer, minimum: 1, maximum: 365 }
+    Retention:
+      type: object
+      required: [observations_days, coverage_days, disabled_account_days, marker_days, max_days]
+      additionalProperties: false
+      properties:
+        observations_days: { $ref: '#/components/schemas/RetentionDays' }
+        coverage_days: { $ref: '#/components/schemas/RetentionDays' }
+        disabled_account_days: { type: integer, minimum: 1 }
+        marker_days: { type: integer, minimum: 1 }
+        max_days: { type: integer, minimum: 1 }
+
+    PeerStatus:
+      type: object
+      required: [instance_id, self, state, last_converged_at, authorization_age_s, isolated, issues_grants, accepts_ingestion, local_data, owner_action]
+      additionalProperties: false
+      properties:
+        instance_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        self: { type: boolean }
+        state: { type: string, enum: [active, retiring, retired] }
+        last_converged_at: { type: [integer, 'null'], minimum: 0, description: 'Null for a peer that has no peers.' }
+        authorization_age_s: { type: integer, minimum: 0 }
+        isolated: { type: boolean }
+        issues_grants: { type: boolean }
+        accepts_ingestion: { type: boolean, description: 'An isolated peer still honours ingestion credentials and consent; a retired peer does not.' }
+        local_data: { type: string, enum: [present, wiped, awaiting_wipe, kept] }
+        owner_action: { type: [string, 'null'], enum: [export_by_hand, null] }
+    FederationStatus:
+      type: object
+      required: [instance_id, isolated_after_s, peers]
+      additionalProperties: false
+      properties:
+        instance_id: { type: string }
+        isolated_after_s: { type: integer, minimum: 1 }
+        peers: { type: array, items: { $ref: '#/components/schemas/PeerStatus' } }
+    BrokerStatus:
+      type: object
+      required: [brokers]
+      additionalProperties: false
+      properties:
+        brokers:
+          type: array
+          items:
+            type: object
+            required: [id, label, role, connectivity, health, last_report_at, devices]
+            additionalProperties: false
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              label: { type: string }
+              role: { type: string, enum: [primary, secondary] }
+              connectivity: { type: string, enum: [connected, unreachable, unknown] }
+              health: { type: string, enum: [ok, stale, down, unknown] }
+              last_report_at: { type: integer, minimum: 0 }
+              devices:
+                type: object
+                required: [online, unknown, offline]
+                additionalProperties: false
+                properties:
+                  online: { type: integer, minimum: 0 }
+                  unknown: { type: integer, minimum: 0 }
+                  offline: { type: integer, minimum: 0 }
+    ProxyStatus:
+      type: object
+      required: [proxies]
+      additionalProperties: false
+      properties:
+        proxies:
+          type: array
+          items:
+            type: object
+            required: [id, label, connectivity, health, last_report_at, tunnel, routes]
+            additionalProperties: false
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              label: { type: string }
+              connectivity: { type: string, enum: [connected, unreachable, unknown] }
+              health: { type: string, enum: [ok, stale, down, unknown] }
+              last_report_at: { type: integer, minimum: 0 }
+              tunnel: { type: string, enum: [registered, unregistered] }
+              routes: { type: integer, minimum: 0 }

@@ -1,0 +1,1832 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "actions",
+ "cases": [
+  {
+   "id": "act-01",
+   "title": "A destructive action is never run directly, and an action or a target that is not valid is refused",
+   "rules": [
+    "ad-direct"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-6",
+     "body": {
+      "action": "account.delete",
+      "target_id": "u-user-1"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-7",
+     "body": {
+      "action": "message.read",
+      "target_id": "msg-1"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-8",
+     "body": {
+      "action": "fleet.delete",
+      "target_id": "fl-a"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-9",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u user"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-10",
+     "body": {
+      "action": "account.enable",
+      "target_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-10b",
+     "body": {
+      "action": "account.enable",
+      "target_id": ""
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-11",
+     "body": {
+      "action": "account.enable"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-12",
+     "body": {
+      "target_id": "u-gone"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 4
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-02",
+   "title": "An action that is not destructive is not previewed, and a preview of what would be refused makes no preview",
+   "rules": [
+    "ad-direct",
+    "ad-preview"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 422,
+      "code": "not_destructive"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "not_destructive"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "not_destructive"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "not_destructive"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "message.read",
+      "target_id": "msg-1"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-admin"
+     },
+     "expect": {
+      "status": 403,
+      "code": "self_target"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "prv-1",
+     "key": "k-1",
+     "confirm": "ct_00000000000000000000000000000000",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "preview_id": "prv-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-03",
+   "title": "A preview writes no entry, event or state and changes nothing it was made against",
+   "rules": [
+    "ad-preview"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_rev": 0
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_rev": 0
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-1"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_rev": 0
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 4
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p3",
+     "key": "k-1",
+     "confirm": "$p3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_rev": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-04",
+   "title": "An apply needs a key, and checks in order: the preview is the caller's, a replay, used, then the token",
+   "rules": [
+    "ad-order",
+    "ad-apply",
+    "ad-idempotent"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "prv-77",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "prv-77",
+     "key": "",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-1",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-3",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-05",
+   "title": "A preview is good until its expiry and not at it, and an expired preview that is also stale is told expired",
+   "rules": [
+    "ad-expiry",
+    "ad-order"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000300
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-5"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-6"
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 300
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p3",
+     "key": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p4",
+     "key": "k-4",
+     "confirm": "$p4",
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-06",
+   "title": "A preview is stale after any change an administrator may make or a node, a source, a peer or the backup reports, and is told so before the token is asked for",
+   "rules": [
+    "ad-stale",
+    "ad-order"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview",
+      "retryable": false,
+      "fixture": "error-stale-preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-3",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-3",
+     "set": {
+      "version": "2.0.1"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-4",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "source",
+     "id": "src-1",
+     "set": {
+      "last_seen_at": 1000000
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p3",
+     "key": "k-5",
+     "confirm": "$p3",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "peer",
+     "id": "peer-b",
+     "set": {
+      "last_converged_at": 1000000
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p4",
+     "key": "k-6",
+     "confirm": "$p4",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p5",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "backup",
+     "set": {
+      "last_result": "failed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p5",
+     "key": "k-7",
+     "confirm": "$p5",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p6",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "retention",
+     "set": {
+      "coverage_days": 300
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p6",
+     "key": "k-8",
+     "confirm": "$p6",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-1"
+     },
+     "as": "p7",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p7",
+     "key": "k-9",
+     "confirm": "$p7",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p8",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin2",
+     "key": "k-10",
+     "body": {
+      "name": "New feed"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p8",
+     "key": "k-11",
+     "confirm": "$p8",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p9",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-admin2",
+     "key": "k-12",
+     "body": {
+      "name": "New fleet",
+      "owner_id": "u-user-3"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p9",
+     "key": "k-13",
+     "confirm": "$p9",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 2492000
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p10",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [
+       "u-gone",
+       "u-gone-admin"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p10",
+     "key": "k-14",
+     "confirm": "$p10",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-07",
+   "title": "The token is checked before the audit: a preview without its token is told so while the audit is down, and with it is refused as unavailable",
+   "rules": [
+    "ad-confirm",
+    "ad-audit-fail-closed",
+    "ad-order"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": true
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1b",
+     "confirm": "",
+     "schema_invalid": true,
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": false
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-08",
+   "title": "A direct action is idempotent: the same key and action return the first answer, another action with the key is a conflict",
+   "rules": [
+    "ad-idempotent"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone-admin"
+     },
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin2",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone-admin"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-09",
+   "title": "Every direct change is refused while the audit is down, changes nothing, and the same request is accepted when it is back; reads go on",
+   "rules": [
+    "ad-audit-fail-closed"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "change": "audit",
+     "down": true
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "name": "Feed"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "u-gone": {
+        "state": "disabled"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listSources",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "src-1": {
+        "state": "active"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "admin_state": "in_service"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "running": false
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFederationStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": false
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "node.drain",
+      "target_id": "node-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-10",
+   "title": "Every destructive action is refused while the audit is down and changes nothing",
+   "rules": [
+    "ad-audit-fail-closed",
+    "ad-confirm"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "source.retire",
+      "target_id": "src-1"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.rotate_credential",
+      "target_id": "node-3"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.remove",
+      "target_id": "node-4"
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": true
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p3",
+     "key": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p4",
+     "key": "k-4",
+     "confirm": "$p4",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-admin2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "instance_admin": true
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "credential": {
+        "rotated_at": 500000
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": false
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "act-11",
+   "title": "The capabilities list every action, which are destructive, and the limits",
+   "rules": [
+    "ad-direct",
+    "ad-confirm"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "contract": "mecon-admin-api/1.0.0-draft.1",
+       "caller": {
+        "user_id": "u-admin"
+       },
+       "limits": {
+        "preview_ttl_s": 300,
+        "page_default": 50,
+        "page_max": 100
+       },
+       "actions": [
+        {
+         "action": "account.enable",
+         "target": "account",
+         "destructive": false
+        },
+        {
+         "action": "account.disable",
+         "target": "account",
+         "destructive": true
+        },
+        {
+         "action": "account.grant_admin",
+         "target": "account",
+         "destructive": true
+        },
+        {
+         "action": "account.revoke_admin",
+         "target": "account",
+         "destructive": true
+        },
+        {
+         "action": "source.pause",
+         "target": "source",
+         "destructive": false
+        },
+        {
+         "action": "source.resume",
+         "target": "source",
+         "destructive": false
+        },
+        {
+         "action": "source.retire",
+         "target": "source",
+         "destructive": true
+        },
+        {
+         "action": "node.drain",
+         "target": "node",
+         "destructive": false
+        },
+        {
+         "action": "node.resume",
+         "target": "node",
+         "destructive": false
+        },
+        {
+         "action": "node.restart",
+         "target": "node",
+         "destructive": true
+        },
+        {
+         "action": "node.rotate_credential",
+         "target": "node",
+         "destructive": true
+        },
+        {
+         "action": "node.remove",
+         "target": "node",
+         "destructive": true
+        },
+        {
+         "action": "backup.run",
+         "target": "deployment",
+         "destructive": false
+        }
+       ]
+      },
+      "count": 13,
+      "fixture": "capabilities"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getCapabilities",
+     "actor": "u-admin2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "user_id": "u-admin2"
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1794 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "accounts",
+ "cases": [
+  {
+   "id": "acct-01",
+   "title": "The accounts are listed with operational metadata only",
+   "rules": [
+    "ad-accounts"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "ids": [
+       "u-admin",
+       "u-admin2",
+       "u-both",
+       "u-gone",
+       "u-gone-admin",
+       "u-outsider",
+       "u-owner-a",
+       "u-owner-b",
+       "u-user-1",
+       "u-user-2",
+       "u-user-3"
+      ],
+      "items": {
+       "u-admin": {
+        "address": "admin@example.org",
+        "state": "active",
+        "instance_admin": true,
+        "owned_fleets": [],
+        "assigned_devices": 0
+       },
+       "u-both": {
+        "instance_admin": true,
+        "owned_fleets": [
+         "fl-c"
+        ],
+        "assigned_devices": 1
+       },
+       "u-owner-a": {
+        "instance_admin": false,
+        "owned_fleets": [
+         "fl-a"
+        ],
+        "assigned_devices": 0
+       },
+       "u-user-1": {
+        "instance_admin": false,
+        "owned_fleets": [],
+        "assigned_devices": 2
+       },
+       "u-gone": {
+        "state": "disabled",
+        "instance_admin": false,
+        "disabled_at": 900000,
+        "purge_at": 3492000
+       },
+       "u-gone-admin": {
+        "state": "disabled",
+        "instance_admin": true,
+        "disabled_at": 900000,
+        "purge_at": 3492000
+       }
+      },
+      "fixture": "accounts"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "u-user-1",
+       "state": "active"
+      },
+      "absent": [
+       "disabled_at",
+       "purge_at"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-gone",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "disabled",
+       "purge_at": 3492000
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "retryable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-02",
+   "title": "An account made by an accepted Deployment invitation is listed as an active account with no role and no fleet; there is no invitation route here",
+   "rules": [
+    "ad-invitations",
+    "ad-accounts"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "change": "user",
+     "id": "u-new",
+     "set": {
+      "address": "new@example.org"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-new",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "u-new",
+       "address": "new@example.org",
+       "state": "active",
+       "instance_admin": false,
+       "owned_fleets": [],
+       "assigned_devices": 0
+      }
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/invitations",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/invitations",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/accounts/u-new/invitations",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-03",
+   "title": "Disabling an account is previewed without a write, then applied: sessions end, devices are unassigned, data is kept, one entry is written",
+   "rules": [
+    "ad-disable",
+    "ad-preview",
+    "ad-federate",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "preview_id": "prv-1",
+       "action": "account.disable",
+       "target_id": "u-user-1",
+       "admin_rev": 0,
+       "expires_at": 1000300,
+       "effects": {
+        "sessions_revoked": true,
+        "devices_unassigned": [
+         "dev-1",
+         "dev-3"
+        ],
+        "retention_days": 30
+       }
+      },
+      "fixture": "preview-disable"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-user-1",
+       "result": "applied",
+       "audit_id": "aud-1",
+       "admin_rev": 1
+      },
+      "fixture": "action-result"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "disabled",
+       "disabled_at": 1000000,
+       "purge_at": 3592000,
+       "assigned_devices": 0
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-user-1",
+     "id": "u-user-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "devices",
+     "expect": {
+      "items": [
+       {
+        "id": "dev-1",
+        "assigned": null
+       },
+       {
+        "id": "dev-2",
+        "assigned": "u-user-2"
+       },
+       {
+        "id": "dev-3",
+        "assigned": null
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "kind": "revocation",
+        "op": "put",
+        "entity_id": "revocation-1",
+        "data": {
+         "target_kind": "user",
+         "target_id": "u-user-1"
+        }
+       },
+       {
+        "kind": "assignment",
+        "entity_id": "dev-1",
+        "data": {
+         "device_id": "dev-1",
+         "fleet_id": "fl-a",
+         "user_id": null
+        }
+       },
+       {
+        "kind": "assignment",
+        "entity_id": "dev-3",
+        "data": {
+         "user_id": null
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "account_disabled",
+        "scope": "account",
+        "subject_id": "u-user-1",
+        "actor_id": "u-admin",
+        "preview_id": "prv-1"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-04",
+   "title": "A disable needs the token of its preview: none is asked for, another is refused, and nothing changes until the right one is returned",
+   "rules": [
+    "ad-confirm",
+    "ad-disable"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-2"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-3",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "disabled"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-05",
+   "title": "An account is not disabled by its own administrator, twice, or while it is the only enabled owner of a fleet",
+   "rules": [
+    "ad-disable"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-admin"
+     },
+     "expect": {
+      "status": 403,
+      "code": "self_target"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-owner-a"
+     },
+     "expect": {
+      "status": 409,
+      "code": "sole_owner"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-both"
+     },
+     "expect": {
+      "status": 409,
+      "code": "sole_owner"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-2"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "prv-77",
+     "key": "k-1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-06",
+   "title": "The only enabled owner is counted among the enabled: a disabled co-owner does not count, and the second of two co-owners is refused after the first",
+   "rules": [
+    "ad-disable"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-gone"
+      ]
+     },
+     "fl-b": {
+      "owners": [
+       "u-owner-b",
+       "u-outsider"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-owner-a"
+     },
+     "expect": {
+      "status": 409,
+      "code": "sole_owner"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-outsider"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-outsider",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-owner-b"
+     },
+     "expect": {
+      "status": 409,
+      "code": "sole_owner"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-b",
+        "u-outsider"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-07",
+   "title": "Of two enabled co-owners the first may be disabled and the second then may not",
+   "rules": [
+    "ad-disable"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-outsider"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-owner-a"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-owner-a",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-outsider"
+     },
+     "expect": {
+      "status": 409,
+      "code": "sole_owner"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a",
+        "u-outsider"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-08",
+   "title": "Enabling an account within its retention ends the revocation and restores sign-in, not its devices",
+   "rules": [
+    "ad-enable",
+    "ad-federate"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.enable",
+       "target_id": "u-gone",
+       "result": "applied",
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-gone",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "u-gone",
+       "state": "active",
+       "assigned_devices": 0
+      },
+      "absent": [
+       "disabled_at",
+       "purge_at"
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "lift",
+        "op": "put",
+        "entity_id": "lift-revocation-w1",
+        "data": {
+         "revocation_id": "revocation-w1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "account_enabled",
+        "scope": "account",
+        "subject_id": "u-gone",
+        "actor_id": "u-admin"
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-gone",
+     "id": "u-gone",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-09",
+   "title": "A disabled account that had devices is enabled without them",
+   "rules": [
+    "ad-enable",
+    "ad-disable"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-user-1",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active",
+       "assigned_devices": 0
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-user-1",
+     "id": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "devices",
+     "expect": {
+      "items": [
+       {
+        "id": "dev-1",
+        "assigned": null
+       },
+       {
+        "id": "dev-2",
+        "assigned": "u-user-2"
+       },
+       {
+        "id": "dev-3",
+        "assigned": null
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-10",
+   "title": "Enabling is refused for an account that is not disabled, for one whose retention has ended, and for one that does not exist; the last second of the retention is still inside it",
+   "rules": [
+    "ad-enable"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 2491999
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone-admin"
+     },
+     "expect": {
+      "status": 409,
+      "code": "retention_ended"
+     }
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [
+       "u-gone-admin"
+      ],
+      "messages_deleted": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "account.enable",
+      "target_id": "u-gone-admin"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-11",
+   "title": "When the retention ends the data is deleted by time: the account, its membership and its messages, by the system, with its events",
+   "rules": [
+    "ad-purge",
+    "ad-federate",
+    "ad-audit-write"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-gone"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [],
+      "messages_deleted": 0
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 2492000
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [
+       "u-gone",
+       "u-gone-admin"
+      ],
+      "messages_deleted": 1
+     }
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [],
+      "messages_deleted": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-gone",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-gone-admin",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "id": "msg-1"
+       },
+       {
+        "id": "msg-2"
+       },
+       {
+        "id": "msg-3"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "kind": "membership",
+        "op": "put",
+        "entity_id": "fl-a:u-gone",
+        "data": {
+         "fleet_id": "fl-a",
+         "user_id": "u-gone",
+         "role": "device_user",
+         "removed": true
+        }
+       },
+       {
+        "kind": "user",
+        "op": "tombstone",
+        "entity_id": "u-gone"
+       },
+       {
+        "kind": "user",
+        "op": "tombstone",
+        "entity_id": "u-gone-admin"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "account_purged",
+        "scope": "account",
+        "subject_id": "u-gone",
+        "actor_id": "system"
+       },
+       {
+        "action": "account_purged",
+        "scope": "account",
+        "subject_id": "u-gone-admin",
+        "actor_id": "system"
+       }
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-12",
+   "title": "A disabled co-owner is removed from the owners of a fleet with the deletion, and the fleet keeps its enabled owner",
+   "rules": [
+    "ad-purge",
+    "ad-federate"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-gone"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a",
+        "u-gone"
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 2492000
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [
+       "u-gone",
+       "u-gone-admin"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-admin",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a"
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "kind": "membership",
+        "entity_id": "fl-a:u-gone",
+        "data": {
+         "role": "owner",
+         "removed": true
+        }
+       },
+       {
+        "kind": "user",
+        "op": "tombstone",
+        "entity_id": "u-gone"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-13",
+   "title": "The deletion by time waits while the audit is down, and nothing is deleted without its entry",
+   "rules": [
+    "ad-purge",
+    "ad-audit-fail-closed"
+   ],
+   "steps": [
+    {
+     "do": "tick",
+     "seconds": 2492000
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": true
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [],
+      "messages_deleted": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-gone",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "disabled"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 4
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": false
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "purged": [
+       "u-gone",
+       "u-gone-admin"
+      ],
+      "messages_deleted": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-14",
+   "title": "The Instance Admin role is granted by a preview and a confirmation, gives no fleet and no message, and is an event",
+   "rules": [
+    "ad-admin-role",
+    "ad-no-fleet-role",
+    "ad-federate",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "admin_after": true
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.grant_admin",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "instance_admin": true
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getFleet",
+     "actor": "u-user-1",
+     "id": "fl-a",
+     "expect": {
+      "status": 200,
+      "exact_keys": [
+       "id",
+       "name",
+       "owners",
+       "sharing_observations"
+      ]
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-user-1",
+     "method": "GET",
+     "path": "/fleets/fl-a/messages",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "user",
+        "op": "put",
+        "entity_id": "u-user-1",
+        "data": {
+         "roles": [
+          "instance_admin",
+          "device_user"
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "admin_granted",
+        "scope": "account",
+        "subject_id": "u-user-1",
+        "actor_id": "u-admin"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-15",
+   "title": "The role is not granted to a disabled account or to an administrator, and nobody who is not an administrator is told anything of it",
+   "rules": [
+    "ad-admin-role"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-gone"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-admin2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-owner-a",
+     "body": {
+      "action": "account.grant_admin",
+      "target_id": "u-owner-a"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "messages",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-16",
+   "title": "The role is revoked by a preview and a confirmation; an account that is not an administrator has none to revoke",
+   "rules": [
+    "ad-admin-role",
+    "ad-federate"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.revoke_admin",
+       "target_id": "u-admin2",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getAccount",
+     "actor": "u-admin",
+     "id": "u-admin2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "instance_admin": false
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invalid_state"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-nobody"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "user",
+        "op": "put",
+        "entity_id": "u-admin2",
+        "data": {
+         "roles": []
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "admin_revoked",
+        "scope": "account",
+        "subject_id": "u-admin2",
+        "actor_id": "u-admin"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-17",
+   "title": "The Deployment keeps one enabled Instance Admin: the last role cannot be revoked, one's own can when another remains, and a disabled administrator does not count",
+   "rules": [
+    "ad-last-admin",
+    "ad-admin-role"
+   ],
+   "setup": {
+    "users": {
+     "u-admin2": {
+      "admin": false
+     },
+     "u-both": {
+      "admin": false
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_admin",
+      "retryable": false
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-gone-admin"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "effects": {
+        "admin_after": false
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "user",
+     "id": "u-admin2",
+     "set": {
+      "admin": true
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.revoke_admin",
+       "target_id": "u-admin",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin2",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_admin"
+     }
+    }
+   ]
+  },
+  {
+   "id": "acct-18",
+   "title": "The role of the only other administrator, who is disabled, is the last one only when it is the only enabled one",
+   "rules": [
+    "ad-last-admin"
+   ],
+   "setup": {
+    "users": {
+     "u-both": {
+      "admin": false
+     },
+     "u-admin2": {
+      "disabled": true,
+      "disabled_at": 900000,
+      "purge_at": 3492000,
+      "revocation_id": "revocation-w3"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin"
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_admin"
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.revoke_admin",
+      "target_id": "u-admin2"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  }
+ ]
+}

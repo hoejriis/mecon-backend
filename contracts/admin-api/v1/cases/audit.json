@@ -1,0 +1,1471 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "audit",
+ "cases": [
+  {
+   "id": "aud-01",
+   "title": "Every change writes one entry with the actor, the action, the kind of subject and the ids involved, and never a value",
+   "rules": [
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "call",
+     "op": "createSource",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "name": "Feed",
+      "contact": "ops@example.org",
+      "contact_opt_in": true
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-4",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "account.disable",
+       "target_id": "u-user-1",
+       "result": "applied"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 5,
+      "body": {
+       "next_after": null,
+       "entries": [
+        {
+         "id": "aud-1",
+         "at": 1000000,
+         "actor_id": "u-admin",
+         "action": "fleet_created",
+         "scope": "fleet",
+         "subject_id": "fleet-1",
+         "request_id": "req-1",
+         "target_id": "u-user-2"
+        },
+        {
+         "id": "aud-2",
+         "actor_id": "u-admin",
+         "action": "source_created",
+         "scope": "source",
+         "subject_id": "src-5"
+        },
+        {
+         "id": "aud-3",
+         "actor_id": "u-admin",
+         "action": "source_paused",
+         "scope": "source",
+         "subject_id": "src-1"
+        },
+        {
+         "id": "aud-4",
+         "actor_id": "u-admin",
+         "action": "account_disabled",
+         "scope": "account",
+         "subject_id": "u-user-1",
+         "preview_id": "prv-1"
+        },
+        {
+         "id": "aud-5",
+         "actor_id": "u-admin",
+         "action": "backup_requested",
+         "scope": "deployment",
+         "subject_id": "dep-sample-1"
+        }
+       ]
+      },
+      "fixture": "audit-page"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-02",
+   "title": "The audit is read in order after a cursor, a page at a time, and the last page has no cursor",
+   "rules": [
+    "ad-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-5",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 2
+     },
+     "expect": {
+      "status": 200,
+      "count": 2,
+      "body": {
+       "next_after": "aud-2",
+       "entries": [
+        {
+         "id": "aud-1"
+        },
+        {
+         "id": "aud-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-2",
+      "limit": 2
+     },
+     "expect": {
+      "status": 200,
+      "count": 2,
+      "body": {
+       "next_after": "aud-4",
+       "entries": [
+        {
+         "id": "aud-3"
+        },
+        {
+         "id": "aud-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-4",
+      "limit": 2
+     },
+     "expect": {
+      "status": 200,
+      "count": 1,
+      "body": {
+       "next_after": null,
+       "entries": [
+        {
+         "id": "aud-5"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-5",
+      "limit": 2
+     },
+     "expect": {
+      "status": 200,
+      "count": 0,
+      "body": {
+       "next_after": null
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 5
+     },
+     "expect": {
+      "status": 200,
+      "count": 5,
+      "body": {
+       "next_after": null
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 4
+     },
+     "expect": {
+      "status": 200,
+      "count": 4,
+      "body": {
+       "next_after": "aud-4"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1
+     },
+     "expect": {
+      "status": 200,
+      "count": 1,
+      "body": {
+       "next_after": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-0"
+     },
+     "expect": {
+      "status": 200,
+      "count": 5
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 5,
+      "body": {
+       "next_after": null
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-owner-a",
+     "query": {
+      "limit": 2
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-03",
+   "title": "A page is at most 100 entries and 50 when no limit is given",
+   "rules": [
+    "ad-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-0",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-0",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-1",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-2",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-2",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-3",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-3",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-4",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-4",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-5",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-5",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-6",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-6",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-7",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-7",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-8",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-8",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-9",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-9",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-10",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-10",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-11",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-11",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-12",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-12",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-13",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-13",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-14",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-14",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-15",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-15",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-16",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-16",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-17",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-17",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-18",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-18",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-19",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-19",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-20",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-20",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-21",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-21",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-22",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-22",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-23",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-23",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-24",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-24",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "p-25",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "r-25",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 50,
+      "body": {
+       "next_after": "aud-50"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-50"
+     },
+     "expect": {
+      "status": 200,
+      "count": 2,
+      "body": {
+       "next_after": null
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 100
+     },
+     "expect": {
+      "status": 200,
+      "count": 52,
+      "body": {
+       "next_after": null
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 51
+     },
+     "expect": {
+      "status": 200,
+      "count": 51,
+      "body": {
+       "next_after": "aud-51"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-04",
+   "title": "A limit or a cursor that is not valid is refused",
+   "rules": [
+    "ad-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 101
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1.5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": -1
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "x"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-1x"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 100
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "limit": 1
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": null,
+     "query": {
+      "limit": 1
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-05",
+   "title": "A read is not an entry, and neither is a refused attempt",
+   "rules": [
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "listAccounts",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "listNodes",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 0
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-admin"
+     },
+     "expect": {
+      "status": 403,
+      "code": "self_target"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "account.disable",
+      "target_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-nobody"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "createFleet",
+     "actor": "u-owner-a",
+     "key": "k-3",
+     "body": {
+      "name": "Barn",
+      "owner_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "aud-06",
+   "title": "The audit is readable while it cannot be written, and what it holds is read in order",
+   "rules": [
+    "ad-audit-fail-closed",
+    "ad-audit-read"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "source.pause",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": true
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 1
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "count": 1
+     }
+    },
+    {
+     "do": "world",
+     "change": "audit",
+     "down": false
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "source.resume",
+      "target_id": "src-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "readAudit",
+     "actor": "u-admin",
+     "query": {
+      "after": "aud-1"
+     },
+     "expect": {
+      "status": 200,
+      "count": 1,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-2",
+         "action": "source_resumed"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

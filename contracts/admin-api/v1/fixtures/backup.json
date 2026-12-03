@@ -1,0 +1,11 @@
+{
+ "enabled": true,
+ "interval_hours": 24,
+ "last_run_at": 900000,
+ "last_result": "succeeded",
+ "running": false,
+ "next_due_at": 986400,
+ "offhost_credential": {
+  "state": "set"
+ }
+}

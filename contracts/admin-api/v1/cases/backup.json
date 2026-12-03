@@ -1,0 +1,445 @@
+{
+ "contract": "mecon-admin-api/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "backup",
+ "cases": [
+  {
+   "id": "bak-01",
+   "title": "The backup state shows the schedule, the last run, whether one is running and whether the off-host credential is set, never the credential",
+   "rules": [
+    "ad-backup"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enabled": true,
+       "interval_hours": 24,
+       "last_run_at": 900000,
+       "last_result": "succeeded",
+       "running": false,
+       "next_due_at": 986400,
+       "offhost_credential": {
+        "state": "set"
+       }
+      },
+      "absent": [
+       "recovery_key",
+       "restore",
+       "passphrase",
+       "credential"
+      ],
+      "fixture": "backup"
+     }
+    },
+    {
+     "do": "world",
+     "change": "backup",
+     "set": {
+      "enabled": false,
+      "offhost_set": false
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enabled": false,
+       "next_due_at": null,
+       "offhost_credential": {
+        "state": "unset"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "bak-02",
+   "title": "A backup is started directly, answered requested, and not started twice",
+   "rules": [
+    "ad-backup",
+    "ad-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "action": "backup.run",
+       "target_id": "dep-sample-1",
+       "result": "requested",
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "running": true
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "backup_running"
+     }
+    },
+    {
+     "do": "world",
+     "change": "backup",
+     "set": {
+      "running": false,
+      "last_run_at": 1000050,
+      "last_result": "failed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "running": false,
+       "last_result": "failed",
+       "next_due_at": 1086450
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-3",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-4",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-other"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "backup_requested",
+        "scope": "deployment",
+        "subject_id": "dep-sample-1",
+        "actor_id": "u-admin"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "bak-03",
+   "title": "A backup may be started while the schedule is off",
+   "rules": [
+    "ad-backup"
+   ],
+   "setup": {
+    "backup": {
+     "enabled": false
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "backup.run",
+      "target_id": "dep-sample-1"
+     },
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "bak-04",
+   "title": "The retention in force is shown as configured and effective, never above 365 days, with the 30-day periods",
+   "rules": [
+    "ad-retention"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "observations_days": {
+        "configured": 365,
+        "effective": 365
+       },
+       "coverage_days": {
+        "configured": 365,
+        "effective": 365
+       },
+       "disabled_account_days": 30,
+       "marker_days": 30,
+       "max_days": 365
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "retention",
+     "set": {
+      "observations_days": 1000,
+      "coverage_days": 100
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "observations_days": {
+        "configured": 1000,
+        "effective": 365
+       },
+       "coverage_days": {
+        "configured": 100,
+        "effective": 100
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "retention",
+     "set": {
+      "observations_days": 366,
+      "coverage_days": 364
+     }
+    },
+    {
+     "do": "call",
+     "op": "getRetention",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "observations_days": {
+        "configured": 366,
+        "effective": 365
+       },
+       "coverage_days": {
+        "configured": 364,
+        "effective": 364
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "bak-05",
+   "title": "No route reads, stores or exports the recovery key or restores a backup",
+   "rules": [
+    "ad-recovery-key"
+   ],
+   "steps": [
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/recovery",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/recovery-key",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/recovery-key",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "PUT",
+     "path": "/recovery/key",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/backup/restore",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/backup/recovery",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/backup/keys",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "GET",
+     "path": "/status/recovery",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "POST",
+     "path": "/backup",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "route",
+     "actor": "u-admin",
+     "method": "DELETE",
+     "path": "/backup",
+     "expect": {
+      "status": 405,
+      "code": "method_not_allowed"
+     }
+    },
+    {
+     "do": "call",
+     "op": "getBackup",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "absent": [
+       "recovery_key",
+       "restore",
+       "passphrase",
+       "holder"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-1",
+     "body": {
+      "action": "backup.restore",
+      "target_id": "dep-sample-1"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "call",
+     "op": "runAction",
+     "actor": "u-admin",
+     "key": "k-2",
+     "body": {
+      "action": "recovery.export",
+      "target_id": "dep-sample-1"
+     },
+     "schema_invalid": true,
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    }
+   ]
+  }
+ ]
+}

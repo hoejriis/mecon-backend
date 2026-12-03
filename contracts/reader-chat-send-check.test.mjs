@@ -509,6 +509,73 @@ test('an older Backend lists no heard member and an older client reads the same 
   assert.deepEqual(strip(n), Object.keys(m).sort());
 });
 
+test('one sendable identity per Companion, the primary is the lowest-id sendable identity, and the world says so', () => {
+  const byDevice = {};
+  for (const i of Object.values(WORLD.identities)) if (i.device && i.send_authorization === 'authorized') byDevice[i.device] = (byDevice[i.device] ?? 0) + 1;
+  assert.ok(Object.values(byDevice).every((n) => n === 1));
+  assert.ok(Object.keys(byDevice).length >= 2);
+  const w = world();
+  const items = w.call('listIdentities').body.items;
+  assert.equal(items.find((i) => i.primary).display_name, 'Alice (synthetic)');
+  const bad = withCopy((rd, wr) => { const x = rd('cases/worlds.json'); x.worlds['chat-send'].identities.alice_alt.device = 'alice_companion'; wr('cases/worlds.json', x); });
+  assert.ok(bad.messages.some((m) => m.includes('sendable identities on one Companion')), bad.messages.slice(0, 3).join('|'));
+});
+
+test('a send lands in exactly one conversation with its identity on the message, whether the Backend folds a contact\'s DMs or keeps one per identity', () => {
+  for (const foldDMs of [false, true]) {
+    const w = world({ foldDMs });
+    const alt = w.idn('alice_alt');
+    const r = w.send('att_1', 'alt dm', { identity: alt });
+    assert.equal(r.status, 201);
+    const convs = w.call('listConversations').body.items.filter((c) => c.target.id === w.bob);
+    assert.equal(convs.length, foldDMs ? 1 : 2, `foldDMs ${foldDMs}`);
+    const hits = convs.flatMap((c) => w.call('listMessages', { path: { conversation_id: c.id } }).body.items).filter((m) => m.content.text === 'alt dm');
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].identity_id, alt);
+    assert.equal(w.call('listConversations').body.items[0].id, hits[0].conversation_id);
+    const msgs = convs.flatMap((c) => w.call('listMessages', { path: { conversation_id: c.id } }).body.items);
+    assert.ok(msgs.some((m) => m.content.text === 'hello alt (synthetic)' && m.identity_id === alt));
+    assert.ok(msgs.some((m) => m.content.text === 'hello alice (synthetic)' && m.identity_id === w.idn('alice_id')));
+  }
+});
+
+test('a message keeps the id it was first listed under when a report and an observation are linked, in either order', () => {
+  const w = world();
+  const id = (text) => w.history().filter((m) => m.content.text === text).map((m) => m.message_id);
+  const r1 = w.report('att_1', 'report then seen', { phash: '0123456789abcdef' });
+  const [before] = id('report then seen');
+  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'report then seen', packet_hash: '0123456789ABCDEF' });
+  assert.deepEqual(id('report then seen'), [before]);
+  assert.equal(r1.body.message_id, before);
+  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'seen then report', packet_hash: 'FEDCBA9876543210' });
+  const [seenId] = id('seen then report');
+  w.report('att_2', 'seen then report', { phash: 'fedcba9876543210' });
+  assert.deepEqual(id('seen then report'), [seenId]);
+});
+
+test('observations and reports merge in every order: one message per hash, the first observation is not an echo', () => {
+  const orders = [['report', 'observe', 'echo'], ['observe', 'report', 'echo'], ['report', 'echo', 'observe']];
+  for (const order of orders) {
+    const w = world();
+    for (const step of order) {
+      if (step === 'report') w.report('att_1', 'merge me', { phash: '1234567890abcdef' });
+      if (step === 'observe') w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'merge me', packet_hash: '1234567890ABCDEF' });
+      if (step === 'echo') w.b.action('observe-echo', { packet_hash: '1234567890ABCDEF' });
+    }
+    const hits = w.history().filter((m) => m.content.text === 'merge me');
+    assert.equal(hits.length, 1, order.join());
+    assert.equal(hits[0].packet_hash, '1234567890ABCDEF');
+  }
+  const w = world();
+  w.report('att_1', 'no hash', { sentAt: '2030-01-01T00:00:10Z' });
+  w.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'no hash', packet_hash: '9999999999999999' });
+  assert.equal(w.history().filter((m) => m.content.text === 'no hash').length, 1);
+  const far = world();
+  far.report('att_1', 'no hash', { sentAt: '2030-01-01T02:00:00Z' });
+  far.b.action('observe-outbound', { identity: 'alice_id', peer: 'bob', text: 'no hash', packet_hash: '9999999999999999' });
+  assert.equal(far.history().filter((m) => m.content.text === 'no hash').length, 2);
+});
+
 test('no session, no answer: every new operation needs one', () => {
   const b = new ChatBackend(WORLD);
   for (const op of ['getSendOptions', 'reportLocalSend', 'createSendAttempt']) assert.equal(b.handle('nobody', { operation: op }).status, 401);

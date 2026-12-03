@@ -66,8 +66,10 @@ const keyMatches = (req, b) => req.headers?.['Idempotency-Key'] === b.client_att
 const denial = (auth) => err(403, auth === 'receive_only' ? 'identity_receive_only' : 'identity_device_absent');
 
 export class ChatBackend {
-  constructor(world, { extensions = true } = {}) {
+  constructor(world, { extensions = true, foldDMs = false } = {}) {
     this.world = world;
+    this.foldDMs = foldDMs; // true: one conversation per contact for all of a user's identities; false: one per identity and contact
+    this.tick = 0;
     this.extensions = extensions;
     this.sessions = new Map(); // client -> user name
     this.switches = { transmission: 'on', ...world.switches };
@@ -83,7 +85,7 @@ export class ChatBackend {
       const user = Object.keys(world.users).find((u) => world.users[u].identities.includes(m.identity));
       const kind = m.peer ? 'contact' : 'channel';
       const conv = this.conversation(user, m.identity, kind, m.peer ?? m.channel);
-      this.addMessage(conv, { direction: m.direction, text: m.text, sourcePath: 'backend', attemptId: null });
+      this.addMessage(conv, { direction: m.direction, text: m.text, sourcePath: 'backend', attemptId: null, identity: m.identity });
     }
   }
 
@@ -97,7 +99,8 @@ export class ChatBackend {
   // ---- the world as the caller sees it
   user(name) { return this.world.users[name]; }
   identitiesOf(user) { return this.user(user).identities.map((n) => ({ name: n, ...this.world.identities[n] })); }
-  primaryOf(user) { return this.identitiesOf(user).find((i) => i.primary) ?? null; }
+  /** The primary identity: the lowest-id sendable identity of the user (the first created, so the first listed). */
+  primaryOf(user) { return this.identitiesOf(user).find((i) => this.authorization(i) === 'authorized') ?? null; }
   authorization(identity) {
     if (!this.extensions) return identity.can_send ? 'authorized' : 'receive_only';
     return identity.send_authorization;
@@ -122,15 +125,17 @@ export class ChatBackend {
   conversation(user, identity, kind, targetName) {
     // A channel conversation belongs to the caller and is under the caller's primary identity (see `Conversation`).
     const ident = kind === 'channel' ? (this.primaryOf(user)?.name ?? identity) : identity;
-    const key = `${ident}|${kind}|${targetName}`;
+    const key = this.foldDMs && kind === 'contact' ? `${user}|${kind}|${targetName}` : `${ident}|${kind}|${targetName}`;
     if (!this.conversations.has(key)) {
-      this.conversations.set(key, { key, id: this.mint('cnv'), user, identity: ident, kind, targetName });
+      this.conversations.set(key, { key, id: this.mint('cnv'), user, identity: ident, kind, targetName, activity: 0 });
       this.messages.set(key, []);
     }
     return this.conversations.get(key);
   }
   addMessage(conv, m) {
-    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null };
+    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, fromReport: !!m.fromReport, sentAt: m.sentAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null };
+    msg.identity = m.identity ?? conv.identity;
+    conv.activity = ++this.tick;
     this.messages.get(conv.key).unshift(msg);
     return msg;
   }
@@ -144,10 +149,15 @@ export class ChatBackend {
       // An observed packet is matched to a message by its packet hash, never by its text. A route reports the hash in
       // either case; the Backend normalises it to uppercase before it is the merge key.
       const hash = normaliseHash(name === 'observe-echo-lower' ? args.packet_hash.toLowerCase() : args.packet_hash);
-      const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === hash && !r.pending);
-      if (!rec) return;
-      if (name === 'observe-ack') { if (rec.kind === 'contact') rec.acked = true; return; }
-      const msg = this.messages.get(rec.convKey).find((m) => m.packetHash === rec.packetHash);
+      if (name === 'observe-ack') {
+        const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === hash && !r.pending);
+        if (rec && rec.kind === 'contact') rec.acked = true;
+        return;
+      }
+      // Whatever created the message (a transmission, a report or an observation), one message holds this hash.
+      const msg = [...this.messages.values()].flat().find((m) => m.direction === 'outbound' && m.packetHash === hash);
+      if (!msg) return;
+      msg.heard ??= { count: 0, first_heard_at: null };
       msg.heard.count += 1;
       msg.heard.first_heard_at ??= '2030-01-01T00:00:01Z';
       return;
@@ -155,7 +165,22 @@ export class ChatBackend {
     if (name === 'observe-outbound') {
       const user = Object.keys(this.world.users).find((u) => this.world.users[u].identities.includes(args.identity));
       const conv = this.conversation(user, args.identity, 'contact', args.peer);
-      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, observed: true, observedAt: '2030-01-01T00:00:00Z', packetHash: normaliseHash(args.packet_hash) });
+      const hash = normaliseHash(args.packet_hash);
+      const list = this.messages.get(conv.key);
+      // The observation merges into a message that already holds its hash (a transmission, or a report that carried
+      // it); the first observation marks it observed, a later one is an echo and raises `heard`. With no hash match, a
+      // report that carried none and has the same text inside the window is linked, oldest first. Otherwise it is new.
+      const byHash = list.find((m) => m.direction === 'outbound' && m.packetHash === hash);
+      const byWindow = byHash ? undefined : [...list].reverse().find((m) => m.fromReport && m.packetHash === null && !m.observed && m.text === args.text
+        && Math.abs(Date.parse(m.sentAt) - Date.parse('2030-01-01T00:00:00Z')) <= LINK_WINDOW_S * 1000);
+      const hit = byHash ?? byWindow;
+      if (hit) {
+        hit.packetHash = hash;
+        if (!hit.observed) { hit.observed = true; hit.observedAt = '2030-01-01T00:00:00Z'; }
+        else { hit.heard ??= { count: 0, first_heard_at: null }; hit.heard.count += 1; hit.heard.first_heard_at ??= '2030-01-01T00:00:01Z'; }
+        return;
+      }
+      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, identity: args.identity, observed: true, observedAt: '2030-01-01T00:00:00Z', packetHash: hash });
       return;
     }
     throw new Error(`unknown action ${name}`);
@@ -184,17 +209,17 @@ export class ChatBackend {
     return ok(200, { user: { id: this.idOf(user, 'usr'), display_name: this.user(user).display_name }, capabilities: caps, contract_version: '1.0', csrf_token: 'csrf_synthetic_0123456789abcdef', expires_at: '2030-01-31T00:00:00Z' });
   }
 
-  identityBody(i) {
+  identityBody(i, user) {
     const out = { id: this.idOf(i.name, 'idn'), display_name: i.display_name, public_key_prefix: i.public_key_prefix, device_id: i.device ? this.idOf(i.device, 'dev') : null, can_send: this.authorization(i) === 'authorized' };
     if (this.extensions) {
-      out.primary = !!i.primary;
+      out.primary = this.primaryOf(user)?.name === i.name;
       out.send_authorization = this.authorization(i);
       const p = this.pathsOf(i);
       out.paths = { backend: p.backend.state, direct: p.direct.state };
     }
     return out;
   }
-  listIdentities(user) { return ok(200, { items: this.identitiesOf(user).map((i) => this.identityBody(i)), next_cursor: null, as_of: '2030-01-01T00:00:00Z' }); }
+  listIdentities(user) { return ok(200, { items: this.identitiesOf(user).map((i) => this.identityBody(i, user)), next_cursor: null, as_of: '2030-01-01T00:00:00Z' }); }
   listContacts(user) {
     const items = Object.keys(this.world.contacts).filter((n) => this.visibleContact(user, n)).map((n) => ({ id: this.idOf(n, 'cnt'), display_name: this.world.contacts[n].display_name, public_key_prefix: this.world.contacts[n].public_key_prefix, kind: this.world.contacts[n].kind, last_heard_at: null }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
@@ -206,14 +231,16 @@ export class ChatBackend {
   listConversations(user) {
     const items = [...this.conversations.values()].filter((c) => c.user === user).map((c) => ({
       id: c.id, identity_id: this.idOf(c.identity, 'idn'), target: { kind: c.kind, id: c.kind === 'contact' ? this.idOf(c.targetName, 'cnt') : this.idOf(c.targetName, 'chn') },
-      title: c.targetName, unread_count: 0, last_activity_at: '2030-01-01T00:00:00Z' }));
+      title: c.targetName, unread_count: 0, last_activity_at: '2030-01-01T00:00:00Z', activity: c.activity }));
+    items.sort((a, b) => b.activity - a.activity);
+    for (const x of items) delete x.activity;
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
   }
   listMessages(user, req) {
     const c = [...this.conversations.values()].find((x) => x.id === req.path?.conversation_id && x.user === user);
     if (!c) return err(404, 'not_found');
     const items = this.messages.get(c.key).map((m) => ({
-      message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(c.identity, 'idn') : null, direction: m.direction,
+      message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(m.identity, 'idn') : null, direction: m.direction,
       source_path: m.source_path, observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: m.text }, attempt_id: m.attempt_id, sender_label: null,
       ...(this.extensions && m.packetHash ? { packet_hash: m.packetHash, ...(m.heard ? { heard: { ...m.heard } } : {}) } : {}) }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
@@ -292,7 +319,7 @@ export class ChatBackend {
   transmit(rec) {
     rec.pending = false;
     this.radio.push({ key: rec.key });
-    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
+    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, identity: rec.identity, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
   }
   attemptBody(rec) {
     const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
@@ -340,7 +367,7 @@ export class ChatBackend {
       : unlinked.find((m) => m.text === b.content.text && Math.abs(Date.parse(b.sent_at) - Date.parse(m.observedAt)) <= LINK_WINDOW_S * 1000);
     const rec = { path: b.local_path, key, id: this.mint('lsr'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, status: b.status, matched: !!seen, messageId: null };
     if (seen) { seen.attempt_id = rec.id; rec.messageId = seen.message_id; }
-    else if (wentOut) { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id, packetHash: 'packet_hash' in b ? normaliseHash(b.packet_hash) : null }).message_id; }
+    else if (wentOut) { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id, identity: ident.name, fromReport: true, sentAt: b.sent_at, packetHash: 'packet_hash' in b ? normaliseHash(b.packet_hash) : null }).message_id; }
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
     return ok(201, this.recordBody(rec));

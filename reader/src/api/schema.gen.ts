@@ -163,6 +163,12 @@ export interface paths {
          * @description Cursors on this endpoint are stable history cursors and never expire;
          *     there is no 410 here. A merged enrolled pair is one conversation (see
          *     `Conversation`).
+         *
+         *     Chat extensions. Conversations are listed most recently active first.
+         *     A Backend may fold the direct messages of all of a user's identities
+         *     with one contact into one conversation, or keep one conversation per
+         *     identity and contact; either way every direct message carries its own
+         *     `identity_id`, and a send lands in exactly one conversation.
          */
         get: operations["listConversations"];
         put?: never;
@@ -333,8 +339,9 @@ export interface paths {
          *
          *     **Sending switched off.** A Backend operator can switch Reader sending
          *     off. Then this operation answers **403** with code `sending_disabled`
-         *     and `retryable: false`, before anything is read or recorded: nothing
-         *     was sent, and nothing will be. `GET /session` reports
+         *     and `retryable: false`, before anything is recorded (the identity and
+         *     the target are resolved first, so one the caller cannot see is still
+         *     404): nothing was sent, and nothing will be. `GET /session` reports
          *     `capabilities.send` as `unavailable` at the same time, so a client
          *     that gates on capabilities never reaches this answer.
          *
@@ -476,8 +483,25 @@ export interface paths {
          *     yet linked first. Never by text alone, and a report whose
          *     `packet_hash` differs from the observed message's is a different
          *     send. A linked record has `matched: true` and the history gains no
-         *     message; otherwise the report adds one outbound message, with
+         *     message, and the message keeps the `message_id` it was first listed
+         *     under (whichever of the report and the observation came first);
+         *     otherwise the report adds one outbound message, with
          *     `attempt_id` set to the record's `id`.
+         *
+         *     **Either order.** The outcome is the same whichever arrives first, a
+         *     report, the Backend's observation of the transmission, or an echo:
+         *     the history holds **one message per normalised packet hash**, and a
+         *     report with no hash and an observation of the same text inside the
+         *     window are one message in either order. A Backend may merge when it
+         *     writes or when it reads a history page; the contract states only the
+         *     outcome. The first observation of a packet is not an echo; each later
+         *     one raises `heard.count`.
+         *
+         *     **Clocks.** The window compares the device's own `sent_at` with the
+         *     Backend's clock at the moment it observed the transmission, so a
+         *     device clock that is off by more than the window defeats the link.
+         *     Skew counts against the window, and a miss costs a duplicate message,
+         *     never a lost one: both sends are listed.
          *
          *     **Privacy.** A report gives the Backend the text of a message it may
          *     not have observed, so: it goes only to the user's own Backend over
@@ -749,8 +773,12 @@ export interface components {
             can_send: boolean;
             /**
              * @description Chat extensions. `true` for the one identity the Backend designates
-             *     as the caller's primary (the canonical identity of the caller's
-             *     primary Companion). At most one identity of a caller is primary.
+             *     as the caller's primary: the lowest-id sendable identity of the
+             *     caller (the one created first), which is the sendable identity of
+             *     the caller's primary Companion. At most one identity of a caller is
+             *     primary, and never one that only receives. A Companion carries one
+             *     sendable identity; any other identity on it is a receive-only
+             *     delegate.
              *     A caller with identities and no `primary: true` has no primary:
              *     the client then has no default sender and asks the user. Absent on
              *     a Backend that does not serve the chat extensions; the client then

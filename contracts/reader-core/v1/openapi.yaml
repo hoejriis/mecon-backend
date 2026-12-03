@@ -1018,8 +1018,12 @@ components:
           type: boolean
           description: |
             Chat extensions. `true` for the one identity the Backend designates
-            as the caller's primary (the canonical identity of the caller's
-            primary Companion). At most one identity of a caller is primary.
+            as the caller's primary: the lowest-id sendable identity of the
+            caller (the one created first), which is the sendable identity of
+            the caller's primary Companion. At most one identity of a caller is
+            primary, and never one that only receives. A Companion carries one
+            sendable identity; any other identity on it is a receive-only
+            delegate.
             A caller with identities and no `primary: true` has no primary:
             the client then has no default sender and asks the user. Absent on
             a Backend that does not serve the chat extensions; the client then

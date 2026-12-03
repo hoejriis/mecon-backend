@@ -94,6 +94,12 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
     return cache.get(name);
   };
 
+  // One sendable identity per Companion; the others on it are receive-only delegates.
+  const chat = worlds.worlds['chat-send'];
+  const sendable = {};
+  for (const [name, i] of Object.entries(chat?.identities ?? {})) if (i.device && i.send_authorization === 'authorized') (sendable[i.device] ??= []).push(name);
+  for (const [dev, names] of Object.entries(sendable)) if (names.length > 1) fail(`the world puts ${names.length} sendable identities on one Companion (${dev}): ${names.join(', ')}`);
+
   const codes = new Set();
   const ops = new Set();
   const members = new Set();

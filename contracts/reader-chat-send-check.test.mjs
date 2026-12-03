@@ -1161,3 +1161,150 @@ test('the validator fails when no case asserts a relay reason, a held attempt or
   assert.ok(drop('set-reachability').messages.some((m) => m.includes('no case uses the action set-reachability')));
   assert.ok(drop('relay_origin').messages.some((m) => m.includes('no case asserts the member relay_origin')));
 });
+
+// ---- held attempts: release, loss, eligibility, preference, lifetime, "already heard"
+const holdOne = (w, text = 'held', att = 'att_h') => {
+  down(w);
+  w.b.action('set-switch', { switch: 'transmission', value: 'held' });
+  const s = w.send(att, text);
+  assert.equal(s.body.status, 'queued');
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'exhausted' });
+  w.b.action('transmit-pending', {});
+  w.b.action('set-switch', { switch: 'transmission', value: 'on' });
+  const got = w.call('getSendAttempt', { path: { attempt_id: s.body.id } }).body;
+  assert.equal(got.status, 'duty_held');
+  return s.body.id;
+};
+const statusOf = (w, id) => w.call('getSendAttempt', { path: { attempt_id: id } }).body;
+
+test('a refusal after dispatch holds the attempt with a lifetime, and a send is never required to know the repeater\'s time beforehand', () => {
+  const w = world();
+  const id = holdOne(w);
+  const a = statusOf(w, id);
+  assert.match(a.expires_at, /^20\d\d-/);
+  assert.ok(schemaValidator('SendAttempt')(a));
+  assert.equal(a.status_evidence.detail, `duty_cycle_hold: ${NORTH}`);
+  assert.equal(w.history().filter((m) => m.content.text === 'held').length, 0);
+  assert.equal(w.b.radio.length, 0);
+  // without the relay path or while not held there is no lifetime
+  const own = world();
+  assert.equal(own.send('att_1', 'x').body.expires_at, undefined);
+  const old = world({ relay: false });
+  assert.equal(old.send('att_1', 'x').body.expires_at, undefined);
+});
+
+test('a held attempt is released only when its repeater is online, has time and is still owned by the fleet', () => {
+  const w = world();
+  const id = holdOne(w);
+  w.b.action('set-reachability', { device: 'north_repeater', value: 'offline' });
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.equal(statusOf(w, id).status, 'duty_held');
+  assert.equal(w.b.radio.length, 0);
+  w.b.action('transmit-pending', {}); // sending what is pending never sends what is held
+  assert.deepEqual([statusOf(w, id).status, w.b.radio.length], ['duty_held', 0]);
+  w.b.action('set-reachability', { device: 'north_repeater', value: 'online' });
+  assert.equal(statusOf(w, id).status, 'transmitted');
+  assert.deepEqual(via(w), ['north_repeater']);
+  assert.equal(statusOf(w, id).expires_at, undefined);
+  // online with no time: still held, and time alone releases it
+  const v = world();
+  const id2 = holdOne(v);
+  v.b.action('set-reachability', { device: 'north_repeater', value: 'offline' });
+  v.b.action('set-reachability', { device: 'north_repeater', value: 'online' });
+  assert.equal(statusOf(v, id2).status, 'duty_held');
+  v.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.equal(statusOf(v, id2).status, 'transmitted');
+  assert.equal(v.b.radio.length, 1);
+});
+
+test('a held attempt whose lifetime ends is failed relay_lost, never transmitted or moved, and a repeater that is no longer owned fails it too', () => {
+  const w = world();
+  const id = holdOne(w);
+  w.b.action('set-reachability', { device: 'north_repeater_spare', value: 'online' });
+  w.b.action('expire-held', {});
+  const a = statusOf(w, id);
+  assert.deepEqual([a.status, a.status_evidence.detail, a.status_evidence.relay_origin.label, a.expires_at], ['failed', `relay_lost: ${NORTH}`, NORTH, undefined]);
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.equal(statusOf(w, id).status, 'failed');
+  assert.equal(w.b.radio.length, 0);
+  assert.equal(w.history().filter((m) => m.content.text === 'held').length, 0);
+  const v = world();
+  const id2 = holdOne(v);
+  v.b.action('set-owner', { device: 'north_repeater', fleet: 'south' });
+  v.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.deepEqual([statusOf(v, id2).status, statusOf(v, id2).status_evidence.detail], ['failed', `relay_no_longer_eligible: ${NORTH}`]);
+  assert.equal(v.b.radio.length, 0);
+  assert.deepEqual(v.b.invariantErrors(), []);
+  // shared (owned by no fleet of the world) is the same
+  const s = world();
+  const id3 = holdOne(s);
+  s.b.action('set-owner', { device: 'north_repeater', fleet: 'shared' });
+  s.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.equal(statusOf(s, id3).status_evidence.detail, `relay_no_longer_eligible: ${NORTH}`);
+});
+
+test('a repeater that is only shared into the fleet is never eligible, however it is online; ownership moves with the action', () => {
+  const w = world();
+  down(w);
+  for (const d of ['north_repeater', 'south_repeater']) w.b.action('set-reachability', { device: d, value: 'offline' });
+  w.b.action('set-reachability', { device: 'shared_repeater', value: 'online' });
+  assert.equal(w.b.eligibleRelays('alice').length, 0);
+  assert.equal(w.options().body.paths.relay.reason, 'no_eligible_relay');
+  assert.equal(w.send('att_1', 'x').body.status, 'failed');
+  // the south fleet owns it, so carol may use it; moving it to the north fleet makes it eligible for alice
+  assert.deepEqual(w.b.eligibleRelays('carol'), ['shared_repeater']);
+  w.b.action('set-owner', { device: 'shared_repeater', fleet: 'north' });
+  assert.deepEqual(w.b.eligibleRelays('alice'), ['shared_repeater']);
+  assert.equal(w.b.eligibleRelays('carol').length, 0);
+});
+
+test('a repeater known to have no time is not preferred, and the options say so; a repeater that has time again is plain available', () => {
+  const w = world();
+  const id = holdOne(w);
+  assert.deepEqual(w.options().body.paths.relay, { state: 'available', reason: 'duty_cycle_hold' });
+  assert.equal(w.options().body.paths.backend.state, 'available');
+  w.b.action('set-reachability', { device: 'north_repeater_spare', value: 'online' });
+  assert.deepEqual(w.options().body.paths.relay, { state: 'available', reason: null });
+  assert.equal(w.send('att_2', 'next').body.status_evidence.relay_origin.label, SPARE);
+  w.b.action('set-reachability', { device: 'north_repeater_spare', value: 'offline' });
+  assert.equal(w.options().body.paths.relay.reason, 'duty_cycle_hold');
+  assert.equal(w.send('att_3', 'again').body.status, 'duty_held');
+  w.b.action('set-duty-cycle', { device: 'north_repeater', value: 'open' });
+  assert.deepEqual(w.options().body.paths.relay, { state: 'available', reason: null });
+  assert.equal(statusOf(w, id).status, 'transmitted');
+  // a repeater that restarts has no time until it has run: it stays known to be out of it
+  const r = world();
+  holdOne(r);
+  r.b.action('set-reachability', { device: 'north_repeater', value: 'offline' });
+  r.b.action('set-reachability', { device: 'north_repeater', value: 'online' });
+  assert.equal(r.options().body.paths.relay.reason, 'duty_cycle_hold');
+  assert.ok(schemaValidator('SendOptions')(r.options().body));
+});
+
+test('"already heard" is not a failure: the attempt is transmitted, one message holds the hash and counts the hearing', () => {
+  const w = world();
+  down(w);
+  w.b.action('set-already-heard', { device: 'north_repeater' });
+  const s = w.send('att_1', 'on air');
+  assert.deepEqual([s.body.status, s.body.status_evidence.relay_origin.label], ['transmitted', NORTH]);
+  const ms = outbound(w, 'on air');
+  assert.equal(ms.length, 1);
+  assert.equal(ms[0].heard.count, 1);
+  w.b.action('observe-echo', { packet_hash: ms[0].packet_hash });
+  assert.deepEqual([outbound(w, 'on air').length, outbound(w, 'on air')[0].heard.count], [1, 2]);
+  // it applies to the next send only
+  assert.equal(w.send('att_2', 'later').body.status, 'transmitted');
+  assert.equal(outbound(w, 'later')[0].heard.count, 0);
+  assert.throws(() => w.b.action('set-already-heard', { device: 'alice_companion' }));
+});
+
+test('the validator fails when no case asserts the lifetime, a held failure detail or a new action', () => {
+  const drop = (needle) => withCopy((rd, wr) => { for (const g of GROUPS) { const f = rd(`cases/${g}.json`); f.cases = f.cases.filter((c) => !JSON.stringify(c).includes(needle)); wr(`cases/${g}.json`, f); } });
+  assert.ok(drop('expires_at').messages.some((m) => m.includes('no case asserts the member expires_at')));
+  assert.ok(drop('relay_lost').messages.some((m) => m.includes('no case asserts the failure detail relay_lost')));
+  assert.ok(drop('relay_no_longer_eligible').messages.some((m) => m.includes('no case asserts the failure detail relay_no_longer_eligible')));
+  assert.ok(drop('set-owner').messages.some((m) => m.includes('no case uses the action set-owner')));
+  assert.ok(drop('expire-held').messages.some((m) => m.includes('no case uses the action expire-held')));
+  assert.ok(drop('set-already-heard').messages.some((m) => m.includes('no case uses the action set-already-heard')));
+  assert.ok(drop('duty_cycle_hold').messages.some((m) => m.includes('no case asserts the relay reason duty_cycle_hold')));
+});

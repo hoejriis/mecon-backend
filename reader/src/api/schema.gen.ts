@@ -398,9 +398,12 @@ export interface paths {
          *     `no_eligible_relay: <the sending identity's name>`, and nothing is
          *     transmitted. If the repeater has no duty-cycle time left, the attempt
          *     is accepted and held (`duty_held`, detail `duty_cycle_hold: <repeater
-         *     label>`) and transmitted through that repeater when it has, once: the
-         *     radio's legal duty cycle is the only cap. An attempt is never moved to
-         *     another origin after it is dispatched. `GET /send-options` reports
+         *     label>`, with `expires_at`) and transmitted through that repeater when
+         *     it has, once: the radio's legal duty cycle is the only cap. The hold
+         *     may arise at dispatch (the Backend knows) or later (the repeater
+         *     refuses). A held attempt past `expires_at` reads `failed`, detail
+         *     `relay_lost: <repeater label>`. An attempt is never moved to another
+         *     origin after it is dispatched. `GET /send-options` reports
          *     the same beforehand: `paths.relay`, and `paths.backend` with reason
          *     `no_eligible_relay` when neither can send.
          */
@@ -1092,7 +1095,9 @@ export interface components {
                  * @description Why, in words. For an attempt that ended `failed` before it was transmitted, or that is held, it starts with the reason code and a colon
                  *     (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact;
                  *     `no_eligible_relay: <the sending identity's name>`: its Companion could not send and no repeater of the caller's own fleet could carry it;
-                 *     `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has).
+                 *     `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has;
+                 *     `relay_lost: <repeater label>`: it was held for a repeater and its lifetime (`expires_at`) ended first, so it was never transmitted;
+                 *     `relay_no_longer_eligible: <repeater label>`: it was held for a repeater that the sender's fleet no longer owns, so it was never transmitted).
                  */
                 detail?: string | null;
                 /**
@@ -1119,6 +1124,15 @@ export interface components {
                     transmitted_at: string | null;
                 }[];
             };
+            /**
+             * @description Chat extensions, on a Backend that serves the relay path. Present
+             *     while the attempt is held for a repeater (`duty_held`): the end of
+             *     its lifetime. A held attempt that is past `expires_at` reads
+             *     `failed` with detail `relay_lost: <repeater label>` and was never
+             *     transmitted; it is never moved to another origin. Absent
+             *     otherwise.
+             */
+            expires_at?: components["schemas"]["Timestamp"];
             /**
              * @description Chat extensions. The region scope the attempt was accepted in: the
              *     scope the request named, or the default one. Never another. Absent
@@ -1220,8 +1234,11 @@ export interface components {
                  *     client makes: the Backend uses the relay by itself when
                  *     `available` and the identity's own Companion cannot send.
                  *     `available` when the own Companion is offline and an eligible
-                 *     repeater (a repeater of the caller's own fleet that is online)
-                 *     exists. `unavailable` otherwise, with `own_companion_available`
+                 *     repeater (a repeater that the caller's own fleet owns, never one
+                 *     it only sees through a share or a pairing, and that is online)
+                 *     exists, with reason `duty_cycle_hold` when the Backend knows the
+                 *     repeater it would use has no duty-cycle time left (the send
+                 *     would be held, not failed), and no reason otherwise. `unavailable` otherwise, with `own_companion_available`
                  *     (the own Companion sends; no relay is needed),
                  *     `no_eligible_relay` (the own Companion cannot send and no
                  *     repeater of the caller's own fleet is online), or the reason
@@ -1234,7 +1251,7 @@ export interface components {
                     /** @enum {string} */
                     state: "available" | "unavailable";
                     /** @enum {string|null} */
-                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | "own_companion_available" | "no_eligible_relay" | null;
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | "own_companion_available" | "no_eligible_relay" | "duty_cycle_hold" | null;
                 };
                 direct: {
                     /** @enum {string} */

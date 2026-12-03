@@ -1359,7 +1359,9 @@ components:
                 Why, in words. For an attempt that ended `failed` before it was transmitted, or that is held, it starts with the reason code and a colon
                 (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact;
                 `no_eligible_relay: <the sending identity's name>`: its Companion could not send and no repeater of the caller's own fleet could carry it;
-                `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has).
+                `duty_cycle_hold: <repeater label>`: status `duty_held`, the repeater has no duty-cycle time left and the attempt is transmitted when it has;
+                `relay_lost: <repeater label>`: it was held for a repeater and its lifetime (`expires_at`) ended first, so it was never transmitted;
+                `relay_no_longer_eligible: <repeater label>`: it was held for a repeater that the sender's fleet no longer owns, so it was never transmitted).
             source:
               type: string
               enum: [device, unsupported]
@@ -1385,6 +1387,16 @@ components:
                   origin_ordinal: { type: integer, minimum: 0, description: 'Position within this attempt only; not a gateway identifier.' }
                   status: { $ref: '#/components/schemas/SendStatus' }
                   transmitted_at: { type: [string, 'null'], format: date-time }
+        expires_at:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: |
+            Chat extensions, on a Backend that serves the relay path. Present
+            while the attempt is held for a repeater (`duty_held`): the end of
+            its lifetime. A held attempt that is past `expires_at` reads
+            `failed` with detail `relay_lost: <repeater label>` and was never
+            transmitted; it is never moved to another origin. Absent
+            otherwise.
         scope_id:
           allOf:
             - $ref: '#/components/schemas/OpaqueId'

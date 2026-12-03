@@ -93,7 +93,7 @@ NOT_APPLICABLE = {
     "history-05": "unknown switch transmission",
     "paths-14": "action observe-outbound is not mapped for reader-api",
     "paths-15": "action observe-outbound is not mapped for reader-api",
-    **{f"relay-{n:02d}": "action set-reachability is not mapped for reader-api" for n in range(2, 19)},
+    **{f"relay-{n:02d}": "action set-reachability is not mapped for reader-api" for n in range(2, 27)},
 }
 
 

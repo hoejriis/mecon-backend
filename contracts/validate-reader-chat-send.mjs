@@ -129,7 +129,7 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
         for (const k of Object.keys(s.expect.body ?? {})) for (const seg of k.split('/')) members.add(seg);
         for (const k of Object.keys(s.request.body ?? {})) members.add(`request:${k}`);
         for (const k of Object.keys(s.request.query ?? {})) members.add(`request:${k}`);
-        for (const sel of Object.values(s.capture ?? {})) if (typeof sel === 'object') for (const seg of sel.field.split('/')) members.add(seg);
+        for (const sel of Object.values(s.capture ?? {})) for (const seg of (typeof sel === 'object' ? sel.field : sel).split('/')) members.add(seg);
         for (const m of s.expect.match ?? []) for (const k of Object.keys(m.where)) for (const seg of k.split('/')) members.add(seg);
       }
       if (backend.world !== world) fail(`${c.id}: the reference changed its world`);
@@ -140,13 +140,14 @@ export function validateReaderChatSend(dir = 'reader-api/v1') {
   else ok(`${total} chat send extension cases executed by the reference`);
   for (const code of Object.keys(REFUSALS)) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
   for (const op of ['getSendOptions', 'reportLocalSend', 'createSendAttempt', 'listIdentities', 'getSession']) if (!ops.has(op)) fail(`no case exercises ${op}`);
-  for (const m of ['primary', 'send_authorization', 'paths', 'scope_id', 'budget', 'used_bytes', 'backend_transmissions', 'matched', 'attempt_id', 'send_extensions', 'heard', 'packet_hash', 'relay_origin', 'relay']) {
+  for (const m of ['primary', 'send_authorization', 'paths', 'scope_id', 'budget', 'used_bytes', 'backend_transmissions', 'matched', 'attempt_id', 'send_extensions', 'heard', 'packet_hash', 'relay_origin', 'relay', 'expires_at']) {
     if (!members.has(m) && !members.has(`request:${m}`)) fail(`no case asserts the member ${m}`);
   }
   for (const a of SEND_AUTHORIZATIONS) if (!JSON.stringify(worlds.worlds['chat-send']).includes(`"${a}"`)) fail(`the world has no identity that is ${a}`);
   for (const reason of RELAY_REASONS) if (!values.has(reason)) fail(`no case asserts the relay reason ${reason}`);
   if (!values.has('duty_held')) fail('no case asserts a held attempt (duty_held)');
-  for (const a of ['set-reachability', 'set-duty-cycle']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
+  for (const a of ['set-reachability', 'set-duty-cycle', 'set-owner', 'expire-held', 'set-already-heard']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
+  for (const code of ['relay_lost', 'relay_no_longer_eligible', 'duty_cycle_hold']) if (![...values].some((v) => v.startsWith(`${code}:`))) fail(`no case asserts the failure detail ${code}`);
   if (!ops.has('listMessages')) fail('no case reads the history');
   return { checked, failures };
 }

@@ -1,0 +1,879 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "write",
+ "cases": [
+  {
+   "id": "wr-01",
+   "title": "A direct write is a versioned put: a stale version is refused, a reset is a put that a later put undoes, and every put is one federated setting event",
+   "rules": [
+    "ss-direct",
+    "ss-version",
+    "ss-federate",
+    "ss-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "value": "First",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 1,
+       "value": "First",
+       "source": "override",
+       "audit_id": "aud-1",
+       "subject_rev": 1
+      },
+      "fixture": "write-result"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "value": "Late",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "version_conflict"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "value": "Second",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 2
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "reset": true,
+      "expected_version": 2
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 3,
+       "value": "",
+       "source": "default"
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "profile.display_name": {
+        "value": "",
+        "source": "default",
+        "version": 3
+       }
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "value": "Again",
+      "expected_version": 3
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 4,
+       "source": "override"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 4,
+      "items": [
+       {
+        "kind": "setting",
+        "entity": "user/u-user-1/profile.display_name",
+        "data": {
+         "scope": "user",
+         "subject_id": "u-user-1",
+         "key": "profile.display_name",
+         "value": "First"
+        }
+       },
+       {
+        "kind": "setting",
+        "entity": "user/u-user-1/profile.display_name",
+        "data": {
+         "scope": "user",
+         "subject_id": "u-user-1",
+         "key": "profile.display_name",
+         "value": "Second"
+        }
+       },
+       {
+        "kind": "setting",
+        "entity": "user/u-user-1/profile.display_name",
+        "data": {
+         "scope": "user",
+         "subject_id": "u-user-1",
+         "key": "profile.display_name",
+         "value": "",
+         "removed": true
+        }
+       },
+       {
+        "kind": "setting",
+        "entity": "user/u-user-1/profile.display_name",
+        "data": {
+         "scope": "user",
+         "subject_id": "u-user-1",
+         "key": "profile.display_name",
+         "value": "Again"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-02",
+   "title": "A value of the wrong type, range or pattern, a read-only key and a key outside the allowlist are refused, and nothing is written",
+   "rules": [
+    "ss-validate",
+    "ss-readonly",
+    "ss-allowlist"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "key": "ui.theme",
+     "body": {
+      "value": "neon",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "key": "ui.language",
+     "body": {
+      "value": "English",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "notifications.enabled",
+     "body": {
+      "value": "yes",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "profile.display_name",
+     "body": {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "key": "lease.expires_at",
+     "body": {
+      "value": 5,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "identity.private_key",
+     "body": {
+      "value": "k",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "user",
+     "subject": "u-user-1",
+     "key": "fleet.name",
+     "body": {
+      "value": "Nope",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "application",
+     "subject": "app-1",
+     "key": "ui.language",
+     "body": {
+      "value": "da-DK",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 1
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-03",
+   "title": "Fleet settings are written by the owner, by every co-owner and by an account that is both Admin and owner, and by nobody else",
+   "rules": [
+    "ss-matrix",
+    "ss-composable",
+    "ss-hide",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "critical",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "value": "critical"
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "info",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "info",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-b",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "info",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "no.such_key",
+     "body": {
+      "value": "x",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "no.such_key",
+     "body": {
+      "value": "x",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-outsider",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "info",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-both",
+     "scope": "fleet",
+     "subject": "fl-c",
+     "key": "alerts.default_level",
+     "body": {
+      "value": "info",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "alerts.default_level": {
+        "value": "critical",
+        "version": 1
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-04",
+   "title": "Deployment settings are written by the Instance Admin only; an owner is refused whatever the value",
+   "rules": [
+    "ss-matrix",
+    "ss-no-widen",
+    "ss-validate"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "deployment.name",
+     "body": {
+      "value": "Home",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "value": "Home"
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "deployment.name",
+     "body": {
+      "value": "Mine",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "deployment.name",
+     "body": {
+      "value": "",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "ota.night_window_tz",
+     "body": {
+      "value": "Europe/Copenhagen",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "ota.night_window_tz",
+     "body": {
+      "value": "copenhagen",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "retention.disabled_user_days",
+     "body": {
+      "value": 10,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-05",
+   "title": "Infrastructure: the Admin writes its label and location, the owner of a serving fleet cannot, and status is read-only for everyone",
+   "rules": [
+    "ss-matrix",
+    "ss-no-widen",
+    "ss-readonly"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "node.label",
+     "body": {
+      "value": "Hall",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "node.label",
+     "body": {
+      "value": "Mine",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-b",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "node.label",
+     "body": {
+      "value": "Mine",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "status.version",
+     "body": {
+      "value": "9",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "backup.last_run_at",
+     "body": {
+      "value": 9,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "node.label": {
+        "value": "Hall"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-06",
+   "title": "A key that needs a preview is never written directly: retention, sharing, a backup switch, a device field, and a secret has its own operation",
+   "rules": [
+    "ss-direct",
+    "ss-confirm",
+    "ss-secret-op",
+    "ss-unsupported"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "deployment",
+     "subject": "dep-sample-1",
+     "key": "retention.observations_days",
+     "body": {
+      "value": 400,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "sharing.observations",
+     "body": {
+      "value": true,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-admin",
+     "scope": "infrastructure",
+     "subject": "node-1",
+     "key": "backup.enabled",
+     "body": {
+      "value": false,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "key": "display.brightness",
+     "body": {
+      "value": 80,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "defaults.wifi.psk",
+     "body": {
+      "value": "x",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 422,
+      "code": "use_secret_operation"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "key": "radio.preset",
+     "body": {
+      "value": "preset-b",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "wr-07",
+   "title": "A write names the version it was made against, and a reset to the default is a put that keeps the history",
+   "rules": [
+    "ss-version",
+    "ss-federate"
+   ],
+   "steps": [
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Name",
+      "expected_version": 5
+     },
+     "expect": {
+      "status": 409,
+      "code": "version_conflict"
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "reset": true,
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 1,
+       "value": "fleet",
+       "source": "default"
+      }
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Name",
+      "expected_version": 1
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "version": 2
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "kind": "setting",
+        "entity": "fleet/fl-a/fleet.name",
+        "data": {
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "key": "fleet.name",
+         "value": "fleet",
+         "removed": true
+        }
+       },
+       {
+        "kind": "setting",
+        "entity": "fleet/fl-a/fleet.name",
+        "data": {
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "key": "fleet.name",
+         "value": "Name"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

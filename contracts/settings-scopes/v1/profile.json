@@ -1,0 +1,1274 @@
+{
+ "contract": "mecon-settings-scopes",
+ "version": "1.0.0-draft.1",
+ "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview and apply rules, never a real Backend, device or database.",
+ "builds_on": {
+  "reader_api": "reader-api/v1",
+  "job_lifecycle": "job-lifecycle/v1",
+  "device_dispatch": "device-dispatch/v1",
+  "coverage_ingestion": "coverage-ingestion/v1"
+ },
+ "scopes": [
+  "user",
+  "application",
+  "device",
+  "fleet",
+  "deployment",
+  "infrastructure"
+ ],
+ "principals": [
+  "self",
+  "assigned_user",
+  "assigned_user_connected",
+  "fleet_owner",
+  "instance_admin"
+ ],
+ "features": [
+  "co_owners",
+  "ownership_transfer",
+  "device_settings",
+  "secret_provisioning",
+  "audit",
+  "retention_settings",
+  "backup_settings"
+ ],
+ "feature_states": [
+  "available",
+  "not_enabled",
+  "unsupported"
+ ],
+ "invitation_kinds": {
+  "deployment_account": "device_user",
+  "fleet_membership": "device_user",
+  "co_owner": "co_owner"
+ },
+ "audit_actions": [
+  "setting_changed",
+  "secret_provisioned",
+  "changes_applied",
+  "invitation_created",
+  "invitation_accepted",
+  "invitation_revoked",
+  "owner_removed",
+  "ownership_transferred"
+ ],
+ "errors": {
+  "bad_request": 400,
+  "unauthenticated": 401,
+  "forbidden": 403,
+  "secret_not_readable": 403,
+  "self_grant": 403,
+  "not_found": 404,
+  "preview_not_found": 404,
+  "version_conflict": 409,
+  "preview_required": 409,
+  "stale_preview": 409,
+  "preview_expired": 409,
+  "preview_consumed": 409,
+  "confirmation_invalid": 409,
+  "idempotency_conflict": 409,
+  "not_connected": 409,
+  "last_owner": 409,
+  "invitation_state": 409,
+  "already_member": 409,
+  "invalid_value": 422,
+  "field_not_allowed": 422,
+  "read_only": 422,
+  "use_secret_operation": 422,
+  "role_not_grantable": 422,
+  "confirmation_required": 428,
+  "unsupported": 501,
+  "not_enabled": 501,
+  "unavailable": 503
+ },
+ "parameters": {
+  "preview_ttl_s": 300,
+  "invitation_ttl_s": 604800,
+  "max_secret_length": 256
+ },
+ "catalogue": [
+  {
+   "scope": "user",
+   "key": "profile.display_name",
+   "type": "string",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "user",
+   "key": "notifications.enabled",
+   "type": "bool",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": true
+  },
+  {
+   "scope": "user",
+   "key": "identity.primary",
+   "type": "string",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "application",
+   "key": "ui.theme",
+   "type": "enum",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "system",
+   "values": [
+    "light",
+    "dark",
+    "system"
+   ]
+  },
+  {
+   "scope": "application",
+   "key": "ui.language",
+   "type": "string",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "en",
+   "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+  },
+  {
+   "scope": "application",
+   "key": "cache.offline_enabled",
+   "type": "bool",
+   "class": "personal",
+   "read": [
+    "self"
+   ],
+   "write": [
+    "self"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": false
+  },
+  {
+   "scope": "application",
+   "key": "lease.expires_at",
+   "type": "int",
+   "class": "status",
+   "read": [
+    "self"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 0,
+   "min": 0
+  },
+  {
+   "scope": "device",
+   "key": "display.brightness",
+   "type": "int",
+   "class": "personal",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "assigned_user_connected",
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": 50,
+   "min": 0,
+   "max": 100
+  },
+  {
+   "scope": "device",
+   "key": "sound.enabled",
+   "type": "bool",
+   "class": "personal",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "assigned_user_connected",
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": true
+  },
+  {
+   "scope": "device",
+   "key": "bluetooth.discoverable",
+   "type": "bool",
+   "class": "personal",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "assigned_user_connected",
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": false
+  },
+  {
+   "scope": "device",
+   "key": "device.name",
+   "type": "string",
+   "class": "managed",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": "",
+   "max": 32
+  },
+  {
+   "scope": "device",
+   "key": "radio.preset",
+   "type": "enum",
+   "class": "managed",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": "preset-a",
+   "values": [
+    "preset-a",
+    "preset-b"
+   ]
+  },
+  {
+   "scope": "device",
+   "key": "radio.region",
+   "type": "enum",
+   "class": "managed",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": "region-1",
+   "values": [
+    "region-1",
+    "region-2"
+   ]
+  },
+  {
+   "scope": "device",
+   "key": "telemetry.mode",
+   "type": "enum",
+   "class": "managed",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": "reduced",
+   "values": [
+    "on",
+    "reduced",
+    "off"
+   ]
+  },
+  {
+   "scope": "device",
+   "key": "broker.primary",
+   "type": "string",
+   "class": "managed",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "device",
+   "key": "wifi.psk",
+   "type": "secret",
+   "class": "managed",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": true
+  },
+  {
+   "scope": "device",
+   "key": "firmware.version",
+   "type": "string",
+   "class": "status",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 32
+  },
+  {
+   "scope": "device",
+   "key": "identity.fingerprint",
+   "type": "string",
+   "class": "status",
+   "read": [
+    "assigned_user",
+    "fleet_owner"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "fleet",
+   "key": "fleet.name",
+   "type": "string",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "fleet",
+   "min": 1,
+   "max": 64
+  },
+  {
+   "scope": "fleet",
+   "key": "defaults.radio.preset",
+   "type": "enum",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "preset-a",
+   "values": [
+    "preset-a",
+    "preset-b"
+   ]
+  },
+  {
+   "scope": "fleet",
+   "key": "defaults.radio.region",
+   "type": "enum",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "region-1",
+   "values": [
+    "region-1",
+    "region-2"
+   ]
+  },
+  {
+   "scope": "fleet",
+   "key": "defaults.telemetry.mode",
+   "type": "enum",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "reduced",
+   "values": [
+    "on",
+    "reduced",
+    "off"
+   ]
+  },
+  {
+   "scope": "fleet",
+   "key": "alerts.default_level",
+   "type": "enum",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "warning",
+   "values": [
+    "info",
+    "warning",
+    "critical"
+   ]
+  },
+  {
+   "scope": "fleet",
+   "key": "sharing.observations",
+   "type": "bool",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "always",
+   "held_on_device": false,
+   "default": false
+  },
+  {
+   "scope": "fleet",
+   "key": "sharing.anonymous",
+   "type": "bool",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": false
+  },
+  {
+   "scope": "fleet",
+   "key": "defaults.wifi.psk",
+   "type": "secret",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false
+  },
+  {
+   "scope": "fleet",
+   "key": "channel.fleet_secret",
+   "type": "secret",
+   "class": "config",
+   "read": [
+    "fleet_owner"
+   ],
+   "write": [
+    "fleet_owner"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false
+  },
+  {
+   "scope": "deployment",
+   "key": "deployment.name",
+   "type": "string",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "deployment",
+   "min": 1,
+   "max": 64
+  },
+  {
+   "scope": "deployment",
+   "key": "ota.night_window_tz",
+   "type": "string",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "UTC",
+   "pattern": "^(UTC|[A-Za-z_]+/[A-Za-z_]+)$"
+  },
+  {
+   "scope": "deployment",
+   "key": "retention.observations_days",
+   "type": "int",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "decrease",
+   "held_on_device": false,
+   "default": 365,
+   "min": 1
+  },
+  {
+   "scope": "deployment",
+   "key": "retention.coverage_days",
+   "type": "int",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "decrease",
+   "held_on_device": false,
+   "default": 365,
+   "min": 1
+  },
+  {
+   "scope": "deployment",
+   "key": "retention.disabled_user_days",
+   "type": "int",
+   "class": "status",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 30,
+   "min": 1
+  },
+  {
+   "scope": "deployment",
+   "key": "repeater.guest_password",
+   "type": "secret",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false
+  },
+  {
+   "scope": "infrastructure",
+   "key": "status.connectivity",
+   "type": "enum",
+   "class": "summary",
+   "read": [
+    "instance_admin",
+    "fleet_owner"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "unknown",
+   "values": [
+    "connected",
+    "unreachable",
+    "unknown"
+   ]
+  },
+  {
+   "scope": "infrastructure",
+   "key": "status.version",
+   "type": "string",
+   "class": "summary",
+   "read": [
+    "instance_admin",
+    "fleet_owner"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 32
+  },
+  {
+   "scope": "infrastructure",
+   "key": "status.last_report_at",
+   "type": "int",
+   "class": "summary",
+   "read": [
+    "instance_admin",
+    "fleet_owner"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 0,
+   "min": 0
+  },
+  {
+   "scope": "infrastructure",
+   "key": "node.label",
+   "type": "string",
+   "class": "summary",
+   "read": [
+    "instance_admin",
+    "fleet_owner"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "infrastructure",
+   "key": "node.location",
+   "type": "string",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "infrastructure",
+   "key": "broker.local_name",
+   "type": "string",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": "",
+   "max": 64
+  },
+  {
+   "scope": "infrastructure",
+   "key": "alerts.host_local_enabled",
+   "type": "bool",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": true
+  },
+  {
+   "scope": "infrastructure",
+   "key": "backup.enabled",
+   "type": "bool",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "to_false",
+   "held_on_device": false,
+   "default": true
+  },
+  {
+   "scope": "infrastructure",
+   "key": "backup.interval_hours",
+   "type": "int",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": false,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 24,
+   "min": 1,
+   "max": 720
+  },
+  {
+   "scope": "infrastructure",
+   "key": "backup.last_run_at",
+   "type": "int",
+   "class": "status",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [],
+   "secret": false,
+   "read_only": true,
+   "confirm": "never",
+   "held_on_device": false,
+   "default": 0,
+   "min": 0
+  },
+  {
+   "scope": "infrastructure",
+   "key": "backup.offhost_credential",
+   "type": "secret",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false
+  },
+  {
+   "scope": "infrastructure",
+   "key": "broker.local_password",
+   "type": "secret",
+   "class": "config",
+   "read": [
+    "instance_admin"
+   ],
+   "write": [
+    "instance_admin"
+   ],
+   "secret": true,
+   "read_only": false,
+   "confirm": "never",
+   "held_on_device": false
+  }
+ ],
+ "rules": [
+  {
+   "id": "ss-session",
+   "text": "A request without a session, or with the session of a disabled account, is answered 401 `unauthenticated` before anything is looked at, and nothing is read or written."
+  },
+  {
+   "id": "ss-hide",
+   "text": "A caller with no relation to a subject is told `not_found`, the answer for a subject that does not exist, whether the subject exists or not. A caller with a relation and no permission is told `forbidden`. The relation is: for a user, the user themselves and an Instance Admin; for an installation, its user only; for a device, its assigned user, whoever holds its direct connection, the owners and members of its fleet and an Instance Admin; for a fleet, its owners, its members and an Instance Admin; for the Deployment, every authenticated account; for a node, an Instance Admin and the owners of the fleets it serves. The answer to a direct URL is the same as the answer to a button."
+  },
+  {
+   "id": "ss-matrix",
+   "text": "Each key of the catalogue names the principals that may read it and the principals that may write it. A caller reads the keys whose readers include a principal they hold, and is refused when they may read none. The principals are `self`, `assigned_user`, `assigned_user_connected`, `fleet_owner` and `instance_admin`, and a caller holds a principal toward a subject only as the table in this document says. No operation grants more than the roles and permissions document."
+  },
+  {
+   "id": "ss-composable",
+   "text": "Roles are composable and none implies another. An Instance Admin holds `instance_admin` and nothing a Fleet Owner holds; a Fleet Owner holds `fleet_owner` for the fleets they own and nothing of the Deployment; an account that is both holds both and is checked against each separately."
+  },
+  {
+   "id": "ss-no-widen",
+   "text": "An Instance Admin who does not own a fleet cannot read or write its settings, preview a change to its devices or provision its secrets. A Fleet Owner cannot read or write Deployment settings or the configuration of infrastructure, and sees only the summary of a node that serves one of their fleets. A Device User cannot read or write the settings of a fleet."
+  },
+  {
+   "id": "ss-co-equal",
+   "text": "Every owner of a fleet holds the same principals toward it and its devices: a co-owner is checked exactly as the first owner is."
+  },
+  {
+   "id": "ss-revoke-now",
+   "text": "Authorization is evaluated at every request and again at the apply of a preview, from the state the Backend holds then. An owner who has been removed, or an account that has been disabled, is refused at the next request."
+  },
+  {
+   "id": "ss-allowlist",
+   "text": "A key that the catalogue does not list for the scope is answered 422 `field_not_allowed` by every operation, whoever asks, whatever a device advertises. The allowlist is checked after the authorization, so it cannot be used to learn what the catalogue holds. Nothing outside it is writable, and a field that is not named is never inferred."
+  },
+  {
+   "id": "ss-readonly",
+   "text": "A status key (a lease expiry, a firmware version, an identity fingerprint, a node's connectivity, the last backup, the fixed retention of a disabled account) is readable by its readers and writable by nobody: 422 `read_only`."
+  },
+  {
+   "id": "ss-validate",
+   "text": "A value is a string, an integer or a boolean as the key says, within the key's enumeration, range, length or pattern; anything else is 422 `invalid_value`. A set of changes with a duplicate key or with no change is `invalid_value`."
+  },
+  {
+   "id": "ss-device-connected",
+   "text": "A Device User writes a personal device key only when the device is assigned to them and they hold its direct connection: assigned without the connection is 409 `not_connected`, and holding the connection of a device that is not assigned to them gives them nothing (403 `forbidden`). A physical connection is not an authorization."
+  },
+  {
+   "id": "ss-device-managed",
+   "text": "A managed device key (name, radio preset and region, telemetry, broker, the Wi-Fi secret) is the Fleet Owner's of the device's fleet only. A Device User who asks for it is refused at the preview."
+  },
+  {
+   "id": "ss-unsupported",
+   "text": "A key that a device does not advertise reads as `unsupported` with a reason and no value, shows `availability: unsupported` in the capabilities, and is answered 501 `unsupported` when written, previewed or applied. No control is shown for it and no write is made blindly."
+  },
+  {
+   "id": "ss-direct",
+   "text": "A direct write is a compare-and-set of one Backend-held value by `expected_version`. A key held on a device, or that needs confirmation, is never written directly: 409 `preview_required`."
+  },
+  {
+   "id": "ss-version",
+   "text": "Every put of a key, a reset included, raises its version by one; a put with another expected version is 409 `version_conflict`. A reset is a put that carries the default and `removed`, never a deletion, so a later put sets the key again."
+  },
+  {
+   "id": "ss-preview",
+   "text": "A preview shows each change with the value before, the value after, the effect (`set`, `reset` or `unchanged`), whether it needs confirmation and how it is delivered. It is all or nothing: one change refused refuses the set and makes no preview. A preview writes no version, audit entry, event or job, and changes no state."
+  },
+  {
+   "id": "ss-apply",
+   "text": "An apply names its preview, applies exactly what the preview showed, and does so once. It is refused when the preview is not the caller's or does not exist (404 `preview_not_found`, the same answer for both), has been used (409 `preview_consumed`), has expired (409 `preview_expired`) or the subject changed since (409 `stale_preview`). A change that was `unchanged` is answered `unchanged` and writes nothing."
+  },
+  {
+   "id": "ss-order",
+   "text": "An apply checks, in this order: the session, that the preview is the caller's, the caller's authorization and the device's capability for each change as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the confirmation, and the audit. A caller who has lost authorization, or a device that no longer advertises a field, is told that, never that the preview is stale."
+  },
+  {
+   "id": "ss-stale",
+   "text": "The state of a subject (its subject revision) changes with every write to it, every secret provisioned, every device acknowledgement and every change of what the device advertises. A preview records the revision it was made against."
+  },
+  {
+   "id": "ss-expiry",
+   "text": "A preview, and an invitation, can be used before their expiry time and cannot at it."
+  },
+  {
+   "id": "ss-idempotent",
+   "text": "An apply needs an `Idempotency-Key` (400 `bad_request` without). The same key with the same preview returns the first answer and does nothing again; the same key with another preview is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`."
+  },
+  {
+   "id": "ss-confirm",
+   "text": "A key says when its change needs confirmation: `always`, when the value falls (`decrease`), or when it becomes false (`to_false`). The preview then says so for that change and for the set, and carries a token bound to the preview and its maker. The apply must return it: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview."
+  },
+  {
+   "id": "ss-job",
+   "text": "A device field is delivered as a job and its apply is answered `queued`, never `applied`. What the device confirmed is a later state (`acknowledged`), and an acknowledgement changes the state of the subject."
+  },
+  {
+   "id": "ss-secret-write-only",
+   "text": "A secret is never returned. Its status is `set` or `unset` and, when set, when. A request to read it back, by anyone, including the one who set it, is 403 `secret_not_readable` after the authorization. The value is in no read, preview, audit entry, event, job, invitation or error."
+  },
+  {
+   "id": "ss-secret-op",
+   "text": "A secret is set, replaced or cleared only by `provisionSecret`; a change set that names a secret key is 422 `use_secret_operation`. Replacing is said (`replaced`), clearing a secret that is not set changes nothing and writes no audit entry, and a value is 1 to 256 characters."
+  },
+  {
+   "id": "ss-secret-scope",
+   "text": "Who may provision a secret and who may read its status are the principals of its key. A secret of infrastructure is the Instance Admin's alone: the owner of a serving fleet does not see even its status."
+  },
+  {
+   "id": "ss-audit-write",
+   "text": "Every applied write, secret provisioning, invitation, acceptance, revocation and owner operation writes one audit entry, with the write, naming the actor, the action, the scope and subject, the key names and the ids involved, and never a value. If the entry cannot be written the change is not made: 503 `unavailable`, retryable, state unchanged."
+  },
+  {
+   "id": "ss-audit-fail-closed",
+   "text": "An audit that is down refuses every write of every kind and refuses none of the reads, and when it is back the same request is accepted."
+  },
+  {
+   "id": "ss-audit-read",
+   "text": "The Instance Admin reads the audit of the Deployment and of infrastructure, and the ownership transfers of a fleet; a Fleet Owner reads the audit of the fleet and of its devices; nobody reads the audit of a user or of an installation. A subject the caller has no relation to is `not_found`, one with a relation and no right is `forbidden`. Entries are read after a cursor, in order."
+  },
+  {
+   "id": "ss-audit-refused",
+   "text": "A refused attempt is not an audit entry of this contract; it belongs to the security log, which this contract does not define."
+  },
+  {
+   "id": "ss-federate",
+   "text": "Every applied write of a non-secret key is one `setting` entity put, last writer wins by the federation stamp, with the scope, the subject, the key and the value; a reset is a put with `removed` true and the default. A secret is federated as its state and when it was set only. No event carries a secret."
+  },
+  {
+   "id": "ss-invite-scope",
+   "text": "An invitation is scoped to one subject, the Deployment or one fleet, and grants exactly the role of its kind: `deployment_account` and `fleet_membership` the Device User role, `co_owner` the owner role of that fleet. A Deployment invitation is the Instance Admin's; a fleet invitation is an owner's of that fleet; a Device User, an Instance Admin who is not an owner and the owner of another fleet cannot."
+  },
+  {
+   "id": "ss-invite-roles",
+   "text": "An invitation never grants `instance_admin` or `fleet_owner`, and a role that is not the kind's is 422 `role_not_grantable`."
+  },
+  {
+   "id": "ss-invite-state",
+   "text": "An invitation is `pending` until it is accepted by the invited account, revoked, or expired. A fleet kind names an existing, enabled account; one pending invitation per kind, subject and invitee; an account that is already a member or an owner is 409 `already_member`."
+  },
+  {
+   "id": "ss-coowner-flag",
+   "text": "Co-owner invitation and owner removal are defined and answer 501 `not_enabled`, with a reason, until the capabilities advertise `co_owners` as `available`. A version that enables them changes nothing else of this contract."
+  },
+  {
+   "id": "ss-last-owner",
+   "text": "A fleet has at least one owner at every moment. Removing the last owner is 409 `last_owner`, by anyone, after the authorization. The way to give a fleet away is the transfer."
+  },
+  {
+   "id": "ss-owner-confirm",
+   "text": "An owner removal and a transfer are previewed first (`dry_run`), which names the owners before and after and a token, and executed with the preview and the token. An execution without a preview is 409 `preview_required`; a preview of another operation, fleet or arguments is not the preview (404 `preview_not_found`); a fleet that changed since is 409 `stale_preview`."
+  },
+  {
+   "id": "ss-transfer",
+   "text": "A transfer is by an owner of the fleet or an Instance Admin. The new owner is an existing, enabled account that is not an owner, the one replaced is an owner, and the fleet is never left without one."
+  },
+  {
+   "id": "ss-no-self-grant",
+   "text": "No one gives themselves ownership of a fleet by this contract: an Instance Admin who does not own the fleet and names themselves as the new owner is 403 `self_grant`."
+  },
+  {
+   "id": "ss-retention-fixed",
+   "text": "The retention of a disabled account's data is fixed by the architecture decisions and is shown, read-only. Retention by data class is an Instance Admin's setting, and lowering one is confirmed."
+  },
+  {
+   "id": "ss-capabilities",
+   "text": "The capabilities list the subjects the caller has a standing in with whether they may read and write them, and the features with their state; for one subject they list its keys with read, write and availability. A subject the caller has no relation to is `not_found`."
+  }
+ ],
+ "decisions": [
+  {
+   "id": "dc-placement",
+   "by": "contract author, following the inventory split",
+   "decision": "This is a fleet-and-admin contract beside the Reader API, which remains the Device User's. The Fleet and Settings workspaces, the settings of a Reader's own user and installation and the device it is connected to all use it.",
+   "rules": [
+    "ss-matrix",
+    "ss-no-widen"
+   ]
+  },
+  {
+   "id": "dc-roles-from-docs",
+   "by": "the roles and permissions, access model and workspace documents",
+   "decision": "Every read and write in the catalogue is taken from those documents, and a permission they do not grant is not in the catalogue. Where they are silent the contract chooses the narrower reading and lists the question as an open choice.",
+   "rules": [
+    "ss-matrix",
+    "ss-no-widen",
+    "ss-composable"
+   ]
+  },
+  {
+   "id": "dc-hide",
+   "by": "contract author",
+   "decision": "A caller with no relation to a subject cannot tell it from a missing one. A relation is the knowledge the role already gives (an Instance Admin knows accounts exist), so a refusal never says more than the caller may already know.",
+   "rules": [
+    "ss-hide"
+   ]
+  },
+  {
+   "id": "dc-fixed-allowlist",
+   "by": "the settings workspace design, \"exact writable field allowlist is contract work, fail closed\"",
+   "decision": "The allowlist is the catalogue. A key a device advertises that the catalogue does not list is refused. The personal device keys are the three the design proposes as examples (display, sound, Bluetooth); every other device key is managed.",
+   "rules": [
+    "ss-allowlist",
+    "ss-device-managed"
+   ]
+  },
+  {
+   "id": "dc-secret-own-operation",
+   "by": "contract author",
+   "decision": "A secret is never part of a change set, because a preview is stored and shown. Provisioning is its own operation, whose only reply is the state and the time.",
+   "rules": [
+    "ss-secret-op",
+    "ss-secret-write-only"
+   ]
+  },
+  {
+   "id": "dc-fail-closed-audit",
+   "by": "contract author, following \"audit for every write\"",
+   "decision": "A write that cannot be audited is not made. The cost is that an unavailable audit stops writes; the alternative is a change nobody can account for.",
+   "rules": [
+    "ss-audit-write",
+    "ss-audit-fail-closed"
+   ]
+  },
+  {
+   "id": "dc-owner-ops-confirmed",
+   "by": "contract author, the most conservative reading of \"destructive actions: explicit confirmation\"",
+   "decision": "An owner removal and a transfer take the same preview and confirmation as a lowering of retention, because the owner who is removed or replaced cannot undo it.",
+   "rules": [
+    "ss-owner-confirm",
+    "ss-confirm"
+   ]
+  },
+  {
+   "id": "dc-coowner-not-enabled",
+   "by": "architecture decisions: co-owner transaction details \"require implementation specification\"",
+   "decision": "The shape of co-owner invitation and removal is defined so that it can be built and tested, and it answers `not_enabled` until a version says otherwise. The last-owner rule is enforced from the first version, because it holds with one owner too.",
+   "rules": [
+    "ss-coowner-flag",
+    "ss-last-owner"
+   ]
+  },
+  {
+   "id": "dc-removal-is-a-put",
+   "by": "federation draft, \"removal is a versioned put\"",
+   "decision": "A reset is a put with the default and `removed`, so the key can be set again and a peer that missed the removal converges on the later put.",
+   "rules": [
+    "ss-version",
+    "ss-federate"
+   ]
+  },
+  {
+   "id": "dc-preview-single-use",
+   "by": "contract author",
+   "decision": "A preview is used once and for the state it was made against. A second apply is the idempotent answer or a refusal, never a second effect; a changed device is a new preview.",
+   "rules": [
+    "ss-apply",
+    "ss-idempotent",
+    "ss-stale"
+   ]
+  }
+ ],
+ "unchanged": {
+  "reader_api": "The Reader API is the Device User's contract and is not changed. The session, the CSRF token and the error body are its own and are reused here.",
+  "job_lifecycle": "A device field is delivered as a job as that contract states it; this contract adds only that the apply is answered queued and the state is acknowledged later.",
+  "device_dispatch": "Transport, rounds and acknowledgements of a device write are as that contract states them.",
+  "permissions": "No role gains a permission. The roles and permissions, access model and the three workspace documents are the source, and a case asserts each refusal the table implies."
+ },
+ "needs_from_other_contracts": [
+  {
+   "contract": "federation (draft in review)",
+   "need": "Carry a `setting` entity per scope, subject and key. The federation draft names the scope and the key; this contract adds `subject_id` to the data and uses `<scope>/<subject_id>/<key>` as the entity id, and asks the federation contract to say that. A secret is federated as its state and when it was set only; how the secret reaches another peer is a continuity matter, not specified."
+  },
+  {
+   "contract": "Device Management API (not yet written)",
+   "need": "Apply a fleet's defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract's preview, confirmation and audit as stated here, and are not specified here."
+  },
+  {
+   "contract": "Admin API (not yet written)",
+   "need": "Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here."
+  }
+ ],
+ "residual_risks": [
+  "A preview is checked against the state of the subject, not against the state of the device: an apply that is answered queued says only that a job was made. A device that is offline or that refuses the value leaves `acknowledged` behind `value`, and the contract makes that visible and does not hide it.",
+  "The subject revision changes with every write to the subject, so two owners editing different keys of one fleet make each other's previews stale. That is a cost, accepted for the sake of an apply that can never act on a state the owner did not see.",
+  "An audit that is down stops every write. It is the price of \"no change without an entry\".",
+  "The confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it."
+ ],
+ "not_established": [
+  "Anything about a real Backend, a real database, a real device or a real clock: the reference has none of them. A device acknowledgement is a step of a case.",
+  "The numeric values: the preview and invitation lifetimes, the retention defaults (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.",
+  "The catalogue is the settings the design documents name. A setting they do not name is not in it, and the keys of a fleet's template, Wi-Fi library, broker profiles, alert thresholds and outage synchronization are not yet fields.",
+  "The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (Admin API).",
+  "Application of a fleet's defaults to its devices and every device action (Device Management API).",
+  "How a secret reaches another peer, and how it is held at rest.",
+  "Rate limits, and the retention of the audit itself.",
+  "The cases replay one reference; no second implementation has run them."
+ ],
+ "open_choices": [
+  {
+   "id": "oc-admin-fleet-oversight",
+   "question": "May an Instance Admin who is not a Fleet Owner read the non-secret settings of a fleet, for oversight? The documents give the Admin fleet oversight and ownership transfer, and say that device management needs a separate Fleet Owner grant.",
+   "options": [
+    "No: an Admin who is not an owner reads and writes no setting of a fleet (as drafted)",
+    "Read only the fleet's name, owners and sharing state",
+    "Read every non-secret fleet setting, write none"
+   ],
+   "recommendation": "No, as drafted. Oversight is served by the ownership transfers in the audit and by the Admin API's fleet list; widening is a decision for the owner."
+  },
+  {
+   "id": "oc-grant-admin",
+   "question": "Who may grant the Instance Admin role, and through which route?",
+   "options": [
+    "No one through this contract (as drafted: an invitation never grants `instance_admin`)",
+    "An Instance Admin, by an invitation with a role",
+    "Only the Instance Owner, outside the API"
+   ],
+   "recommendation": "No one through this contract. It belongs to the Admin API, where its confirmation and audit can be stated with the rest of account lifecycle."
+  },
+  {
+   "id": "oc-owner-new-account",
+   "question": "May a Fleet Owner start the invitation of a person who has no account yet?",
+   "options": [
+    "No: only an Instance Admin invites a new account, and a Fleet Owner invites existing accounts only (as drafted)",
+    "A Fleet Owner may request it and an Instance Admin approves",
+    "A Fleet Owner may invite directly into their fleet"
+   ],
+   "recommendation": "No, as drafted. The design says a Fleet Owner invites or requests membership only through a scoped, authorized workflow; the request-and-approve option is the smallest step beyond it."
+  },
+  {
+   "id": "oc-user-audit",
+   "question": "May a user read the audit of their own user and installation settings?",
+   "options": [
+    "No: nobody reads it, though it is written (as drafted)",
+    "Yes, the user reads the entries about themselves",
+    "Yes, and an Instance Admin reads them too"
+   ],
+   "recommendation": "No in version 1, as drafted; the entries are kept so that the answer can change without a data gap."
+  },
+  {
+   "id": "oc-device-personal-keys",
+   "question": "Which device fields may an ordinary Device User change on the device they hold the connection to?",
+   "options": [
+    "Display brightness, sound and Bluetooth discoverability (as drafted: the design's proposed examples)",
+    "Fewer",
+    "More, named by the owner"
+   ],
+   "recommendation": "The three drafted. The design calls them proposed examples; any other field is a Fleet Owner's."
+  },
+  {
+   "id": "oc-retention-bounds",
+   "question": "What are the default, the lowest and the highest retention of each data class?",
+   "options": [
+    "Placeholders as drafted: 365 days, a lowest of 1 day, no highest",
+    "Policy values named by the owner"
+   ],
+   "recommendation": "Policy values named by the owner before the contract is finalized; the contract takes whatever they are."
+  }
+ ]
+}

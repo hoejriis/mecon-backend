@@ -1,0 +1,8 @@
+{
+ "fleet_id": "fl-a",
+ "owners": [
+  "u-owner-a"
+ ],
+ "audit_id": "aud-1",
+ "subject_rev": 1
+}

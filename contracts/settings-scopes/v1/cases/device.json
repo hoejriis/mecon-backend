@@ -1,0 +1,1956 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "device",
+ "cases": [
+  {
+   "id": "dv-01",
+   "title": "The Fleet Owner previews a device change, which writes nothing, and then applies it: the device is sent a job and the answer is queued, not applied",
+   "rules": [
+    "ss-preview",
+    "ss-apply",
+    "ss-job",
+    "ss-audit-write",
+    "ss-federate"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      },
+      {
+       "key": "device.name",
+       "value": "Hut"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "preview_id": "prv-1",
+       "subject_rev": 0,
+       "expires_at": 1000300,
+       "requires_confirmation": false,
+       "changes": [
+        {
+         "key": "radio.preset",
+         "effect": "set",
+         "before": "preset-a",
+         "after": "preset-b",
+         "requires_confirmation": false,
+         "delivery": "device_job"
+        },
+        {
+         "key": "device.name",
+         "effect": "set",
+         "before": "",
+         "after": "Hut",
+         "requires_confirmation": false,
+         "delivery": "device_job"
+        }
+       ]
+      },
+      "fixture": "preview"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-a",
+        "version": 0
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "preview_id": "prv-1",
+       "audit_id": "aud-1",
+       "subject_rev": 1,
+       "results": [
+        {
+         "key": "radio.preset",
+         "result": "queued",
+         "job_id": "job-1",
+         "version": 1
+        },
+        {
+         "key": "device.name",
+         "result": "queued",
+         "job_id": "job-2",
+         "version": 1
+        }
+       ]
+      },
+      "fixture": "apply-result"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-b",
+        "version": 1,
+        "acknowledged": null
+       }
+      }
+     }
+    },
+    {
+     "do": "ack",
+     "device": "dev-1",
+     "key": "radio.preset"
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-b",
+        "acknowledged": "preset-b"
+       },
+       "device.name": {
+        "acknowledged": null
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "id": "aud-1",
+        "actor_id": "u-owner-a",
+        "action": "changes_applied",
+        "scope": "device",
+        "subject_id": "dev-1",
+        "keys": [
+         "radio.preset",
+         "device.name"
+        ],
+        "preview_id": "prv-1",
+        "fleet_id": "fl-a"
+       }
+      ]
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-02",
+   "title": "The assigned user who holds the connection changes a personal device field; a managed field is the owner's and is refused at the preview",
+   "rules": [
+    "ss-device-connected",
+    "ss-device-managed",
+    "ss-matrix"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 80
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "display.brightness",
+         "effect": "set",
+         "before": 50,
+         "after": 80,
+         "requires_confirmation": false,
+         "delivery": "device_job"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-user-1",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "display.brightness",
+         "result": "queued",
+         "job_id": "job-1",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 60
+      },
+      {
+       "key": "device.name",
+       "value": "Mine"
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 60
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-03",
+   "title": "An assigned user who does not hold the direct connection cannot write the device, and the answer says so",
+   "rules": [
+    "ss-device-connected"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "scope": "device",
+     "subject": "dev-2",
+     "changes": [
+      {
+       "key": "sound.enabled",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 409,
+      "code": "not_connected"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-2",
+     "changes": [
+      {
+       "key": "sound.enabled",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "connected_by": "u-user-2"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "scope": "device",
+     "subject": "dev-2",
+     "changes": [
+      {
+       "key": "sound.enabled",
+       "value": false
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "scope": "device",
+     "subject": "dev-2",
+     "changes": [
+      {
+       "key": "device.name",
+       "value": "X"
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-04",
+   "title": "Holding a device's connection is not authorization: a stranger gets nothing from it, and an unrelated user cannot tell the device from missing",
+   "rules": [
+    "ss-device-connected",
+    "ss-hide"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-outsider",
+     "scope": "device",
+     "subject": "dev-3",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-outsider",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-3",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-05",
+   "title": "A field outside the allowlist is refused whoever asks, a read-only field is refused, and one bad change in a set refuses the whole set before anything is made",
+   "rules": [
+    "ss-allowlist",
+    "ss-readonly",
+    "ss-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "identity.private_key",
+       "value": "k"
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "firmware.update",
+       "value": "now"
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "identity.fingerprint",
+       "value": "aa"
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "read_only"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      },
+      {
+       "key": "enrollment.state",
+       "value": "revoked"
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "field_not_allowed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 101
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": -1
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-z"
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      },
+      {
+       "key": "display.brightness",
+       "value": 20
+      }
+     ],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [],
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 200,
+      "body": {
+       "preview_id": "prv-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-06",
+   "title": "A field the device does not advertise cannot be previewed or applied; the fields it does advertise still can",
+   "rules": [
+    "ss-unsupported",
+    "ss-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 70
+      },
+      {
+       "key": "device.name",
+       "value": "X"
+      }
+     ],
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 70
+      }
+     ],
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject": {
+        "scope": "device",
+        "subject_id": "dev-4"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-07",
+   "title": "An apply refuses when the device state changed since the preview, makes nothing, and a new preview then applies",
+   "rules": [
+    "ss-apply",
+    "ss-stale",
+    "ss-order"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 0
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "device.name",
+       "value": "Hut"
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview",
+      "fixture": "error-stale-preview"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-a",
+        "version": 0
+       },
+       "device.name": {
+        "value": "Hut"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 1
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-08",
+   "title": "What the device acknowledges changes its state: a preview made before the acknowledgement is stale after it",
+   "rules": [
+    "ss-stale",
+    "ss-job"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "device.name",
+       "value": "Hut"
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject_rev": 1
+      }
+     }
+    },
+    {
+     "do": "ack",
+     "device": "dev-1",
+     "key": "radio.preset"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-09",
+   "title": "A device that stopped advertising a field after the preview makes the apply unsupported, which is told before it is told stale",
+   "rules": [
+    "ss-order",
+    "ss-unsupported",
+    "ss-stale"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-1",
+     "set": {
+      "capabilities": [
+       "display.brightness"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-10",
+   "title": "A preview may be applied until its expiry and not at it",
+   "rules": [
+    "ss-apply",
+    "ss-expiry"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000300
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 20
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000599
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 300
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-11",
+   "title": "An apply is idempotent by its key: the same key returns the same answer once, another key on a used preview is refused, a key reused for another preview is a conflict, and no key is a bad request",
+   "rules": [
+    "ss-idempotent",
+    "ss-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "sound.enabled",
+       "value": false
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1",
+       "results": [
+        {
+         "key": "display.brightness",
+         "result": "queued",
+         "job_id": "job-1",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": "aud-1",
+       "results": [
+        {
+         "key": "display.brightness",
+         "result": "queued",
+         "job_id": "job-1",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-other",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-12",
+   "title": "A preview is its maker's: another account, even a co-owner, and a made-up id are told the same thing",
+   "rules": [
+    "ss-apply",
+    "ss-hide"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "prv-99",
+     "idem": "k-1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": null,
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-13",
+   "title": "Authorization is checked again at the apply: an owner removed after the preview can no longer apply it",
+   "rules": [
+    "ss-revoke-now",
+    "ss-apply",
+    "ss-order"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "remove_owner",
+     "fleet": "fl-a",
+     "user": "u-owner-a2"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-17",
+   "title": "An owner who is demoted to a member between the preview and the apply is refused as a member: they may still know the fleet, and may no longer change it",
+   "rules": [
+    "ss-revoke-now",
+    "ss-order",
+    "ss-hide"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "remove_owner",
+     "fleet": "fl-a",
+     "user": "u-owner-a2"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 10
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-18",
+   "title": "A user who lost the direct connection after the preview is told so at the apply, which is not a stale preview",
+   "rules": [
+    "ss-order",
+    "ss-device-connected",
+    "ss-revoke-now"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 80
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-1",
+     "set": {
+      "connected_by": null
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-user-1",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "not_connected"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-19",
+   "title": "What a device acknowledged stays until it acknowledges again: a new write does not erase it",
+   "rules": [
+    "ss-job"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "value": "preset-b"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "ack",
+     "device": "dev-1",
+     "key": "radio.preset"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "radio.preset",
+       "reset": true
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "views": {
+       "radio.preset": {
+        "value": "preset-a",
+        "source": "default",
+        "version": 2,
+        "acknowledged": "preset-b"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-14",
+   "title": "A preview that changes nothing says so, and applying it writes nothing: no version, no audit entry, no event, no job",
+   "rules": [
+    "ss-preview",
+    "ss-apply",
+    "ss-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 50
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "display.brightness",
+         "effect": "unchanged",
+         "before": 50,
+         "after": 50,
+         "requires_confirmation": false,
+         "delivery": "device_job"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "audit_id": null,
+       "subject_rev": 0,
+       "results": [
+        {
+         "key": "display.brightness",
+         "result": "unchanged"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "display.brightness",
+       "value": 50
+      },
+      {
+       "key": "sound.enabled",
+       "value": false
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "display.brightness",
+         "effect": "unchanged"
+        },
+        {
+         "key": "sound.enabled",
+         "effect": "set"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "display.brightness",
+         "result": "unchanged"
+        },
+        {
+         "key": "sound.enabled",
+         "result": "queued",
+         "job_id": "job-1",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "changes_applied",
+        "keys": [
+         "sound.enabled"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-15",
+   "title": "A reset is previewed as a reset, applied as a versioned put, and federated as a removal",
+   "rules": [
+    "ss-preview",
+    "ss-version",
+    "ss-federate"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "device.name",
+       "value": "Hut"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-1",
+     "changes": [
+      {
+       "key": "device.name",
+       "reset": true
+      }
+     ],
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "device.name",
+         "effect": "reset",
+         "before": "Hut",
+         "after": "",
+         "requires_confirmation": false,
+         "delivery": "device_job",
+         "reset": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "device.name",
+         "result": "queued",
+         "job_id": "job-2",
+         "version": 2
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "kind": "setting",
+        "entity": "device/dev-1/device.name",
+        "data": {
+         "scope": "device",
+         "subject_id": "dev-1",
+         "key": "device.name",
+         "value": "Hut"
+        }
+       },
+       {
+        "kind": "setting",
+        "entity": "device/dev-1/device.name",
+        "data": {
+         "scope": "device",
+         "subject_id": "dev-1",
+         "key": "device.name",
+         "value": "",
+         "removed": true
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "dv-16",
+   "title": "A fleet's own settings go through a preview too when the owner asks for one, and the unsupported state does not exist for them",
+   "rules": [
+    "ss-preview",
+    "ss-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "defaults.radio.preset",
+       "value": "preset-b"
+      },
+      {
+       "key": "fleet.name",
+       "value": "Home"
+      }
+     ],
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "changes": [
+        {
+         "key": "defaults.radio.preset",
+         "effect": "set",
+         "before": "preset-a",
+         "after": "preset-b",
+         "requires_confirmation": false,
+         "delivery": "backend"
+        },
+        {
+         "key": "fleet.name",
+         "effect": "set",
+         "before": "fleet",
+         "after": "Home",
+         "requires_confirmation": false,
+         "delivery": "backend"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "results": [
+        {
+         "key": "defaults.radio.preset",
+         "result": "applied",
+         "version": 1
+        },
+        {
+         "key": "fleet.name",
+         "result": "applied",
+         "version": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "fleet.name",
+       "value": "Mine"
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "no.such_key",
+       "value": "x"
+      }
+     ],
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "changes": [
+      {
+       "key": "fleet.name",
+       "value": "Mine"
+      }
+     ],
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  }
+ ]
+}

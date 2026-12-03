@@ -1,0 +1,438 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "discovery",
+ "cases": [
+  {
+   "id": "cap-01",
+   "title": "A Device User's capabilities: their own user and application scopes and the device they are assigned, nothing at the Deployment, and the features as the version offers them",
+   "rules": [
+    "ss-capabilities",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "contract": "mecon-settings-scopes/1.0.0-draft.1",
+       "caller": {
+        "user_id": "u-user-1",
+        "is_admin": false,
+        "owned_fleets": []
+       },
+       "scopes": [
+        {
+         "scope": "user",
+         "subject_id": "u-user-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "application",
+         "subject_id": "app-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "deployment",
+         "subject_id": "dep-sample-1",
+         "read": false,
+         "write": false
+        }
+       ]
+      },
+      "fixture": "capabilities"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "scopes": [
+        {
+         "scope": "user",
+         "subject_id": "u-user-2",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-2",
+         "read": true,
+         "write": false
+        },
+        {
+         "scope": "deployment",
+         "subject_id": "dep-sample-1",
+         "read": false,
+         "write": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-02",
+   "title": "A Fleet Owner's capabilities are the fleet, its devices and the summary of the infrastructure that serves it, and nothing of the Deployment",
+   "rules": [
+    "ss-capabilities",
+    "ss-matrix"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "owned_fleets": [
+         "fl-a"
+        ]
+       },
+       "scopes": [
+        {
+         "scope": "user",
+         "subject_id": "u-owner-a",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "application",
+         "subject_id": "app-2",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-2",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-3",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "device",
+         "subject_id": "dev-4",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-a",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "deployment",
+         "subject_id": "dep-sample-1",
+         "read": false,
+         "write": false
+        },
+        {
+         "scope": "infrastructure",
+         "subject_id": "node-1",
+         "read": true,
+         "write": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-03",
+   "title": "An Instance Admin has the Deployment and every node and no fleet; an account that is both has the union",
+   "rules": [
+    "ss-capabilities",
+    "ss-composable",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "is_admin": true,
+        "owned_fleets": []
+       },
+       "scopes": [
+        {
+         "scope": "user",
+         "subject_id": "u-admin",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "deployment",
+         "subject_id": "dep-sample-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "infrastructure",
+         "subject_id": "node-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "infrastructure",
+         "subject_id": "node-2",
+         "read": true,
+         "write": true
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-both",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "is_admin": true,
+        "owned_fleets": [
+         "fl-c"
+        ]
+       },
+       "scopes": [
+        {
+         "scope": "user",
+         "subject_id": "u-both",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "fleet",
+         "subject_id": "fl-c",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "deployment",
+         "subject_id": "dep-sample-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "infrastructure",
+         "subject_id": "node-1",
+         "read": true,
+         "write": true
+        },
+        {
+         "scope": "infrastructure",
+         "subject_id": "node-2",
+         "read": true,
+         "write": true
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cap-04",
+   "title": "The keys of one subject say, for the caller, what is readable, what is writable and what the device does not support, and the subject is hidden as everywhere",
+   "rules": [
+    "ss-capabilities",
+    "ss-unsupported",
+    "ss-hide",
+    "ss-device-connected"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "subject": {
+        "scope": "device",
+        "subject_id": "dev-1",
+        "keys": [
+         {
+          "key": "display.brightness",
+          "read": true,
+          "write": true,
+          "availability": "available"
+         },
+         {
+          "key": "sound.enabled",
+          "read": true,
+          "write": true,
+          "availability": "available"
+         },
+         {
+          "key": "bluetooth.discoverable",
+          "read": true,
+          "write": true,
+          "availability": "available"
+         },
+         {
+          "key": "device.name",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "radio.preset",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "radio.region",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "telemetry.mode",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "broker.primary",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "firmware.version",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         },
+         {
+          "key": "identity.fingerprint",
+          "read": true,
+          "write": false,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-2",
+     "scope": "device",
+     "subject": "dev-2",
+     "expect": {
+      "status": 200,
+      "subject_keys": {
+       "display.brightness": {
+        "read": true,
+        "write": false
+       },
+       "device.name": {
+        "read": true,
+        "write": false
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "scope": "device",
+     "subject": "dev-4",
+     "expect": {
+      "status": 200,
+      "subject_keys": {
+       "display.brightness": {
+        "read": true,
+        "write": true,
+        "availability": "available"
+       },
+       "device.name": {
+        "read": true,
+        "write": false,
+        "availability": "unsupported"
+       },
+       "radio.preset": {
+        "write": false,
+        "availability": "unsupported"
+       },
+       "wifi.psk": {
+        "read": true,
+        "write": false,
+        "availability": "unsupported"
+       },
+       "firmware.version": {
+        "read": true,
+        "write": false,
+        "availability": "available"
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "scope": "fleet",
+     "subject": "fl-b",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "scope": "device",
+     "subject": "dev-9",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "scope": "planet",
+     "subject": "x",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "preview_id": "prv-1",
+ "fleet_id": "fl-a",
+ "operation": "remove",
+ "owners_before": [
+  "u-owner-a",
+  "u-owner-a2"
+ ],
+ "owners_after": [
+  "u-owner-a"
+ ],
+ "subject_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_988798e8528a9ae0ec02fca54b939670"
+}

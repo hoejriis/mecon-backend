@@ -1,0 +1,2128 @@
+{
+ "contract": "mecon-settings-scopes/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "people",
+ "cases": [
+  {
+   "id": "ppl-01",
+   "title": "An Instance Admin invites a new account; nobody else can, a listing is the Admin's, and an invitation to an existing account is refused",
+   "rules": [
+    "ss-invite-scope",
+    "ss-invite-state",
+    "ss-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "inv-1",
+       "state": "pending",
+       "kind": "deployment_account",
+       "role": "device_user",
+       "created_by": "u-admin",
+       "expires_at": 1604800
+      },
+      "fixture": "invitation"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-2",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_member"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-other",
+      "invitee": "ref-new-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-admin",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "invitations": [
+        {
+         "id": "inv-1",
+         "state": "pending",
+         "invitee": "ref-new-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-owner-a",
+     "subject": "dep-sample-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "invitation_created",
+        "scope": "deployment",
+        "subject_id": "dep-sample-1",
+        "actor_id": "u-admin",
+        "target_id": "inv-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-02",
+   "title": "A Fleet Owner invites an existing account into the fleet; a member, the owner of another fleet, an Admin who is not an owner and an outsider cannot, and accepting changes what the invitee may do",
+   "rules": [
+    "ss-invite-scope",
+    "ss-invite-state",
+    "ss-hide",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "read",
+     "actor": "u-outsider",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "id": "inv-1",
+       "kind": "fleet_membership",
+       "state": "pending"
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-b",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-user-1",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-outsider",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-nobody",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-user-3",
+     "invitation": "$i1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-outsider",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_member"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-gone",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-nobody",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": null,
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-owner-a",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-user-1",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-owner-b",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-03",
+   "title": "An invitation grants exactly the role of its kind: Instance Admin and Fleet Owner are never granted by one, and a Fleet Owner cannot invite into the Deployment",
+   "rules": [
+    "ss-invite-roles",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "instance_admin"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "fleet_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "fleet_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "instance_admin"
+     },
+     "expect": {
+      "status": 422,
+      "code": "role_not_grantable"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "guest",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-04",
+   "title": "Co-owner operations are not enabled in this version: the shape is defined, and every one of them answers not_enabled",
+   "rules": [
+    "ss-coowner-flag",
+    "ss-capabilities"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a2",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 501,
+      "code": "not_enabled"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 501,
+      "code": "not_enabled"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-user-1",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a2",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-b",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a2",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "features": [
+        {
+         "name": "co_owners",
+         "state": "not_enabled",
+         "reason": "Co-owner operations are not enabled in this version."
+        },
+        {
+         "name": "ownership_transfer",
+         "state": "available"
+        },
+        {
+         "name": "device_settings",
+         "state": "available"
+        },
+        {
+         "name": "secret_provisioning",
+         "state": "available"
+        },
+        {
+         "name": "audit",
+         "state": "available"
+        },
+        {
+         "name": "retention_settings",
+         "state": "available"
+        },
+        {
+         "name": "backup_settings",
+         "state": "available"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-05",
+   "title": "With co-owners enabled an owner invites one, the invitee accepts, and the new owner holds everything the first does",
+   "rules": [
+    "ss-coowner-flag",
+    "ss-co-equal",
+    "ss-invite-state"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    }
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a2",
+      "role": "co_owner"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "kind": "co_owner",
+       "role": "co_owner"
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_member"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-owner-a2",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "invitation_created",
+        "actor_id": "u-owner-a",
+        "target_id": "inv-1"
+       },
+       {
+        "action": "invitation_accepted",
+        "actor_id": "u-owner-a2",
+        "target_id": "inv-1",
+        "scope": "fleet",
+        "subject_id": "fl-a"
+       }
+      ]
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "co_owner"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "write",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "key": "fleet.name",
+     "body": {
+      "value": "Ours",
+      "expected_version": 0
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "views": {
+       "fleet.name": {
+        "value": "Ours"
+       }
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "caller": {
+        "user_id": "u-owner-a2",
+        "is_admin": false,
+        "owned_fleets": [
+         "fl-a"
+        ]
+       },
+       "features": [
+        {
+         "name": "co_owners",
+         "state": "available"
+        },
+        {
+         "name": "ownership_transfer",
+         "state": "available"
+        },
+        {
+         "name": "device_settings",
+         "state": "available"
+        },
+        {
+         "name": "secret_provisioning",
+         "state": "available"
+        },
+        {
+         "name": "audit",
+         "state": "available"
+        },
+        {
+         "name": "retention_settings",
+         "state": "available"
+        },
+        {
+         "name": "backup_settings",
+         "state": "available"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-06",
+   "title": "The last owner cannot be removed, by themselves or by anyone, and the refusal comes after the authorization",
+   "rules": [
+    "ss-last-owner",
+    "ss-hide",
+    "ss-no-widen"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    }
+   },
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_owner"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": null,
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-07",
+   "title": "Removing a co-owner is previewed and then confirmed, the removed owner loses the fleet at once, and the one left cannot remove themselves",
+   "rules": [
+    "ss-last-owner",
+    "ss-owner-confirm",
+    "ss-revoke-now",
+    "ss-audit-write"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "remove",
+       "owners_before": [
+        "u-owner-a",
+        "u-owner-a2"
+       ],
+       "owners_after": [
+        "u-owner-a"
+       ],
+       "requires_confirmation": true
+      },
+      "fixture": "owner-preview"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1"
+     },
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "ct_wrong"
+     },
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "fleet_id": "fl-a",
+       "owners": [
+        "u-owner-a"
+       ],
+       "audit_id": "aud-1"
+      },
+      "fixture": "owner-result"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 409,
+      "code": "last_owner"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "owner_removed",
+        "actor_id": "u-owner-a",
+        "target_id": "u-owner-a2",
+        "scope": "fleet",
+        "subject_id": "fl-a"
+       }
+      ]
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-08",
+   "title": "A co-owner removes the other, an owner preview belongs to its fleet, its operation and its arguments, and is used once",
+   "rules": [
+    "ss-owner-confirm",
+    "ss-co-equal",
+    "ss-apply"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     },
+     "fl-b": {
+      "owners": [
+       "u-owner-b",
+       "u-owner-a"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-b",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "preview_id": "$o3",
+      "confirm_token": "$o3"
+     },
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "preview_id": "prv-99",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a2"
+       ]
+      }
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-09",
+   "title": "Transferring a fleet is previewed and confirmed; the previous owner loses it, and a preview made before another change to the fleet is stale",
+   "rules": [
+    "ss-transfer",
+    "ss-owner-confirm",
+    "ss-stale",
+    "ss-revoke-now"
+   ],
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_required"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "transfer",
+       "owners_before": [
+        "u-owner-a"
+       ],
+       "owners_after": [
+        "u-owner-a2"
+       ],
+       "requires_confirmation": true
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "preview_id": "$o2"
+     },
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "preview_id": "$o2",
+      "confirm_token": "ct_wrong"
+     },
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "preview_id": "$o2",
+      "confirm_token": "$o2"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a2"
+       ]
+      }
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a2",
+      "preview_id": "$o2",
+      "confirm_token": "$o2"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-10",
+   "title": "Nobody gives themselves a fleet: an Admin who is not an owner is refused when the new owner is themselves, and may transfer to someone else",
+   "rules": [
+    "ss-no-self-grant",
+    "ss-transfer",
+    "ss-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-admin",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 403,
+      "code": "self_grant"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-b"
+       ]
+      }
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-b",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-admin",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "ownership_transferred",
+         "actor_id": "u-admin",
+         "target_id": "u-owner-b"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-11",
+   "title": "A transfer needs a real new owner and a real current one, and only an owner or an Admin may ask",
+   "rules": [
+    "ss-transfer",
+    "ss-hide"
+   ],
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-gone",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-nobody",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-b",
+      "to_user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-a",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-user-1",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-both",
+     "fleet": "fl-a",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-nobody",
+     "op": "transfer",
+     "body": {
+      "from_user_id": "u-owner-a",
+      "to_user_id": "u-owner-b",
+      "dry_run": true
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-12",
+   "title": "An invitation is revoked by those who may create it, then it cannot be accepted or revoked again",
+   "rules": [
+    "ss-invite-state",
+    "ss-hide",
+    "ss-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-user-1",
+     "invitation": "$i1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "invitation": "$i1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-b",
+     "invitation": "$i1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "inv-99",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "revoked"
+      }
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "$i1",
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-admin",
+     "body": {
+      "kind": "deployment_account",
+      "subject_id": "dep-sample-1",
+      "invitee": "ref-new-1",
+      "role": "device_user"
+     },
+     "as": "i2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-owner-a",
+     "invitation": "$i2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "revoke",
+     "actor": "u-admin",
+     "invitation": "$i2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-13",
+   "title": "An invitation can be accepted until it expires and not at its expiry",
+   "rules": [
+    "ss-invite-state",
+    "ss-expiry"
+   ],
+   "steps": [
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-outsider",
+      "role": "device_user"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "expires_at": 1604800
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "fleet_membership",
+      "subject_id": "fl-a",
+      "invitee": "u-user-3",
+      "role": "device_user"
+     },
+     "as": "i2",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604799
+    },
+    {
+     "do": "accept",
+     "actor": "u-outsider",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "accept",
+     "actor": "u-user-3",
+     "invitation": "$i2",
+     "expect": {
+      "status": 409,
+      "code": "invitation_state"
+     }
+    },
+    {
+     "do": "invitations",
+     "actor": "u-owner-a",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "invitations": [
+        {
+         "state": "accepted"
+        },
+        {
+         "state": "expired"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-14",
+   "title": "An owner preview is used once: after it, with the same owners again, it is used, not stale",
+   "rules": [
+    "ss-owner-confirm",
+    "ss-apply"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a"
+       ]
+      }
+     }
+    },
+    {
+     "do": "invite",
+     "actor": "u-owner-a",
+     "body": {
+      "kind": "co_owner",
+      "subject_id": "fl-a",
+      "invitee": "u-owner-a2",
+      "role": "co_owner"
+     },
+     "as": "i1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "accept",
+     "actor": "u-owner-a2",
+     "invitation": "$i1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a2",
+     "scope": "fleet",
+     "subject": "fl-a",
+     "expect": {
+      "status": 200
+     }
+    }
+   ]
+  },
+  {
+   "id": "ppl-15",
+   "title": "An owner preview may be used until its expiry and not at it",
+   "rules": [
+    "ss-owner-confirm",
+    "ss-expiry"
+   ],
+   "setup": {
+    "features": {
+     "co_owners": true
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000300
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 300
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o1",
+      "confirm_token": "$o1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "dry_run": true
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000600
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "owners",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "op": "remove",
+     "body": {
+      "user_id": "u-owner-a2",
+      "preview_id": "$o2",
+      "confirm_token": "$o2"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "owners": [
+        "u-owner-a"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

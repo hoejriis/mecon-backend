@@ -36,3 +36,5 @@ jobs:
         run: node scripts/mutation-cross-peer-sends.mjs
       - name: Federation checks, mutation check
         run: node scripts/mutation-federation.mjs
+      - name: Settings and fleet scopes checks, mutation check
+        run: node scripts/mutation-settings-scopes.mjs

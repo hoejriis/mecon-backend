@@ -1,0 +1,21 @@
+{
+ "preview_id": "prv-1",
+ "scope": "device",
+ "subject_id": "dev-1",
+ "audit_id": "aud-1",
+ "subject_rev": 1,
+ "results": [
+  {
+   "key": "radio.preset",
+   "result": "queued",
+   "job_id": "job-1",
+   "version": 1
+  },
+  {
+   "key": "device.name",
+   "result": "queued",
+   "job_id": "job-2",
+   "version": 1
+  }
+ ]
+}

@@ -742,7 +742,10 @@ test('the validator refuses a profile that differs from the reference, a README 
   refuses(readme('`nonce`', 'nonce'), /does not state that nonce is not federated/, 'a README that omits a kind that is not federated');
   refuses(readme('`stale_timestamp`', 'stale_timestamp'), /does not state the refusal stale_timestamp/, 'a README that omits a refusal');
   refuses(readme('## Open choices for the owner', '## Questions'), /Open choices for the owner/, 'a README with no open-choices section');
-  refuses((r, w) => { const p = r('profile.json'); p.open_choices[0].question = 'A question the README does not carry?'; w('profile.json', p); }, /does not state the open choice oc-isolation-scope/, 'a README that omits an open choice');
+  refuses((r, w) => { const p = r('profile.json'); p.decided[0].answer = 'An answer the README does not carry'; w('profile.json', p); }, /does not state the decision ch-isolation-scope/, 'a README that omits the owner\'s answer');
+  refuses((r, w) => { const p = r('profile.json'); p.decided[1].question = 'A question the README does not carry?'; w('profile.json', p); }, /does not state the decision ch-unreplicated-wipe/, 'a README that omits a decided question');
+  refuses((r, w) => { const p = r('profile.json'); p.decided[0].rules.push('fd-missing'); w('profile.json', p); }, /decided ch-isolation-scope cites a rule that does not exist/, 'a decided record citing a missing rule');
+  refuses((r, w) => { const p = r('profile.json'); p.open_choices.push({ id: 'oc-x', question: 'q?', options: ['a', 'b'], recommendation: 'a' }); w('profile.json', p); }, /still has open choices/, 'an open choice');
 });
 
 test('the schemas accept what a reader must tolerate and refuse what it must not', () => {

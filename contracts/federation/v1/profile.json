@@ -538,8 +538,8 @@
   },
   {
    "id": "dc-isolation-scope",
-   "by": "contract author, flagged as an open choice",
-   "decision": "The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer. Whether credentials and consent should be bounded too is put to the owner.",
+   "by": "owner, 2026-12-03: \"No, keep accepting\"",
+   "decision": "The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer.",
    "rules": [
     "fd-isolated-scope"
    ]
@@ -575,8 +575,8 @@
   },
   {
    "id": "dc-no-forced-wipe",
-   "by": "contract author, flagged as an open choice",
-   "decision": "A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data until the owner decides.",
+   "by": "owner, 2026-12-03: \"No, keep its data\"",
+   "decision": "A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data.",
    "rules": [
     "fd-retire-wipe",
     "fd-retire-final"
@@ -612,7 +612,7 @@
   "Concurrent writes to one entity keep the one with the higher stamp and lose the other without a trace in the state; the lost event stays in the logs. An assignment changed at two peers at once ends with one assignee, and which one is decided by the clocks, not by the administrators.",
   "Two peers that each transmit an attempt before either holds the other's record send it twice. The cross-peer sends contract states this; carrying its record cannot prevent it.",
   "A retiring peer is acknowledged by one remaining peer. If that peer is lost before relaying, the others lack events the retired peer originated, and nothing here recovers them.",
-  "A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data until the owner decides.",
+  "A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data; what becomes of those events is not defined here.",
   "A peer that holds a fault: two events with one id and different content, or a log that is not what it served before, is detected only when both reach one peer, and one of the two is refused.",
   "Tombstones and the registry grow without bound in version 1."
  ],
@@ -626,24 +626,29 @@
   "The cases replay the same reference on every peer; they do not run two different implementations against each other.",
   "How an administrator's confirmation is made in the interface, and who may give it."
  ],
- "open_choices": [
+ "open_choices": [],
+ "decided": [
   {
-   "id": "oc-isolation-scope",
+   "id": "ch-isolation-scope",
+   "date": "2026-12-03",
    "question": "Should a peer that has been isolated from every other peer for more than 3600 seconds also refuse ingestion credentials and consent records, as it refuses grants and exchanged-session sends?",
-   "options": [
-    "No, as drafted: it keeps honouring a credential until it holds the revocation, so coverage uploads continue at a site cut off from every other peer; a revoked credential works there until the peer converges",
-    "Yes: after 3600 seconds of isolation it refuses ingestion credentials too, so a revoked credential is honoured for at most an hour of isolation, and uploads at a site with no federation link stop after an hour"
-   ],
-   "recommendation": "No for version 1, as drafted. The limit exists to bound a stolen exchanged session; coverage uploads are the data a site collects while it is offline. Revisit when a credential format and a reading surface exist."
+   "answer": "No, keep accepting",
+   "rule": "An isolated peer keeps honouring ingestion credentials and consent records until it holds the revocation or the withdrawal. The bound applies to grants and exchanged-session sends only.",
+   "rules": [
+    "fd-isolated-scope",
+    "fd-isolated"
+   ]
   },
   {
-   "id": "oc-unreplicated-wipe",
+   "id": "ch-unreplicated-wipe",
+   "date": "2026-12-03",
    "question": "When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway?",
-   "options": [
-    "No, as drafted: it keeps its data and the owner decides case by case what to do with the events it holds",
-    "Yes, with a second owner confirmation that names how many events will be lost"
-   ],
-   "recommendation": "No for version 1, as drafted. The decision to wipe after convergence is the owner's; a wipe before convergence deletes the only copy, and a later version can add the second confirmation once there is a way to show the owner what would be lost."
+   "answer": "No, keep its data",
+   "rule": "Such a peer never wipes: it keeps its data, and no confirmation overrides that in version 1. It answers unreplicated_events and deletes nothing.",
+   "rules": [
+    "fd-retire-wipe",
+    "fd-retire-final"
+   ]
   }
  ]
 }

@@ -104,11 +104,11 @@ const decisions = [
   ['dc-removal-is-a-change', 'contract author, after a peer review', 'Removing a member, unassigning a device and resetting a setting are puts under the normal rule, not tombstones, so the id can be used again; only the entities whose id is never reused (a user, a credential, a consent record, a message) have permanent tombstones, and a peer refuses a put to one rather than answer 201 and change nothing.', ['fd-removal', 'fd-tombstone-final', 'fd-tombstone-kinds', 'fd-deleted']],
   ['dc-tombstones-kept', 'contract author', 'Permanent tombstones are kept for the life of the Deployment in version 1. Dropping one lets an old put return; the price is a table that only grows, which a later major version may bound.', ['fd-tombstone-final', 'fd-tombstone-keep']],
   ['dc-stale-limit', 'owner, 2026-12-02, as recorded in the endpoint discovery contract', 'An instance that has not converged with at least one of its peers for more than 3600 seconds refuses grants and exchanged-session sends and still serves its own sign-ins. This contract defines what converging with a peer is, and states the number once more.', ['fd-authz-age', 'fd-isolated']],
-  ['dc-isolation-scope', 'contract author, flagged as an open choice', 'The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer. Whether credentials and consent should be bounded too is put to the owner.', ['fd-isolated-scope']],
+  ['dc-isolation-scope', 'owner, 2026-12-03: "No, keep accepting"', 'The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer.', ['fd-isolated-scope']],
   ['dc-pointer', 'contract author, answering a review of the cross-peer sends contract', 'A pointer to a winner is not the winner\'s record. A peer decides from the records it holds and the pointer changes neither a decision to transmit nor a decision to hold; the winner becomes known only by receiving its own record.', ['fd-winner-known', 'fd-pointer-inert', 'fd-attempt-carry']],
   ['dc-wipe-after-convergence', 'owner, 2026-12-02: "Wipe after convergence"', 'A retired peer\'s local data is wiped once its state has converged on the remaining peers, with an owner confirmation at retirement. This contract states the confirmation (an administrator, a time, the action) and the moment the wipe may happen.', ['fd-retire-confirm', 'fd-retire-wipe']],
   ['dc-ack-by-one', 'contract author, following the decision above', 'Convergence for a retirement means that at least one remaining peer holds every event the retiring peer originated, and says so in the retired record. Relay does the rest; asking every peer would let one peer that is down hold the wipe forever.', ['fd-retire-ack', 'fd-retire-final', 'fd-retire-after']],
-  ['dc-no-forced-wipe', 'contract author, flagged as an open choice', 'A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data until the owner decides.', ['fd-retire-wipe', 'fd-retire-final']],
+  ['dc-no-forced-wipe', 'owner, 2026-12-03: "No, keep its data"', 'A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data.', ['fd-retire-wipe', 'fd-retire-final']],
 ].map(([id, by, decision, r]) => ({ id, by, decision, rules: r }));
 
 const profile = {
@@ -158,7 +158,7 @@ const profile = {
     'Concurrent writes to one entity keep the one with the higher stamp and lose the other without a trace in the state; the lost event stays in the logs. An assignment changed at two peers at once ends with one assignee, and which one is decided by the clocks, not by the administrators.',
     'Two peers that each transmit an attempt before either holds the other\'s record send it twice. The cross-peer sends contract states this; carrying its record cannot prevent it.',
     'A retiring peer is acknowledged by one remaining peer. If that peer is lost before relaying, the others lack events the retired peer originated, and nothing here recovers them.',
-    'A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data until the owner decides.',
+    'A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data; what becomes of those events is not defined here.',
     'A peer that holds a fault: two events with one id and different content, or a log that is not what it served before, is detected only when both reach one peer, and one of the two is refused.',
     'Tombstones and the registry grow without bound in version 1.',
   ],
@@ -172,24 +172,23 @@ const profile = {
     'The cases replay the same reference on every peer; they do not run two different implementations against each other.',
     'How an administrator\'s confirmation is made in the interface, and who may give it.',
   ],
-  open_choices: [
+  open_choices: [],
+  decided: [
     {
-      id: 'oc-isolation-scope',
+      id: 'ch-isolation-scope',
+      date: '2026-12-03',
       question: 'Should a peer that has been isolated from every other peer for more than 3600 seconds also refuse ingestion credentials and consent records, as it refuses grants and exchanged-session sends?',
-      options: [
-        'No, as drafted: it keeps honouring a credential until it holds the revocation, so coverage uploads continue at a site cut off from every other peer; a revoked credential works there until the peer converges',
-        'Yes: after 3600 seconds of isolation it refuses ingestion credentials too, so a revoked credential is honoured for at most an hour of isolation, and uploads at a site with no federation link stop after an hour',
-      ],
-      recommendation: 'No for version 1, as drafted. The limit exists to bound a stolen exchanged session; coverage uploads are the data a site collects while it is offline. Revisit when a credential format and a reading surface exist.',
+      answer: 'No, keep accepting',
+      rule: 'An isolated peer keeps honouring ingestion credentials and consent records until it holds the revocation or the withdrawal. The bound applies to grants and exchanged-session sends only.',
+      rules: ['fd-isolated-scope', 'fd-isolated'],
     },
     {
-      id: 'oc-unreplicated-wipe',
+      id: 'ch-unreplicated-wipe',
+      date: '2026-12-03',
       question: 'When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway?',
-      options: [
-        'No, as drafted: it keeps its data and the owner decides case by case what to do with the events it holds',
-        'Yes, with a second owner confirmation that names how many events will be lost',
-      ],
-      recommendation: 'No for version 1, as drafted. The decision to wipe after convergence is the owner\'s; a wipe before convergence deletes the only copy, and a later version can add the second confirmation once there is a way to show the owner what would be lost.',
+      answer: 'No, keep its data',
+      rule: 'Such a peer never wipes: it keeps its data, and no confirmation overrides that in version 1. It answers unreplicated_events and deletes nothing.',
+      rules: ['fd-retire-wipe', 'fd-retire-final'],
     },
   ],
 };

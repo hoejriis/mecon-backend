@@ -195,7 +195,8 @@ export function validateFederation(dir = 'federation/v1') {
   for (const n of profile.not_federated) if (!readme.includes(`\`${n.item}\``)) fail(`README.md does not state that ${n.item} is not federated`);
   for (const r of profile.refusals) if (!readme.includes(`\`${r}\``)) fail(`README.md does not state the refusal ${r}`);
   if (!/## Open choices for the owner\n\n(None|\|)/.test(readme)) fail('README.md has no "Open choices for the owner" section');
-  if (profile.open_choices.length) for (const o of profile.open_choices) if (!readme.includes(o.question)) fail(`README.md does not state the open choice ${o.id}`);
+  if (profile.open_choices.length) fail('profile.json still has open choices; they are decided or the contract is not ready');
+  for (const d of profile.decided) { if (!readme.includes(`"${d.answer}"`) || !readme.includes(d.question)) fail(`README.md does not state the decision ${d.id} with the owner's answer`); for (const r of d.rules) if (!ruleIds.has(r)) fail(`decided ${d.id} cites a rule that does not exist: ${r}`); }
   ok('README.md references every file, rule, decision, kind and refusal; no unreserved host name, address, issue number, private name or token');
 
   const caseSchema = ajv.compile(readJson('cases/cases.schema.json'));

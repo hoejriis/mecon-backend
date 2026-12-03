@@ -112,7 +112,7 @@ Refusals, in the order a peer applies them (`fd-auth-required`, `fd-auth-keys`, 
 
 A revocation is an ordinary event (`fd-revoke-propagate`): a `revocation` (which is how a user is disabled), a credential revoked or a consent withdrawn. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach. A user is authorized at a peer when the peer holds the user, not deleted, and no revocation naming the user is unlifted (`fd-user-authorized`).
 
-**The bound** is endpoint discovery's, now defined on federation. The **authorization age** of a peer is the seconds since it last converged with any peer, and 0 when it has no peers; the peers counted are those its catalogue lists, not revoked there and not retired (`fd-authz-age`). A peer whose age is **more than 3600 seconds** is isolated from every peer: it refuses to issue or accept a session exchange grant, and refuses a send from an exchanged session, with 403 `authorization_stale`; it still signs in its own users, judged by its own state (`fd-isolated`). Convergence with one peer is enough to not be isolated. The bound applies to nothing else (`fd-isolated-scope`, and the first open choice): an ingestion credential or a consent is honoured until the revocation arrives.
+**The bound** is endpoint discovery's, now defined on federation. The **authorization age** of a peer is the seconds since it last converged with any peer, and 0 when it has no peers; the peers counted are those its catalogue lists, not revoked there and not retired (`fd-authz-age`). A peer whose age is **more than 3600 seconds** is isolated from every peer: it refuses to issue or accept a session exchange grant, and refuses a send from an exchanged session, with 403 `authorization_stale`; it still signs in its own users, judged by its own state (`fd-isolated`). Convergence with one peer is enough to not be isolated. The bound applies to nothing else (`fd-isolated-scope`, decided by the owner): an ingestion credential or a consent is honoured until the revocation arrives.
 
 What this does not do: a user disabled at one peer is honoured at an isolated peer for up to an hour of isolation, for sign-ins for as long as it stays isolated, and at a peer that converges for as long as it takes the revocation to arrive.
 
@@ -217,11 +217,11 @@ The remaining peers keep everything the retired peer originated up to `final_seq
 - `dc-removal-is-a-change` (contract author, after a peer review). Removing a member, unassigning a device and resetting a setting are puts under the normal rule, not tombstones, so the id can be used again; only the entities whose id is never reused (a user, a credential, a consent record, a message) have permanent tombstones, and a peer refuses a put to one rather than answer 201 and change nothing. Rules: `fd-removal`, `fd-tombstone-final`, `fd-tombstone-kinds`, `fd-deleted`.
 - `dc-tombstones-kept` (contract author). Permanent tombstones are kept for the life of the Deployment in version 1. Dropping one lets an old put return; the price is a table that only grows, which a later major version may bound. Rules: `fd-tombstone-final`, `fd-tombstone-keep`.
 - `dc-stale-limit` (owner, 2026-12-02, as recorded in the endpoint discovery contract). An instance that has not converged with at least one of its peers for more than 3600 seconds refuses grants and exchanged-session sends and still serves its own sign-ins. This contract defines what converging with a peer is, and states the number once more. Rules: `fd-authz-age`, `fd-isolated`.
-- `dc-isolation-scope` (contract author, flagged as an open choice). The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer. Whether credentials and consent should be bounded too is put to the owner. Rules: `fd-isolated-scope`.
+- `dc-isolation-scope` (owner, 2026-12-03: "No, keep accepting"). The bound is applied to what endpoint discovery applies it to and to nothing else, so that coverage uploads and consent keep working at a site cut off from every other peer. Rules: `fd-isolated-scope`.
 - `dc-pointer` (contract author, answering a review of the cross-peer sends contract). A pointer to a winner is not the winner's record. A peer decides from the records it holds and the pointer changes neither a decision to transmit nor a decision to hold; the winner becomes known only by receiving its own record. Rules: `fd-winner-known`, `fd-pointer-inert`, `fd-attempt-carry`.
 - `dc-wipe-after-convergence` (owner, 2026-12-02: "Wipe after convergence"). A retired peer's local data is wiped once its state has converged on the remaining peers, with an owner confirmation at retirement. This contract states the confirmation (an administrator, a time, the action) and the moment the wipe may happen. Rules: `fd-retire-confirm`, `fd-retire-wipe`.
 - `dc-ack-by-one` (contract author, following the decision above). Convergence for a retirement means that at least one remaining peer holds every event the retiring peer originated, and says so in the retired record. Relay does the rest; asking every peer would let one peer that is down hold the wipe forever. Rules: `fd-retire-ack`, `fd-retire-final`, `fd-retire-after`.
-- `dc-no-forced-wipe` (contract author, flagged as an open choice). A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data until the owner decides. Rules: `fd-retire-wipe`, `fd-retire-final`.
+- `dc-no-forced-wipe` (owner, 2026-12-03: "No, keep its data"). A peer that was retired while it could not be reached, and holds events nobody acknowledged, does not wipe: wiping would delete the only copy. It keeps its data. Rules: `fd-retire-wipe`, `fd-retire-final`.
 
 ## Refusals
 
@@ -233,7 +233,7 @@ The remaining peers keep everything the retired peer originated up to `final_seq
 - Concurrent writes to one entity keep the one with the higher stamp and lose the other without a trace in the state; the lost event stays in the logs. An assignment changed at two peers at once ends with one assignee, and which one is decided by the clocks, not by the administrators.
 - Two peers that each transmit an attempt before either holds the other's record send it twice. The cross-peer sends contract states this; carrying its record cannot prevent it.
 - A retiring peer is acknowledged by one remaining peer. If that peer is lost before relaying, the others lack events the retired peer originated, and nothing here recovers them.
-- A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data until the owner decides.
+- A peer retired while unreachable, with events nobody acknowledged, never wipes and keeps its data; what becomes of those events is not defined here.
 - A peer that holds a fault: two events with one id and different content, or a log that is not what it served before, is detected only when both reach one peer, and one of the two is refused.
 - Tombstones and the registry grow without bound in version 1.
 
@@ -250,10 +250,12 @@ The remaining peers keep everything the retired peer originated up to `final_seq
 
 ## Open choices for the owner
 
-| Question | Options | Recommendation |
-| --- | --- | --- |
-| Should a peer that has been isolated from every other peer for more than 3600 seconds also refuse ingestion credentials and consent records, as it refuses grants and exchanged-session sends? | (a) No, as drafted: it keeps honouring a credential until it holds the revocation, so coverage uploads continue at a site cut off from every other peer; a revoked credential works there until the peer converges; (b) Yes: after 3600 seconds of isolation it refuses ingestion credentials too, so a revoked credential is honoured for at most an hour of isolation, and uploads at a site with no federation link stop after an hour | No for version 1, as drafted. The limit exists to bound a stolen exchanged session; coverage uploads are the data a site collects while it is offline. Revisit when a credential format and a reading surface exist. |
-| When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway? | (a) No, as drafted: it keeps its data and the owner decides case by case what to do with the events it holds; (b) Yes, with a second owner confirmation that names how many events will be lost | No for version 1, as drafted. The decision to wipe after convergence is the owner's; a wipe before convergence deletes the only copy, and a later version can add the second confirmation once there is a way to show the owner what would be lost. |
+None.
+
+## Decided (2026-12-03)
+
+- **Should a peer that has been isolated from every other peer for more than 3600 seconds also refuse ingestion credentials and consent records, as it refuses grants and exchanged-session sends?** The owner answered on 2026-12-03: "No, keep accepting". Rule: An isolated peer keeps honouring ingestion credentials and consent records until it holds the revocation or the withdrawal. The bound applies to grants and exchanged-session sends only. Rules: `fd-isolated-scope`, `fd-isolated`.
+- **When a peer was retired while it could not be reached and later returns holding events no remaining peer has seen, may anyone wipe it anyway?** The owner answered on 2026-12-03: "No, keep its data". Rule: Such a peer never wipes: it keeps its data, and no confirmation overrides that in version 1. It answers unreplicated_events and deletes nothing. Rules: `fd-retire-wipe`, `fd-retire-final`.
 
 ## How an implementation replays the cases
 

@@ -17,7 +17,7 @@ const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAl
 const kindRows = P.kinds.map((k) => `| \`${k.kind}\` | ${k.entity_id} | ${k.merge}${k.terminal ? ` (terminal: ${k.terminal})` : ''}${k.order ? ` (${k.order.join(' < ')})` : ''} | ${k.tombstone ? 'yes' : 'no'} | ${k.carries} |`).join('\n');
 const notRows = P.not_federated.map((n) => `| \`${n.item}\` | ${n.why} |`).join('\n');
 const refusals = P.refusals.map((r) => `\`${r}\``).join(', ');
-const open = P.open_choices.map((o) => `| ${o.question} | ${o.options.map((x, i) => `(${String.fromCharCode(97 + i)}) ${x}`).join('; ')} | ${o.recommendation} |`).join('\n');
+const decided = P.decided.map((d) => `- **${d.question}** The owner answered on ${d.date}: "${d.answer}". Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
 const caseRows = [
   ['envelope.json', 'the envelope, the origin and its sequence, the kinds, what is refused (a bad id, an unknown origin, a secret, a kind that never leaves its instance, another Deployment), duplicates'],
   ['conflict.json', 'a conflict rule of each kind, a tombstone and its replay, and the check that 25 random orders of the same events give one state'],
@@ -119,7 +119,7 @@ Refusals, in the order a peer applies them (\`fd-auth-required\`, \`fd-auth-keys
 
 A revocation is an ordinary event (\`fd-revoke-propagate\`): a \`revocation\` (which is how a user is disabled), a credential revoked or a consent withdrawn. It reaches every peer that converges with a peer that holds it, through relay if the origin is out of reach. A user is authorized at a peer when the peer holds the user, not deleted, and no revocation naming the user is unlifted (\`fd-user-authorized\`).
 
-**The bound** is endpoint discovery's, now defined on federation. The **authorization age** of a peer is the seconds since it last converged with any peer, and 0 when it has no peers; the peers counted are those its catalogue lists, not revoked there and not retired (\`fd-authz-age\`). A peer whose age is **more than 3600 seconds** is isolated from every peer: it refuses to issue or accept a session exchange grant, and refuses a send from an exchanged session, with 403 \`authorization_stale\`; it still signs in its own users, judged by its own state (\`fd-isolated\`). Convergence with one peer is enough to not be isolated. The bound applies to nothing else (\`fd-isolated-scope\`, and the first open choice): an ingestion credential or a consent is honoured until the revocation arrives.
+**The bound** is endpoint discovery's, now defined on federation. The **authorization age** of a peer is the seconds since it last converged with any peer, and 0 when it has no peers; the peers counted are those its catalogue lists, not revoked there and not retired (\`fd-authz-age\`). A peer whose age is **more than 3600 seconds** is isolated from every peer: it refuses to issue or accept a session exchange grant, and refuses a send from an exchanged session, with 403 \`authorization_stale\`; it still signs in its own users, judged by its own state (\`fd-isolated\`). Convergence with one peer is enough to not be isolated. The bound applies to nothing else (\`fd-isolated-scope\`, decided by the owner): an ingestion credential or a consent is honoured until the revocation arrives.
 
 What this does not do: a user disabled at one peer is honoured at an isolated peer for up to an hour of isolation, for sign-ins for as long as it stays isolated, and at a peer that converges for as long as it takes the revocation to arrive.
 
@@ -174,9 +174,11 @@ ${notEst}
 
 ## Open choices for the owner
 
-| Question | Options | Recommendation |
-| --- | --- | --- |
-${open}
+None.
+
+## Decided (2026-12-03)
+
+${decided}
 
 ## How an implementation replays the cases
 

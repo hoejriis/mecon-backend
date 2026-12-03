@@ -28,6 +28,7 @@ const T = {
   probe: ['src/device'],
   ble: ['src/ble/adapter.test.ts'],
   cold: ['src/test/coldStart.test.tsx'],
+  refetch: ['src/messaging', 'src/api/client.test.ts'],
 };
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>, tests:string[]}>} */
@@ -213,6 +214,42 @@ const MUTANTS = [
     edits: [["setTimeout(() => readCtl.abort(), SESSION_READ_TIMEOUT_MS)", "setTimeout(() => undefined, SESSION_READ_TIMEOUT_MS)"]] },
   { id: 'cold2', description: 'offline at start waits for the session read instead of showing the offline screen', file: 'src/App.tsx', tests: T.cold,
     edits: [["const offlineAtStart = status === 'loading' && !navigator.onLine;", "const offlineAtStart = false as boolean;"]] },
+
+  // Live-event refetch gate
+  { id: "rf1", description: "gate ignores a fetch already in flight", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["!this.fn || this.inflight || this.hidden()", "!this.fn || this.hidden()"]] },
+  { id: "rf2", description: "gate never arms the trailing timer", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["if (this.timer === undefined) {", "if (false as boolean) {"]] },
+  { id: "rf3", description: "gate does not serve a dirty mark when a fetch ends", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["    this.pump();\n  }\n\n  private cancelTimer", "  }\n\n  private cancelTimer"]] },
+  { id: "rf4", description: "gate fetches while the page is hidden", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["this.inflight || this.hidden()) return;", "this.inflight) return;"]] },
+  { id: "rf5", description: "gate window is zero", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["this.windowMs = o.windowMs ?? REFETCH_WINDOW_MS;", "this.windowMs = 0;"]] },
+  { id: "rf6", description: "a 429 is not marked dirty (no retry)", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["      this.dirty = true;\n      const after", "      const after"]] },
+  { id: "rf7", description: "Retry-After is ignored", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["Math.max(this.notBefore, this.now() + after)", "this.notBefore"]] },
+  { id: "rf9", description: "a superseded fetch still settles the gate", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["if (g !== this.gen || this.disposed) return;", "if (this.disposed) return;"]] },
+  { id: "rf10", description: "an explicit prompt waits for the window", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
+    edits: [["      this.dirty = true;\n      return;\n    }\n    this.start(fn);\n  }\n\n  /** A resync", "      this.dirty = true;\n      return;\n    }\n    this.request(fn);\n  }\n\n  /** A resync"]] },
+  { id: "rf11", description: "becoming visible does not serve the dirty mark", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["      convGate.poke();\n", ""]] },
+  { id: "rf12", description: "a 429 on the conversation list becomes an error state", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["        if (isTooManyRequests(e)) {\n          // The Backend asked", "        if (false as boolean) {\n          // The Backend asked"]] },
+  { id: "rf13", description: "a 429 on a messages fetch becomes an error state", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["        if (isTooManyRequests(e)) {\n          setMessages", "        if (false as boolean) {\n          setMessages"]] },
+  { id: "rf14", description: "Retry-After is read as milliseconds, not seconds", file: 'src/api/client.ts', tests: T.refetch,
+    edits: [["? ra * 1000 : null", "? ra : null"]] },
+  { id: "rf15", description: "the event handler fetches the list without the gate", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["convGate.request(() => fetchConversations('first'));", "void fetchConversations('first');"]] },
+  { id: "rf16", description: "the event handler fetches messages without the gate", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["      if (id) messagesGate(id).request(() => fetchMessages(id, 'first'));\n    } else if", "      if (id) void fetchMessages(id, 'first');\n    } else if"]] },
+  { id: "rf17", description: "a resync fetches the list outside the gate", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["convGate.reset(() => fetchConversations('reset'));", "void fetchConversations('reset');"]] },
+  { id: "rf18", description: "opening Chats goes through the window", file: 'src/messaging/MessagingContext.tsx', tests: T.refetch,
+    edits: [["loadConversations: () => convGate.prompt(", "loadConversations: () => convGate.request("]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

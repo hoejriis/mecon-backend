@@ -1,0 +1,1102 @@
+{
+ "contract": "mecon-join-recovery/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "invitation",
+ "cases": [
+  {
+   "id": "inv-01",
+   "title": "A pairing code is twelve characters written four, four and four, shown once, entered in any case and with spaces, and a malformed one is refused without counting as a guess",
+   "rules": [
+    "jr-code-format",
+    "jr-code-once"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true,
+      "code_format_ok": true,
+      "code_digits": 12,
+      "expires_in_s": 900
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "shows_code": false,
+      "count": 1,
+      "first": {
+       "code_id": "inv-peer-a-1",
+       "used": false,
+       "cancelled": false,
+       "attempts": 0,
+       "stores_code": false
+      }
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "ab",
+     "expect": {
+      "status": 400,
+      "code": "bad_code_format"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "lower",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "first": {
+       "used": true,
+       "attempts": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-02",
+   "title": "A code is good one second before its lifetime ends and refused at the second it ends",
+   "rules": [
+    "jr-code-ttl"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "advance",
+     "seconds": 899
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i2",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "i2",
+     "expect": {
+      "status": 410,
+      "code": "code_expired"
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "count": 2,
+      "first": {
+       "used": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-03",
+   "title": "A code works once: a second newcomer with it is refused, and so is one after the first join was rejected",
+   "rules": [
+    "jr-code-single-use",
+    "jr-approve-reject"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "joiner",
+     "id": "n2"
+    },
+    {
+     "do": "joiner",
+     "id": "n3"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "i1",
+     "expect": {
+      "status": 410,
+      "code": "code_used"
+     }
+    },
+    {
+     "do": "reject",
+     "peer": "peer-a",
+     "joiner": "n1",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "rejected": true
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n3",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n3",
+     "invitation": "i1",
+     "expect": {
+      "status": 410,
+      "code": "code_used"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-04",
+   "title": "Wrong codes are counted and do not burn the invitation: two wrong ones, then the right one is accepted",
+   "rules": [
+    "jr-code-attempts"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 4
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 3
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-05",
+   "title": "Five wrong codes lock the invitation, and then even the right code is refused",
+   "rules": [
+    "jr-code-attempts"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 4
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 3
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 2
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 1
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "code": "wrong",
+     "expect": {
+      "status": 403,
+      "code": "wrong_code",
+      "attempts_left": 0
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 429,
+      "code": "code_locked"
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 200,
+      "first": {
+       "used": false,
+       "attempts": 5
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-06",
+   "title": "A code is bound to the instance that made it, to its Deployment and to its kind; an unknown code id is refused",
+   "rules": [
+    "jr-code-binding"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "joiner",
+     "id": "n2",
+     "kind": "cloud"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-b",
+     "expect": {
+      "status": 0,
+      "code": "wrong_inviting_instance",
+      "code_sent_to": []
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-b",
+     "unchecked": true,
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 403,
+      "code": "wrong_inviting_instance"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n2",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n2",
+     "invitation": "i1",
+     "expect": {
+      "status": 409,
+      "code": "kind_mismatch"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "code_id": "inv-peer-a-99"
+     },
+     "expect": {
+      "status": 404,
+      "code": "unknown_code"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "opt": {
+      "deployment_id": "dep_00000000000000000000000000000000"
+     },
+     "expect": {
+      "status": 403,
+      "code": "foreign_deployment"
+     }
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 202,
+      "state": "pending"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-07",
+   "title": "Only an authorized administrator makes, lists or cancels an invitation; a cancelled code is dead; the kind and the lifetime are bounded",
+   "rules": [
+    "jr-invite-admin",
+    "jr-code-ttl"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     }
+    },
+    "links": [],
+    "admins": [
+     "admin-1",
+     "admin-2"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "user-1",
+     "kind": "local",
+     "as": "x",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "nobody",
+     "kind": "local",
+     "as": "x",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "robot",
+     "as": "x",
+     "expect": {
+      "status": 400,
+      "code": "bad_kind"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "proxy",
+     "as": "x",
+     "expect": {
+      "status": 400,
+      "code": "bad_kind"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "ttl": 901,
+     "as": "x",
+     "expect": {
+      "status": 400,
+      "code": "ttl_too_long"
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "ttl": 60,
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true,
+      "expires_in_s": 60
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "user-1",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "cancel_invite",
+     "peer": "peer-a",
+     "admin": "user-1",
+     "invitation": "i1",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "admin-2",
+      "reason": "disabled"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-2",
+     "kind": "local",
+     "as": "x",
+     "expect": {
+      "status": 403,
+      "code": "not_admin"
+     }
+    },
+    {
+     "do": "cancel_invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "invitation": "i1",
+     "expect": {
+      "status": 200,
+      "cancelled": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 410,
+      "code": "code_revoked"
+     }
+    }
+   ]
+  },
+  {
+   "id": "inv-08",
+   "title": "A peer cut off from every other peer for more than 3600 seconds makes no invitation and takes no presentation; at 3600 it still does",
+   "rules": [
+    "jr-invite-isolated"
+   ],
+   "setup": {
+    "peers": {
+     "peer-a": {
+      "kind": "cloud"
+     },
+     "peer-b": {
+      "kind": "cloud"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ],
+    "admins": [
+     "admin-1"
+    ],
+    "users": [
+     {
+      "id": "user-1"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i1",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "joiner",
+     "id": "n1"
+    },
+    {
+     "do": "hello",
+     "joiner": "n1",
+     "invitation": "i1",
+     "to": "peer-a",
+     "expect": {
+      "status": 200,
+      "verified": true
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "advance",
+     "seconds": 3600
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i2",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "x",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale",
+      "authz_age_s": 3601
+     }
+    },
+    {
+     "do": "list_invites",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "present",
+     "joiner": "n1",
+     "invitation": "i1",
+     "expect": {
+      "status": 403,
+      "code": "authorization_stale"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "invite",
+     "peer": "peer-a",
+     "admin": "admin-1",
+     "kind": "local",
+     "as": "i3",
+     "expect": {
+      "status": 201,
+      "code_shown": true
+     }
+    }
+   ]
+  }
+ ]
+}

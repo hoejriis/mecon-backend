@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:profile",
+  "title": "Join and recovery profile",
+  "type": "object",
+  "required": ["contract", "version", "status", "builds_on", "parameters", "code", "instance_kinds", "actions", "routes", "proofs", "moves", "owner_holds", "recovery_matrix", "recoverable", "refusals", "rules", "decisions", "unchanged", "needs_from_other_contracts", "residual_risks", "not_established", "open_choices", "decided"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": "mecon-join-recovery"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "status": {"type": "string"},
+    "builds_on": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[a-z-]+/v\\d+$"}},
+    "parameters": {"type": "object", "required": ["code_ttl_s", "code_attempts", "approval_window_s", "challenge_ttl_s", "report_ttl_s", "package_ttl_s", "catalogue_validity_s", "max_endpoints", "max_chain", "max_pending", "recovery_confirmations"], "additionalProperties": {"type": "integer", "minimum": 1}},
+    "code": {"type": "object", "required": ["alphabet", "pattern", "length", "grouping", "bits", "normalisation"], "additionalProperties": false, "properties": {"alphabet": {"type": "string", "minLength": 32, "maxLength": 32}, "pattern": {"type": "string"}, "length": {"const": 12}, "grouping": {"type": "string"}, "bits": {"const": 60}, "normalisation": {"type": "string"}}},
+    "instance_kinds": {"type": "array", "minItems": 1, "items": {"enum": ["cloud", "local"]}},
+    "actions": {"type": "object", "required": ["approve", "create", "recover", "revoke"], "additionalProperties": {"type": "string", "pattern": "^[a-z_]+$"}},
+    "routes": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "method", "path", "auth", "note"], "additionalProperties": false, "properties": {"id": {"type": "string"}, "method": {"enum": ["GET", "POST"]}, "path": {"type": "string", "pattern": "^/api/join/v1/"}, "auth": {"type": "string"}, "note": {"type": "string"}}}},
+    "proofs": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["side", "proves", "how"], "additionalProperties": false, "properties": {"side": {"type": "string"}, "proves": {"type": "string"}, "how": {"type": "string"}}}},
+    "moves": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["from_to", "join", "proxy", "retire", "note"], "additionalProperties": false, "properties": {"from_to": {"type": "string", "pattern": "^[a-z_]+ to [a-z_]+$"}, "join": {"type": "array", "items": {"enum": ["cloud", "local"]}}, "proxy": {"enum": ["register", "remove", "keep", "none"]}, "retire": {"type": "array", "items": {"enum": ["cloud", "local"]}}, "note": {"type": "string"}}}},
+    "owner_holds": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["item", "what", "why", "kept"], "additionalProperties": false, "properties": {"item": {"type": "string"}, "what": {"type": "string"}, "why": {"type": "string"}, "kept": {"type": "string"}}}},
+    "recovery_matrix": {"type": "array", "minItems": 4, "items": {"type": "object", "required": ["held", "possible", "not_possible"], "additionalProperties": false, "properties": {"held": {"type": "string"}, "possible": {"type": "string"}, "not_possible": {"type": "string"}}}},
+    "recoverable": {"type": "object", "required": ["can", "cannot"], "additionalProperties": false, "properties": {"can": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "cannot": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
+    "refusals": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z_]+$"}},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "text"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^jr-[a-z-]+$"}, "text": {"type": "string", "minLength": 10}}}},
+    "decisions": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["id", "by", "decision", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^dc-[a-z-]+$"}, "by": {"type": "string", "minLength": 3}, "decision": {"type": "string", "minLength": 20}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},
+    "unchanged": {"type": "object", "required": ["federation", "endpoint_discovery", "cross_peer_sends", "coverage_ingestion", "reader_api", "proxy"], "additionalProperties": {"type": "string"}},
+    "needs_from_other_contracts": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["contract", "need"], "additionalProperties": false, "properties": {"contract": {"type": "string"}, "need": {"type": "string"}}}},
+    "residual_risks": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "not_established": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "decided": {"type": "array", "items": {"type": "object", "required": ["id", "date", "question", "answer", "rule", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^ch-[a-z-]+$"}, "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}, "question": {"type": "string"}, "answer": {"type": "string", "minLength": 3}, "rule": {"type": "string", "minLength": 20}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}},
+    "open_choices": {"type": "array", "items": {"type": "object", "required": ["id", "question", "options", "recommendation", "drafted_as", "rules"], "additionalProperties": false, "properties": {"id": {"type": "string", "pattern": "^ch-[a-z-]+$"}, "question": {"type": "string"}, "options": {"type": "array", "minItems": 2, "items": {"type": "string"}}, "recommendation": {"type": "string"}, "drafted_as": {"type": "string"}, "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}}
+  }
+}

@@ -1,0 +1,904 @@
+{
+ "note": "Synthetic. One golden document of each kind the schemas describe, made by the reference in a small world, and documents the schemas must refuse. No key, signature or code here is real.",
+ "parameters": {
+  "code_ttl_s": 900
+ },
+ "golden": {
+  "invitation": {
+   "contract": "mecon-join-recovery/1.0.0-draft.1",
+   "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+   "code_id": "inv-peer-a-1",
+   "inviting_instance": "peer-a",
+   "origin": "https://peer-a.example.org",
+   "kind": "local",
+   "min_catalogue_version": 1,
+   "expires_at": 900
+  },
+  "hello_answer": {
+   "doc": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "form": "full",
+    "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+    "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+    "root_chain": [
+     {
+      "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+      "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+      "signature": "sig:592f03965b87356072624aca5f38ae98"
+     }
+    ],
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-peer-a",
+      "kind": "cloud",
+      "instance_id": "peer-a",
+      "instance_key": "4KZFdTNu474-C-keVDO1B83v_HmfapIULeNqX-AVQPM",
+      "origin": "https://peer-a.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     },
+     {
+      "id": "ep-peer-b",
+      "kind": "local",
+      "instance_id": "peer-b",
+      "instance_key": "rOuaMv1YxbDaHsWJVQSdBNCGCPoSWX_nsoaluC94JWQ",
+      "origin": "https://peer-b.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "signature": "sig:6a9301aec016756825060375cf318136"
+   },
+   "identity": {
+    "instance_id": "peer-a",
+    "signature": "sig:d183dc55a48a529f128baf1f9c98bf91"
+   },
+   "challenge": "ch-peer-a-1"
+  },
+  "present": {
+   "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+   "code_id": "inv-peer-a-1",
+   "inviting_instance": "peer-a",
+   "instance_id": "peer-n",
+   "kind": "local",
+   "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+   "challenge": "ch-peer-a-1",
+   "code": "TM26-JP8P-97W1",
+   "proof": "sig:00000000000000000000000000000000"
+  },
+  "pending": {
+   "join_id": "join-peer-a-1",
+   "instance_id": "peer-n",
+   "kind": "local",
+   "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+   "code_id": "inv-peer-a-1",
+   "via": "code",
+   "signer": true,
+   "presented_at": 0,
+   "state": "approved"
+  },
+  "approval": {
+   "by": "admin-1",
+   "at": 0,
+   "action": "approve_join",
+   "join_id": "join-peer-a-1",
+   "signer": true
+  },
+  "vector_report": {
+   "instance_id": "peer-b",
+   "at": 0,
+   "vector": {
+    "peer-a": 4
+   },
+   "signature": "sig:0be24ff0c48eb6e90a8ba858ba383573"
+  },
+  "package": {
+   "sealed": true,
+   "kdf": "passphrase",
+   "check": "372a1d1f56633fde",
+   "digest": "b17147e106490ce05d5b76f8c8bb45f1043aec5609c341a75afaf5b550da9040",
+   "body": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "package_id": "pkg-1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "catalogue_version": 2,
+    "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+    "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+    "root_chain": [
+     {
+      "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+      "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+      "signature": "sig:592f03965b87356072624aca5f38ae98"
+     }
+    ],
+    "rendezvous": [
+     "https://peer-a.example.org",
+     "https://peer-b.example.org"
+    ],
+    "created_at": 0,
+    "expires_at": 86400
+   }
+  },
+  "wipe_report": {
+   "instance_id": "peer-b",
+   "final_seq": 5,
+   "at": 100,
+   "signature": "sig:00000000000000000000000000000000"
+  },
+  "revoke_confirmation": {
+   "by": "admin-1",
+   "at": 200,
+   "action": "revoke_retired_key"
+  },
+  "backup": {
+   "contract": "mecon-join-recovery/1.0.0-draft.1",
+   "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+   "taken_at": 0,
+   "taken_from": "peer-a",
+   "catalogue": {
+    "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "form": "full",
+    "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+    "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+    "root_chain": [
+     {
+      "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+      "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+      "signature": "sig:592f03965b87356072624aca5f38ae98"
+     }
+    ],
+    "version": 1,
+    "issued_at": 0,
+    "expires_at": 2592000,
+    "endpoints": [
+     {
+      "id": "ep-peer-a",
+      "kind": "cloud",
+      "instance_id": "peer-a",
+      "instance_key": "4KZFdTNu474-C-keVDO1B83v_HmfapIULeNqX-AVQPM",
+      "origin": "https://peer-a.example.org",
+      "tls": {
+       "mode": "public_ca"
+      }
+     }
+    ],
+    "revoked_instances": [],
+    "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+   },
+   "entries": [
+    {
+     "contract": "mecon-federation/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "origin": "peer-a",
+     "origin_seq": 1,
+     "id": "peer-a:1",
+     "kind": "peer",
+     "entity_id": "peer-a",
+     "op": "put",
+     "lamport": 1,
+     "data": {
+      "state": "active",
+      "approval": {
+       "by": "creation",
+       "at": 0,
+       "action": "create",
+       "signer": true
+      }
+     }
+    },
+    {
+     "contract": "mecon-federation/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "origin": "peer-a",
+     "origin_seq": 2,
+     "id": "peer-a:2",
+     "kind": "user",
+     "entity_id": "admin-1",
+     "op": "put",
+     "lamport": 2,
+     "data": {
+      "roles": [
+       "instance_admin"
+      ]
+     }
+    },
+    {
+     "contract": "mecon-federation/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "origin": "peer-a",
+     "origin_seq": 3,
+     "id": "peer-a:3",
+     "kind": "user",
+     "entity_id": "user-1",
+     "op": "put",
+     "lamport": 3,
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     }
+    }
+   ],
+   "vector": {
+    "peer-a": 3
+   },
+   "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+   "sealed_with": "passphrase"
+  },
+  "recovery_request": {
+   "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+   "host": "peer-r",
+   "kind": "local",
+   "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+   "known": [
+    "peer-x"
+   ],
+   "confirmations": [
+    {
+     "by": "holder-1",
+     "at": 10
+    },
+    {
+     "by": "holder-2",
+     "at": 11
+    }
+   ]
+  }
+ },
+ "invalid": {
+  "invitation_carrying_the_code": {
+   "schema": "invitation",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "origin": "https://peer-a.example.org",
+    "kind": "local",
+    "min_catalogue_version": 1,
+    "expires_at": 900,
+    "code": "TM26-JP8P-97W1"
+   }
+  },
+  "invitation_for_a_proxy": {
+   "schema": "invitation",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "origin": "https://peer-a.example.org",
+    "kind": "proxy",
+    "min_catalogue_version": 1,
+    "expires_at": 900
+   }
+  },
+  "invitation_without_lowest_version": {
+   "schema": "invitation",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "origin": "https://peer-a.example.org",
+    "kind": "local",
+    "expires_at": 900
+   }
+  },
+  "invitation_with_http_origin": {
+   "schema": "invitation",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "origin": "http://peer-a.example.org",
+    "kind": "local",
+    "min_catalogue_version": 1,
+    "expires_at": 900
+   }
+  },
+  "invitation_for_a_short_deployment_id": {
+   "schema": "invitation",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_abc",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "origin": "https://peer-a.example.org",
+    "kind": "local",
+    "min_catalogue_version": 1,
+    "expires_at": 900
+   }
+  },
+  "hello_answer_without_challenge": {
+   "schema": "hello_answer",
+   "doc": {
+    "doc": {
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "form": "full",
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "version": 1,
+     "issued_at": 0,
+     "expires_at": 2592000,
+     "endpoints": [
+      {
+       "id": "ep-peer-a",
+       "kind": "cloud",
+       "instance_id": "peer-a",
+       "instance_key": "4KZFdTNu474-C-keVDO1B83v_HmfapIULeNqX-AVQPM",
+       "origin": "https://peer-a.example.org",
+       "tls": {
+        "mode": "public_ca"
+       }
+      },
+      {
+       "id": "ep-peer-b",
+       "kind": "local",
+       "instance_id": "peer-b",
+       "instance_key": "rOuaMv1YxbDaHsWJVQSdBNCGCPoSWX_nsoaluC94JWQ",
+       "origin": "https://peer-b.example.org",
+       "tls": {
+        "mode": "public_ca"
+       }
+      }
+     ],
+     "revoked_instances": [],
+     "signature": "sig:6a9301aec016756825060375cf318136"
+    },
+    "identity": {
+     "instance_id": "peer-a",
+     "signature": "sig:d183dc55a48a529f128baf1f9c98bf91"
+    }
+   }
+  },
+  "presentation_of_a_proxy": {
+   "schema": "present",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "instance_id": "peer-n",
+    "kind": "proxy",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "challenge": "ch-peer-a-1",
+    "code": "TM26-JP8P-97W1",
+    "proof": "sig:00000000000000000000000000000000"
+   }
+  },
+  "presentation_without_proof": {
+   "schema": "present",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "instance_id": "peer-n",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "challenge": "ch-peer-a-1",
+    "code": "TM26-JP8P-97W1"
+   }
+  },
+  "presentation_with_a_wrong_form_of_code": {
+   "schema": "present",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "instance_id": "peer-n",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "challenge": "ch-peer-a-1",
+    "code": "abcd-efgh-ijkl",
+    "proof": "sig:00000000000000000000000000000000"
+   }
+  },
+  "presentation_with_a_capitalised_instance_id": {
+   "schema": "present",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "instance_id": "Peer-N",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "challenge": "ch-peer-a-1",
+    "code": "TM26-JP8P-97W1",
+    "proof": "sig:00000000000000000000000000000000"
+   }
+  },
+  "presentation_with_an_unknown_field": {
+   "schema": "present",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "code_id": "inv-peer-a-1",
+    "inviting_instance": "peer-a",
+    "instance_id": "peer-n",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "challenge": "ch-peer-a-1",
+    "code": "TM26-JP8P-97W1",
+    "proof": "sig:00000000000000000000000000000000",
+    "root_key_material": "x"
+   }
+  },
+  "pending_in_a_state_that_does_not_exist": {
+   "schema": "pending",
+   "doc": {
+    "join_id": "join-peer-a-1",
+    "instance_id": "peer-n",
+    "kind": "local",
+    "instance_key": "qyzOIk_472jm5mt_vObjKgTFQmucChDVocvUHGAs084",
+    "code_id": "inv-peer-a-1",
+    "via": "code",
+    "signer": true,
+    "presented_at": 0,
+    "state": "waiting"
+   }
+  },
+  "approval_with_another_action": {
+   "schema": "approval",
+   "doc": {
+    "by": "admin-1",
+    "at": 0,
+    "action": "approve",
+    "join_id": "join-peer-a-1",
+    "signer": true
+   }
+  },
+  "approval_without_administrator": {
+   "schema": "approval",
+   "doc": {
+    "at": 0,
+    "action": "approve_join",
+    "join_id": "join-peer-a-1",
+    "signer": true
+   }
+  },
+  "approval_with_signer_as_text": {
+   "schema": "approval",
+   "doc": {
+    "by": "admin-1",
+    "at": 0,
+    "action": "approve_join",
+    "join_id": "join-peer-a-1",
+    "signer": "yes"
+   }
+  },
+  "report_without_signature": {
+   "schema": "vector_report",
+   "doc": {
+    "instance_id": "peer-b",
+    "at": 0,
+    "vector": {
+     "peer-a": 4
+    }
+   }
+  },
+  "report_with_a_negative_count": {
+   "schema": "vector_report",
+   "doc": {
+    "instance_id": "peer-b",
+    "at": 0,
+    "vector": {
+     "peer-a": -1
+    },
+    "signature": "sig:0be24ff0c48eb6e90a8ba858ba383573"
+   }
+  },
+  "package_with_a_private_key": {
+   "schema": "package",
+   "doc": {
+    "sealed": true,
+    "kdf": "passphrase",
+    "check": "372a1d1f56633fde",
+    "digest": "b17147e106490ce05d5b76f8c8bb45f1043aec5609c341a75afaf5b550da9040",
+    "body": {
+     "contract": "mecon-join-recovery/1.0.0-draft.1",
+     "package_id": "pkg-1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "catalogue_version": 2,
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "rendezvous": [
+      "https://peer-a.example.org",
+      "https://peer-b.example.org"
+     ],
+     "created_at": 0,
+     "expires_at": 86400,
+     "private_key": "x"
+    }
+   }
+  },
+  "package_not_sealed": {
+   "schema": "package",
+   "doc": {
+    "sealed": false,
+    "kdf": "passphrase",
+    "check": "372a1d1f56633fde",
+    "digest": "b17147e106490ce05d5b76f8c8bb45f1043aec5609c341a75afaf5b550da9040",
+    "body": {
+     "contract": "mecon-join-recovery/1.0.0-draft.1",
+     "package_id": "pkg-1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "catalogue_version": 2,
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "rendezvous": [
+      "https://peer-a.example.org",
+      "https://peer-b.example.org"
+     ],
+     "created_at": 0,
+     "expires_at": 86400
+    }
+   }
+  },
+  "package_with_a_plain_address": {
+   "schema": "package",
+   "doc": {
+    "sealed": true,
+    "kdf": "passphrase",
+    "check": "372a1d1f56633fde",
+    "digest": "b17147e106490ce05d5b76f8c8bb45f1043aec5609c341a75afaf5b550da9040",
+    "body": {
+     "contract": "mecon-join-recovery/1.0.0-draft.1",
+     "package_id": "pkg-1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "catalogue_version": 2,
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "rendezvous": [
+      "http://peer-a.example.org"
+     ],
+     "created_at": 0,
+     "expires_at": 86400
+    }
+   }
+  },
+  "package_with_three_addresses": {
+   "schema": "package",
+   "doc": {
+    "sealed": true,
+    "kdf": "passphrase",
+    "check": "372a1d1f56633fde",
+    "digest": "b17147e106490ce05d5b76f8c8bb45f1043aec5609c341a75afaf5b550da9040",
+    "body": {
+     "contract": "mecon-join-recovery/1.0.0-draft.1",
+     "package_id": "pkg-1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "catalogue_version": 2,
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "rendezvous": [
+      "https://a.example.org",
+      "https://b.example.org",
+      "https://c.example.org"
+     ],
+     "created_at": 0,
+     "expires_at": 86400
+    }
+   }
+  },
+  "wipe_report_without_signature": {
+   "schema": "wipe_report",
+   "doc": {
+    "instance_id": "peer-b",
+    "final_seq": 5,
+    "at": 100
+   }
+  },
+  "revocation_with_the_wipe_action": {
+   "schema": "revoke_confirmation",
+   "doc": {
+    "by": "admin-1",
+    "action": "wipe_after_convergence"
+   }
+  },
+  "backup_not_sealed": {
+   "schema": "backup",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "taken_at": 0,
+    "taken_from": "peer-a",
+    "catalogue": {
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "form": "full",
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "version": 1,
+     "issued_at": 0,
+     "expires_at": 2592000,
+     "endpoints": [
+      {
+       "id": "ep-peer-a",
+       "kind": "cloud",
+       "instance_id": "peer-a",
+       "instance_key": "4KZFdTNu474-C-keVDO1B83v_HmfapIULeNqX-AVQPM",
+       "origin": "https://peer-a.example.org",
+       "tls": {
+        "mode": "public_ca"
+       }
+      }
+     ],
+     "revoked_instances": [],
+     "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+    },
+    "entries": [
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "active",
+       "approval": {
+        "by": "creation",
+        "at": 0,
+        "action": "create",
+        "signer": true
+       }
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 2,
+      "id": "peer-a:2",
+      "kind": "user",
+      "entity_id": "admin-1",
+      "op": "put",
+      "lamport": 2,
+      "data": {
+       "roles": [
+        "instance_admin"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 3,
+      "id": "peer-a:3",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 3,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     }
+    ],
+    "vector": {
+     "peer-a": 3
+    },
+    "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "sealed_with": "none"
+   }
+  },
+  "backup_with_a_key": {
+   "schema": "backup",
+   "doc": {
+    "contract": "mecon-join-recovery/1.0.0-draft.1",
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "taken_at": 0,
+    "taken_from": "peer-a",
+    "catalogue": {
+     "contract": "mecon-endpoint-discovery/1.0.0-draft.1",
+     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+     "form": "full",
+     "genesis_key": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+     "root_key": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+     "root_chain": [
+      {
+       "from": "w1wISoBOgCPLKy3ZrcJsjivEM3iNbjwhZj5GVGNn7_c",
+       "to": "4zM_EbviJjcowSnvrurYbK5bzmo9kyKbUJeS-meIRVI",
+       "signature": "sig:592f03965b87356072624aca5f38ae98"
+      }
+     ],
+     "version": 1,
+     "issued_at": 0,
+     "expires_at": 2592000,
+     "endpoints": [
+      {
+       "id": "ep-peer-a",
+       "kind": "cloud",
+       "instance_id": "peer-a",
+       "instance_key": "4KZFdTNu474-C-keVDO1B83v_HmfapIULeNqX-AVQPM",
+       "origin": "https://peer-a.example.org",
+       "tls": {
+        "mode": "public_ca"
+       }
+      }
+     ],
+     "revoked_instances": [],
+     "signature": "sig:f4e4781499b8e6c3652ed587369d199b"
+    },
+    "entries": [
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "active",
+       "approval": {
+        "by": "creation",
+        "at": 0,
+        "action": "create",
+        "signer": true
+       }
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 2,
+      "id": "peer-a:2",
+      "kind": "user",
+      "entity_id": "admin-1",
+      "op": "put",
+      "lamport": 2,
+      "data": {
+       "roles": [
+        "instance_admin"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+      "origin": "peer-a",
+      "origin_seq": 3,
+      "id": "peer-a:3",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 3,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     }
+    ],
+    "vector": {
+     "peer-a": 3
+    },
+    "digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "sealed_with": "passphrase",
+    "recovery_key": "x"
+   }
+  },
+  "recovery_carrying_the_key": {
+   "schema": "recovery_request",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "host": "peer-r",
+    "kind": "local",
+    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "known": [
+     "peer-x"
+    ],
+    "confirmations": [
+     {
+      "by": "holder-1",
+      "at": 10
+     },
+     {
+      "by": "holder-2",
+      "at": 11
+     }
+    ],
+    "recovery_key": "x"
+   }
+  },
+  "recovery_with_one_confirmation": {
+   "schema": "recovery_request",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "host": "peer-r",
+    "kind": "local",
+    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "known": [
+     "peer-x"
+    ],
+    "confirmations": [
+     {
+      "by": "holder-1"
+     }
+    ]
+   }
+  },
+  "recovery_for_a_proxy": {
+   "schema": "recovery_request",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "host": "peer-r",
+    "kind": "proxy",
+    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "known": [
+     "peer-x"
+    ],
+    "confirmations": [
+     {
+      "by": "holder-1",
+      "at": 10
+     },
+     {
+      "by": "holder-2",
+      "at": 11
+     }
+    ]
+   }
+  }
+ }
+}

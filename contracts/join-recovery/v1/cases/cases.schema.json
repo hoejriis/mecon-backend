@@ -1,0 +1,253 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:mecon:join-recovery:v1:cases",
+ "title": "Join and recovery conformance cases (synthetic)",
+ "description": "One file of replayable cases. See ../README.md for how an implementation replays them.",
+ "type": "object",
+ "required": [
+  "contract",
+  "synthetic",
+  "group",
+  "cases"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "contract": {
+   "type": "string",
+   "pattern": "^mecon-join-recovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"
+  },
+  "synthetic": {
+   "const": true
+  },
+  "group": {
+   "type": "string",
+   "pattern": "^[a-z][a-z-]*$"
+  },
+  "cases": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/case"
+   }
+  }
+ },
+ "$defs": {
+  "case": {
+   "type": "object",
+   "required": [
+    "id",
+    "title",
+    "rules",
+    "setup",
+    "steps"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[a-z]+-[0-9]{2}$"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1
+    },
+    "note": {
+     "type": "string"
+    },
+    "rules": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^jr-[a-z-]+$"
+     }
+    },
+    "setup": {
+     "type": "object",
+     "required": [
+      "peers",
+      "links"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "peers": {
+       "type": "object",
+       "minProperties": 1,
+       "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"
+       },
+       "additionalProperties": {
+        "type": "object",
+        "required": [
+         "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "kind": {
+          "enum": [
+           "cloud",
+           "local"
+          ]
+         },
+         "signer": {
+          "type": "boolean",
+          "description": "Whether the peer holds the root key at the start; true when absent."
+         }
+        }
+       }
+      },
+      "links": {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+         "type": "string"
+        }
+       },
+       "description": "Federation links that are up at the start."
+      },
+      "proxies": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "for",
+         "host"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "for": {
+          "type": "string"
+         },
+         "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+\\.example\\.org$"
+         }
+        }
+       },
+       "description": "Proxy addresses listed for a local peer at the start."
+      },
+      "admins": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Users made instance administrators before the case starts."
+      },
+      "users": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "roles": {
+          "type": "array",
+          "items": {
+           "enum": [
+            "instance_admin",
+            "fleet_owner",
+            "device_user"
+           ]
+          }
+         }
+        }
+       }
+      },
+      "root": {
+       "type": "string"
+      },
+      "genesis": {
+       "type": "string"
+      },
+      "owner": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "recovery_key": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "steps": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/step"
+     }
+    }
+   }
+  },
+  "step": {
+   "type": "object",
+   "required": [
+    "do"
+   ],
+   "properties": {
+    "do": {
+     "enum": [
+      "advance",
+      "cut",
+      "heal",
+      "down",
+      "up",
+      "sync",
+      "joiner",
+      "forge",
+      "unforge",
+      "invite",
+      "list_invites",
+      "cancel_invite",
+      "hello",
+      "present",
+      "approve",
+      "reject",
+      "complete",
+      "pull",
+      "refresh",
+      "deliver_root",
+      "register_proxy",
+      "remove_proxy",
+      "rotate",
+      "retire",
+      "finish",
+      "wipe",
+      "remove",
+      "emit",
+      "registry",
+      "state",
+      "agree",
+      "catalogue",
+      "owner",
+      "holds",
+      "session",
+      "check_session",
+      "grant",
+      "accept_grant",
+      "sign_in",
+      "plan",
+      "package",
+      "tamper_package",
+      "open_package",
+      "backup",
+      "forge_backup",
+      "recover"
+     ]
+    },
+    "expect": {
+     "type": "object",
+     "minProperties": 1
+    }
+   }
+  }
+ }
+}

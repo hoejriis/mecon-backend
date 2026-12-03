@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:join-recovery:v1:recovery",
+  "title": "Documents of a cold recovery",
+  "description": "The recovery key is a file the owner holds, wrapped by a passphrase; it is never a field of any document here, and a document that carries one is refused.",
+  "$defs": {
+    "backup": {
+      "type": "object",
+      "required": ["contract", "deployment_id", "taken_at", "taken_from", "catalogue", "entries", "vector", "digest", "sealed_with"],
+      "additionalProperties": false,
+      "description": "An export of one peer's federation snapshot, the catalogue it held and where and when it was taken, sealed at rest. It holds no key, session or credential value.",
+      "properties": {
+        "contract": {"type": "string", "pattern": "^mecon-join-recovery/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "taken_at": {"type": "integer", "minimum": 0},
+        "taken_from": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"},
+        "catalogue": {"$ref": "urn:mecon:endpoint-discovery:v1:catalogue"},
+        "entries": {"type": "array", "items": {"$ref": "urn:mecon:federation:v1:event"}, "description": "The compacted log of the peer: the winner of each entity, the first tombstone, every held event."},
+        "vector": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}, "description": "Per origin, the highest sequence held with no gap below it."},
+        "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sealed_with": {"const": "passphrase"}
+      }
+    },
+    "recovery_request": {
+      "type": "object",
+      "required": ["deployment_id", "host", "kind", "confirmations"],
+      "additionalProperties": false,
+      "description": "What an owner gives a new host to rebuild the Deployment. The recovery key and the backup are read from the files the owner points at, and are not fields.",
+      "properties": {
+        "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+        "host": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$", "description": "The new instance's id; one that was used before is refused."},
+        "kind": {"enum": ["cloud", "local"]},
+        "backup_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the backup to restore; absent for a recovery from the key alone."},
+        "known": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"}, "description": "Instances to revoke that no backup names."},
+        "confirmations": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["by"], "additionalProperties": false, "properties": {"by": {"type": "string", "minLength": 1}, "at": {"type": "integer", "minimum": 0}}}, "description": "At least two entries by distinct names."}
+      }
+    }
+  }
+}

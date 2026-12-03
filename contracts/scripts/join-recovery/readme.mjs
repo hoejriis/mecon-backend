@@ -1,0 +1,199 @@
+// Generates README.md from profile.json and the case files. Run by gen-join-recovery.mjs.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DIR, emit, readJson } from './common.mjs';
+
+const P = readJson('profile.json');
+const counts = Object.fromEntries(readdirSync(join(DIR, 'cases')).filter((f) => f.endsWith('.json') && !f.includes('schema')).map((f) => [f, readJson(`cases/${f}`).cases.length]));
+const total = Object.values(counts).reduce((a, b) => a + b, 0);
+const ex = readJson('fixtures/examples.json');
+const nGolden = Object.keys(ex.golden).length;
+const nInvalid = Object.keys(ex.invalid).length;
+const rules = P.rules.map((r) => `- \`${r.id}\`: ${r.text}`).join('\n');
+const decisions = P.decisions.map((d) => `- \`${d.id}\` (${d.by}). ${d.decision} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
+const risks = P.residual_risks.map((r) => `- ${r}`).join('\n');
+const needs = P.needs_from_other_contracts.map((n) => `- **${n.contract}:** ${n.need}`).join('\n');
+const notEst = P.not_established.map((n) => `- ${n}`).join('\n');
+const unchanged = Object.entries(P.unchanged).map(([k, v]) => `- **${k.replaceAll('_', ' ')}:** ${v}`).join('\n');
+const refusals = P.refusals.map((r) => `\`${r}\``).join(', ');
+const decided = P.decided.map((d) => `- **${d.question}** The owner answered on ${d.date}: "${d.answer}". Rule: ${d.rule} Rules: ${d.rules.map((r) => `\`${r}\``).join(', ')}.`).join('\n');
+const open = P.open_choices.map((c, i) => `${i + 1}. **${c.question}** (\`${c.id}\`; rules ${c.rules.map((r) => `\`${r}\``).join(', ')})\n${c.options.map((o) => `   - ${o}`).join('\n')}\n   ${c.recommendation === c.drafted_as ? `Recommendation, and the option the contract is drafted to: ${c.recommendation}.` : `Recommendation: ${c.recommendation}. The contract is drafted to: ${c.drafted_as}.`}`).join('\n');
+const routeRows = P.routes.map((r) => `| \`${r.method} ${r.path}\` | ${r.auth} | ${r.note} |`).join('\n');
+const proofRows = P.proofs.map((p) => `| ${p.side} | ${p.proves} | ${p.how} |`).join('\n');
+const moveRows = P.moves.map((m) => `| ${m.from_to.replaceAll('_', ' ')} | ${m.join.join(', ') || 'none'} | ${m.proxy} | ${m.retire.join(', ') || 'none'} | ${m.note} |`).join('\n');
+const holdRows = P.owner_holds.map((h) => `| ${h.item} | ${h.what} | ${h.why} | ${h.kept} |`).join('\n');
+const matrixRows = P.recovery_matrix.map((m) => `| ${m.held} | ${m.possible} | ${m.not_possible} |`).join('\n');
+const can = P.recoverable.can.map((c) => `- ${c}`).join('\n');
+const cannot = P.recoverable.cannot.map((c) => `- ${c}`).join('\n');
+const caseRows = [
+  ['invitation.json', 'the code (its form, shown once, lifetime at its edge, single use, wrong guesses and the lock, what it binds), who may make, list and cancel one, an isolated peer'],
+  ['proof.json', 'the new peer verifying before it sends the code, a peer or catalogue of another Deployment, six forged catalogues, the inviting instance\'s proof, the new peer\'s proof of its key, a taken id or key, a challenge used twice or too late'],
+  ['approval.json', 'a join then converge, an unapproved join and the window at its edge, who may approve, rejection, the catalogue version and its refresh, rollback and conflict, a ninth endpoint, the root key and its delivery, a Proxy address, a continuity package and the limit on undecided ones'],
+  ['continuity.json', 'a move from Cloud Only to Local Only keeping the Deployment id, to Local + Proxy, to many peers and a Proxy, and to Local Only; root key rotation, the chain\'s limit, a Proxy replaced, the last peer'],
+  ['retire.json', 'retirement in order, a peer retired while unreachable that returns with and without events nobody else has, removal from the catalogue, the signed report, the owner\'s revocation, the root rotated'],
+  ['recovery.json', 'recovery from the key and a backup, from the key alone, refused without the key, with a wrong key, a foreign or altered backup, too few holders, beside a live peer; what the old peers can no longer do; enrolling after a recovery'],
+].map(([f, t]) => `| \`cases/${f}\` | ${counts[f]} cases: ${t}. |`).join('\n');
+
+const md = `# Join and recovery contract v1 (draft)
+
+How a new instance joins a Deployment (an invitation with a pairing code, or the continuity package of a Companion; what each side proves; the approval; the catalogue version that admits it; the first catch-up through federation), how a Deployment changes profile and keeps its identity (add the new place, converge, retire the old; the root key rotates), how a peer is retired and removed from the catalogue, and how a Deployment is rebuilt from its recovery key and a backup when no trusted Backend survives, with what that can and cannot give back. Version \`${P.version}\`.
+
+**Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a fake world of peers, a clock the cases move and federation links that are up or cut, never a real Backend, network, key or code. The ids, hosts and codes in the fixtures are made up and use reserved example domains. Six choices are open and queued for the owner ([open choices](#open-choices-for-the-owner)); until they are answered the contract is written to the first, most conservative, option of each.
+
+It builds on four contracts and changes none of them: the [federation contract](../../federation/v1/README.md) (the registry, the final sequence, the owner confirmation and the wipe rule of retirement, the signed requests, the catch-up this contract's join ends in), [endpoint discovery](../../endpoint-discovery/v1/README.md) (the Deployment id derived from the genesis key, the signed catalogue, the root chain, the instance keys and the identity proof), [cross-peer sends](../../cross-peer-sends/v1/README.md) and [coverage ingestion](../../coverage-ingestion/v1/README.md) (whose credentials are restored, and revoked, by a recovery). Where this contract says what the federation contract left out (\`fd-retire-scope\`), it adds to it and does not restate its rules.
+
+| File | What it is |
+| --- | --- |
+| \`README.md\` | This contract. |
+| \`profile.json\` | The contract as data: the parameters, the code, the routes, what each side proves, the moves between profiles, what the owner must hold, what a recovery can give back, the refusals, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established, the open choices and the decided ones. |
+| \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
+| \`schemas/invitation.schema.json\` | The invitation shown beside the pairing code. The code is not a field of it. |
+| \`schemas/join.schema.json\` | The answer to a hello, the presentation, the inviting peer's record of it, the approval recorded in the registry, and a peer's signed report of what it holds. |
+| \`schemas/package.schema.json\` | The continuity package of a Companion: sealed, public data only. |
+| \`schemas/retirement.schema.json\` | The signed report of a wipe and the owner's revocation of a retired peer's key. |
+| \`schemas/recovery.schema.json\` | A backup and a recovery request. The recovery key is not a field of either. |
+| \`fixtures/examples.json\` | A golden document of each kind (${nGolden}) and ${nInvalid} documents the schemas must refuse. |
+| \`cases/cases.schema.json\` | JSON Schema for the case files. |
+${caseRows}
+
+${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one. \`node scripts/gen-join-recovery.mjs --check\` fails when the generated files differ from what the sources produce.
+
+## Terms
+
+- **Instance, peer:** a full Backend of one Deployment, cloud or local, with its own database and an instance id of lowercase letters, digits and hyphens. A **Proxy** is not an instance: its public address is an endpoint of kind proxy in the catalogue, for a Local Backend (\`jr-proxy\`).
+- **Genesis key, root key, instance key:** the genesis key's hash is the Deployment id and signs only the first link of the chain; the root key signs the catalogue; an instance key signs an instance's answers and requests. All three are Ed25519 keys as endpoint discovery states them. The **recovery key** is the genesis private key (\`jr-recovery-key\`).
+- **Signer:** a peer that holds the root private key. None is a signer unless an administrator names it at approval (\`jr-root-delivery\`).
+- **Invitation, code:** an invitation names who may take a presentation; the code is the secret that shows the presenter was given it (\`jr-code-format\`). **Presentation:** what a new peer sends once it has verified the other side. **Join, pending join:** the inviting peer's record of a presentation, until it is approved, rejected or expires.
+- **Continuity package:** the sealed public data a Companion carries so that a new peer can find and verify a Deployment (\`jr-package\`).
+- **Backup:** a sealed export of one peer's federation snapshot (\`jr-backup\`). **Cold recovery:** rebuilding a Deployment on a new host with the recovery key when no trusted peer survives.
+
+## Messages
+
+Every route is a target interface. The catalogue is endpoint discovery's own well-known document; the routes below carry the new peer's side of a join.
+
+| Route | Authentication | What it does |
+| --- | --- | --- |
+${routeRows}
+
+Approval, rejection, the naming of a signer, the confirmation of a retirement, the owner's revocation and a recovery are acts of an administrator or of the owner at an interface this contract does not define; the cases call them by name.
+
+## What each side proves
+
+| Side | Proves | How |
+| --- | --- | --- |
+${proofRows}
+
+A join goes in this order (\`jr-prove-first\`, \`dc-verify-before-code\`):
+
+1. An administrator at an existing peer makes an invitation (\`jr-invite-admin\`) and shows the code to the person who will type it, once (\`jr-code-once\`). The invitation names the Deployment id, the inviting instance, the kind, the lowest catalogue version and the origin to ask.
+2. The new peer asks the origin for the catalogue with a nonce. It accepts the answer only if the Deployment id is the hash of the genesis key in it, the chain and the signature verify, the version is not below the invitation's and the inviting instance signed its nonce (\`jr-prove-catalogue\`, \`jr-prove-inviter\`). It has no trust on first use: nothing but the id of the invitation is taken on faith, and the address is the invitation's.
+3. Only then does it present the code with its instance id, kind and key, signed by that key, bound to the other side's one-use challenge (\`jr-prove-possession\`, \`jr-prove-challenge\`, \`jr-id-form\`). The code is counted, locked after ${P.parameters.code_attempts} wrong attempts, and spent once it passes (\`jr-code-attempts\`, \`jr-code-single-use\`). The join is **pending** (\`jr-approve-required\`): the new peer has no key in the catalogue and no standing.
+4. An administrator approves within ${P.parameters.approval_window_s} seconds at a peer that holds the root key (\`jr-approve-admin\`, \`jr-approve-window\`), or rejects (\`jr-approve-reject\`). The approving peer makes the \`peer\` event of the new instance, active, carrying who approved and when (\`jr-registry-active\`), and the next catalogue version, signed by the root and listing the new peer (\`jr-catalogue-bump\`).
+5. The new peer asks for the decision, verifies the catalogue that lists it, and starts as a peer that has not converged. It reads the approving peer's snapshot and events through federation (\`jr-initial-sync\`) and serves nothing until it has (\`jr-serve-after-converge\`). Other peers take in the new catalogue version by refreshing it from any peer, checking it against the root and version they hold (\`jr-catalogue-refresh\`); until they do, they refuse the new peer.
+6. If the administrator named it a signer, a signer gives it the root key, sealed to its listed key, once its signed report shows it holds everything the signer holds (\`jr-root-delivery\`).
+
+The pairing code authorizes nothing by itself (\`dc-code-is-not-authority\`): a leaked code costs one pending request. A join made from a continuity package has no code at all and is pending in the same way (\`jr-package\`). A join carries nothing secret (\`jr-no-secrets-carried\`): the new peer makes its own instance key, and no database, session or credential moves.
+
+## Changing profile without changing the Deployment
+
+A move never makes a new Deployment (\`jr-move-identity\`): it adds the new place by the join above, lets it converge, and retires the old one (\`jr-move-order\`). The profile at any moment is read from the catalogue; between two profiles it is in transition.
+
+| Move | Join | Proxy address | Retire | What it is |
+| --- | --- | --- | --- | --- |
+${moveRows}
+
+The root key follows the move. A signer is retired only after another peer holds the root (\`jr-last-signer\`), and the last peer is never retired (\`jr-move-last-peer\`). The root key is replaced by one chain link signed by the old root and a catalogue signed by the new (\`jr-root-rotate\`): a peer holding the old root follows the chain, a new peer verifies it from the genesis key, a catalogue signed by a replaced root is refused, and the chain holds ${P.parameters.max_chain} links. Every removal of a full peer rotates it (\`jr-retire-rotate\`).
+
+## Retiring a peer
+
+The federation contract states the retirement: the owner's confirmation, the final sequence, the acknowledgement of a remaining peer, and the wipe (\`jr-retire-federation\`, \`dc-wipe-after-convergence\`). This contract adds:
+
+1. **The report** (\`jr-retire-wipe-report\`). A retired peer signs a report of its final sequence just before it wipes, and then wipes everything, the root key included.
+2. **Removal from the catalogue** (\`jr-retire-remove\`). Only once the registry shows the peer retired, and either its report is shown or the owner revokes the key outright (\`jr-retire-owner-revoke\`), a signer makes a catalogue version without the instance and with its id revoked. After it, what the instance signs is refused and its id is never admitted again. Between retired and removed its key can only read its own retirement (\`dc-key-listed-until-wiped\`).
+3. **The root rotates** (\`jr-retire-rotate\`), so a root key left on the retired peer signs nothing that a peer holding the new catalogue accepts.
+4. **A peer that was unreachable** (\`jr-retire-unreachable\`, \`dc-keep-unseen-data\`) is told its retirement when it returns. If it holds events nobody else has it is **not wiped**: it keeps its data, the remaining peers never receive those events through this contract, and the owner decides case by case. The owner may revoke its key; revoking deletes nothing.
+
+## Cold recovery
+
+When no trusted Backend survives, a join is impossible: there is no peer to prove the Deployment or to approve. A cold recovery is a separate act on a new host (\`jr-recovery-guard\`, \`dc-no-recovery-beside-a-peer\`), and it is possible only because the owner holds something.
+
+### What the owner must hold
+
+| Item | What | Why | Kept |
+| --- | --- | --- | --- |
+${holdRows}
+
+The recovery key is the Deployment's genesis private key (\`jr-recovery-key\`, \`dc-genesis-is-recovery\`). It is made when the Deployment is created, exported once to the owner and removed from the instance, so that no peer, backup, package or log ever holds it. It is the one key that can start a chain for the Deployment id again, and so the one to protect most and the one whose theft is worst (see the residual risks).
+
+### What is possible from what is held
+
+| Held | Possible | Not possible |
+| --- | --- | --- |
+${matrixRows}
+
+### What a recovery does
+
+A recovery on a new host (\`jr-recovery-guard\` lists the checks, in order, and \`jr-recovery-confirmations\` the holders it needs) makes:
+
+- one **new instance** with a new key, a **new root** and a one-link chain from the genesis key, and a catalogue of the same Deployment id that lists that instance alone, one version above the backup's, with every old instance revoked (\`jr-recovery-fresh\`, \`dc-recovery-forks-the-chain\`);
+- from a backup, the **events of its snapshot**, applied by the federation rules, then, as its own events: every old instance **retired** at the sequence the backup holds of it, every ingestion credential the backup shows active **revoked** for re-issue, and itself recorded as active (\`jr-recovery-state\`, \`dc-recovery-revokes-credentials\`, \`dc-backup-is-a-snapshot\`).
+
+**Recovered and not recovered:**
+
+${can}
+
+Not recovered:
+
+${cannot}
+
+**Old peers, sessions and grants are void** (\`jr-recovery-void\`). Sessions belong to an instance and are not federated, so the new peer knows none. What an old instance signed is refused as revoked, or as unknown if the owner did not name it. An old peer that returns cannot read the new peer, cannot follow its catalogue because it holds a root the new chain does not continue, and is never told it is retired, so it does not wipe and keeps what it holds, events after the backup included. Every peer and client that pinned the old root enrols again from the Deployment id alone (\`jr-recovery-reenrol\`).
+
+### Limits
+
+A recovery cannot give back anything made after the last backup, and a Deployment is only as recoverable as the owner's last backup and the recovery key and passphrase the owner can still produce. A catalogue signed by a retired root still verifies from the genesis key for a client that holds no root; the invitation's lowest version and its origin over TLS are the only defence (see the needs from endpoint discovery). The residual risks below are not exhaustive.
+
+## What stays unchanged
+
+${unchanged}
+
+## Needs from other contracts
+
+${needs}
+
+## Rules
+
+${rules}
+
+## Decisions
+
+${decisions}
+
+## Refusals
+
+${refusals}.
+
+## Residual risks
+
+${risks}
+
+## Not established
+
+${notEst}
+
+## Open choices for the owner
+
+These ${P.open_choices.length} choices are queued for the owner. Each has options, a recommendation and the option the contract is drafted to meanwhile; nothing here is decided until the owner answers. The contract is written to the first option of each, the most conservative.
+
+${open}
+
+## Decided
+
+${decided}
+
+## How an implementation replays the cases
+
+\`join-recovery-reference.mjs\` is the fake world: peers that reuse the federation reference's logs, catalogues, clock and links, a signed catalogue as endpoint discovery's checks read it, invitations, challenges, pending joins, the root key and its sealing, the owner's recovery key and backups, and a new host for a recovery. \`validate-join-recovery.mjs\` replays every case against it. A future implementation replays the same case files through an adapter for the verbs a case uses: \`invite\`, \`list_invites\` and \`cancel_invite\`; \`joiner\`, \`hello\`, \`present\`, \`complete\` and \`pull\` (the new peer); \`approve\`, \`reject\`, \`refresh\`, \`deliver_root\`, \`rotate\`, \`register_proxy\` and \`remove_proxy\` (the existing peers); \`retire\`, \`finish\`, \`wipe\` and \`remove\`; \`backup\`, \`forge_backup\` and \`recover\`; \`package\`, \`tamper_package\` and \`open_package\`; and the harness verbs (\`advance\`, \`cut\`, \`heal\`, \`down\`, \`up\`, \`forge\`, \`unforge\`, \`sync\`, \`emit\`, \`state\`, \`holds\`, \`registry\`, \`agree\`, \`catalogue\`, \`owner\`, \`session\`, \`check_session\`, \`grant\`, \`accept_grant\`, \`sign_in\`, \`plan\`). A step that carries \`expect\` is replayed and compared as a subset; a step that carries none does something and asserts nothing, and a case may not end on one.
+
+Three things are checked after every step: a pairing code is in no peer's log, no peer's catalogue lists a Proxy address for an instance that is not a Local Backend, and a wiped peer holds nothing. Every rule is cited by a case and every refusal is asserted by one. \`node scripts/mutation-join-recovery.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
+`;
+emit('README.md', md);

@@ -124,7 +124,7 @@ When no trusted Backend survives, a join is impossible: there is no peer to prov
 | --- | --- | --- | --- |
 ${holdRows}
 
-The recovery key is the Deployment's genesis private key (\`jr-recovery-key\`, \`dc-genesis-is-recovery\`). It is made when the Deployment is created, exported once to the owner and removed from the instance, so that no peer, backup, package or log ever holds it. It is the one key that can start a chain for the Deployment id again, and so the one to protect most and the one whose theft is worst (see the residual risks).
+The recovery key is the Deployment's genesis private key (\`jr-recovery-key\`, \`dc-genesis-is-recovery\`). The refusal \`recovery_passphrase_wrong\` means that the wrapped key would not open with the given passphrase: no Backend or tool stores the passphrase or a check value derived from it, and the reference's string comparison is only a stand-in for unwrapping the key. It is made when the Deployment is created, exported once to the owner and removed from the instance, so that no peer, backup, package or log ever holds it. It is the one key that can start a chain for the Deployment id again, and so the one to protect most and the one whose theft is worst (see the residual risks).
 
 ### What is possible from what is held
 

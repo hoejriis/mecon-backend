@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:registry",
+  "title": "Data of a peer entity: the registry of instances",
+  "description": "A peer is active, retiring or retired, and moves only forward. A retiring or retired record carries the owner's confirmation and the final sequence; a retired record carries the acknowledgement of a remaining peer. Each record stands alone, so it can be checked in whatever order events arrive.",
+  "type": "object",
+  "required": ["state"],
+  "properties": {"state": {"enum": ["active", "retiring", "retired"]}},
+  "oneOf": [
+    {"properties": {"state": {"const": "active"}}},
+    {"properties": {"state": {"const": "retiring"}, "final_seq": {"type": "integer", "minimum": 0}, "confirmation": {"$ref": "#/$defs/confirmation"}}, "required": ["state", "final_seq", "confirmation"]},
+    {"properties": {"state": {"const": "retired"}, "final_seq": {"type": "integer", "minimum": 0}, "confirmation": {"$ref": "#/$defs/confirmation"}, "acked_by": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "acked_seq": {"type": "integer", "minimum": 0}}, "required": ["state", "final_seq", "confirmation", "acked_by", "acked_seq"]}
+  ],
+  "$defs": {
+    "confirmation": {
+      "type": "object",
+      "required": ["by", "at", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "by": {"type": "string", "minLength": 1, "description": "The administrator who confirmed."},
+        "at": {"type": "integer", "minimum": 0, "description": "Unix seconds."},
+        "action": {"const": "wipe_after_convergence"}
+      }
+    }
+  }
+}

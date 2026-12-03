@@ -34,3 +34,5 @@ jobs:
         run: node scripts/mutation-endpoint-discovery.mjs
       - name: Cross-peer sends checks, mutation check
         run: node scripts/mutation-cross-peer-sends.mjs
+      - name: Federation checks, mutation check
+        run: node scripts/mutation-federation.mjs

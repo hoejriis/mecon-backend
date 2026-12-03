@@ -1,0 +1,620 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "compat",
+ "cases": [
+  {
+   "id": "cmp-01",
+   "title": "A peer one minor behind ignores a field it does not know and relays the event with every field",
+   "rules": [
+    "fd-compat-fields",
+    "fd-compat-minor",
+    "fd-relay"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.1.0"
+     },
+     "peer-b": {
+      "version": "1.0.0"
+     },
+     "peer-c": {
+      "version": "1.1.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "roles": [
+       "device_user"
+      ],
+      "x_theme": "dark"
+     },
+     "extra": {
+      "x_priority": "high"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "user",
+     "entity": "user-1",
+     "fields": [
+      "x_priority"
+     ],
+     "expect": {
+      "found": true,
+      "value": {
+       "x_theme": "dark"
+      },
+      "x_priority": "high"
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-b",
+     "op": "signin",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b",
+      "peer-c"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-02",
+   "title": "An event of a kind a peer does not know is held, relayed and not applied; a peer that knows the kind applies it",
+   "rules": [
+    "fd-compat-kind",
+    "fd-relay"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.1.0",
+      "extra_kinds": [
+       "widget"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.0"
+     },
+     "peer-c": {
+      "version": "1.1.0",
+      "extra_kinds": [
+       "widget"
+      ]
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "widget",
+     "entity": "w-1",
+     "data": {
+      "colour": "green"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 1,
+       "peer-c": 1
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "widget",
+     "entity": "w-1",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 1,
+      "held": 1
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "widget",
+     "entity": "w-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "colour": "green"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-03",
+   "title": "A held event is applied once the peer learns the kind, by the rules of the kind",
+   "rules": [
+    "fd-compat-kind",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.1.0",
+      "extra_kinds": [
+       "widget"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.0"
+     },
+     "peer-c": {
+      "version": "1.0.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "widget",
+     "entity": "w-1",
+     "data": {
+      "colour": "green"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "widget",
+     "entity": "w-1",
+     "data": {
+      "colour": "blue"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "widget",
+     "entity": "w-1",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "upgrade",
+     "peer": "peer-c",
+     "version": "1.1.0",
+     "kinds": [
+      "widget"
+     ],
+     "expect": {
+      "version": "1.1.0",
+      "held": 0
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "widget",
+     "entity": "w-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "colour": "blue"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-c"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-04",
+   "title": "An event with an operation the peer does not know is held, not applied and not refused",
+   "rules": [
+    "fd-compat-kind"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "merge",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     "expect": {
+      "outcome": "held"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 1,
+      "held": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-05",
+   "title": "Another major version is not read: the request is refused and its events are neither stored nor relayed",
+   "rules": [
+    "fd-compat-major"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0"
+     },
+     "peer-b": {
+      "version": "2.0.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 426,
+      "code": "incompatible_version",
+      "applied": 0
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 426,
+      "code": "incompatible_version",
+      "applied": 0
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "id": "peer-b:1",
+     "expect": {
+      "outcome": "incompatible_version"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-a",
+     "expect": {
+      "length": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-06",
+   "title": "A draft is read only by the identical draft",
+   "rules": [
+    "fd-compat-minor",
+    "fd-compat-major"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0-draft.1"
+     },
+     "peer-b": {
+      "version": "1.0.0-draft.2"
+     },
+     "peer-c": {
+      "version": "1.0.0-draft.1"
+     },
+     "peer-d": {
+      "version": "1.0.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-a",
+      "peer-c"
+     ],
+     [
+      "peer-a",
+      "peer-d"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 426,
+      "code": "incompatible_version"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-d",
+     "from": "peer-a",
+     "expect": {
+      "status": 426,
+      "code": "incompatible_version"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "applied": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cmp-07",
+   "title": "Released versions of one major read each other whatever the minor and patch numbers",
+   "rules": [
+    "fd-compat-minor"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.0.0"
+     },
+     "peer-b": {
+      "version": "1.9.3"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 1,
+       "peer-b": 1
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    }
+   ]
+  }
+ ]
+}

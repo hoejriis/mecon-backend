@@ -1,0 +1,824 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "catchup",
+ "cases": [
+  {
+   "id": "cat-01",
+   "title": "A reader that stops mid-way resumes from its cursor and loses nothing, and reading again applies nothing twice",
+   "rules": [
+    "fd-cursor",
+    "fd-page",
+    "fd-log"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "snapshots": 1
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s4",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 4
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s5",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 5
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": 2,
+     "max_pages": 1,
+     "expect": {
+      "status": 200,
+      "pages": 1,
+      "applied": 2,
+      "converged": false
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": 2,
+     "expect": {
+      "status": 200,
+      "pages": 2,
+      "applied": 3,
+      "converged": true,
+      "snapshots": 0
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "pages": 1,
+      "applied": 0,
+      "outcomes": {},
+      "converged": true
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 5
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-02",
+   "title": "A page holds 1 to 500 events; anything else is refused",
+   "rules": [
+    "fd-cursor"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": 501,
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": -1,
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": "many",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": 500,
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "applied": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-03",
+   "title": "A value that is not a cursor, or a cursor past the end of the log, is refused",
+   "rules": [
+    "fd-cursor"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "cursor": "not-a-cursor",
+     "expect": {
+      "status": 400,
+      "code": "bad_cursor"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "cursor": "cur_MTo5OQ",
+     "expect": {
+      "status": 400,
+      "code": "bad_cursor"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "cursor": "cur_####",
+     "expect": {
+      "status": 400,
+      "code": "bad_cursor"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "cursor": "cur_MTow",
+     "expect": {
+      "status": 200,
+      "converged": true,
+      "applied": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-04",
+   "title": "A cursor from before the log was rebuilt is answered 410; the reader takes a snapshot and ends with the same state",
+   "rules": [
+    "fd-expired",
+    "fd-snapshot",
+    "fd-page"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": "again"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "compact",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 2,
+      "log_length": 3
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "limit": 1,
+     "expect": {
+      "status": 200,
+      "snapshots": 1,
+      "codes": [
+       "cursor_expired"
+      ],
+      "converged": true
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": "again"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "snapshots": 0,
+      "applied": 0,
+      "converged": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-05",
+   "title": "A snapshot keeps tombstones, events of a kind the reader does not know and every field of every event",
+   "rules": [
+    "fd-snapshot",
+    "fd-compat-fields",
+    "fd-compat-kind",
+    "fd-tombstone-keep"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "version": "1.1.0",
+      "extra_kinds": [
+       "widget"
+      ]
+     },
+     "peer-b": {
+      "version": "1.0.0"
+     },
+     "peer-c": {
+      "version": "1.0.0"
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-9",
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-9",
+     "op": "tombstone",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     },
+     "extra": {
+      "x_priority": "high"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "widget",
+     "entity": "w-1",
+     "data": {
+      "colour": "green"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "compact",
+     "peer": "peer-b",
+     "expect": {
+      "epoch": 2,
+      "log_length": 3
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "expect": {
+      "status": 200,
+      "snapshots": 1,
+      "converged": true
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "user",
+     "entity": "user-9",
+     "expect": {
+      "found": true,
+      "deleted": true
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "user",
+     "entity": "user-1",
+     "fields": [
+      "x_priority"
+     ],
+     "expect": {
+      "found": true,
+      "x_priority": "high"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-c",
+     "expect": {
+      "held": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-06",
+   "title": "A snapshot carries the count of each origin, so the count survives the compaction of the events it covers",
+   "rules": [
+    "fd-vector",
+    "fd-snapshot"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 4
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 5
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 6
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "compact",
+     "peer": "peer-a",
+     "expect": {
+      "epoch": 2,
+      "log_length": 1
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "snapshots": 1,
+      "converged": true
+     }
+    },
+    {
+     "do": "have",
+     "peer": "peer-b",
+     "origin": "peer-a",
+     "expect": {
+      "have": 6
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 1
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 6
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cat-07",
+   "title": "Peers exchange events and snapshots only: a request for anything else is not served",
+   "rules": [
+    "fd-no-db-copy"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "auth": {
+      "route_path": "/api/federation/v1/database"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request",
+      "applied": 0
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  }
+ ]
+}

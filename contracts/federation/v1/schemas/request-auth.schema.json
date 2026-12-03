@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:request-auth",
+  "title": "Authentication of a federation request",
+  "description": "Carried with every request to a federation route. The signature is made by the sender's instance key, as the catalogue of endpoint discovery lists it, over the canonical form (RFC 8785) of every other field.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "instance_id", "audience", "method", "path", "body_digest", "timestamp", "nonce", "signature"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-federation/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"type": "string", "minLength": 1},
+    "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The sender."},
+    "audience": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The only instance that may accept the request."},
+    "method": {"const": "GET"},
+    "path": {"type": "string", "pattern": "^/api/federation/v1/(events|snapshot)(\\?[A-Za-z0-9_=&.-]*)?$", "description": "The path with its query, exactly as requested."},
+    "body_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The digest of the body; of zero bytes for a GET."},
+    "timestamp": {"type": "integer", "minimum": 0, "description": "Unix seconds. More than 300 seconds from the receiver's clock is refused."},
+    "nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$", "description": "Remembered for 600 seconds; a repeat is refused."},
+    "signature": {"type": "string", "minLength": 1}
+  }
+}

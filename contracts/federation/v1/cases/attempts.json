@@ -1,0 +1,667 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "attempts",
+ "cases": [
+  {
+   "id": "att-01",
+   "title": "An attempt record reaches the other peers with every field it was made with, and a peer that only holds a copy never transmits",
+   "rules": [
+    "fd-attempt-carry",
+    "fd-compat-fields"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "origin": true
+     },
+     "peer-b": {
+      "origin": true
+     },
+     "peer-c": {
+      "origin": true
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 1,
+     "extra": {
+      "x_note": "kept"
+     },
+     "expect": {
+      "status": 201,
+      "rev": 1
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "state": "accepted",
+      "tier_at_accept": 1,
+      "x_note": "kept",
+      "rev": 1
+     }
+    },
+    {
+     "do": "decide",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "remote_copy",
+      "winner_unseen": []
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "att-02",
+   "title": "A record is never replaced by an older revision of itself, whatever order the revisions arrive in",
+   "rules": [
+    "fd-single-writer",
+    "fd-attempt-carry"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "origin": true
+     },
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 2,
+     "expect": {
+      "status": 201,
+      "rev": 1
+     }
+    },
+    {
+     "do": "attempt_set",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "set": {
+      "state": "transmitted",
+      "transmissions": 1
+     },
+     "expect": {
+      "status": 201,
+      "rev": 2
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "state": "transmitted",
+      "rev": 2,
+      "transmissions": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "att-03",
+   "title": "Two peers accept one attempt while partitioned; when the records are carried to both, one transmits and the other yields, and the radio log shows one transmission",
+   "rules": [
+    "fd-attempt-carry",
+    "fd-relay",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {
+      "origin": true
+     },
+     "peer-b": {
+      "origin": true
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 2,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "tier": 1,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "not_selected",
+      "yield_to": "peer-b"
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": true
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "from": "peer-b",
+     "expect": {
+      "found": true,
+      "state": "transmitted",
+      "rev": 2
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "state": "superseded",
+      "superseded_by": "peer-b"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 1,
+      "peers": [
+       "peer-b"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "att-04",
+   "title": "A superseded_by that names a peer is not a reason for that peer to transmit when it holds no record of the attempt",
+   "rules": [
+    "fd-pointer-inert",
+    "fd-winner-known"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "origin": true
+     },
+     "peer-c": {
+      "origin": true
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "tier": 2,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt_set",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "set": {
+      "state": "superseded",
+      "superseded_by": "peer-c",
+      "superseded_reason": "not_selected"
+     },
+     "expect": {
+      "status": 201,
+      "rev": 2
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-b",
+     "expect": {
+      "found": true,
+      "state": "superseded",
+      "superseded_by": "peer-c"
+     }
+    },
+    {
+     "do": "decide",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "remote_copy",
+      "winner_unseen": [
+       "peer-c"
+      ],
+      "same_without_pointers": true
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "remote_copy"
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "att-05",
+   "title": "A pointer to a winner whose record has not arrived is neither a reason to transmit nor a reason to hold: the decision is the one the records held give, and the winner is reported unseen",
+   "rules": [
+    "fd-pointer-inert",
+    "fd-winner-known",
+    "fd-attempt-carry"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "origin": true
+     },
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 1,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "tier": 2,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "tier": 0,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "not_selected",
+      "yield_to": "peer-a"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "id": "peer-b:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "id": "peer-b:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-b",
+     "expect": {
+      "found": true,
+      "state": "superseded",
+      "superseded_by": "peer-a"
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "decide",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "no_origin",
+      "winner_unseen": [
+       "peer-a"
+      ],
+      "same_without_pointers": true
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "att-06",
+   "title": "The winner becomes known by its own record reaching the peer, from any peer that holds it; the peer then yields",
+   "rules": [
+    "fd-winner-known",
+    "fd-pointer-inert",
+    "fd-relay"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {
+      "origin": true
+     },
+     "peer-c": {
+      "origin": true
+     }
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 1,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "tier": 2,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "attempt",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "tier": 0,
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "dispatch",
+     "peer": "peer-b",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "not_selected",
+      "yield_to": "peer-a"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "id": "peer-b:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "id": "peer-b:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "decide",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "winner_unseen": [
+       "peer-a"
+      ],
+      "same_without_pointers": true
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-c",
+     "from": "peer-b",
+     "expect": {
+      "status": 200,
+      "converged": true
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "peer_id": "peer-a",
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "decide",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "expect": {
+      "transmit": false,
+      "reason": "not_selected",
+      "yield_to": "peer-a",
+      "winner_unseen": [],
+      "same_without_pointers": true
+     }
+    },
+    {
+     "do": "rf",
+     "attempt": "att-1",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  }
+ ]
+}

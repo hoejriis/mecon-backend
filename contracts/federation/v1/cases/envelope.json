@@ -1,0 +1,1284 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "envelope",
+ "cases": [
+  {
+   "id": "env-01",
+   "title": "An event reaches a peer that cannot reach its origin, through a peer that can reach both, with its origin and sequence unchanged",
+   "rules": [
+    "fd-relay",
+    "fd-envelope",
+    "fd-origin-seq",
+    "fd-log",
+    "fd-vector"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201,
+      "id": "peer-a:1",
+      "origin_seq": 1,
+      "lamport": 1
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 1,
+       "peer-c": 1
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "deleted": false,
+      "event_id": "peer-a:1",
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 1
+      }
+     }
+    },
+    {
+     "do": "have",
+     "peer": "peer-c",
+     "origin": "peer-a",
+     "expect": {
+      "have": 1
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-c",
+     "expect": {
+      "length": 1,
+      "ids": [
+       "peer-a:1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-02",
+   "title": "Every federated kind of version 1 that a user or an administrator changes is carried to the other peer and leaves the two with one state",
+   "rules": [
+    "fd-kinds",
+    "fd-fold",
+    "fd-envelope"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "membership",
+     "entity": "fleet-1/user-1",
+     "data": {
+      "fleet_id": "fleet-1",
+      "user_id": "user-1",
+      "role": "owner"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "data": {
+      "device_id": "dev-1",
+      "fleet_id": "fleet-1",
+      "user_id": "user-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "revocation",
+     "entity": "rev-1",
+     "data": {
+      "target_kind": "user",
+      "target_id": "user-9"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "consent",
+     "entity": "consent-1",
+     "data": {
+      "source_id": "src-1",
+      "state": "granted",
+      "deletion": false
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "message",
+     "entity": "msg-1",
+     "data": {
+      "identity_id": "ident-1",
+      "fleet_id": "fleet-1",
+      "created_at": 1000,
+      "content_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 8
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "assignment",
+     "entity": "dev-1",
+     "expect": {
+      "found": true,
+      "value": {
+       "device_id": "dev-1",
+       "user_id": "user-1"
+      }
+     }
+    },
+    {
+     "do": "agree",
+     "peers": [
+      "peer-a",
+      "peer-b"
+     ],
+     "expect": {
+      "equal": true
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 8,
+      "held": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-03",
+   "title": "A peer counts the events of an origin with no gap below, whatever order they arrive in",
+   "rules": [
+    "fd-origin-seq",
+    "fd-vector",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:3",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "have",
+     "peer": "peer-b",
+     "origin": "peer-a",
+     "expect": {
+      "have": 1
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "have",
+     "peer": "peer-b",
+     "origin": "peer-a",
+     "expect": {
+      "have": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-04",
+   "title": "An event whose id is not its origin and sequence, or whose origin is not an instance id, is refused and not stored",
+   "rules": [
+    "fd-origin-seq",
+    "fd-envelope"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "id": "peer-a:9"
+     },
+     "expect": {
+      "outcome": "bad_event"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "origin": "peer a",
+      "id": "peer a:1"
+     },
+     "expect": {
+      "outcome": "bad_event"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "origin_seq": 0,
+      "id": "peer-a:0"
+     },
+     "expect": {
+      "outcome": "bad_event"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "op": 7
+     },
+     "expect": {
+      "outcome": "bad_event"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-05",
+   "title": "An event of an origin the peer does not know is refused",
+   "rules": [
+    "fd-origin-known"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "origin": "peer-x",
+      "id": "peer-x:1"
+     },
+     "expect": {
+      "outcome": "unknown_origin"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-06",
+   "title": "An attempt record may be written only by the peer it names",
+   "rules": [
+    "fd-attempt-writer",
+    "fd-attempt-carry"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "attempt",
+     "peer": "peer-a",
+     "attempt": "att-1",
+     "tier": 1,
+     "expect": {
+      "status": 201,
+      "rev": 1
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "origin": "peer-b",
+      "id": "peer-b:1"
+     },
+     "expect": {
+      "outcome": "origin_mismatch"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "entity_id": "dep-sample-1/ident-1/att-1/peer-b"
+     },
+     "expect": {
+      "outcome": "origin_mismatch"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-c",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "stored",
+     "peer": "peer-c",
+     "attempt": "att-1",
+     "from": "peer-a",
+     "expect": {
+      "found": true,
+      "peer_id": "peer-a",
+      "state": "accepted"
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-07",
+   "title": "An event with a secret in its data is refused at any depth, and a peer will not make one",
+   "rules": [
+    "fd-no-secrets"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "credential",
+      "entity_id": "cred-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "source_id": "src-1",
+       "kind": "native",
+       "state": "active",
+       "secret_value": "synthetic"
+      }
+     },
+     "expect": {
+      "outcome": "secret_field"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "setting",
+      "entity_id": "s1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "scope": "deployment",
+       "key": "k",
+       "value": {
+        "nested": {
+         "api_key": "synthetic"
+        }
+       }
+      }
+     },
+     "expect": {
+      "outcome": "secret_field"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "setting",
+      "entity_id": "s1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "scope": "deployment",
+       "key": "k",
+       "value": {
+        "list": [
+         {
+          "Password": "synthetic"
+         }
+        ]
+       }
+      }
+     },
+     "expect": {
+      "outcome": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active",
+      "token": "synthetic"
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "credential",
+     "entity": "cred-1",
+     "data": {
+      "source_id": "src-1",
+      "kind": "native",
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 1
+      }
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-08",
+   "title": "An event of a kind that never leaves its instance (session, grant use, cache, secret, connection, coverage observation, rate limit, nonce) is refused, not held and not relayed",
+   "rules": [
+    "fd-not-federated"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "session",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "grant_use",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "cache",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "secret",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "connection",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "coverage_observation",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "rate_limit",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "nonce",
+      "entity_id": "x-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "value": 1
+      }
+     },
+     "expect": {
+      "outcome": "not_federated"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0,
+      "held": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-09",
+   "title": "An event that is delivered again changes nothing; one with the same id and other content is refused and the first stays",
+   "rules": [
+    "fd-idempotent",
+    "fd-fold"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "duplicate"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "data": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 99
+      }
+     },
+     "expect": {
+      "outcome": "event_conflict"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 1
+      }
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-10",
+   "title": "An event of another Deployment is refused, signed or not",
+   "rules": [
+    "fd-auth-deployment"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "set": {
+      "deployment_id": "dep-other"
+     },
+     "expect": {
+      "outcome": "foreign_deployment"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "env-11",
+   "title": "A field name is judged by whole segments: private, private_channel_id, token_count and seeded_at are carried; secret, api_token, private_key and auth_secret are refused",
+   "rules": [
+    "fd-no-secrets"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-1",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "channel": {
+        "private": true
+       }
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-2",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "private_channel_id": "c1"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-3",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "token_count": 3
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "ok-4",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "seeded_at": "x"
+      }
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-1",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "secret": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-2",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "api_token": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-3",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "nested": {
+        "private_key": "x"
+       }
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "no-4",
+     "data": {
+      "scope": "deployment",
+      "key": "k",
+      "value": {
+       "authSecret": "x"
+      }
+     },
+     "expect": {
+      "status": 400,
+      "code": "secret_field"
+     }
+    },
+    {
+     "do": "sync",
+     "expect": {
+      "applied": {
+       "peer-a": 0,
+       "peer-b": 4
+      }
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 4
+     }
+    }
+   ]
+  }
+ ]
+}

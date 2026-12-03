@@ -1,0 +1,1013 @@
+{
+ "contract": "mecon-federation/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "retire",
+ "cases": [
+  {
+   "id": "ret-01",
+   "title": "A peer is retired only on an owner confirmation: without it nothing is made, and a registry event without one is refused",
+   "rules": [
+    "fd-retire-confirm"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "expect": {
+      "status": 400,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-a",
+     "expect": {
+      "length": 0
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "retiring",
+       "final_seq": 1
+      }
+     },
+     "expect": {
+      "outcome": "confirmation_required"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "retiring",
+       "final_seq": 1,
+       "confirmation": {
+        "by": "admin-1",
+        "at": 0,
+        "action": "keep_data"
+       }
+      }
+     },
+     "expect": {
+      "outcome": "confirmation_required"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-02",
+   "title": "A peer is not marked retired, and does not wipe, before a remaining peer holds everything it originated",
+   "rules": [
+    "fd-retire-ack",
+    "fd-retire-wipe",
+    "fd-retire-final"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201,
+      "id": "peer-a:3",
+      "final_seq": 3
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:3",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 409,
+      "code": "not_converged",
+      "have": 0,
+      "final_seq": 3
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged",
+      "log_length": 3
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:1",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201,
+      "id": "peer-b:1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-03",
+   "title": "After a remaining peer holds everything, the retired peer learns it, wipes everything it holds and serves nothing, and the remaining peer keeps what it originated",
+   "rules": [
+    "fd-retire-confirm",
+    "fd-retire-final",
+    "fd-retire-ack",
+    "fd-retire-wipe",
+    "fd-retire-after",
+    "fd-retire-scope"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201,
+      "final_seq": 3
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "expect": {
+      "state": "retiring"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 409,
+      "code": "peer_retiring"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "not_converged"
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired",
+      "applied": 1
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": true,
+      "log_length": 0,
+      "entries": 0,
+      "serves": false
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "expect": {
+      "status": 0,
+      "code": "unreachable"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 1
+      }
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "user",
+     "entity": "user-1",
+     "expect": {
+      "found": true,
+      "deleted": false
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "state": "retired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-04",
+   "title": "One remaining peer is enough: the peer that acknowledged the retired peer's events relays them to a peer that never reached it",
+   "rules": [
+    "fd-retire-ack",
+    "fd-relay",
+    "fd-retire-wipe"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201,
+      "final_seq": 2
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": true,
+      "entries": 0
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true,
+      "value": {
+       "scope": "deployment",
+       "key": "retention_days",
+       "value": 1
+      }
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-c",
+     "target": "peer-a",
+     "expect": {
+      "state": "retired"
+     }
+    },
+    {
+     "do": "have",
+     "peer": "peer-c",
+     "origin": "peer-a",
+     "expect": {
+      "have": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-05",
+   "title": "A retired record whose acknowledgement is short, or not made by another peer, is refused",
+   "rules": [
+    "fd-retire-ack"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-b",
+      "origin_seq": 1,
+      "id": "peer-b:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "retired",
+       "final_seq": 4,
+       "confirmation": {
+        "by": "admin-1",
+        "at": 0,
+        "action": "wipe_after_convergence"
+       },
+       "acked_by": "peer-b",
+       "acked_seq": 3
+      }
+     },
+     "expect": {
+      "outcome": "bad_ack"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-b",
+      "origin_seq": 1,
+      "id": "peer-b:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "retired",
+       "final_seq": 4,
+       "confirmation": {
+        "by": "admin-1",
+        "at": 0,
+        "action": "wipe_after_convergence"
+       },
+       "acked_by": "peer-a",
+       "acked_seq": 4
+      }
+     },
+     "expect": {
+      "outcome": "bad_ack"
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "event": {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "peer",
+      "entity_id": "peer-a",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "state": "retired",
+       "final_seq": 4,
+       "confirmation": {
+        "by": "admin-1",
+        "at": 0,
+        "action": "wipe_after_convergence"
+       },
+       "acked_by": "peer-a",
+       "acked_seq": 4
+      }
+     },
+     "expect": {
+      "outcome": "bad_ack"
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-b",
+     "expect": {
+      "status": 400,
+      "code": "bad_ack"
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "length": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-06",
+   "title": "A peer retired while out of reach: its later events are not applied anywhere, and when it returns it does not wipe, because nobody acknowledged them",
+   "rules": [
+    "fd-retire-final",
+    "fd-retire-wipe",
+    "fd-retire-ack",
+    "fd-retire-confirm"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {},
+     "peer-c": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ],
+     [
+      "peer-b",
+      "peer-c"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 1
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s2",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 2
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s3",
+     "data": {
+      "scope": "deployment",
+      "key": "retention_days",
+      "value": 3
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201,
+      "final_seq": 1
+     }
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-b"
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "wipe",
+     "peer": "peer-a",
+     "expect": {
+      "wiped": false,
+      "code": "unreplicated_events",
+      "own_seq": 3,
+      "final_seq": 1
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-a",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true
+     }
+    },
+    {
+     "do": "inject",
+     "peer": "peer-b",
+     "from": "peer-a",
+     "id": "peer-a:2",
+     "expect": {
+      "outcome": "applied"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-b",
+     "kind": "setting",
+     "entity": "s2",
+     "expect": {
+      "found": false
+     }
+    },
+    {
+     "do": "log",
+     "peer": "peer-b",
+     "expect": {
+      "excluded": 1
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "state",
+     "peer": "peer-c",
+     "kind": "setting",
+     "entity": "s1",
+     "expect": {
+      "found": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-07",
+   "title": "A retired peer is refused by the remaining peers and is served only its own retirement; and a retired peer never becomes active again",
+   "rules": [
+    "fd-retire-after",
+    "fd-monotone"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "retire",
+     "peer": "peer-a",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201,
+      "final_seq": 1
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "finish",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "pull",
+     "peer": "peer-a",
+     "from": "peer-b",
+     "expect": {
+      "status": 403,
+      "code": "peer_retired"
+     }
+    },
+    {
+     "do": "emit",
+     "peer": "peer-b",
+     "kind": "peer",
+     "entity": "peer-a",
+     "data": {
+      "state": "active"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "expect": {
+      "state": "retired"
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-a",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "peer_retired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ret-08",
+   "title": "A retired peer is no longer counted among the peers: the one that remains is not isolated",
+   "rules": [
+    "fd-authz-age",
+    "fd-retire-after",
+    "fd-isolated"
+   ],
+   "setup": {
+    "deployment": "dep-sample-1",
+    "peers": {
+     "peer-a": {},
+     "peer-b": {}
+    },
+    "links": [
+     [
+      "peer-a",
+      "peer-b"
+     ]
+    ]
+   },
+   "steps": [
+    {
+     "do": "emit",
+     "peer": "peer-a",
+     "kind": "user",
+     "entity": "user-1",
+     "data": {
+      "roles": [
+       "device_user"
+      ]
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "advance",
+     "seconds": 4000
+    },
+    {
+     "do": "age",
+     "peer": "peer-a",
+     "expect": {
+      "authz_age_s": 4000,
+      "isolated": true
+     }
+    },
+    {
+     "do": "retire",
+     "peer": "peer-b",
+     "target": "peer-b",
+     "confirmation": {
+      "by": "admin-1"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 1
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "finish",
+     "peer": "peer-a",
+     "target": "peer-b",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "advance",
+     "seconds": 100000
+    },
+    {
+     "do": "age",
+     "peer": "peer-a",
+     "expect": {
+      "authz_age_s": 0,
+      "isolated": false
+     }
+    },
+    {
+     "do": "authz",
+     "peer": "peer-a",
+     "op": "issue_grant",
+     "user": "user-1",
+     "expect": {
+      "status": 200,
+      "allowed": true
+     }
+    }
+   ]
+  }
+ ]
+}

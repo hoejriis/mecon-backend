@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:page",
+  "title": "A page of the log and a page of a snapshot",
+  "type": "object",
+  "$defs": {
+    "events_page": {
+      "description": "What GET /api/federation/v1/events returns.",
+      "type": "object",
+      "required": ["events", "next_cursor", "has_more"],
+      "additionalProperties": false,
+      "properties": {
+        "events": {"type": "array", "maxItems": 500, "items": {"$ref": "urn:mecon:federation:v1:event"}},
+        "next_cursor": {"type": "string", "pattern": "^cur_[A-Za-z0-9_-]+$", "description": "Opaque: the epoch of the log and a position in it."},
+        "has_more": {"type": "boolean"}
+      }
+    },
+    "snapshot_page": {
+      "description": "What GET /api/federation/v1/snapshot returns: the compacted log, a page at a time.",
+      "type": "object",
+      "required": ["entries", "vector", "next", "has_more", "resume_cursor"],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {"type": "array", "maxItems": 500, "items": {"$ref": "urn:mecon:federation:v1:event"}},
+        "vector": {"type": "object", "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"}, "additionalProperties": {"type": "integer", "minimum": 0}, "description": "For each origin, the highest sequence held with no gap below it. A reader raises its own count to it."},
+        "next": {"type": ["string", "null"], "pattern": "^snap_[0-9]+_[0-9]+_[0-9]+$", "description": "The token for the next page of this snapshot; null on the last."},
+        "has_more": {"type": "boolean"},
+        "resume_cursor": {"type": "string", "pattern": "^cur_[A-Za-z0-9_-]+$", "description": "Where to read events from, once the snapshot is applied."}
+      }
+    }
+  }
+}

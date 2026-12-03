@@ -82,7 +82,7 @@ N local full peers and one full cloud peer, plus a separate stateless Proxy, pre
 - **First-admin bootstrap:** once, in the Deployment; further peers join rather than bootstrap.
 - **Broker provisioning:** each peer connects to the Internet brokers configured for it; a site's devices keep one active broker.
 - **Joining peers:** a short-lived pairing code made by one Backend and redeemed by the other, with mutually authenticated instance keys retained, or the approved continuity flow ([enrollment](#enrollment-and-continuity)). Convergence by versioned events and snapshots, with no copying of SQLite files.
-- **Upgrades:** peers upgrade one at a time. Version compatibility rules between peers (including the federation contract version) are not yet specified.
+- **Upgrades:** peers upgrade one at a time. Version compatibility between peers is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): released versions of one major read each other, a draft only the identical draft, a different major is not read, unknown fields are relayed intact and unknown kinds are held until the peer learns them.
 - **Backup and restore:** every peer holds its own copy, so a lost peer can rejoin and catch up from the others; a Deployment with no surviving trusted peer needs the separate cold Recovery. The catch-up procedure is not yet specified.
 - **Failure behaviour:** [matrix](#failure-matrix). No peer is a primary, so no single peer's loss ends service while another peer is reachable.
 - **Local and remote access:** direct local, else the cloud peer, else a local peer via the Proxy.
@@ -115,7 +115,7 @@ A Deployment keeps its identity, users, fleets and authority when its profile ch
 | Local + Proxy to N × Local + Cloud + Proxy | Join further local peers and a cloud peer to the Deployment |
 | Any to Local Only | Retire the cloud peers and the Proxy; remote access ends |
 
-Unresolved: the exact join, convergence and retirement procedure, what a retired peer's data becomes, and how coverage data moves ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
+Retirement is stated in the draft [`federation/v1`](../contracts/federation/v1/README.md): an owner confirmation, then the retired peer's local data is wiped once every event it originated has been acknowledged by at least one remaining peer (owner decision, 2 December 2026). Unresolved: the exact join procedure and cold recovery, and how coverage data moves ([unresolved decisions](ARCHITECTURE_DECISIONS.md#open-questions)).
 
 ### Lowest-tier hosting feasibility
 

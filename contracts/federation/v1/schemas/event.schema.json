@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:federation:v1:event",
+  "title": "Application-state event",
+  "description": "What one peer makes about one entity and every peer relays. A reader ignores a field it does not know and holds an event of a kind or an operation it does not know, so this schema allows both: it names what version 1 requires, not everything a later minor version may add.",
+  "type": "object",
+  "required": ["contract", "deployment_id", "origin", "origin_seq", "id", "kind", "entity_id", "op", "lamport"],
+  "additionalProperties": true,
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-federation/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$", "description": "The version of the peer that made the event."},
+    "deployment_id": {"type": "string", "minLength": 1, "description": "The Deployment id of the endpoint catalogue. An event of another Deployment is refused."},
+    "origin": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$", "description": "The instance that made the event. ASCII only, compared by code point."},
+    "origin_seq": {"type": "integer", "minimum": 1, "description": "The origin's own sequence: 1, 2, 3 with no gap."},
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}:[1-9][0-9]*$", "description": "The origin, a colon and origin_seq."},
+    "kind": {"type": "string", "pattern": "^[a-z_]+$", "description": "An entity kind. A kind this version does not know is held, not applied."},
+    "entity_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "op": {"type": "string", "pattern": "^[a-z_]+$", "description": "put or tombstone in version 1. An operation this version does not know is held."},
+    "lamport": {"type": "integer", "minimum": 0, "description": "Above every clock the origin had seen. Orders events; no wall clock does."},
+    "data": {"type": "object", "description": "The entity, for a put. Its fields beyond those the contract names are the core's and are relayed intact."}
+  },
+  "if": {"properties": {"op": {"const": "put"}}, "required": ["op"]},
+  "then": {"required": ["data"]}
+}

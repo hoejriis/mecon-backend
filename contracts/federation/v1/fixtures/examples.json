@@ -1,0 +1,8859 @@
+{
+ "note": "Synthetic. One golden event of each kind, a page of the log and of a snapshot, the authentication of a request and the data of the registry, and documents the schemas must refuse.",
+ "events": {
+  "user": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 1,
+   "id": "peer-a:1",
+   "kind": "user",
+   "entity_id": "user-1",
+   "op": "put",
+   "lamport": 1,
+   "data": {
+    "roles": [
+     "device_user"
+    ]
+   }
+  },
+  "membership": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 2,
+   "id": "peer-a:2",
+   "kind": "membership",
+   "entity_id": "fleet-1/user-1",
+   "op": "put",
+   "lamport": 2,
+   "data": {
+    "fleet_id": "fleet-1",
+    "user_id": "user-1",
+    "role": "owner"
+   }
+  },
+  "assignment": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 3,
+   "id": "peer-a:3",
+   "kind": "assignment",
+   "entity_id": "dev-1",
+   "op": "put",
+   "lamport": 3,
+   "data": {
+    "device_id": "dev-1",
+    "fleet_id": "fleet-1",
+    "user_id": "user-1"
+   }
+  },
+  "setting": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 4,
+   "id": "peer-a:4",
+   "kind": "setting",
+   "entity_id": "deployment/retention_days",
+   "op": "put",
+   "lamport": 4,
+   "data": {
+    "scope": "deployment",
+    "key": "retention_days",
+    "value": 365
+   }
+  },
+  "revocation": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 5,
+   "id": "peer-a:5",
+   "kind": "revocation",
+   "entity_id": "rev-1",
+   "op": "put",
+   "lamport": 5,
+   "data": {
+    "target_kind": "user",
+    "target_id": "user-2",
+    "reason": "disabled"
+   }
+  },
+  "lift": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 6,
+   "id": "peer-a:6",
+   "kind": "lift",
+   "entity_id": "lift-1",
+   "op": "put",
+   "lamport": 6,
+   "data": {
+    "revocation_id": "rev-1"
+   }
+  },
+  "credential": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 7,
+   "id": "peer-a:7",
+   "kind": "credential",
+   "entity_id": "cred-1",
+   "op": "put",
+   "lamport": 7,
+   "data": {
+    "source_id": "src-1",
+    "kind": "native",
+    "state": "active"
+   }
+  },
+  "consent": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 8,
+   "id": "peer-a:8",
+   "kind": "consent",
+   "entity_id": "consent-1",
+   "op": "put",
+   "lamport": 8,
+   "data": {
+    "source_id": "src-1",
+    "state": "granted",
+    "deletion": false
+   }
+  },
+  "message": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 9,
+   "id": "peer-a:9",
+   "kind": "message",
+   "entity_id": "msg-1",
+   "op": "put",
+   "lamport": 9,
+   "data": {
+    "identity_id": "ident-1",
+    "fleet_id": "fleet-1",
+    "created_at": 1000,
+    "content_ref": "sha256:341b9ef835d3792442ee5e8a1052fc2d7722c3093897db6392963472e9168838"
+   }
+  },
+  "attempt": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 10,
+   "id": "peer-a:10",
+   "kind": "attempt",
+   "entity_id": "dep-sample-1/ident-1/att-1/peer-a",
+   "op": "put",
+   "lamport": 10,
+   "data": {
+    "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "identity_id": "ident-1",
+    "client_attempt_id": "att-1",
+    "id": "peer-a:1",
+    "body_digest": "sha256:cbbbdcd27692344de5dbab3abcaba413fb0f45307267de7081401576df1cb176",
+    "peer_id": "peer-a",
+    "state": "accepted",
+    "tier_at_accept": 2,
+    "transmissions": 0,
+    "selection_rule": 1,
+    "rev": 1
+   }
+  },
+  "peer": {
+   "contract": "mecon-federation/1.0.0-draft.1",
+   "deployment_id": "dep-sample-1",
+   "origin": "peer-a",
+   "origin_seq": 11,
+   "id": "peer-a:11",
+   "kind": "peer",
+   "entity_id": "peer-b",
+   "op": "put",
+   "lamport": 11,
+   "data": {
+    "state": "active"
+   }
+  }
+ },
+ "entities": {
+  "user": {
+   "roles": [
+    "device_user"
+   ]
+  },
+  "membership": {
+   "fleet_id": "fleet-1",
+   "user_id": "user-1",
+   "role": "owner"
+  },
+  "assignment": {
+   "device_id": "dev-1",
+   "fleet_id": "fleet-1",
+   "user_id": "user-1"
+  },
+  "setting": {
+   "scope": "deployment",
+   "key": "retention_days",
+   "value": 365
+  },
+  "revocation": {
+   "target_kind": "user",
+   "target_id": "user-2",
+   "reason": "disabled"
+  },
+  "lift": {
+   "revocation_id": "rev-1"
+  },
+  "credential": {
+   "source_id": "src-1",
+   "kind": "native",
+   "state": "active"
+  },
+  "consent": {
+   "source_id": "src-1",
+   "state": "granted",
+   "deletion": false
+  },
+  "message": {
+   "identity_id": "ident-1",
+   "fleet_id": "fleet-1",
+   "created_at": 1000,
+   "content_ref": "sha256:341b9ef835d3792442ee5e8a1052fc2d7722c3093897db6392963472e9168838"
+  }
+ },
+ "event_with_new_fields": {
+  "contract": "mecon-federation/1.1.0",
+  "deployment_id": "dep-sample-1",
+  "origin": "peer-a",
+  "origin_seq": 1,
+  "id": "peer-a:1",
+  "kind": "user",
+  "entity_id": "user-1",
+  "op": "put",
+  "lamport": 1,
+  "data": {
+   "roles": [
+    "device_user"
+   ],
+   "x_theme": "dark"
+  },
+  "x_priority": "high",
+  "x_extra": {
+   "nested": [
+    1,
+    2
+   ]
+  }
+ },
+ "event_of_new_kind": {
+  "contract": "mecon-federation/1.1.0",
+  "deployment_id": "dep-sample-1",
+  "origin": "peer-a",
+  "origin_seq": 20,
+  "id": "peer-a:20",
+  "kind": "widget",
+  "entity_id": "widget-1",
+  "op": "put",
+  "lamport": 1,
+  "data": {
+   "colour": "green"
+  }
+ },
+ "event_of_new_operation": {
+  "contract": "mecon-federation/1.1.0",
+  "deployment_id": "dep-sample-1",
+  "origin": "peer-a",
+  "origin_seq": 21,
+  "id": "peer-a:21",
+  "kind": "user",
+  "entity_id": "user-1",
+  "op": "merge",
+  "lamport": 1,
+  "data": {
+   "roles": [
+    "device_user"
+   ]
+  }
+ },
+ "events_page": {
+  "events": [
+   {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 2,
+    "id": "peer-a:2",
+    "kind": "membership",
+    "entity_id": "fleet-1/user-1",
+    "op": "put",
+    "lamport": 2,
+    "data": {
+     "fleet_id": "fleet-1",
+     "user_id": "user-1",
+     "role": "owner"
+    }
+   }
+  ],
+  "next_cursor": "cur_MTo0",
+  "has_more": true
+ },
+ "snapshot_page": {
+  "entries": [
+   {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 4,
+    "id": "peer-a:4",
+    "kind": "setting",
+    "entity_id": "deployment/retention_days",
+    "op": "put",
+    "lamport": 4,
+    "data": {
+     "scope": "deployment",
+     "key": "retention_days",
+     "value": 365
+    }
+   },
+   {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 5,
+    "id": "peer-a:5",
+    "kind": "revocation",
+    "entity_id": "rev-1",
+    "op": "put",
+    "lamport": 5,
+    "data": {
+     "target_kind": "user",
+     "target_id": "user-2",
+     "reason": "disabled"
+    }
+   }
+  ],
+  "vector": {
+   "peer-a": 8,
+   "peer-b": 3
+  },
+  "next": "snap_1_9_2",
+  "has_more": true,
+  "resume_cursor": "cur_MTo5"
+ },
+ "request_auth": {
+  "contract": "mecon-federation/1.0.0-draft.1",
+  "deployment_id": "dep-sample-1",
+  "instance_id": "peer-b",
+  "audience": "peer-a",
+  "method": "GET",
+  "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+  "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "timestamp": 1000,
+  "nonce": "peer-b-000001",
+  "signature": "sig:dc2f9cae82b555ecf9bb405fbb5b59cd"
+ },
+ "registry": {
+  "active": {
+   "state": "active"
+  },
+  "retiring": {
+   "state": "retiring",
+   "final_seq": 12,
+   "confirmation": {
+    "by": "admin-1",
+    "at": 5000,
+    "action": "wipe_after_convergence"
+   }
+  },
+  "retired": {
+   "state": "retired",
+   "final_seq": 12,
+   "confirmation": {
+    "by": "admin-1",
+    "at": 5000,
+    "action": "wipe_after_convergence"
+   },
+   "acked_by": "peer-b",
+   "acked_seq": 12
+  }
+ },
+ "invalid": {
+  "events": {
+   "event_without_origin": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_without_id": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_sequence_zero": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 0,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_origin_with_space": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_origin_astral": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-😀",
+    "origin_seq": 1,
+    "id": "peer-😀:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_origin_bmp_high": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-～",
+    "origin_seq": 1,
+    "id": "peer-～:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_id_without_sequence": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_without_operation": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_negative_lamport": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": -1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_other_contract": {
+    "contract": "mecon-cross-peer-sends/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_kind_with_capital": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "User",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   },
+   "event_put_without_data": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "user-1",
+    "op": "put",
+    "lamport": 1
+   },
+   "event_empty_entity": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "origin": "peer-a",
+    "origin_seq": 1,
+    "id": "peer-a:1",
+    "kind": "user",
+    "entity_id": "",
+    "op": "put",
+    "lamport": 1,
+    "data": {
+     "roles": [
+      "device_user"
+     ]
+    }
+   }
+  },
+  "pages": {
+   "page_without_has_more": {
+    "events": [],
+    "next_cursor": "cur_MTow"
+   },
+   "page_cursor_not_opaque_prefix": {
+    "events": [],
+    "next_cursor": "1:0",
+    "has_more": false
+   },
+   "page_of_501_events": {
+    "events": [
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     },
+     {
+      "contract": "mecon-federation/1.0.0-draft.1",
+      "deployment_id": "dep-sample-1",
+      "origin": "peer-a",
+      "origin_seq": 1,
+      "id": "peer-a:1",
+      "kind": "user",
+      "entity_id": "user-1",
+      "op": "put",
+      "lamport": 1,
+      "data": {
+       "roles": [
+        "device_user"
+       ]
+      }
+     }
+    ],
+    "next_cursor": "cur_MTow",
+    "has_more": false
+   },
+   "snapshot_without_vector": {
+    "entries": [],
+    "next": null,
+    "has_more": false,
+    "resume_cursor": "cur_MTow"
+   },
+   "snapshot_vector_negative": {
+    "entries": [],
+    "vector": {
+     "peer-a": -1
+    },
+    "next": null,
+    "has_more": false,
+    "resume_cursor": "cur_MTow"
+   }
+  },
+  "requests": {
+   "request_without_nonce": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "GET",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "signature": "sig:x"
+   },
+   "request_post": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "POST",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "peer-b-000001",
+    "signature": "sig:x"
+   },
+   "request_unsigned": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "GET",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "peer-b-000001",
+    "signature": ""
+   },
+   "request_audience_non_ascii": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-～",
+    "method": "GET",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "peer-b-000001",
+    "signature": "sig:x"
+   },
+   "request_digest_without_algorithm": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "GET",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "peer-b-000001",
+    "signature": "sig:x"
+   },
+   "request_other_route": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "GET",
+    "path": "/api/reader/v1/messages",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "peer-b-000001",
+    "signature": "sig:x"
+   },
+   "request_short_nonce": {
+    "contract": "mecon-federation/1.0.0-draft.1",
+    "deployment_id": "dep-sample-1",
+    "instance_id": "peer-b",
+    "audience": "peer-a",
+    "method": "GET",
+    "path": "/api/federation/v1/events?after=cur_MTow&limit=100",
+    "body_digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "timestamp": 1000,
+    "nonce": "abc",
+    "signature": "sig:x"
+   }
+  },
+  "registry": {
+   "retiring_without_confirmation": {
+    "state": "retiring",
+    "final_seq": 3
+   },
+   "retiring_without_final": {
+    "state": "retiring",
+    "confirmation": {
+     "by": "admin-1",
+     "at": 5000,
+     "action": "wipe_after_convergence"
+    }
+   },
+   "retired_without_ack": {
+    "state": "retired",
+    "final_seq": 12,
+    "confirmation": {
+     "by": "admin-1",
+     "at": 5000,
+     "action": "wipe_after_convergence"
+    }
+   },
+   "confirmation_for_another_action": {
+    "state": "retiring",
+    "final_seq": 12,
+    "confirmation": {
+     "by": "admin-1",
+     "at": 5000,
+     "action": "keep_data"
+    }
+   },
+   "confirmation_without_administrator": {
+    "state": "retiring",
+    "final_seq": 12,
+    "confirmation": {
+     "at": 5000,
+     "action": "wipe_after_convergence"
+    }
+   },
+   "state_that_goes_back": {
+    "state": "rejoining"
+   }
+  },
+  "entities": {
+   "user_without_roles": {
+    "kind": "user",
+    "data": {
+     "display": "x"
+    }
+   },
+   "user_with_unknown_role": {
+    "kind": "user",
+    "data": {
+     "roles": [
+      "root"
+     ]
+    }
+   },
+   "lift_without_revocation": {
+    "kind": "lift",
+    "data": {}
+   },
+   "membership_removed_as_text": {
+    "kind": "membership",
+    "data": {
+     "fleet_id": "f",
+     "user_id": "u",
+     "role": "owner",
+     "removed": "yes"
+    }
+   },
+   "assignment_without_device": {
+    "kind": "assignment",
+    "data": {
+     "fleet_id": "fleet-1",
+     "user_id": "user-1"
+    }
+   },
+   "credential_without_source": {
+    "kind": "credential",
+    "data": {
+     "kind": "native",
+     "state": "active"
+    }
+   },
+   "credential_of_unknown_kind": {
+    "kind": "credential",
+    "data": {
+     "source_id": "src-1",
+     "kind": "magic",
+     "state": "active"
+    }
+   },
+   "consent_without_deletion": {
+    "kind": "consent",
+    "data": {
+     "source_id": "src-1",
+     "state": "granted"
+    }
+   },
+   "message_with_content_instead_of_reference": {
+    "kind": "message",
+    "data": {
+     "identity_id": "ident-1",
+     "fleet_id": "fleet-1",
+     "created_at": 1,
+     "content_ref": "hello there"
+    }
+   },
+   "revocation_of_an_instance": {
+    "kind": "revocation",
+    "data": {
+     "target_kind": "instance",
+     "target_id": "peer-b"
+    }
+   }
+  }
+ }
+}

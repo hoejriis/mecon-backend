@@ -113,14 +113,6 @@
      "host": "peer-r",
      "kind": "local",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200,
       "same_deployment": true,
@@ -264,14 +256,6 @@
      "do": "recover",
      "host": "peer-r",
      "kind": "local",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "known": [
       "peer-a",
       "peer-b"
@@ -393,14 +377,6 @@
      "host": "peer-r",
      "backup": "bk1",
      "key": null,
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 403,
       "code": "recovery_key_required"
@@ -487,14 +463,6 @@
      "host": "peer-r",
      "backup": "bk1",
      "key": "G-other",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 403,
       "code": "recovery_key_wrong"
@@ -504,14 +472,6 @@
      "do": "recover",
      "host": "peer-r",
      "backup": "bk-foreign",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 403,
       "code": "recovery_backup_foreign"
@@ -521,14 +481,6 @@
      "do": "recover",
      "host": "peer-r",
      "backup": "bk-altered",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 409,
       "code": "backup_tampered"
@@ -538,14 +490,6 @@
      "do": "recover",
      "host": "peer-a",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 409,
       "code": "instance_id_taken"
@@ -564,9 +508,10 @@
   },
   {
    "id": "rec-05",
-   "title": "Recovery needs two distinct holders to confirm: one is refused, and the same person twice is still one",
+   "title": "One holder is enough: the key and its passphrase recover the Deployment with no second confirmation, a wrong or missing passphrase is refused and nothing is made, and a refused try does not use anything up",
    "rules": [
-    "jr-recovery-confirmations"
+    "jr-recovery-key",
+    "jr-recovery-single-holder"
    ],
    "setup": {
     "peers": {
@@ -613,51 +558,73 @@
      "do": "recover",
      "host": "peer-r",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      }
-     ],
+     "passphrase": "wrong",
      "expect": {
       "status": 403,
-      "code": "recovery_confirmations_short",
-      "have": 1,
-      "need": 2
+      "code": "recovery_passphrase_wrong"
      }
     },
     {
      "do": "recover",
      "host": "peer-r",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-1"
-      }
-     ],
+     "passphrase": "none",
      "expect": {
       "status": 403,
-      "code": "recovery_confirmations_short",
-      "have": 1
+      "code": "recovery_passphrase_wrong"
      }
     },
     {
      "do": "recover",
      "host": "peer-r",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
+     "key": null,
+     "expect": {
+      "status": 403,
+      "code": "recovery_key_required"
+     }
+    },
+    {
+     "do": "owner",
+     "expect": {
+      "peers": [
+       "peer-a",
+       "peer-b"
+      ]
+     }
+    },
+    {
+     "do": "recover",
+     "host": "peer-r",
+     "backup": "bk1",
+     "holder": "owner",
      "expect": {
       "status": 200,
-      "same_deployment": true
+      "same_deployment": true,
+      "marker_ok": true
+     }
+    },
+    {
+     "do": "registry",
+     "peer": "peer-r",
+     "target": "peer-a",
+     "expect": {
+      "state": "retired"
+     }
+    },
+    {
+     "do": "state",
+     "peer": "peer-r",
+     "kind": "peer",
+     "entity": "peer-r",
+     "expect": {
+      "found": true,
+      "value": {
+       "approval": {
+        "by": "owner",
+        "action": "cold_recovery"
+       }
+      }
      }
     }
    ]
@@ -709,14 +676,6 @@
      "do": "recover",
      "host": "peer-r",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 409,
       "code": "recovery_not_needed",
@@ -733,14 +692,6 @@
      "do": "recover",
      "host": "peer-r",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200,
       "same_deployment": true
@@ -866,14 +817,6 @@
      "host": "peer-r",
      "kind": "local",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200
      }
@@ -1041,14 +984,6 @@
      "host": "peer-r",
      "kind": "local",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200,
       "catalogue_version": 1048577
@@ -1253,14 +1188,6 @@
      "kind": "local",
      "backup": "bk1",
      "floor": 5,
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200,
       "catalogue_version": 1048577,
@@ -1320,14 +1247,6 @@
      "host": "peer-r",
      "kind": "local",
      "floor": 3000000,
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "known": [
       "peer-a",
       "peer-b"
@@ -1452,14 +1371,6 @@
      "host": "peer-r",
      "kind": "local",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200
      }
@@ -1625,14 +1536,6 @@
      "host": "peer-r",
      "kind": "local",
      "backup": "bk1",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200
      }
@@ -1746,14 +1649,6 @@
      "do": "recover",
      "host": "peer-r",
      "kind": "local",
-     "confirmations": [
-      {
-       "by": "holder-1"
-      },
-      {
-       "by": "holder-2"
-      }
-     ],
      "expect": {
       "status": 200,
       "instances": [

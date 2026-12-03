@@ -247,16 +247,7 @@
    "known": [
     "peer-x"
    ],
-   "confirmations": [
-    {
-     "by": "holder-1",
-     "at": 10
-    },
-    {
-     "by": "holder-2",
-     "at": 11
-    }
-   ]
+   "holder": "owner"
   }
  },
  "invalid": {
@@ -896,20 +887,23 @@
     "known": [
      "peer-x"
     ],
-    "confirmations": [
-     {
-      "by": "holder-1",
-      "at": 10
-     },
-     {
-      "by": "holder-2",
-      "at": 11
-     }
-    ],
+    "holder": "owner",
     "recovery_key": "x"
    }
   },
-  "recovery_with_one_confirmation": {
+  "recovery_without_a_holder": {
+   "schema": "recovery_request",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "host": "peer-r",
+    "kind": "local",
+    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "known": [
+     "peer-x"
+    ]
+   }
+  },
+  "recovery_carrying_the_passphrase": {
    "schema": "recovery_request",
    "doc": {
     "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
@@ -919,9 +913,24 @@
     "known": [
      "peer-x"
     ],
+    "holder": "owner",
+    "passphrase": "x"
+   }
+  },
+  "recovery_with_a_second_confirmation": {
+   "schema": "recovery_request",
+   "doc": {
+    "deployment_id": "dep_d7912f93f09de83fbe0b57c1119dbed7",
+    "host": "peer-r",
+    "kind": "local",
+    "backup_digest": "0670d3f551eb691ce9503dd807745339f10fcfa311ef6ae6425c950e9b663bac",
+    "known": [
+     "peer-x"
+    ],
+    "holder": "owner",
     "confirmations": [
      {
-      "by": "holder-1"
+      "by": "holder-2"
      }
     ]
    }
@@ -936,16 +945,7 @@
     "known": [
      "peer-x"
     ],
-    "confirmations": [
-     {
-      "by": "holder-1",
-      "at": 10
-     },
-     {
-      "by": "holder-2",
-      "at": 11
-     }
-    ]
+    "holder": "owner"
    }
   }
  }

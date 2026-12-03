@@ -23,16 +23,16 @@
     },
     "recovery_request": {
       "type": "object",
-      "required": ["deployment_id", "host", "kind", "confirmations"],
+      "required": ["deployment_id", "host", "kind", "holder"],
       "additionalProperties": false,
-      "description": "What an owner gives a new host to rebuild the Deployment. The recovery key and the backup are read from the files the owner points at, and are not fields.",
+      "description": "What an owner gives a new host to rebuild the Deployment. The recovery key, its passphrase and the backup are read from the files and the prompt the owner uses, and are not fields.",
       "properties": {
         "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
         "host": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$", "description": "The new instance's id; one that was used before is refused."},
         "kind": {"enum": ["cloud", "local"]},
         "backup_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The digest of the backup to restore; absent for a recovery from the key alone."},
         "known": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"}, "description": "Instances to revoke that no backup names."},
-        "confirmations": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["by"], "additionalProperties": false, "properties": {"by": {"type": "string", "minLength": 1}, "at": {"type": "integer", "minimum": 0}}}, "description": "At least two entries by distinct names."}
+        "holder": {"type": "string", "minLength": 1, "description": "The one holder of the recovery key who runs the recovery, recorded in the recovery record. The key and its passphrase are read from the file the owner points at and are not fields."}
       }
     }
   }

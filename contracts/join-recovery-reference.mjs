@@ -29,7 +29,6 @@ export const PARAMS = {
   max_endpoints: 8,
   max_chain: 16,
   max_pending: 5,
-  recovery_confirmations: 2,
   recovery_version_step: 1048576,
   hello_per_min: 20,
 };
@@ -46,7 +45,7 @@ export const REFUSALS = [
   'code_locked', 'code_revoked', 'wrong_inviting_instance', 'kind_mismatch', 'stale_challenge', 'catalogue_rejected', 'catalogue_stale', 'identity_unproven', 'verify_first', 'bad_instance_id',
   'instance_id_taken', 'key_in_use', 'fingerprint_required', 'fingerprint_mismatch', 'rate_limited', 'bad_recovery_marker', 'proxy_needs_local', 'bad_possession_proof', 'too_many_pending', 'approval_required', 'approval_expired', 'join_rejected', 'join_not_pending', 'root_not_held',
   'too_many_endpoints', 'not_listed', 'report_stale', 'package_passphrase', 'package_tampered', 'package_expired', 'no_remaining_peer', 'last_signer', 'retire_not_complete',
-  'report_missing', 'bad_report', 'chain_full', 'recovery_key_required', 'recovery_key_wrong', 'recovery_backup_foreign', 'backup_tampered', 'recovery_confirmations_short',
+  'report_missing', 'bad_report', 'chain_full', 'recovery_key_required', 'recovery_key_wrong', 'recovery_backup_foreign', 'backup_tampered', 'recovery_passphrase_wrong',
   'recovery_not_needed', 'instance_revoked', 'unknown_root', 'unknown_session', 'confirmation_required', 'unreplicated_events', 'unknown_instance',
 ];
 /** The profile of a Deployment from the kinds its catalogue lists. Anything between two profiles is a move in progress. */
@@ -559,7 +558,7 @@ export class JoinWorld {
     const fullSpec = Object.fromEntries(Object.entries(spec.peers).filter(([, p]) => FULL_KINDS.includes(p.kind)).map(([id]) => [id, { key: `ik:${id}` }]));
     this.fed = new JFedWorld({ deployment: this.depId, peers: fullSpec, links: spec.links ?? [] });
     this.peers = {};
-    this.owner = { recovery_key: spec.owner?.recovery_key ?? 'G', backups: {} };
+    this.owner = { recovery_key: spec.owner?.recovery_key ?? 'G', passphrase: spec.owner?.passphrase ?? 'owner-passphrase', backups: {} };
     this.joiners = {};
     this.vars = {};
     const rootLabel = spec.root ?? 'R1';
@@ -647,12 +646,13 @@ export class JoinWorld {
   }
   /**
    * Cold recovery on a new host: only with the recovery key (the genesis private key), while no peer of the Deployment answers, with
-   * the confirmations of distinct holders. It makes a new instance, a new root that the genesis key links to, and a catalogue that
+   * the passphrase of the one holder. It makes a new instance, a new root that the genesis key links to, and a catalogue that
    * lists that instance alone; it restores what the backup holds, retires the old instances and revokes the credentials it restored.
    */
   recover(spec) {
-    const { host, kind = 'local', deployment_id: asked, key, backup: bk, confirmations = [], known = [], floor } = spec;
+    const { host, kind = 'local', deployment_id: asked, key, backup: bk, holder = 'owner', passphrase, known = [], floor } = spec;
     if (key === null || key === undefined) return { status: 403, code: 'recovery_key_required' };
+    if (passphrase !== this.owner.passphrase) return { status: 403, code: 'recovery_passphrase_wrong' };
     const depId = asked ?? (bk ? this.owner.backups[bk]?.deployment_id : undefined);
     if (deploymentIdOf(pub(key)) !== depId) return { status: 403, code: 'recovery_key_wrong' };
     const backup = bk ? this.owner.backups[bk] : null;
@@ -665,7 +665,6 @@ export class JoinWorld {
     }
     const survivors = [...new Set([...(backup ? instancesOf(backup.catalogue).map((e) => e.id) : []), ...known])].filter((i) => this.peers[i]?.up);
     if (survivors.length) return { status: 409, code: 'recovery_not_needed', answering: survivors };
-    if (new Set(confirmations.map((c) => c.by).filter(Boolean)).size < PARAMS.recovery_confirmations) return { status: 403, code: 'recovery_confirmations_short', have: new Set(confirmations.map((c) => c.by).filter(Boolean)).size, need: PARAMS.recovery_confirmations };
     const oldIds = backup ? [...instancesOf(backup.catalogue).map((e) => e.id), ...backup.catalogue.revoked_instances] : known;
     if (oldIds.includes(host) || !INSTANCE_ID_PATTERN.test(host)) return { status: 409, code: 'instance_id_taken' };
     const rootLabel = `RC${Object.keys(this.peers).length + 1}`;
@@ -686,7 +685,7 @@ export class JoinWorld {
     let restored = 0;
     if (backup) for (const e of backup.entries) if (['applied', 'held'].includes(fp.accept(clone(e)))) restored += 1;
     if (backup) for (const [o, n] of Object.entries(backup.vector)) fp.floor[o] = Math.max(fp.floor[o] ?? 0, n);
-    const by = confirmations[0].by;
+    const by = holder;
     const retired = [];
     for (const o of backup ? instancesOf(backup.catalogue).filter((e) => FULL_KINDS.includes(e.kind)).map((e) => e.id) : []) {
       const finalSeq = backup.vector[o] ?? 0;

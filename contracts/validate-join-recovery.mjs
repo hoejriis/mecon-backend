@@ -137,7 +137,7 @@ export function replayCase(c) {
         break;
       }
       case 'recover': {
-        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, confirmations: st.confirmations, known: st.known, floor: st.floor });
+        r = world.recover({ host: st.host, kind: st.kind, deployment_id: st.deployment === 'foreign' ? deploymentIdOf(pub('G-other')) : st.deployment === 'none' ? undefined : world.depId, key: st.key === undefined ? 'G' : st.key, backup: st.backup, holder: st.holder, passphrase: st.passphrase === undefined ? 'owner-passphrase' : st.passphrase === 'none' ? undefined : st.passphrase, known: st.known, floor: st.floor });
         if (r.status === 200) r = { ...r, serving: peer(st.host).serving, authz_age_s: peer(st.host).fed.authzAge(), marker_ok: peer(st.host).doc.recovery !== undefined && recoveryMarkerOk(peer(st.host).doc), recovery_at: peer(st.host).doc.recovery.at };
         break;
       }

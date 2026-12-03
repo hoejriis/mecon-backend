@@ -62,7 +62,7 @@ const joined = (w, at = 'peer-a', id = 'n1', o = {}) => {
   const c = j.complete(at);
   return { inv, j, p, a, c };
 };
-const TWO = [{ by: 'holder-1' }, { by: 'holder-2' }];
+const PASS = 'owner-passphrase';
 // The administrator reads the fingerprint from the new peer's own screen: the tests do the same unless a test says otherwise.
 const approveRaw = JPeer.prototype.approve;
 JPeer.prototype.approve = function approveWithFingerprint(joinId, admin, o = {}) {
@@ -74,12 +74,12 @@ test('the join and recovery contract validates, with 54 cases', () => {
   const r = quiet(() => validateJoinRecovery());
   assert.equal(r.failures, 0);
   assert.equal(r.cases, 54);
-  assert.equal(r.steps, 681);
+  assert.equal(r.steps, 685);
 });
 
 test('the numbers and the tables of the reference are the ones the profile states', () => {
   assert.equal(CONTRACT_VERSION, '1.0.0-draft.1');
-  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_confirmations: 2, recovery_version_step: 1048576, hello_per_min: 20 });
+  assert.deepEqual(PARAMS, { code_ttl_s: 900, code_attempts: 5, approval_window_s: 3600, challenge_ttl_s: 120, report_ttl_s: 300, package_ttl_s: 86400, catalogue_validity_s: 2592000, max_endpoints: 8, max_chain: 16, max_pending: 5, recovery_version_step: 1048576, hello_per_min: 20 });
   assert.equal(CODE_ALPHABET.length, 32);
   assert.equal(new Set(CODE_ALPHABET).size, 32);
   for (const c of 'ILOU') assert.equal(CODE_ALPHABET.includes(c), false);
@@ -709,7 +709,7 @@ test('a backup holds the snapshot and the catalogue and no key, and a recovery n
   assert.equal(b.vector['peer-a'], w.peers['peer-a'].fed.have('peer-a'));
   w.fed.downSet.add('peer-a');
   assert.equal(w.backup('peer-a', 'bk2').code, 'unreachable');
-  const rec = (o) => w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO, ...o });
+  const rec = (o) => w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS, ...o });
   assert.equal(rec({ key: null }).code, 'recovery_key_required');
   assert.equal(rec({ key: undefined }).code, 'recovery_key_required');
   assert.equal(rec({ key: 'G-other' }).code, 'recovery_key_wrong');
@@ -722,14 +722,16 @@ test('a backup holds the snapshot and the catalogue and no key, and a recovery n
   assert.equal(alive.code, 'recovery_not_needed');
   assert.deepEqual(alive.answering, ['peer-b']);
   w.fed.downSet.add('peer-b');
-  assert.equal(rec({ confirmations: [{ by: 'holder-1' }] }).code, 'recovery_confirmations_short');
-  assert.equal(rec({ confirmations: [{ by: 'holder-1' }, { by: 'holder-1' }] }).have, 1);
-  assert.equal(rec({ confirmations: [{ by: 'holder-1' }, {}] }).code, 'recovery_confirmations_short');
-  assert.equal(rec({ confirmations: [] }).need, 2);
+  assert.equal(rec({ passphrase: 'wrong' }).code, 'recovery_passphrase_wrong');
+  assert.equal(rec({ passphrase: undefined }).code, 'recovery_passphrase_wrong');
+  assert.equal(rec({ passphrase: '' }).code, 'recovery_passphrase_wrong');
+  assert.equal(rec({ key: null, passphrase: 'wrong' }).code, 'recovery_key_required');
+  assert.equal(rec({ key: 'G-other', passphrase: 'wrong' }).code, 'recovery_passphrase_wrong');
+  assert.equal(w.peers['peer-r'], undefined);
   assert.equal(rec({ host: 'peer-b' }).code, 'instance_id_taken');
   assert.equal(rec({ host: 'Bad_Host' }).code, 'instance_id_taken');
   assert.equal(w.peers['peer-r'], undefined);
-  const known = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', confirmations: TWO, known: ['peer-q'] });
+  const known = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', holder: 'owner', passphrase: PASS, known: ['peer-q'] });
   assert.equal(known.status, 200);
   assert.deepEqual(w.peers['peer-r'].doc.revoked_instances, ['peer-q']);
 });
@@ -746,7 +748,7 @@ test('a recovery makes a new instance and chain, restores the snapshot, retires 
   w.peers['peer-a'].fed.emit({ kind: 'setting', entity: 'late', data: { scope: 'deployment', key: 'late', value: 1 } });
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
-  const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO });
+  const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS });
   assert.deepEqual([r.status, r.same_deployment, r.catalogue_version, r.root_chain_length, r.revoked_credentials, r.backup_used], [200, true, STEP + 1, 1, 1, true]);
   assert.deepEqual(r.retired_instances, ['peer-a', 'peer-b']);
   assert.deepEqual(r.instances, ['peer-r']);
@@ -772,7 +774,7 @@ test('a recovery makes a new instance and chain, restores the snapshot, retires 
   assert.equal(n.fed.registryState('peer-a'), 'retired');
   assert.equal(n.fed.registryState('peer-b'), 'retired');
   assert.equal(n.fed.registryState('peer-r'), 'active');
-  assert.deepEqual(n.fed.folded().peers.get('peer-r').data.approval, { by: 'holder-1', at: 0, action: 'cold_recovery', signer: true });
+  assert.deepEqual(n.fed.folded().peers.get('peer-r').data.approval, { by: 'owner', at: 0, action: 'cold_recovery', signer: true });
   assert.equal(n.fed.folded().peers.get('peer-a').data.final_seq, w.owner.backups.bk1.vector['peer-a']);
   assert.equal(n.fed.folded().peers.get('peer-a').data.acked_by, 'peer-r');
   assert.equal(n.checkSession(ses).code, 'unknown_session');
@@ -789,7 +791,7 @@ test('a recovery from the key alone makes an empty Deployment, and an old peer t
   w.peers['peer-a'].fed.emit({ kind: 'setting', entity: 'later', data: { scope: 'deployment', key: 'later', value: 1 } });
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
-  const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', confirmations: TWO, known: ['peer-a', 'peer-b'] });
+  const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', holder: 'owner', passphrase: PASS, known: ['peer-a', 'peer-b'] });
   assert.deepEqual([r.status, r.catalogue_version, r.restored_entries, r.backup_used, r.retired_instances], [200, STEP, 0, false, []]);
   const n = w.peers['peer-r'];
   assert.equal(n.fed.value('user', 'user-1'), undefined);
@@ -810,7 +812,7 @@ test('a newcomer enrols after a recovery from the Deployment id alone, and an ol
   w.backup('peer-a', 'bk1');
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
-  w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO });
+  w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS });
   w.fed.downSet.delete('peer-a');
   const inv = w.peers['peer-r'].createInvitation({ admin: ADMIN });
   assert.equal(inv.status, 201);
@@ -962,20 +964,20 @@ test('more of the rest, each on its own: a grant, a report, the root and the ins
   assert.equal(b.entries.length < w2.peers['peer-a'].fed.log.length, true);
   // a recovery from a backup keeps the count the backup held of each origin, even where the events were compacted away
   w2.fed.downSet.add('peer-a');
-  w2.recover({ host: 'peer-r', kind: 'local', deployment_id: w2.depId, key: 'G', backup: 'bk1', confirmations: TWO });
+  w2.recover({ host: 'peer-r', kind: 'local', deployment_id: w2.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS });
   assert.equal(w2.peers['peer-r'].fed.have('peer-a'), b.vector['peer-a']);
   assert.equal(w2.peers['peer-r'].fed.value('setting', 'deployment/k').value, 3);
   // an instance the owner names that still answers is a survivor
   const w3 = two();
   w3.fed.downSet.add('peer-a');
-  const r = w3.recover({ host: 'peer-r', kind: 'local', deployment_id: w3.depId, key: 'G', confirmations: TWO, known: ['peer-b'] });
+  const r = w3.recover({ host: 'peer-r', kind: 'local', deployment_id: w3.depId, key: 'G', holder: 'owner', passphrase: PASS, known: ['peer-b'] });
   assert.equal(r.code, 'recovery_not_needed');
   assert.deepEqual(r.answering, ['peer-b']);
   // an instance the owner revoked is not used again, though no registry holds it
   const w4 = two();
   w4.fed.downSet.add('peer-a');
   w4.fed.downSet.add('peer-b');
-  w4.recover({ host: 'peer-r', kind: 'local', deployment_id: w4.depId, key: 'G', confirmations: TWO, known: ['peer-a', 'peer-b'] });
+  w4.recover({ host: 'peer-r', kind: 'local', deployment_id: w4.depId, key: 'G', holder: 'owner', passphrase: PASS, known: ['peer-a', 'peer-b'] });
   assert.equal(w4.peers['peer-r'].fed.registryState('peer-a'), undefined);
   w4.peers['peer-r'].fed.emit({ kind: 'user', entity: ADMIN, data: { roles: ['instance_admin'] } });
   const x = ready(w4, 'peer-r', 'peer-a');
@@ -1002,7 +1004,7 @@ test('the validator refuses a case that proves nothing, an unexercised rule and 
   refuses((r, w) => { const f = r('cases/invitation.json'); const c = f.cases[0]; delete c.steps[c.steps.length - 1].expect; w('cases/invitation.json', f); }, /the last step asserts nothing/, 'a case that ends without an assertion');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[0].rules = ['jr-nonexistent']; w('cases/invitation.json', f); }, /cites a rule that does not exist/, 'a case citing a missing rule');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases.forEach((c) => { c.rules = c.rules.filter((x) => x !== 'jr-code-binding'); }); w('cases/invitation.json', f); const g = r('cases/proof.json'); g.cases.forEach((c) => { c.rules = c.rules.filter((x) => x !== 'jr-code-binding'); }); w('cases/proof.json', g); }, /no case exercises the rule jr-code-binding/, 'an unexercised rule');
-  refuses((r, w) => { const f = r('cases/recovery.json'); f.cases = f.cases.filter((c) => c.id !== 'rec-05'); w('cases/recovery.json', f); const g = r('cases/proof.json'); g.cases.forEach((c) => c.steps.forEach((s) => { if (s.expect?.code === 'recovery_confirmations_short') s.expect.code = 'x'; })); w('cases/proof.json', g); }, /no case asserts the refusal recovery_confirmations_short/, 'an unasserted refusal');
+  refuses((r, w) => { const f = r('cases/recovery.json'); f.cases = f.cases.filter((c) => c.id !== 'rec-05'); w('cases/recovery.json', f); const g = r('cases/proof.json'); g.cases.forEach((c) => c.steps.forEach((s) => { if (s.expect?.code === 'recovery_passphrase_wrong') s.expect.code = 'x'; })); w('cases/proof.json', g); }, /no case asserts the refusal recovery_passphrase_wrong/, 'an unasserted refusal');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[0].steps[0] = { do: 'wander' }; w('cases/invitation.json', f); }, /(unknown step|must be equal to one of)/, 'an unknown verb');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[1].steps.find((s) => s.expect?.code === 'code_expired').expect.code = 'code_used'; w('cases/invitation.json', f); }, /expected .*code_used/, 'a wrong expectation');
   refuses((r, w) => { const f = r('cases/invitation.json'); f.cases[1].id = f.cases[0].id; w('cases/invitation.json', f); }, /id repeats/, 'a repeated id');
@@ -1039,7 +1041,7 @@ test('the validator refuses a profile that differs from the reference, an open c
   refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(`\`${p.decisions[0].id}\``, 'x')); }, /does not state the decision/, 'a decision missing from the README');
   refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll('`unreachable`', 'x')); }, /does not state the refusal unreachable/, 'a refusal missing from the README');
   refuses((r, w, dir) => { const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll('`schemas/package.schema.json`', 'x')); }, /README.md does not reference schemas\/package.schema.json/, 'a file missing from the README');
-  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(p.decided[0].answer, 'x')); }, /does not state the decision ch-wipe-after-convergence with the owner's answer/, 'a decided answer missing');
+  refuses((r, w, dir) => { const p = r('profile.json'); const t = readFileSync(join(dir, 'README.md'), 'utf8'); writeFileSync(join(dir, 'README.md'), t.replaceAll(p.decided[0].answer, 'x')); }, /does not state the decision ch-recovery-holders with the owner's answer/, 'a decided answer missing');
   refuses((r, w) => { const p = r('profile.json'); delete p.rules; w('profile.json', p); }, /does not match profile.schema.json/, 'a profile that breaks its schema');
 });
 
@@ -1198,7 +1200,7 @@ test('a recovered catalogue is numbered 2^20 above the backup or at the floor, a
     w.backup('peer-a', 'bk1');
     w.fed.downSet.add('peer-a');
     w.fed.downSet.add('peer-b');
-    const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO, ...extra });
+    const r = w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS, ...extra });
     return { w, r, d: w.peers['peer-r']?.doc };
   };
   assert.equal(mk().r.catalogue_version, STEP + 1);
@@ -1235,7 +1237,7 @@ test('a client with no root prefers a verified recovery over any version, and dr
   w.backup('peer-a', 'bk1');
   w.fed.downSet.add('peer-a');
   w.fed.downSet.add('peer-b');
-  w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', confirmations: TWO });
+  w.recover({ host: 'peer-r', kind: 'local', deployment_id: w.depId, key: 'G', backup: 'bk1', holder: 'owner', passphrase: PASS });
   w.fed.downSet.clear();
   const ctx = { deployment_id: w.depId, now: 0 };
   const cand = (id) => ({ id, doc: w.peers[id].forged?.doc ?? w.peers[id].doc });

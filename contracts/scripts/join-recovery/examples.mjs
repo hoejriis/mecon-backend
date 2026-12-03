@@ -21,7 +21,7 @@ const wipeReport = (() => { const b = { instance_id: 'peer-b', final_seq: 5, at:
 const w2 = new JoinWorld({ peers: { 'peer-a': { kind: 'cloud' } }, links: [], admins: ['admin-1'], users: [{ id: 'user-1' }] });
 w2.backup('peer-a', 'bk1');
 const backup = w2.owner.backups.bk1;
-const recoveryRequest = { deployment_id: w2.depId, host: 'peer-r', kind: 'local', backup_digest: backup.digest, known: ['peer-x'], confirmations: [{ by: 'holder-1', at: 10 }, { by: 'holder-2', at: 11 }] };
+const recoveryRequest = { deployment_id: w2.depId, host: 'peer-r', kind: 'local', backup_digest: backup.digest, known: ['peer-x'], holder: 'owner' };
 
 const golden = {
   invitation: inv.invitation,
@@ -70,7 +70,9 @@ const invalid = {
   backup_not_sealed: bad('backup', { ...backup, sealed_with: 'none' }),
   backup_with_a_key: bad('backup', { ...backup, recovery_key: 'x' }),
   recovery_carrying_the_key: bad('recovery_request', { ...recoveryRequest, recovery_key: 'x' }),
-  recovery_with_one_confirmation: bad('recovery_request', { ...recoveryRequest, confirmations: [{ by: 'holder-1' }] }),
+  recovery_without_a_holder: bad('recovery_request', without(recoveryRequest, 'holder')),
+  recovery_carrying_the_passphrase: bad('recovery_request', { ...recoveryRequest, passphrase: 'x' }),
+  recovery_with_a_second_confirmation: bad('recovery_request', { ...recoveryRequest, confirmations: [{ by: 'holder-2' }] }),
   recovery_for_a_proxy: bad('recovery_request', { ...recoveryRequest, kind: 'proxy' }),
 };
 const ex = {

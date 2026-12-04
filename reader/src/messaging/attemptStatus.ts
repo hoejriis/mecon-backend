@@ -87,6 +87,8 @@ export interface StatusView {
   terminal: boolean;
   /** Local attempts: one line of the device's separate facts. */
   facts?: string;
+  /** Backend attempts carried by a repeater: where it is going or went. Absent without a relay origin. */
+  relayNote?: string;
 }
 
 export const AMBIGUOUS_LABEL = 'Outcome unknown — not resent';
@@ -174,7 +176,29 @@ function describeLocal(a: LocalAttempt, kind: 'contact' | 'channel'): StatusView
   return { ...base, label: 'Accepted by the device', detail: 'Waiting for the recipient device to acknowledge. Radio transmission is not observed.', tone: 'ok', facts };
 }
 
-export function describeAttempt(a: LocalAttempt, targetKind: 'contact' | 'channel'): StatusView {
+/** Why a relayed send failed, in words. Null when the detail is not one of the relay refusals. */
+export function relayFailureText(detail: string | null, originLabel: string | null): string | null {
+  if (!detail) return null;
+  const rest = (token: string) => detail.slice(token.length).trim();
+  if (detail.startsWith('relay_lost:')) {
+    const who = originLabel ?? (rest('relay_lost:') || 'the repeater');
+    return `Not sent: ${who} did not get airtime before the attempt ran out. Nothing was transmitted.`;
+  }
+  if (detail.startsWith('no_eligible_relay:')) {
+    return 'Not sent: your own device could not send and no repeater of your fleet was online to send it. Nothing was transmitted.';
+  }
+  if (detail.startsWith('relay_no_longer_eligible:')) {
+    const who = originLabel ?? (rest('relay_no_longer_eligible:') || 'The repeater');
+    return `Not sent: ${who} no longer belongs to your fleet, so it was not used. Nothing was transmitted.`;
+  }
+  return null;
+}
+
+export function describeAttempt(
+  a: LocalAttempt,
+  targetKind: 'contact' | 'channel',
+  fmtTime: (iso: string) => string = (iso) => iso,
+): StatusView {
   if (pathOf(a) !== 'backend') return describeLocal(a, targetKind);
   const base = { canSendAgain: false, mayHaveTransmitted: false, canRecheck: false, terminal: false };
   if (a.phase === 'posting') {
@@ -206,15 +230,27 @@ export function describeAttempt(a: LocalAttempt, targetKind: 'contact' | 'channe
   const s = a.attempt!;
   const ev = s.status_evidence;
   const detail = ev.detail ?? null;
+  const relay = ev.relay_origin?.label ?? null;
   const unsupported = ev.source === 'unsupported';
   switch (s.status) {
     case 'queued':
-      return { ...base, label: 'Queued', detail, tone: 'pending' };
+      return { ...base, label: 'Queued', detail, tone: 'pending', relayNote: relay ? `Going via ${relay}.` : undefined };
     case 'duty_held':
+      if (relay) {
+        const until = s.expires_at ? ` It gives up at ${fmtTime(s.expires_at)}.` : '';
+        return {
+          ...base,
+          label: 'Held for the duty-cycle limit',
+          detail: `Waiting for airtime on ${relay}.${until}`,
+          tone: 'warn',
+          relayNote: `Going via ${relay}.`,
+        };
+      }
       return { ...base, label: 'Held for the duty-cycle limit', detail, tone: 'warn' };
     case 'transmitted':
       return {
         ...base,
+        relayNote: relay ? `Sent via ${relay}.` : undefined,
         label: 'Transmitted',
         detail:
           targetKind === 'channel'
@@ -238,6 +274,7 @@ export function describeAttempt(a: LocalAttempt, targetKind: 'contact' | 'channe
       // A native acknowledgement from the recipient device. Never a read receipt.
       return {
         ...base,
+        relayNote: relay ? `Sent via ${relay}.` : undefined,
         label: 'Delivered to device (acknowledged)',
         detail: detail ?? 'The recipient device acknowledged it. This does not mean it was read.',
         tone: 'ok',
@@ -247,7 +284,7 @@ export function describeAttempt(a: LocalAttempt, targetKind: 'contact' | 'channe
       return {
         ...base,
         label: 'Failed',
-        detail,
+        detail: relayFailureText(detail, relay) ?? detail,
         tone: 'bad',
         canSendAgain: true,
         mayHaveTransmitted: !unsupported,

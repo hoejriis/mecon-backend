@@ -94,3 +94,78 @@ describe('describeAttempt', () => {
     expect(describeAttempt(conflict, 'contact')).toMatchObject({ label: 'Not sent — internal error', canSendAgain: false });
   });
 });
+
+describe('describeAttempt: sent via a repeater', () => {
+  const origin = { id: 'rly_1', label: 'North repeater' };
+  const relayed = (status: SendStatus, evidence: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+    const base = attempt(status);
+    return local({
+      attempt: { ...base, ...extra, status_evidence: { ...base.status_evidence, ...evidence } } as never,
+    });
+  };
+  const fmt = (iso: string) => `FMT(${iso})`;
+
+  it('a queued attempt says it is going via the repeater', () => {
+    const v = describeAttempt(relayed('queued', { relay_origin: origin }), 'contact', fmt);
+    expect(v.relayNote).toBe('Going via North repeater.');
+  });
+
+  it('a transmitted or acked attempt says it was sent via the repeater', () => {
+    expect(describeAttempt(relayed('transmitted', { relay_origin: origin }), 'contact', fmt).relayNote).toBe('Sent via North repeater.');
+    expect(describeAttempt(relayed('acked', { relay_origin: origin }), 'contact', fmt).relayNote).toBe('Sent via North repeater.');
+  });
+
+  it('a duty-held attempt waits for airtime on the repeater and shows when it gives up', () => {
+    const v = describeAttempt(
+      relayed('duty_held', { relay_origin: origin, detail: 'duty_cycle_hold: North repeater' }, { expires_at: '2030-01-15T11:00:00Z' }),
+      'contact',
+      fmt,
+    );
+    expect(v.detail).toBe('Waiting for airtime on North repeater. It gives up at FMT(2030-01-15T11:00:00Z).');
+    expect(v.detail).not.toMatch(/duty_cycle_hold/);
+    expect(v.relayNote).toBe('Going via North repeater.');
+    expect(v.tone).toBe('warn');
+  });
+
+  it('a duty-held attempt without expires_at names no time', () => {
+    const v = describeAttempt(relayed('duty_held', { relay_origin: origin, detail: 'duty_cycle_hold: North repeater' }), 'contact', fmt);
+    expect(v.detail).toBe('Waiting for airtime on North repeater.');
+  });
+
+  it('relay_lost reads as a plain reason, never the raw token', () => {
+    const v = describeAttempt(relayed('failed', { relay_origin: origin, detail: 'relay_lost: North repeater' }), 'contact', fmt);
+    expect(v.detail).toBe('Not sent: North repeater did not get airtime before the attempt ran out. Nothing was transmitted.');
+    expect(v.detail).not.toMatch(/relay_lost/);
+  });
+
+  it('no_eligible_relay reads as a plain reason', () => {
+    const v = describeAttempt(relayed('failed', { relay_origin: null, detail: 'no_eligible_relay: Alice' }), 'contact', fmt);
+    expect(v.detail).toBe('Not sent: your own device could not send and no repeater of your fleet was online to send it. Nothing was transmitted.');
+    expect(v.relayNote).toBeUndefined();
+  });
+
+  it('relay_no_longer_eligible reads as a plain reason', () => {
+    const v = describeAttempt(relayed('failed', { relay_origin: origin, detail: 'relay_no_longer_eligible: North repeater' }), 'contact', fmt);
+    expect(v.detail).toBe('Not sent: North repeater no longer belongs to your fleet, so it was not used. Nothing was transmitted.');
+    expect(v.detail).not.toMatch(/relay_no_longer_eligible/);
+  });
+
+  it('the failure reason falls back to the label in the detail when relay_origin is null', () => {
+    const v = describeAttempt(relayed('failed', { relay_origin: null, detail: 'relay_lost: South repeater' }), 'contact', fmt);
+    expect(v.detail).toContain('South repeater');
+  });
+
+  it('a failed attempt with another detail keeps it as is', () => {
+    const v = describeAttempt(relayed('failed', { detail: 'something else' }), 'contact', fmt);
+    expect(v.detail).toBe('something else');
+  });
+
+  it('an older Backend (no relay_origin) is exactly as before', () => {
+    const q = describeAttempt(server('queued'), 'contact', fmt);
+    expect(q.relayNote).toBeUndefined();
+    const held = describeAttempt(relayed('duty_held', { detail: 'duty_cycle_hold: Alice' }, { expires_at: '2030-01-15T11:00:00Z' }), 'contact', fmt);
+    expect(held).toMatchObject({ label: 'Held for the duty-cycle limit', detail: 'duty_cycle_hold: Alice', tone: 'warn' });
+    expect(held.relayNote).toBeUndefined();
+    expect(describeAttempt(server('transmitted'), 'contact', fmt).relayNote).toBeUndefined();
+  });
+});

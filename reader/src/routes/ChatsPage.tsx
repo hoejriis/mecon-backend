@@ -186,12 +186,17 @@ function heardLabel(m: Message): string | null {
   return m.heard.count > 0 ? `Sent · heard by ${m.heard.count}` : 'Sent · not heard by any observer yet';
 }
 
+/** Which repeater carried a relayed outbound message. Absent on an older Backend and when the own Companion sent it. */
+function relayLabel(m: Message): string | null {
+  return m.direction === 'outbound' && m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;
+}
+
 function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['kind'] }) {
   const m = useMessaging();
   const online = useOnline();
   const [confirming, setConfirming] = useState(false);
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
-  const v = describeAttempt(a, targetKind);
+  const v = describeAttempt(a, targetKind, fmtTime);
   const identity = m.identities.items.find((i) => i.id === a.request.identity_id) ?? null;
   // Send again is explicit, and so is its path: it starts on the path this attempt used, and only the user changes it.
   const path = useSendPath({
@@ -209,6 +214,11 @@ function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['k
         <span className="attempt-label">{v.label}</span>
         {v.detail && <span className="attempt-detail"> {v.detail}</span>}
       </p>
+      {v.relayNote && (
+        <p className="state-meta" data-testid="attempt-relay">
+          {v.relayNote}
+        </p>
+      )}
       {v.facts && (
         <p className="state-meta" data-testid="attempt-facts">
           {v.facts}
@@ -366,12 +376,13 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
             : (msg.sender_label ?? 'Unknown sender');
           const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
           const heard = heardLabel(msg);
+          const relayed = relayLabel(msg);
           return (
             <Bubble
               key={msg.message_id}
               out={out}
               text={msg.content.text}
-              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
+              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${relayed ? ` · ${relayed}` : ''}${heard ? ` · ${heard}` : ''}`}
             >
               {a && <AttemptLine a={a} targetKind={target.kind} />}
             </Bubble>

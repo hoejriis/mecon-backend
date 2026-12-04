@@ -275,6 +275,25 @@ const MUTANTS = [
     edits: [["    this.dirty = true;\n    this.resume();\n    this.pump();", "    this.dirty = true;\n    this.pump();"]] },
   { id: "er6", description: "becoming visible does not clear a halt", file: 'src/messaging/refetchGate.ts', tests: T.refetch,
     edits: [["  poke(): void {\n    this.resume();\n", "  poke(): void {\n"]] },
+  // Relay: sent via a repeater
+  { id: 'rly1', description: 'a held relayed attempt shows the raw token instead of the plain reason', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["if (relay) {\n        const until", "if (false as boolean) {\n        const until"]] },
+  { id: 'rly2', description: 'a held relayed attempt never shows when it gives up', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["s.expires_at ? ` It gives up", "false as boolean ? ` It gives up"]] },
+  { id: 'rly3', description: 'relay_lost is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["if (detail.startsWith('relay_lost:')) {", "if (false as boolean) {"]] },
+  { id: 'rly4', description: 'no_eligible_relay is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["if (detail.startsWith('no_eligible_relay:')) {", "if (false as boolean) {"]] },
+  { id: 'rly5', description: 'relay_no_longer_eligible is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["if (detail.startsWith('relay_no_longer_eligible:')) {", "if (false as boolean) {"]] },
+  { id: 'rly6', description: 'a transmitted relayed attempt does not say it was sent via the repeater', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["        relayNote: relay ? `Sent via ${relay}.` : undefined,\n        label: 'Transmitted',", "        label: 'Transmitted',"]] },
+  { id: 'rly7', description: 'a queued relayed attempt does not say it is going via the repeater', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["tone: 'pending', relayNote: relay ? `Going via ${relay}.` : undefined }", "tone: 'pending' }"]] },
+  { id: 'rly8', description: 'the history shows a relay on an inbound message', file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["m.direction === 'outbound' && m.relay_origin ?", "m.relay_origin ?"]] },
+  { id: 'rly9', description: 'the history never shows the relayed label', file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["${relayed ? ` \u00b7 ${relayed}` : ''}", ""]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

@@ -22,25 +22,53 @@ jobs:
           cache-dependency-path: contracts/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm test
-      - name: Public map case checks, mutation check
-        run: node scripts/mutation-public-map.mjs
-      - name: Broker and Proxy checks, mutation check
-        run: node scripts/mutation-broker-proxy.mjs
-      - name: Broker discovery checks, mutation check
-        run: node scripts/mutation-broker-discovery.mjs
-      - name: Coverage ingestion checks, mutation check
-        run: node scripts/mutation-coverage-ingestion.mjs
-      - name: Endpoint discovery checks, mutation check
-        run: node scripts/mutation-endpoint-discovery.mjs
-      - name: Cross-peer sends checks, mutation check
-        run: node scripts/mutation-cross-peer-sends.mjs
-      - name: Federation checks, mutation check
-        run: node scripts/mutation-federation.mjs
-      - name: Join and recovery checks, mutation check
-        run: node scripts/mutation-join-recovery.mjs
-      - name: Settings and fleet scopes checks, mutation check
-        run: node scripts/mutation-settings-scopes.mjs
-      - name: Admin API checks, mutation check
-        run: node scripts/mutation-admin-api.mjs
-      - name: Device management checks, mutation check
-        run: node scripts/mutation-device-management.mjs
+      - name: Every mutation script is in the matrix
+        run: |
+          missing=0
+          for f in scripts/mutation-*.mjs; do
+            s=$(basename "$f")
+            grep -q "script: $s }" ../.github/workflows/contracts.yml || { echo "not in the mutation matrix: $s"; missing=1; }
+          done
+          exit $missing
+
+  # Each contract's mutation check runs as its own job, in parallel. Run one after another in a
+  # single job they took over four hours; each is independent of the others.
+  mutation:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Public map, script: mutation-public-map.mjs }
+          - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
+          - { name: Broker discovery, script: mutation-broker-discovery.mjs }
+          - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
+          - { name: Endpoint discovery, script: mutation-endpoint-discovery.mjs }
+          - { name: Cross-peer sends, script: mutation-cross-peer-sends.mjs }
+          - { name: Federation, script: mutation-federation.mjs }
+          - { name: Join and recovery, script: mutation-join-recovery.mjs }
+          - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
+          - { name: Admin API, script: mutation-admin-api.mjs }
+          - { name: Device management, script: mutation-device-management.mjs }
+    name: mutation (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: ${{ matrix.name }} checks, mutation check
+        run: node scripts/${{ matrix.script }}
+
+  # One stable check name that passes only when every mutation job passed.
+  mutation-all:
+    if: always()
+    needs: mutation
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.mutation.result }}" = "success"

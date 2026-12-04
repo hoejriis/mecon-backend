@@ -135,21 +135,21 @@ class HttpReaderCore:
             headers = {"Accept": "application/json", "Authorization": "Bearer " + self._token()}
             req = self._client.build_request(spec["method"], self.base_url + spec["path"], json=body, headers=headers,
                                              timeout=httpx.Timeout(timeout_s))
-            status, raw = await asyncio.wait_for(self._send(req), timeout_s)
+            status, raw, retry_after = await asyncio.wait_for(self._send(req), timeout_s)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a timeout, a refused connection, an unreadable token file
             log.warning("reader core %s failed: %s", op, type(exc).__name__)
             raise _unavailable() from None
         try:
-            return self._answer(op, status, raw)
+            return self._answer(op, status, raw, retry_after)
         except CoreError:
             raise
         except Exception as exc:  # noqa: BLE001 - no answer, however built, may escape as anything but CoreError
             log.warning("reader core %s answer could not be read: %s", op, type(exc).__name__)
             raise _unavailable() from None
 
-    async def _send(self, req: httpx.Request) -> tuple[int, bytes]:
+    async def _send(self, req: httpx.Request) -> tuple[int, bytes, str | None]:
         resp = await self._client.send(req, stream=True, follow_redirects=False)
         try:
             raw = bytearray()
@@ -157,11 +157,11 @@ class HttpReaderCore:
                 raw.extend(chunk)
                 if len(raw) > MAX_ANSWER_BYTES:
                     raise _Malformed("answer too large")
-            return resp.status_code, bytes(raw)
+            return resp.status_code, bytes(raw), resp.headers.get("Retry-After")
         finally:
             await resp.aclose()
 
-    def _answer(self, op: str, status: int, raw: bytes) -> tuple[int, Any]:
+    def _answer(self, op: str, status: int, raw: bytes, retry_after: str | None = None) -> tuple[int, Any]:
         responses = OPERATIONS[op]["responses"]
         if status == 401:
             self._set_refused(True)  # our own token was refused: a configuration fault, never the caller's
@@ -181,6 +181,10 @@ class HttpReaderCore:
             self._set_refused(False)
             return status, body
         body = _json(raw)
+        if status == 429 and isinstance(body, dict) and "retry_after_s" not in body \
+                and retry_after is not None and retry_after.isascii() and retry_after.isdigit():
+            # A core that sends the wait only in the Retry-After header: the body's own value wins when present.
+            body["retry_after_s"] = int(retry_after)
         if schema is None or body is _NOT_JSON or not valid(schema, body) \
                 or body["code"] not in refusal_codes(op, status):
             log.warning("reader core %s answered %s with a refusal the contract does not declare there", op, status)

@@ -474,6 +474,12 @@ REFUSALS = {
                                  ("throttled", "rate_limited", True, 7)),
     "429 throttled on a send": ("create_send_attempt", (C, SEND), 429, r("throttled", True, retry_after_s=5),
                                 ("throttled", "throttled", True, 5)),
+    "429 throttled on listing conversations": ("list_conversations", (C, None, 50), 429,
+                                               r("throttled", True, retry_after_s=9),
+                                               ("throttled", "throttled", True, 9)),
+    "429 throttled on listing messages": ("list_messages", (C, "cnv_1", None, 50), 429,
+                                          r("throttled", True, retry_after_s=9),
+                                          ("throttled", "throttled", True, 9)),
     "429 throttled on a lease": ("create_lease", (C,), 429, r("throttled", True), ("throttled", "throttled", True, None)),
     "503 lease_signing_unavailable": ("create_lease", (C,), 503, r("lease_signing_unavailable"),
                                       ("unavailable", "lease_signing_unavailable", False, None)),
@@ -512,6 +518,24 @@ def test_each_refusal_keeps_its_meaning(tmp_path):
     inv = [(REFUSALS[w][0], REFUSALS[w][1], _login_kwargs(REFUSALS[w][0])) for w in whys]
     got, _ = run(calls(tmp_path, handlers, inv), bound=60)
     assert {w: g for w, g in zip(whys, got) if g != REFUSALS[w][4]} == {}
+
+
+RETRY_AFTER = [
+    # (name, body, Retry-After header or None, expected outcome)
+    ("header only", r("throttled", True), "12", ("throttled", "throttled", True, 12)),
+    ("body wins over the header", r("throttled", True, retry_after_s=9), "12", ("throttled", "throttled", True, 9)),
+    ("body only", r("throttled", True, retry_after_s=9), None, ("throttled", "throttled", True, 9)),
+    ("neither: the contract requires one", r("throttled", True), None, UNAVAILABLE),
+    ("a header that is not an integer", r("throttled", True), "Wed, 21 Oct 2026 07:28:00 GMT", UNAVAILABLE),
+]
+
+
+@pytest.mark.parametrize("method,args", [("list_conversations", (C, None, 50)), ("list_messages", (C, "cnv_1", None, 50))])
+def test_a_list_read_429_takes_its_wait_from_the_body_else_the_header(tmp_path, method, args):
+    extra = [None if h is None else [(b"retry-after", h.encode())] for _, _, h, _ in RETRY_AFTER]
+    handlers = [answer(429, body, extra=e) for (_, body, _, _), e in zip(RETRY_AFTER, extra)]
+    got, _ = run(calls(tmp_path, handlers, [(method, args, {})] * len(RETRY_AFTER)), bound=60)
+    assert {n: g for (n, _, _, want), g in zip(RETRY_AFTER, got) if g != want} == {}
 
 
 def test_malformed_request_is_logged_once_per_operation_as_an_adapter_bug(tmp_path, caplog):

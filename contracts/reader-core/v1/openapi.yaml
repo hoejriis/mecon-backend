@@ -382,6 +382,7 @@ paths:
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403': { $ref: '#/components/responses/SessionEnded' }
         '422': { $ref: '#/components/responses/BadPage' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/conversations/get:
@@ -453,6 +454,7 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/BadPage' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/contacts/list:
@@ -728,6 +730,18 @@ components:
           schema: { $ref: '#/components/schemas/Refusal' }
           examples:
             notFound: { externalValue: fixtures/refusal-not-found.json }
+    Throttled:
+      description: |
+        Rate limited (code `throttled`, with `retry_after_s`). The facade passes
+        it on as 429 `throttled` with a `Retry-After` header of the same
+        seconds; it is a limit on reads in flight, never a verdict on the data.
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ThrottledRefusal' }
+          examples:
+            throttled: { externalValue: fixtures/refusal-throttled.json }
     CoreUnavailable:
       description: The core cannot answer now (code `core_unavailable`, `retryable` true)
       content:
@@ -917,6 +931,11 @@ components:
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
 
+    ThrottledRefusal:
+      description: A `Refusal` that always carries `retry_after_s` (a list read's 429).
+      allOf:
+        - { $ref: '#/components/schemas/Refusal' }
+        - { type: object, required: [retry_after_s] }
     SendInvalid:
       description: createSendAttempt's 422. `invalid` is the Reader API's code for the same refusal.
       allOf:

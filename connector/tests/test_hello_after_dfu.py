@@ -131,8 +131,8 @@ def test_the_hello_log_line_carries_version_and_epoch_and_no_secret(mk):
     r.up()
     (line,) = log_lines(r, "hello_uploaded")
     assert line["level"] == "info"
-    assert set(line) == {"ts", "level", "event", "firmware", "epoch", "source"}
-    assert (line["firmware"], line["epoch"], line["source"]) == (NEW, 7, "socket_open")
+    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
+    assert (line["firmware"], line["firmware_source"], line["epoch"], line["source"]) == (NEW, "mecon_firmware_version", 7, "socket_open")
     text = r.logbuf.getvalue()
     for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET", "U1lOVEhFVElD"):
         assert secret not in text
@@ -156,3 +156,56 @@ def test_a_reboot_first_seen_in_the_hello_answer_closes_the_gate_and_nothing_goe
     r.settle()
     assert len(dev.messages) == sent  # nothing is written to the rebooted device
     assert r.m("downlink_closed_total") >= 1
+
+
+def console_hello(**extra):
+    return {"v": 1, "name": "synthetic", "node_key": NODE_KEY, "device_id": "0123456789abcdef", "epoch": 1, **extra}
+
+
+def console_line(tmp_path, hello_result):
+    r = HoldRig(tmp_path, mode="console")
+    r.dev.hello_result = hello_result
+    r.up()
+    (line,) = log_lines(r, "hello_uploaded")
+    return r, line
+
+
+def test_a_console_hello_with_a_version_field_logs_that_version_and_its_source(tmp_path):
+    r, line = console_line(tmp_path, console_hello(firmware_version=NEW, sig="SIGSECRET", usig="USIGSECRET", pubkey="PUBSECRET"))
+    assert (line["firmware"], line["firmware_source"]) == (NEW, "firmware_version")
+    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
+    for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET"):
+        assert secret not in r.logbuf.getvalue()
+
+
+def test_a_console_hello_with_a_plain_version_field_logs_it(tmp_path):
+    _, line = console_line(tmp_path, console_hello(version=NEW))
+    assert (line["firmware"], line["firmware_source"]) == (NEW, "version")
+
+
+def test_the_named_firmware_field_wins_over_the_console_ones(tmp_path):
+    _, line = console_line(tmp_path, console_hello(mecon_firmware_version=NEW, version=OLD, firmware_version=OLD))
+    assert (line["firmware"], line["firmware_source"]) == (NEW, "mecon_firmware_version")
+
+
+def test_a_console_hello_without_any_version_says_none_explicitly(tmp_path):
+    r, line = console_line(tmp_path, console_hello(sig="SIGSECRET", usig="USIGSECRET"))
+    assert line["firmware"] is None and line["firmware_source"] == "none"
+    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
+    for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "U1lOVEhFVElD"):
+        assert secret not in r.logbuf.getvalue()
+
+
+def test_a_version_that_is_not_a_short_string_counts_as_none(tmp_path):
+    for bad in (7, "", "x" * 65, ["0.3.23"], None):
+        sub = tmp_path / f"d{len(repr(bad))}{type(bad).__name__}"
+        sub.mkdir()
+        _, line = console_line(sub, console_hello(version=bad))
+        assert line["firmware"] is None and line["firmware_source"] == "none", bad
+
+
+def test_the_uploaded_hello_is_the_device_hello_unchanged(tmp_path):
+    r = HoldRig(tmp_path, mode="console")
+    r.dev.hello_result = console_hello(version=NEW)
+    conn = r.up()
+    assert [f["hello"] for f in frames(conn, "iface_hello")] == [r.dev.hello_result]

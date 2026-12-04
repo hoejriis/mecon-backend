@@ -261,6 +261,17 @@ def parse_hold(h: dict[str, Any], errs: list[str]) -> HoldConfig | None:
     return HoldConfig(base, ws_url, token_file, pres, plain_ok, ca, ctimeout, rtimeout, ping)
 
 
+FIXED_STATE_DIR = "/var/lib/mecon-connector"
+
+
+def default_state_dir(env: dict[str, str] | None = None) -> str:
+    """The `dfu.state_dir` used when the config does not set one: systemd's STATE_DIRECTORY (the first path when it
+    holds several, colon-separated) if it is an absolute path, else the fixed packaged path."""
+    e = os.environ if env is None else env
+    first = (e.get("STATE_DIRECTORY") or "").split(":")[0]
+    return first if first.startswith("/") else FIXED_STATE_DIR
+
+
 def parse_dfu(d: dict[str, Any], device_sel: Selector, transport: str, errs: list[str]) -> DfuConfig | None:
     """The [dfu] table. Off unless enabled = true; enabling needs the hold transport and a bootloader selector
     (path, by_id, or vid and pid, as device.select) that is not the application port's own."""
@@ -294,7 +305,7 @@ def parse_dfu(d: dict[str, Any], device_sel: Selector, transport: str, errs: lis
     max_bytes = _get(d, "package_max_bytes", int, 2 * 1024 * 1024, errs, "dfu")
     failed_hold = float(_get(d, "failed_hold_s", (int, float), 1800.0, errs, "dfu"))
     stop_wait = float(_get(d, "stop_wait_s", (int, float), 5.0, errs, "dfu"))
-    state_dir = _get(d, "state_dir", str, "/var/lib/mecon-connector", errs, "dfu")
+    state_dir = _get(d, "state_dir", str, default_state_dir(), errs, "dfu")
     if not enabled:
         return None
     if transport != "hold":
@@ -321,7 +332,7 @@ def parse_dfu(d: dict[str, Any], device_sel: Selector, transport: str, errs: lis
         errs.append("dfu.stop_wait_s must be 0.5-30")
     if not isinstance(state_dir, str) or not state_dir.startswith("/"):
         errs.append("dfu.state_dir must be an absolute path")
-        state_dir = "/var/lib/mecon-connector"
+        state_dir = FIXED_STATE_DIR
     return DfuConfig(sel, boot_wait, app_wait, window, attempts, max_bytes, failed_hold, stop_wait, state_dir)
 
 

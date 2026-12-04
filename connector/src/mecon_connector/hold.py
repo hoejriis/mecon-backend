@@ -101,6 +101,19 @@ DFU_KEEPS = ("waiting-bootloader", "transferring", "rebooting", "resuming", "fai
 DFU_RECONNECT = ("waiting-bootloader", "transferring", "rebooting", "failed", UF2)  # reconnect a lost socket, no device link
 
 
+HELLO_VERSION_FIELDS = ("mecon_firmware_version", "firmware_version", "version")
+
+
+def hello_version(hello: dict) -> tuple[str | None, str]:
+    """The firmware version a hello states, and which field said so (`none` when it states none). Only a non-empty
+    string of a sane length counts; the version is a short label, never a key or a signature."""
+    for name in HELLO_VERSION_FIELDS:
+        v = hello.get(name)
+        if isinstance(v, str) and 0 < len(v) <= 64:
+            return v, name
+    return None, "none"
+
+
 def hello_identity(hello: dict) -> str | None:
     """Who the hello says the device is: `node_key`, the node's public key (64 hex), a top-level field of the hello's
     result, which the Connector keeps as `_hello`. It survives a reset and a re-enrolment (`device_id` derives from
@@ -717,8 +730,8 @@ class HoldBridge:
             return
         if self._dfu_phase == "resuming" and source != "dfu_resumed":
             return
-        fw = self._hello.get("mecon_firmware_version")
-        fields = {"firmware": fw if isinstance(fw, str) else None, "epoch": self._hello_epoch}
+        fw, fw_source = hello_version(self._hello)
+        fields = {"firmware": fw, "firmware_source": fw_source, "epoch": self._hello_epoch}
         if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:
             reason = "stale_boot" if self._hello_stale else "not_read_on_this_link"
             self.m.inc("hold_hello_dropped_total", 1, reason)

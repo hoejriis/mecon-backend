@@ -189,3 +189,35 @@ def test_a_broker_without_a_login_needs_a_client_id():
     mixed = [{"name": "a", "host": "h1", "username": "mecon-aaaa1111"}, {"name": "b", "host": "h2"}]
     assert "mqtt.brokers[1] has no username" in problems(mod(mqtt__client_id=None, mqtt__brokers=mixed))
     assert "mqtt.brokers[0]" in problems(mod(mqtt__client_id="anon", mqtt__brokers=mixed))  # differs from broker 0's login
+
+
+def dfu_state_dir(raw_dfu=None, env=None, monkeypatch=None):
+    for k in ("STATE_DIRECTORY",):
+        monkeypatch.delenv(k, raising=False)
+    if env is not None:
+        monkeypatch.setenv("STATE_DIRECTORY", env)
+    raw = {"transport": "hold", "device": {"mode": "console", "select": {"by_id": "usb-A-*"}},
+           "hold": {"base_url": "https://h.invalid", "token_file": "/nonexistent/t"},
+           "dfu": {"enabled": True, "bootloader": {"by_id": "usb-B-*"}, **(raw_dfu or {})}}
+    return parse(raw).dfu.state_dir
+
+
+def test_state_dir_defaults_to_the_fixed_path_without_STATE_DIRECTORY(monkeypatch):
+    assert dfu_state_dir(monkeypatch=monkeypatch) == "/var/lib/mecon-connector"
+    assert dfu_state_dir(env="", monkeypatch=monkeypatch) == "/var/lib/mecon-connector"
+
+
+def test_state_dir_defaults_to_STATE_DIRECTORY_when_set(monkeypatch):
+    assert dfu_state_dir(env="/var/lib/second-unit", monkeypatch=monkeypatch) == "/var/lib/second-unit"
+
+
+def test_state_dir_takes_the_first_of_a_colon_separated_STATE_DIRECTORY(monkeypatch):
+    assert dfu_state_dir(env="/var/lib/a:/var/lib/b", monkeypatch=monkeypatch) == "/var/lib/a"
+
+
+def test_a_relative_STATE_DIRECTORY_is_not_used(monkeypatch):
+    assert dfu_state_dir(env="relative/dir", monkeypatch=monkeypatch) == "/var/lib/mecon-connector"
+
+
+def test_an_explicit_state_dir_beats_STATE_DIRECTORY(monkeypatch):
+    assert dfu_state_dir({"state_dir": "/srv/own"}, env="/var/lib/second-unit", monkeypatch=monkeypatch) == "/srv/own"

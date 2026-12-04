@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.11",
+  "contract": "mecon-reader-api/1.0.0-draft.12",
   "synthetic": true,
   "group": "send",
   "cases": [
@@ -37,7 +37,7 @@
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "createSendAttempt", "headers": { "Idempotency-Key": "att_synthetic_bad" },
         "body": { "client_draft_id": "drf_synthetic_bad", "client_attempt_id": "att_synthetic_bad", "identity_id": "idn_any_synthetic", "target": { "kind": "contact", "id": "cnt_any_synthetic" }, "content": { "kind": "text", "text": "" } }, "invalid": true },
-        "expect": { "status": 422, "schema": "Error" } } ] },
+        "expect": { "status": 422, "schema": "SendRefusal" } } ] },
     { "id": "send-05", "title": "A send without the CSRF token or from a foreign Origin is refused", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "createSendAttempt", "csrf": "absent", "headers": { "Idempotency-Key": "att_synthetic_csrf" },

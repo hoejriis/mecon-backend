@@ -346,8 +346,8 @@ MUTANTS = [
      "../../tests/stub_reader_core.py",
      [('refusal = INVALID if op == "createSendAttempt" and self._send_envelope_ok(body) else MALFORMED',
        "refusal = MALFORMED")]),
-    ("rc25", "a core not_found on a send becomes an ambiguous 503 instead of 403 forbidden", "app.py",
-     [('            if e.kind == "not_found" and 404 not in DECLARED[op] and 403 in DECLARED[op]:\n', "            if False:\n")]),
+    ("rc25", "a send no longer declares 404, so a core not_found on a send is answered 403 instead of 404", "app.py",
+     [('"createSendAttempt": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),', '"createSendAttempt": frozenset({200, 201, 401, 403, 409, 422, 429, 503}),')]),
     # ---- the HTTP reader-core adapter (contracts/reader-core/v1) ----
     ("hc1", "core calls are sent without the service token", "http_core.py",
      [('headers = {"Accept": "application/json", "Authorization": "Bearer " + self._token()}',

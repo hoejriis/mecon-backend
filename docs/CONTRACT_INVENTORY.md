@@ -4,6 +4,8 @@ Every interface between components of this system, the contract that fixes it (o
 
 Measured on 2026-12-02 from a clean checkout of `main` at commit `c7535bb3e6eb`, by running the validators in `contracts/` (`npm ci && npm test`, plus the four `scripts/mutation-*.mjs` scripts), not by copying figures from the other documents. These tables are copied by hand and will drift after the next contract change: re-measure before relying on them. Where a figure cannot be measured here it says so, and states the source of the figure the repository records.
 
+The Reader API chat send extension figures were measured on 3 December 2026 on the branch that adds them (`npm test` in `contracts/`: 751 fixtures checked, 390 unit tests, 3 lint warnings, exit 0; `scripts/mutation-reader-chat-send.mjs`; `pytest` in `reader-backend/`: 602 passed, 13 skipped, 58 expected failures), and need re-measuring once it is merged; the table rows above that count other contracts are the earlier measurement.
+
 The `admin-api/v1` figures were measured on 3 December 2026 on the branch that adds it (`npm test` in `contracts/`: 594 fixtures checked, 292 unit tests; `scripts/mutation-admin-api.mjs`), and need re-measuring once it is merged.
 
 The `join-recovery/v1` figures were measured on 3 December 2026 on the branch that adds it (`npm test` in `contracts/`: 564 fixtures checked, 212 unit tests; `scripts/mutation-join-recovery.mjs`), and need re-measuring once it is merged.
@@ -31,9 +33,9 @@ Two different things are called a replay, and they are not equal:
 
 | Contract | Version | Cases or fixtures measured |
 |---|---|---|
-| `reader-api/v1` | `1.0.0-draft.11` | 55 cases (devices 4, events 6, leases 9, messaging 14, send 7, session 15), all 18 operations covered; statically validated |
+| `reader-api/v1` | `1.0.0-draft.12` | 123 cases: 55 statically validated (devices 4, events 6, leases 9, messaging 14, send 7, session 15) and 68 chat send extension cases (identities 14, budget 7, scope 11, paths 22, history 9, compat 5) that are also executed against a reference model; all 20 operations covered |
 | `session-lookup/v1` | `1.0.0-draft.3` | 20 cases, both operations covered; statically validated |
-| `reader-core/v1` | `1.0.0-draft.3` | 49 cases (events 7, leases 5, reads 10, send 8, session 12, transport 7), all 17 operations covered; the 28 schemas shared with the Reader API are identical |
+| `reader-core/v1` | `1.0.0-draft.4` | 49 cases (events 7, leases 5, reads 10, send 8, session 12, transport 7), all 17 operations covered; the 28 schemas shared with the Reader API are identical |
 | `observations/v1` | `1.0.0-draft.4` | 14 cases, all 3 operations covered; statically validated |
 | `public-map/v1` | `1.0.0-draft.1` | 22 cases (access 3, events 13, nodes 6), both operations covered; statically validated |
 | `raw-capture/v1` | `1.0.0-draft.3` | 6 fixtures (A to F; E holds 10 invalid cases), schema-validated |
@@ -67,11 +69,12 @@ A mutation check breaks one rule of the checker at a time and requires the suite
 | `mutation-public-map.mjs` | the public map absence checks | 23 of 23 killed |
 | `mutation-federation.mjs` | federation cases and checks | 357 of 357 killed, no survivors, none inconclusive |
 | `mutation-join-recovery.mjs` | join and recovery cases and checks | 314 of 314 killed, no survivors, none inconclusive |
+| `mutation-reader-chat-send.mjs` | Reader API chat send extension cases, reference model, validator, published documents | 193 of 193 killed, no survivors, none inconclusive |
 | `mutation-settings-scopes.mjs` | settings and fleet scopes reference, catalogue and checks | 490 of 490 killed, no survivors, none inconclusive |
 | `mutation-admin-api.mjs` | Admin API reference and checks | 535 of 535 killed, no survivors, none inconclusive |
 | `mutation-device-management.mjs` | device management reference, allowlist and checks | 477 of 477 killed, no survivors, none inconclusive |
 
-No mutation check exists in `contracts/` for the Reader API, session lookup, reader-core, observations, capture, processing, connector, hold, job lifecycle or device dispatch cases. The facade in `reader-backend/` runs its own mutants on its rules (a different object: it checks the implementation, not the cases).
+No mutation check exists in `contracts/` for the first 55 Reader API cases, session lookup, reader-core, observations, capture, processing, connector, hold, job lifecycle or device dispatch cases. The facade in `reader-backend/` runs its own mutants on its rules (a different object: it checks the implementation, not the cases).
 
 ### Public implementations run against the cases
 
@@ -91,7 +94,7 @@ Status values: **published draft** (contract and cases in `contracts/`), **in re
 
 | Interface | Between | Contract and version | Status | Cases and replay measured here | Mutation check | Reference replay as recorded | Expected failures | Open gaps |
 |---|---|---|---|---|---|---|---|---|
-| Reader API | Reader and a full Backend | `reader-api/v1` draft.11 | Published draft | 55 cases, statically validated | No | Private reference Backend passes at draft.11 in its own CI job: 51 pass, 1 not applicable, 3 expected failures. Public facade passes with fake adapters only | 3 strict: two where a session-lookup outage returns 500 instead of 503, one on private channel name uniqueness. 1 not applicable (no offline leases) | No settings or fleet routes; send request carries text only (see chat extensions below); no public core; no interop run against a real core |
+| Reader API | Reader and a full Backend | `reader-api/v1` draft.12 | Published draft | 123 cases; the 68 chat send extension cases are executed by a reference model, with a no-duplicate-transmission and one-message check after every step | Yes for the extension: 193 mutants, all killed (`mutation-reader-chat-send.mjs`); none for the other 55 cases | Private reference Backend passes the first 55 cases at draft.11 in its own CI job: 51 pass, 1 not applicable, 3 expected failures; it has not replayed draft.12. Public facade, with fake adapters: 602 passed, 13 skipped, 58 expected failures | Private reference at draft.11: 3 strict (two where a session-lookup outage returns 500 instead of 503, one on private channel name uniqueness), 1 not applicable (no offline leases). Public facade at draft.12: 58 of the 68 extension cases are strict expected failures (it serves no extension), 4 not applicable (they need an action or switch it does not map), 6 pass | No settings or fleet routes; chat extensions are interface only (no Backend serves them; location sharing is deferred behind the consent rules); reader-core has no operation for them yet; no public core; no interop run against a real core |
 | Session lookup | Facade and core | `session-lookup/v1` draft.3 | Published draft, internal | 20 cases, statically validated | No | Reference replay reported by its maintainers; the pinned commit and counts are not recorded | Not recorded | Cache timing, stream close on revocation and feed-down closing are not replayable and need implementation tests; no interop run against a real core |
 | Reader core | Facade and core | `reader-core/v1` draft.3 | Published draft, internal | 49 cases, statically validated | No | Reference implementation and its replay are recorded as in review, not merged | 6 of 49 not applicable on the fake core (a Python port): 3 service token, 3 body that breaks the schema | Interop run of the facade's adapter against a reference core not done; no public core |
 | Authorized observations | Reader and Backend | `observations/v1` draft.4 | Published draft | 14 cases, statically validated | No | Reference replay reported by its maintainers; pinned commit and counts not recorded | None. Public facade passes 14 of 14 | None recorded beyond the missing public core |
@@ -114,7 +117,7 @@ Status values: **published draft** (contract and cases in `contracts/`), **in re
 | Admin API (accounts and the Instance Admin role, disabling with retention, fleets seen in three fields and created for an owner, public sources, infrastructure inventory and node actions, audit, backup and retention state, federation, broker and Proxy status) | The Deployment workspace of an Instance Admin | `admin-api/v1` draft.1 | Published draft | 89 cases in 9 files executed by a reference model, with an exhaustive check of every account against every operation and the federation events it makes checked against the federation schemas | Yes, 535 mutants, all killed | Not applicable: no implementation | None | Interface only; no Backend serves it; no route or field can carry a message, a key or a credential, and the validator refuses one that could; the owner's answers of 2 and 3 December 2026 are applied as they stand (an Instance Admin who is not a Fleet Owner reads a fleet's name, owners and sharing state only; retention is at most 365 days and a marker is kept 30 days beyond it; a contact is dropped unless the source opted in; an isolated peer keeps accepting; a retired peer's data is wiped after convergence and kept when it returns holding events nobody else has; the recovery key is held by the owner alone, wrapped, and no route reads or exports it); the owner decided on 3 December 2026 that an Instance Admin names themselves the owner of a new fleet only when theirs is the only enabled account; no choice is open; public sources are not yet a federated kind; node actions end in a state the contract only says is requested |
 | Device management (enrolment and first pairing, assignment and unassignment, firmware update by OTA or serial DFU, health, diagnostics and log reads, capability discovery, the per-role allowlist, job states, audit by ids) | Fleet Owner workspace and the Reader of a Device User; every peer | `device-management/v1` draft.1 | Published draft | 74 cases in 8 files executed by a reference model, an oracle over every account and every device, a random walk of operations with invariants checked after every step, and the update runs through to the device confirming the new version | Yes, 477 of 477 killed, no survivors, none inconclusive | Not applicable: no implementation | The owner decided its five choices on 3 December 2026 (only the Fleet Owner starts an update; the owner opens every enrolment; the assigned user reads health only; no downgrade; only the named account completes an enrolment), so none is open; interface only; the proof of an enrolment and the firmware's own fields are stand-ins; needs ops in the device dispatch catalogue, a `device` kind in federation and a source for releases |
 
-Counts: 23 directories under `contracts/`, all published drafts, in 21 rows (raw capture and subscription share one row); none proposed. Three sections below list what is still missing, device management only in part (its contract is published); none of the cross-peer rule, federation, join and recovery, the settings and fleet scopes and the Admin API is a missing contract any more.
+Counts: 23 directories under `contracts/`, all published drafts, in 21 rows (raw capture and subscription share one row); none proposed. Two sections below list what is still missing, device management only in part (its contract is published); the chat extensions are now part of the Reader API draft.12; none of the cross-peer rule, federation, join and recovery, the settings and fleet scopes and the Admin API is a missing contract any more.
 
 Not an interface of its own but part of what is built: the facade `reader-backend/` (serves the Reader API and observations over the session-lookup and reader-core ports), `capture/`, `processing/` and `connector/` are implementations; their results are recorded in [migration status](MIGRATION_STATUS.md).
 
@@ -134,21 +137,6 @@ Each entry says what exists in part and where. None of these has a file under `c
 - **Missing:** a statement, as ports rather than network services, of the persistence interface for the core's domain state (accounts, memberships, assignments, messages, jobs, audit), the runner or worker boundary (claim, lease, heartbeat, restart behaviour), and the transactional guarantees each port must give so that two implementations can be tested with the same port-level cases. Network exposure stays optional.
 - **Level reached:** two ports are published; the remainder is implicit in the reference Backend and not written down.
 
-
-### Chat extensions
-
-What the current send contract carries, measured in [`reader-api/v1`](../contracts/reader-api/v1/openapi.yaml): a send request has `identity_id`, a `target` (contact or channel) and a `text` of any length of at least one character; an identity has `can_send`, a key prefix and a device; nothing else about identity, scope, payload size or path is in the request or the attempt.
-
-| Extension | What exists in part | What is missing |
-|---|---|---|
-| Primary identity designation | The decision register names a canonical primary identity per Companion; the `Identity` schema has no primary flag | A way to read which identity is primary and the rule that a send never substitutes another identity for the one chosen |
-| Send-authorized versus receive-only identities | The register states delegated receiving up to four identities without send-as; `Identity.can_send` is the only distinction | Distinguishing "may send", "receive only" and "assigned but device absent", with negative cases that a receive-only identity is refused and never silently widened |
-| Native payload budget | The text must fit one packet; the contract has no length bound and `invalid` is the only refusal | The actual budget after encoding and region overhead, exposed to the client before send, and an error that is not retryable on overrun |
-| Region scope | Scope answers are discussed in the coverage contract and the firmware wire contracts, not in the Reader API | A way to state and read a region scope on a send or channel, and a refusal when the scope would be widened |
-| Location sharing | The public map and observation contracts fix privacy projections of location; the register keeps location consent-gated | A representation of a shared location in a message, its consent state and its withdrawal |
-| Direct (BLE or USB) versus Backend path | A Backend-path send never carries a local-path attempt; the Reader chooses a path explicitly; the lease contract scopes offline local operations | A capability statement per path, and reconciliation of a local send into Backend history without a duplicate or a silent switch |
-
-Compatible extensions must keep the existing no-silent-double-send, no-uncertain-retry and automatic gateway coordination decisions.
 
 ## Public documentation hygiene
 

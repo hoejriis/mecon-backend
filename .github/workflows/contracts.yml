@@ -50,6 +50,7 @@ jobs:
           - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
           - { name: Admin API, script: mutation-admin-api.mjs }
           - { name: Device management, script: mutation-device-management.mjs }
+          - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
     name: mutation (${{ matrix.name }})
     defaults:
       run:

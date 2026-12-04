@@ -47,8 +47,10 @@ DECLARED: dict[str, frozenset[int]] = {
     "listMessages": frozenset({200, 401, 404, 422, 503}),
     "listContacts": frozenset({200, 401, 422, 503}),
     "listChannels": frozenset({200, 401, 503}),
-    "createSendAttempt": frozenset({200, 201, 401, 403, 409, 422, 429, 503}),
+    "createSendAttempt": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
     "getSendAttempt": frozenset({200, 401, 404, 503}),
+    "getSendOptions": frozenset({200, 401, 404, 422, 503}),
+    "reportLocalSend": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
     "listLeaseKeys": frozenset({200, 401, 404, 503}),
@@ -396,6 +398,18 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         aid = v.opaque_id(request.path_params["attempt_id"], "path.attempt_id")
         return ok(await call_core("getSendAttempt", core.get_send_attempt(c, aid)))
 
+    # ---- chat send extensions ----
+    # Not served: the facade has no core operation for them yet, so it answers what a Backend without the extensions
+    # answers (404 `not_found`, after the session) and never advertises `capabilities.send_extensions`.
+
+    async def get_send_options(request: Request) -> Response:
+        await authenticate(request, "read")
+        raise Refusal(404, "not_found", "the chat send extensions are not served")
+
+    async def report_local_send(request: Request) -> Response:
+        await authenticate(request, "write")
+        raise Refusal(404, "not_found", "the chat send extensions are not served")
+
     # ---- events ----
 
     async def stream_events(request: Request) -> Response:
@@ -445,6 +459,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/channels", "GET", "listChannels", whole("listChannels", "list_channels")),
         ("/send-attempts", "POST", "createSendAttempt", create_send),
         ("/send-attempts/{attempt_id}", "GET", "getSendAttempt", get_send),
+        ("/send-options", "GET", "getSendOptions", get_send_options),
+        ("/local-send-reports", "POST", "reportLocalSend", report_local_send),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

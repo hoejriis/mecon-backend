@@ -727,8 +727,9 @@ def test_a_core_login_limit_is_answered_as_an_ordinary_202_and_pending():
     run(go())
 
 
-def test_a_send_to_an_identity_the_core_does_not_show_is_403_forbidden():
-    """The core answers one 404 for a foreign or missing identity; the browser gets a definite 403, never 503."""
+def test_a_send_to_an_identity_the_core_does_not_show_is_404_not_found():
+    """The core answers one 404 for a foreign or missing identity; the document now declares 404 for a send, so the
+    browser gets that definite 404 (it got 403 while the send did not declare one), never 503."""
     async def go():
         rig = Rig()
         async with rig.client("alice") as c:
@@ -738,7 +739,7 @@ def test_a_send_to_an_identity_the_core_does_not_show_is_403_forbidden():
                     "content": {"kind": "text", "text": "x"}}
             r = await c.post(PREFIX + "/send-attempts", json=body,
                              headers={"X-CSRF-Token": token, "Idempotency-Key": "att_x"})
-            assert_error(r, 403, "forbidden", False)
+            assert_error(r, 404, "not_found", False)
     run(go())
 
 

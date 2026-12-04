@@ -124,6 +124,11 @@ for (const r of [validateReaderCases('reader-core/v1', 'mecon-reader-core'), val
   checked += r.checked;
   failures += r.failures;
 }
+// The Reader API's chat send extension cases, executed against a reference Backend (identity, budget, scope, paths).
+import { validateReaderChatSend } from './validate-reader-chat-send.mjs';
+const chatSend = validateReaderChatSend();
+checked += chatSend.checked;
+failures += chatSend.failures;
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;

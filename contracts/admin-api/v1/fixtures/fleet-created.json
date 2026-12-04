@@ -1,0 +1,8 @@
+{
+ "id": "fleet-1",
+ "name": "Barn",
+ "owners": [
+  "u-user-2"
+ ],
+ "sharing_observations": false
+}

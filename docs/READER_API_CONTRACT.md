@@ -89,7 +89,7 @@ For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel 
 
 ## Chat send extensions (M4 draft)
 
-**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 47 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 68 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
 
 What it adds, for the chat composer: which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
 
@@ -107,9 +107,15 @@ Every addition is optional or new, and nothing is renamed, removed or made requi
 
 | Member | Meaning |
 |---|---|
-| `primary` | `true` for the one identity the Backend designates as the caller's primary (the canonical identity of the primary Companion). At most one. The Reader's default sender is the primary identity; with none, it asks. |
+| `primary` | `true` for the one identity the Backend designates as the caller's primary: the **lowest-id sendable identity** of the caller, the one created first (decided by the coder). At most one, and never one that only receives. The Reader's default sender is the primary identity; with none, it asks. |
 | `send_authorization` | `authorized` (may send; `can_send` is true), `receive_only` (a delegated identity: receives and never sends, on any path) or `device_absent` (assigned, its device is not; `can_send` is false). `can_send` stays and is true exactly when this is `authorized`. |
 | `paths` | `backend`: `available` or `unavailable`; `direct`: `permitted` or `not_permitted`. Whether the Backend offers a Backend-path send, and whether it authorizes a direct send through the identity's own device. Never a statement that a device is connected. |
+
+**One sendable identity per Companion** (decided by the coder, following the real model): a Companion carries one linked, sendable identity and any other identity on it is a receive-only delegate, so the label that goes on air is the sending identity's. A caller with several sendable identities has several Companions.
+
+**A direct message is sent only through a Companion that holds the contact, and a refusal at dispatch is an accepted attempt that ends `failed`.** Everything checkable before the attempt row exists is a 4xx with no row; a refusal at dispatch is a recorded attempt answered 201 that fails, never a 4xx that could hide an attempt that reached the device. If the sending identity's Companion does not hold the contact, `POST /send-attempts` answers 201 and the attempt ends `failed` with `status_evidence.detail` `contact_not_held: <the contact's name>` (the existing field; no parallel one), nothing is transmitted, no message is created and it is not listed in the history; `GET /send-attempts/{id}` returns it. `GET /send-options` says the same beforehand, per target: `paths.backend` is `unavailable` and `paths.direct` `not_permitted` with reason `contact_not_held`. A Companion whose contact inventory has not been read yet holds no contacts for this rule: a direct message through it fails the same way and its options show the backend path unavailable with that reason, so nothing is ever sent blind. The holders of a contact are one list, used both for who sees the contact and for who can send to it.
+
+**Conversations.** They are listed most recently active first (decided by the coder). A Backend may fold the direct messages of all of a user's identities with one contact into one conversation, or keep one conversation per identity and contact (decided by the coder); either way every direct message carries its own `identity_id` and a send lands in exactly one conversation.
 
 **No substitution.** A send names its identity and `identity_id` is required: the Backend never defaults one. A send as an identity that may not send is refused with **403 `identity_receive_only`** or **`identity_device_absent`**, `retryable: false`, records nothing and transmits nothing; it is never sent as the primary or as any other identity. An identity of another user, and one that does not exist, is 404 `not_found`. The attempt's `identity_id` is the one that was named.
 
@@ -117,14 +123,14 @@ Every addition is optional or new, and nothing is renamed, removed or made requi
 
 `GET /send-options?identity_id=&target_kind=&target_id=[&scope_id=]` states, for one identity, one target and one scope, what a send can carry, before it is sent. It reads and sends nothing, and it is served only when `send_extensions` is `available` (otherwise 404).
 
-- **`budget`**: `max_bytes` is the most **UTF-8 bytes** of the text the Backend accepts, and `max_bytes = native_payload_bytes - sender_label_bytes - scope_bytes - framing_bytes` (the three overheads are stated). A character is 1 to 4 bytes, so a client counts bytes, never characters. A channel message carries the sender's label in front of the text, so the budget differs by identity and by target kind; a region scope costs bytes of its own.
+- **`budget`**: `max_bytes` is the most **UTF-8 bytes** of the text the Backend accepts, and `max_bytes = native_payload_bytes - sender_label_bytes - scope_bytes - framing_bytes` (the three overheads are stated). A character is 1 to 4 bytes, so a client counts bytes, never characters. A channel message carries the sender's label in front of the text, so the budget differs by identity and by target kind; a region scope costs bytes of its own. **The label that goes on air is the label of the sending identity, the one `identity_id` names, even though a channel conversation is listed under the caller's primary identity; the budget uses that same label.**
 - **`scopes`**, **`scope_id`**, **`paths`**: below. For an identity that is not `authorized` the answer is still 200, with `budget: null`, no scopes and both paths refused with the reason, so the Reader can say why.
 - **An over-budget send is refused.** `POST /send-attempts` answers **422 `over_budget`**, `retryable: false`, with the `budget` it was measured against and the `used_bytes` of the text. Nothing is recorded or transmitted. There is **no hidden multi-packet send**, no cut-short text and no retry: a repeat of the same request gets the same answer; the user shortens the draft and sends it as a new attempt (the draft is kept). The 422 of a send is now declared as `SendRefusal`, an `Error` with the two optional members; every `Error` body is a valid `SendRefusal`.
 - The check is the Backend's, at the send: the options answer is advice for counting down, and the Backend measures again against the scope the send names.
 
 ### Region scope
 
-A send may name `scope_id`, one of the ids `GET /send-options` lists for that identity and target (`breadth` orders them narrowest first; exactly one is `default`). Omitted, the default scope is used. The attempt reports the `scope_id` it was accepted in.
+A send may name `scope_id`, one of the ids `GET /send-options` lists for that identity and target (`breadth` orders them narrowest first; exactly one is `default`, and `wider_than_default` marks every scope broader than it). Omitted, the **default scope is used: the fleet's configured default scope for that kind of target when the fleet has one and it is offered for the target, and otherwise the narrowest scope offered** (decided by the owner, 2026-12-03; the default may therefore be wider than the narrowest scope). The attempt reports the `scope_id` it was accepted in.
 
 - **Never widened.** The Backend sends in exactly that scope or refuses with **422 `scope_not_available`** (`retryable: false`, nothing recorded or sent): never in a wider scope, and never in the default scope in place of one that was named. A scope the target cannot use, and an id that was never offered, are the same refusal. A scope wider than the default is used only when it is named.
 - **One scope per attempt.** The scope in force is part of the logical attempt and is the same for every origin the Backend sequences for it (see automatic Backend-origin coordination above): a later gateway origin never transmits in another scope.
@@ -136,9 +142,9 @@ The Backend path is `POST /send-attempts`. A send over Bluetooth or USB is made 
 **Reconciling a direct send: `POST /local-send-reports`** (only when `send_extensions` is `available`). The Reader reports the send its own device made (`local_path` `ble` or `usb`, the device's own `status`, `sent_at`). **A report is a record, never a send:** the Backend transmits nothing because of it (`backend_transmissions` is always 0), whichever peer receives it.
 
 - **One key, one path.** The key of a report is the key of a send, as [cross-peer sends](../contracts/cross-peer-sends/v1/README.md) defines it (the sending identity and the client attempt id, which `Idempotency-Key` must equal). A key that holds a Backend attempt refuses a report with **409 `path_conflict`**, and a key that holds a report refuses a Backend send with **409 `path_conflict`**: an attempt is never moved from one path to the other, so it is never transmitted twice (the no-duplicate-RF invariant of that contract). The same report repeated is 200, the same key with another body is 409 `conflict`.
-- **One message in the history.** If the Backend already observed the transmission itself (the device was online), the record is linked to that message (`matched: true`) and the history gains none; otherwise the report adds one outbound message, with `attempt_id` set to the record's `id`. A Backend send also appears once, with its own attempt id. A direct send reported over USB is shown with `source_path` `unknown`: the existing enum has no `usb`, and a value an older client does not know could break it.
+- **One message in the history, linked on packet evidence only.** Only a send that went out (`status` `transmitted` or `acked`) is listed: a report of `failed`, `timed_out` or `unknown` is recorded (`message_id` is null) and adds no message, because an uncertain send is never listed. A report of a send that went out is linked to a message the Backend itself observed only when its `packet_hash` equals that message's, or, when it carries none, when it has the same text and its `sent_at` is within 60 seconds of the observation, taking the oldest message not yet linked first (decided by the coder). It is never linked by text alone: the same text under another packet hash is another send. The link works **in either order**: whether the report, the Backend's observation or an echo arrives first, history holds one message per normalised packet hash (a Backend may merge when it writes or when it reads a page; only the outcome is the contract), and the first observation of a packet is not an echo while each later one raises `heard.count`. The window compares the device's own `sent_at` with the Backend's clock at the moment it observed the transmission; clock skew counts against the window, and a miss costs a duplicate message, never a lost one. A linked record has `matched: true` and the history gains none, and the message keeps the `message_id` it was first listed under, whichever of the report and the observation came first; otherwise the report adds one outbound message, with `attempt_id` set to the record's `id`. A USB report is shown with `source_path` `unknown`: the existing enum has no `usb`, and a value an older client does not know could break it.
 - **Safe to repeat.** A report cannot transmit, so repeating it after a 5xx, a lost answer or a switch of endpoint is always safe, and the rule that an uncertain send is never retried does not apply to it. The refusals `403 identity_receive_only` and `identity_device_absent` apply to a report too: such a local send cannot have happened.
-- **Across peers.** The record is federated under the same key. A peer that holds it treats the key as possibly transmitted and never transmits it, which is the rule cross-peer sends already states for a state it does not know; naming the state in that contract is listed under what is needed from other contracts.
+- **Across peers.** The key travels, with a digest of the body and **no text**; a peer that holds it treats the key as possibly transmitted and never transmits it, which is the rule cross-peer sends already states for a state it does not know (naming the state in that contract is listed under what is needed from other contracts). The report itself, with its text, is held by the peer that received it and is not forwarded to a federated peer that did not observe it.
 - **Endpoint discovery.** The bounded repost of an ambiguous send (the same instance, at most twice) is unchanged. `over_budget`, `scope_not_available`, `identity_receive_only` and `identity_device_absent` are definite 4xx refusals: nothing waits on them and nothing is posted again. A 429 and a 401 keep the pending treatment that contract gives them.
 
 ### A transmitted send is in the history
@@ -157,6 +163,8 @@ Compatible: both members are optional and a client that does not know them ignor
 **Out of scope for this contract**, by the owner's decision of 2 December 2026: it is deferred behind the consent rules. `content.kind` stays `text`; a message of any other kind, a location included, is 422 `invalid`. The budget, scope and path rules above are written so that a later minor version can add a content kind without changing them.
 
 ### Refusals added
+
+`contact_not_held` is not a refusal: it is the failure reason of an accepted attempt (see above).
 
 | Code | Status | Where | Meaning |
 |---|---|---|---|
@@ -179,14 +187,26 @@ All are `retryable: false`, and a refused request records nothing.
 - **A report is not refused for its length**: the device has already sent it.
 - **USB history shows `unknown`** as the source path (above).
 - **Scope is part of the attempt**, the same for every origin of one coordinated send.
+- **An identity is resolved before the sending switch is read**, so an identity of another user is a 404 whatever the switch says.
+- **An uncertain local send is not listed**: only `transmitted` and `acked` reports join the history.
 
-### Open choices for the owner
+### Decided by the owner, 2026-12-03
 
-Each is drafted as the most conservative option; the contract works whichever is chosen.
+The three choices that were open are decided (relayed verbatim at 13:24Z), and so are the safeguards that go with the third (13:26Z):
 
-1. **The default region scope when the user names none.** Drafted: the narrowest scope the Backend offers for that target. The alternative is the fleet's configured default scope, which may be wider.
-2. **Confirmation before a wider scope.** Drafted: the Reader always asks the user to confirm before a send in a scope wider than the default, every time. The alternative is to ask once per conversation or never.
-3. **Reporting a direct send.** Drafted: a direct send is reported to the Backend only when the user chooses to, because a report gives the Backend the text of a message it has not seen. The alternative is to report automatically whenever the Reader is signed in and online.
+1. **Default scope when the user names none: the fleet default scope.** The send uses the fleet's configured default scope, which may be wider than the narrowest scope. Where the fleet configures none for that kind of target, **the narrowest scope offered is the default** (decided by the coder: it is the only choice that cannot widen a send nobody configured, and a scope the Backend picked for a fleet that never asked for one should not be the widest).
+2. **Confirmation before a scope wider than the default: once per conversation.** The Reader asks the first time in a conversation that the user names a scope with `wider_than_default: true`, and remembers the answer for that conversation only; it is never remembered across conversations, and a new conversation asks again. This is a Reader rule: the contract carries what it needs (`wider_than_default` on each scope, so the Reader never compares breadths itself) and the Backend does not enforce a confirmation, because naming the scope in the send is the user's choice.
+3. **Reporting a direct Bluetooth or USB send: automatic when signed in.** The Reader reports a direct send automatically whenever it is signed in and online, and after any later reconnection for a send made while it was not. With the safeguards, **also decided by the owner, 2026-12-03:**
+   - a report goes only to the user's own Backend, over their authenticated session (401 without one), and is never forwarded, with its text, to a federated peer that did not observe it (only the key and a digest of the body, no text, travel);
+   - it is stored under the same retention and access rules as a message the Backend observed, readable only by those who could read that conversation;
+   - nothing is reported while signed out, and nothing queued while signed out is sent later without the user seeing it first;
+   - the residual risk is accepted and recorded (below).
+
+### Residual risks
+
+- **A report discloses a message the Backend may never have observed.** Automatic reporting hands the user's own Backend the text of a direct Bluetooth or USB message, including one sent offline on purpose. The safeguards limit who can read it and where it goes; they do not make the Backend unable to read it. A user who wants a message to stay on the device cannot, while reporting is automatic and signed in.
+- A peer that did not receive the report cannot show that message in its history until it observes it or the Reader reports it there.
+- A queue made while signed out is shown to the user before it is sent; what the Reader shows, and how a user declines, is the Reader's own design and is not specified here.
 
 ### Not established
 

@@ -1,0 +1,102 @@
+{
+ "accounts": [
+  {
+   "id": "u-admin",
+   "address": "admin@example.org",
+   "state": "active",
+   "instance_admin": true,
+   "owned_fleets": [],
+   "assigned_devices": 0
+  },
+  {
+   "id": "u-admin2",
+   "address": "admin2@example.org",
+   "state": "active",
+   "instance_admin": true,
+   "owned_fleets": [],
+   "assigned_devices": 0
+  },
+  {
+   "id": "u-both",
+   "address": "both@example.org",
+   "state": "active",
+   "instance_admin": true,
+   "owned_fleets": [
+    "fl-c"
+   ],
+   "assigned_devices": 1
+  },
+  {
+   "id": "u-gone",
+   "address": "gone@example.org",
+   "state": "disabled",
+   "instance_admin": false,
+   "owned_fleets": [],
+   "assigned_devices": 0,
+   "disabled_at": 900000,
+   "purge_at": 3492000
+  },
+  {
+   "id": "u-gone-admin",
+   "address": "gone-admin@example.org",
+   "state": "disabled",
+   "instance_admin": true,
+   "owned_fleets": [],
+   "assigned_devices": 0,
+   "disabled_at": 900000,
+   "purge_at": 3492000
+  },
+  {
+   "id": "u-outsider",
+   "address": "outsider@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [],
+   "assigned_devices": 0
+  },
+  {
+   "id": "u-owner-a",
+   "address": "owner-a@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [
+    "fl-a"
+   ],
+   "assigned_devices": 0
+  },
+  {
+   "id": "u-owner-b",
+   "address": "owner-b@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [
+    "fl-b"
+   ],
+   "assigned_devices": 0
+  },
+  {
+   "id": "u-user-1",
+   "address": "user-1@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [],
+   "assigned_devices": 2
+  },
+  {
+   "id": "u-user-2",
+   "address": "user-2@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [],
+   "assigned_devices": 1
+  },
+  {
+   "id": "u-user-3",
+   "address": "user-3@example.org",
+   "state": "active",
+   "instance_admin": false,
+   "owned_fleets": [],
+   "assigned_devices": 1
+  }
+ ]
+}

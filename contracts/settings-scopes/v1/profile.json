@@ -1301,8 +1301,8 @@
    "need": "Apply a fleet's defaults to its devices, enrol and unenrol, factory reset, remove: these are device operations. They take this contract's preview, confirmation and audit as stated here, and are not specified here."
   },
   {
-   "contract": "Admin API (not yet written)",
-   "need": "Create a fleet, disable and re-enable an account, grant a role other than by invitation, pair and revoke a peer. None is specified here."
+   "contract": "Admin API (admin-api/v1)",
+   "need": "Create a fleet, disable and re-enable an account, and grant or revoke the Instance Admin role: these are specified there, with this contract's preview, confirmation and audit. Pairing and revoking a peer is the join and recovery contract's."
   }
  ],
  "residual_risks": [
@@ -1319,7 +1319,7 @@
   "Anything about a real Backend, a real database, a real device or a real clock: the reference has none of them. A device acknowledgement is a step of a case.",
   "The numeric values: the preview and invitation lifetimes, the retention defaults (365 days, a placeholder), the lowest value of a retention (1 day, a placeholder with no highest) and the backup interval limits are draft values, not decisions.",
   "The catalogue is the settings the design documents name. A setting they do not name is not in it, and the keys of a fleet's template, Wi-Fi library, broker profiles, alert thresholds and outage synchronization are not yet fields.",
-  "The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (Admin API).",
+  "The sign-in flow that accepts a Deployment invitation, the creation of a fleet, the disabling of an account and the granting of any role other than the two invitations (all in the Admin API contract, `admin-api/v1`).",
   "Application of a fleet's defaults to its devices and every device action (Device Management API).",
   "How a secret reaches another peer, and how it is held at rest.",
   "Rate limits, and the retention of the audit itself.",

@@ -19,15 +19,28 @@ export const REFUSALS = {
 };
 const SEND_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content'];
 const REPORT_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content', 'local_path', 'status', 'sent_at'];
+const HASH_IN = /^[0-9A-Fa-f]{16}$/;
 const REPORT_STATUSES = ['transmitted', 'acked', 'timed_out', 'failed', 'unknown'];
+
+/** The packet hash as the Backend keeps it: exactly 16 uppercase hex digits, whatever case a route reports it in. */
+export const normaliseHash = (h) => h.toUpperCase();
 
 /** The bytes a text takes as the native packet counts it: UTF-8. A character is 1 to 4 bytes. */
 export const textBytes = (s) => new TextEncoder().encode(s).length;
 
-/** The scopes a world offers for a target kind, narrowest first. The first is the default. */
-export function scopesFor(world, kind) {
-  const all = Object.entries(world.scopes).filter(([, s]) => s.targets.includes(kind));
-  return all.sort((a, b) => a[1].breadth - b[1].breadth).map(([name, s], i) => ({ name, ...s, default: i === 0 }));
+/** The window within which a report with no packet evidence may be linked to a transmission the Backend observed. */
+export const LINK_WINDOW_S = 60;
+
+/**
+ * The scopes a world offers for a target kind, narrowest first. The default is the fleet's configured default scope
+ * for that kind when the fleet has one and it is offered for the target, and otherwise the narrowest scope offered.
+ * `wider_than_default` marks the scopes that are broader than the default.
+ */
+export function scopesFor(world, kind, fleet) {
+  const all = Object.entries(world.scopes).filter(([, s]) => s.targets.includes(kind)).sort((a, b) => a[1].breadth - b[1].breadth);
+  const configured = world.fleet_default_scopes?.[fleet]?.[kind];
+  const dflt = all.find(([name]) => name === configured) ?? all[0];
+  return all.map(([name, s]) => ({ name, ...s, default: name === dflt[0], wider_than_default: s.breadth > dflt[1].breadth }));
 }
 
 /** The budget of one send: the native payload less the overhead, in UTF-8 bytes. */
@@ -53,8 +66,10 @@ const keyMatches = (req, b) => req.headers?.['Idempotency-Key'] === b.client_att
 const denial = (auth) => err(403, auth === 'receive_only' ? 'identity_receive_only' : 'identity_device_absent');
 
 export class ChatBackend {
-  constructor(world, { extensions = true } = {}) {
+  constructor(world, { extensions = true, foldDMs = false } = {}) {
     this.world = world;
+    this.foldDMs = foldDMs; // true: one conversation per contact for all of a user's identities; false: one per identity and contact
+    this.tick = 0;
     this.extensions = extensions;
     this.sessions = new Map(); // client -> user name
     this.switches = { transmission: 'on', ...world.switches };
@@ -70,7 +85,7 @@ export class ChatBackend {
       const user = Object.keys(world.users).find((u) => world.users[u].identities.includes(m.identity));
       const kind = m.peer ? 'contact' : 'channel';
       const conv = this.conversation(user, m.identity, kind, m.peer ?? m.channel);
-      this.addMessage(conv, { direction: m.direction, text: m.text, sourcePath: 'backend', attemptId: null });
+      this.addMessage(conv, { direction: m.direction, text: m.text, sourcePath: 'backend', attemptId: null, identity: m.identity });
     }
   }
 
@@ -84,7 +99,8 @@ export class ChatBackend {
   // ---- the world as the caller sees it
   user(name) { return this.world.users[name]; }
   identitiesOf(user) { return this.user(user).identities.map((n) => ({ name: n, ...this.world.identities[n] })); }
-  primaryOf(user) { return this.identitiesOf(user).find((i) => i.primary) ?? null; }
+  /** The primary identity: the lowest-id sendable identity of the user (the first created, so the first listed). */
+  primaryOf(user) { return this.identitiesOf(user).find((i) => this.authorization(i) === 'authorized') ?? null; }
   authorization(identity) {
     if (!this.extensions) return identity.can_send ? 'authorized' : 'receive_only';
     return identity.send_authorization;
@@ -96,7 +112,9 @@ export class ChatBackend {
     const direct = a !== 'authorized' ? { state: 'not_permitted', device_id: null, reason } : { state: 'permitted', device_id: identity.device ? this.idOf(identity.device, 'dev') : null, reason: null };
     return { backend, direct };
   }
-  visibleContact(user, name) { const f = this.user(user).fleet; const c = this.world.contacts[name]; return c && this.world.users && Object.values(this.world.users).some((u) => u.fleet === f && u.devices.includes(c.held_by)) ? c : null; }
+  /** The Companions that hold a contact: only a send through one of them can reach it. */
+  holders(name) { const c = this.world.contacts[name]; return [c.held_by, ...(c.also_held_by ?? [])].filter((d) => this.world.devices[d]?.inventory_read !== false); }
+  visibleContact(user, name) { const f = this.user(user).fleet; const c = this.world.contacts[name]; return c && Object.values(this.world.users).some((u) => u.fleet === f && this.holders(name).some((d) => u.devices.includes(d))) ? c : null; }
   visibleChannel(user, name) { const c = this.world.channels[name]; return c && c.fleets.includes(this.user(user).fleet) ? c : null; }
   targetName(user, target) {
     const name = this.nameOf(target?.id);
@@ -109,15 +127,17 @@ export class ChatBackend {
   conversation(user, identity, kind, targetName) {
     // A channel conversation belongs to the caller and is under the caller's primary identity (see `Conversation`).
     const ident = kind === 'channel' ? (this.primaryOf(user)?.name ?? identity) : identity;
-    const key = `${ident}|${kind}|${targetName}`;
+    const key = this.foldDMs && kind === 'contact' ? `${user}|${kind}|${targetName}` : `${ident}|${kind}|${targetName}`;
     if (!this.conversations.has(key)) {
-      this.conversations.set(key, { key, id: this.mint('cnv'), user, identity: ident, kind, targetName });
+      this.conversations.set(key, { key, id: this.mint('cnv'), user, identity: ident, kind, targetName, activity: 0 });
       this.messages.set(key, []);
     }
     return this.conversations.get(key);
   }
   addMessage(conv, m) {
-    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, packetHash: m.packetHash ?? null, heard: m.packetHash ? { count: 0, first_heard_at: null } : null };
+    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, fromReport: !!m.fromReport, sentAt: m.sentAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null };
+    msg.identity = m.identity ?? conv.identity;
+    conv.activity = ++this.tick;
     this.messages.get(conv.key).unshift(msg);
     return msg;
   }
@@ -127,12 +147,19 @@ export class ChatBackend {
     if (name === 'sign-in') { this.sessions.set(args.client, args.user); return; }
     if (name === 'set-switch') { this.switches[args.switch] = args.value; return; }
     if (name === 'transmit-pending') { for (const rec of this.byId.values()) if (rec.pending) this.transmit(rec); return; }
-    if (name === 'observe-echo' || name === 'observe-ack') {
-      // An observed packet is matched to a message by its packet hash, never by its text.
-      const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === args.packet_hash && !r.pending);
-      if (!rec) return;
-      if (name === 'observe-ack') { if (rec.kind === 'contact') rec.acked = true; return; }
-      const msg = this.messages.get(rec.convKey).find((m) => m.packetHash === rec.packetHash);
+    if (name === 'observe-echo' || name === 'observe-echo-lower' || name === 'observe-ack') {
+      // An observed packet is matched to a message by its packet hash, never by its text. A route reports the hash in
+      // either case; the Backend normalises it to uppercase before it is the merge key.
+      const hash = normaliseHash(name === 'observe-echo-lower' ? args.packet_hash.toLowerCase() : args.packet_hash);
+      if (name === 'observe-ack') {
+        const rec = [...this.attempts.values()].find((r) => r.path === 'backend' && r.packetHash === hash && !r.pending);
+        if (rec && rec.kind === 'contact') rec.acked = true;
+        return;
+      }
+      // Whatever created the message (a transmission, a report or an observation), one message holds this hash.
+      const msg = [...this.messages.values()].flat().find((m) => m.direction === 'outbound' && m.packetHash === hash);
+      if (!msg) return;
+      msg.heard ??= { count: 0, first_heard_at: null };
       msg.heard.count += 1;
       msg.heard.first_heard_at ??= '2030-01-01T00:00:01Z';
       return;
@@ -140,7 +167,22 @@ export class ChatBackend {
     if (name === 'observe-outbound') {
       const user = Object.keys(this.world.users).find((u) => this.world.users[u].identities.includes(args.identity));
       const conv = this.conversation(user, args.identity, 'contact', args.peer);
-      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, observed: true });
+      const hash = normaliseHash(args.packet_hash);
+      const list = this.messages.get(conv.key);
+      // The observation merges into a message that already holds its hash (a transmission, or a report that carried
+      // it); the first observation marks it observed, a later one is an echo and raises `heard`. With no hash match, a
+      // report that carried none and has the same text inside the window is linked, oldest first. Otherwise it is new.
+      const byHash = list.find((m) => m.direction === 'outbound' && m.packetHash === hash);
+      const byWindow = byHash ? undefined : [...list].reverse().find((m) => m.fromReport && m.packetHash === null && !m.observed && m.text === args.text
+        && Math.abs(Date.parse(m.sentAt) - Date.parse('2030-01-01T00:00:00Z')) <= LINK_WINDOW_S * 1000);
+      const hit = byHash ?? byWindow;
+      if (hit) {
+        hit.packetHash = hash;
+        if (!hit.observed) { hit.observed = true; hit.observedAt = '2030-01-01T00:00:00Z'; }
+        else { hit.heard ??= { count: 0, first_heard_at: null }; hit.heard.count += 1; hit.heard.first_heard_at ??= '2030-01-01T00:00:01Z'; }
+        return;
+      }
+      this.addMessage(conv, { direction: 'outbound', text: args.text, sourcePath: 'unknown', attemptId: null, identity: args.identity, observed: true, observedAt: '2030-01-01T00:00:00Z', packetHash: hash });
       return;
     }
     throw new Error(`unknown action ${name}`);
@@ -169,17 +211,17 @@ export class ChatBackend {
     return ok(200, { user: { id: this.idOf(user, 'usr'), display_name: this.user(user).display_name }, capabilities: caps, contract_version: '1.0', csrf_token: 'csrf_synthetic_0123456789abcdef', expires_at: '2030-01-31T00:00:00Z' });
   }
 
-  identityBody(i) {
+  identityBody(i, user) {
     const out = { id: this.idOf(i.name, 'idn'), display_name: i.display_name, public_key_prefix: i.public_key_prefix, device_id: i.device ? this.idOf(i.device, 'dev') : null, can_send: this.authorization(i) === 'authorized' };
     if (this.extensions) {
-      out.primary = !!i.primary;
+      out.primary = this.primaryOf(user)?.name === i.name;
       out.send_authorization = this.authorization(i);
       const p = this.pathsOf(i);
       out.paths = { backend: p.backend.state, direct: p.direct.state };
     }
     return out;
   }
-  listIdentities(user) { return ok(200, { items: this.identitiesOf(user).map((i) => this.identityBody(i)), next_cursor: null, as_of: '2030-01-01T00:00:00Z' }); }
+  listIdentities(user) { return ok(200, { items: this.identitiesOf(user).map((i) => this.identityBody(i, user)), next_cursor: null, as_of: '2030-01-01T00:00:00Z' }); }
   listContacts(user) {
     const items = Object.keys(this.world.contacts).filter((n) => this.visibleContact(user, n)).map((n) => ({ id: this.idOf(n, 'cnt'), display_name: this.world.contacts[n].display_name, public_key_prefix: this.world.contacts[n].public_key_prefix, kind: this.world.contacts[n].kind, last_heard_at: null }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
@@ -191,16 +233,18 @@ export class ChatBackend {
   listConversations(user) {
     const items = [...this.conversations.values()].filter((c) => c.user === user).map((c) => ({
       id: c.id, identity_id: this.idOf(c.identity, 'idn'), target: { kind: c.kind, id: c.kind === 'contact' ? this.idOf(c.targetName, 'cnt') : this.idOf(c.targetName, 'chn') },
-      title: c.targetName, unread_count: 0, last_activity_at: '2030-01-01T00:00:00Z' }));
+      title: c.targetName, unread_count: 0, last_activity_at: '2030-01-01T00:00:00Z', activity: c.activity }));
+    items.sort((a, b) => b.activity - a.activity);
+    for (const x of items) delete x.activity;
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
   }
   listMessages(user, req) {
     const c = [...this.conversations.values()].find((x) => x.id === req.path?.conversation_id && x.user === user);
     if (!c) return err(404, 'not_found');
     const items = this.messages.get(c.key).map((m) => ({
-      message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(c.identity, 'idn') : null, direction: m.direction,
+      message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(m.identity, 'idn') : null, direction: m.direction,
       source_path: m.source_path, observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: m.text }, attempt_id: m.attempt_id, sender_label: null,
-      ...(this.extensions && m.heard ? { packet_hash: m.packetHash, heard: { ...m.heard } } : {}) }));
+      ...(this.extensions && m.packetHash ? { packet_hash: m.packetHash, ...(m.heard ? { heard: { ...m.heard } } : {}) } : {}) }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
   }
 
@@ -222,12 +266,17 @@ export class ChatBackend {
     const { ident } = r;
     const auth = this.authorization(ident);
     const paths = this.pathsOf(ident);
+    // The read is per target: a contact the identity's Companion does not hold cannot be sent to by either path.
+    if (auth === 'authorized' && target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) {
+      paths.direct = { state: 'not_permitted', device_id: paths.direct.device_id, reason: 'contact_not_held' };
+      if (paths.backend.state === 'available') paths.backend = { state: 'unavailable', reason: 'contact_not_held' };
+    }
     const base = { identity_id: q.identity_id, target, send_authorization: auth, paths, as_of: '2030-01-01T00:00:00Z' };
     if (auth !== 'authorized') return ok(200, { ...base, scope_id: null, scopes: [], budget: null });
-    const scopes = scopesFor(this.world, target.kind);
-    const chosen = q.scope_id === undefined ? scopes[0] : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === q.scope_id);
+    const scopes = scopesFor(this.world, target.kind, this.user(user).fleet);
+    const chosen = q.scope_id === undefined ? scopes.find((s) => s.default) : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === q.scope_id);
     if (!chosen) return err(422, 'scope_not_available');
-    return ok(200, { ...base, scope_id: this.idOf(`scope/${chosen.name}`, 'scp'), scopes: scopes.map((s) => ({ id: this.idOf(`scope/${s.name}`, 'scp'), label: s.label, breadth: s.breadth, default: s.default })), budget: budgetFor(this.world, ident, target.kind, chosen) });
+    return ok(200, { ...base, scope_id: this.idOf(`scope/${chosen.name}`, 'scp'), scopes: scopes.map((s) => ({ id: this.idOf(`scope/${s.name}`, 'scp'), label: s.label, breadth: s.breadth, default: s.default, wider_than_default: s.wider_than_default })), budget: budgetFor(this.world, ident, target.kind, chosen) });
   }
 
   validSend(b) {
@@ -242,9 +291,9 @@ export class ChatBackend {
   createSendAttempt(user, req) {
     const b = req.body;
     if (!this.validSend(b) || !keyMatches(req, b)) return err(422, 'invalid');
-    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
     const r = this.resolve(user, b.identity_id, b.target);
     if (r.fail) return r.fail;
+    if (this.switches.sending === 'off') return err(403, 'sending_disabled');
     const { ident } = r;
     const key = `${ident.name}/${b.client_attempt_id}`;
     const held = this.attempts.get(key);
@@ -259,29 +308,36 @@ export class ChatBackend {
     } else if (!ident.can_send) return err(403, 'forbidden');
     let scope = null;
     if (this.extensions) {
-      const scopes = scopesFor(this.world, b.target.kind);
-      scope = b.scope_id === undefined ? scopes[0] : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === b.scope_id);
+      const scopes = scopesFor(this.world, b.target.kind, this.user(user).fleet);
+      scope = b.scope_id === undefined ? scopes.find((s) => s.default) : scopes.find((s) => this.idOf(`scope/${s.name}`, 'scp') === b.scope_id);
       if (!scope) return err(422, 'scope_not_available');
       const budget = budgetFor(this.world, ident, b.target.kind, scope);
       const used = textBytes(b.content.text);
       if (used > budget.max_bytes) return err(422, 'over_budget', { budget, used_bytes: used });
     }
-    const conv = this.conversation(user, ident.name, b.target.kind, r.tname);
-    const rec = { path: 'backend', key, kind: b.target.kind, convKey: conv.key, text: b.content.text, packetHash: createHash('sha256').update(key).digest('hex').slice(0, 16), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
+    const rec = { path: 'backend', key, kind: b.target.kind, convArgs: [user, ident.name, b.target.kind, r.tname], text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
+    // Everything above is checkable before the attempt row exists and is a 4xx with no row. A refusal at dispatch is a
+    // recorded failed attempt answered 201: a direct message goes only through a Companion that holds the contact.
+    if (this.extensions && b.target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) {
+      rec.pending = false;
+      rec.failed = `contact_not_held: ${this.world.contacts[r.tname].display_name}`;
+      return ok(201, this.attemptBody(rec));
+    }
     if (this.switches.transmission === 'on') this.transmit(rec);
     return ok(201, this.attemptBody(rec));
   }
   /** The Backend transmits the attempt: one transmission, and from this moment one history message, heard or not. */
   transmit(rec) {
     rec.pending = false;
+    rec.convKey = this.conversation(...rec.convArgs).key;
     this.radio.push({ key: rec.key });
-    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, packetHash: rec.packetHash });
+    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, identity: rec.identity, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
   }
   attemptBody(rec) {
-    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
-      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device' }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
+    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.failed ? 'failed' : rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
+      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device', ...(rec.failed ? { detail: rec.failed } : {}) }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
     if (this.extensions && rec.scope) out.scope_id = rec.scope;
     return out;
   }
@@ -292,8 +348,9 @@ export class ChatBackend {
   }
 
   validReport(b) {
-    if (!isObj(b) || !REPORT_MEMBERS.every((k) => k in b) || !Object.keys(b).every((k) => [...REPORT_MEMBERS, 'scope_id'].includes(k))) return false;
+    if (!isObj(b) || !REPORT_MEMBERS.every((k) => k in b) || !Object.keys(b).every((k) => [...REPORT_MEMBERS, 'scope_id', 'packet_hash'].includes(k))) return false;
     if (![b.client_draft_id, b.client_attempt_id, b.identity_id].every(id64) || !isObj(b.target) || !['contact', 'channel'].includes(b.target.kind) || !id64(b.target.id)) return false;
+    if ('packet_hash' in b && !HASH_IN.test(b.packet_hash)) return false;
     if (!['ble', 'usb'].includes(b.local_path) || !REPORT_STATUSES.includes(b.status) || typeof b.sent_at !== 'string' || Number.isNaN(Date.parse(b.sent_at))) return false;
     return validContent(b.content);
   }
@@ -314,10 +371,17 @@ export class ChatBackend {
     if (auth !== 'authorized') return denial(auth);
     const conv = this.conversation(user, ident.name, b.target.kind, r.tname);
     const list = this.messages.get(conv.key);
-    const seen = list.find((m) => m.observed && m.direction === 'outbound' && m.attempt_id === null && m.text === b.content.text);
+    // Only a send that went out (transmitted or acknowledged) is part of the history; a failed, timed-out or unknown
+    // one is recorded and listed nowhere. A report is linked to a transmission the Backend observed only on packet
+    // evidence: its packet hash, or without one the same text within a bounded window of its device time, oldest
+    // unlinked first. Never by text alone.
+    const wentOut = b.status === 'transmitted' || b.status === 'acked';
+    const unlinked = [...list].reverse().filter((m) => m.observed && m.direction === 'outbound' && m.attempt_id === null);
+    const seen = !wentOut ? undefined : 'packet_hash' in b ? unlinked.find((m) => m.packetHash === normaliseHash(b.packet_hash))
+      : unlinked.find((m) => m.text === b.content.text && Math.abs(Date.parse(b.sent_at) - Date.parse(m.observedAt)) <= LINK_WINDOW_S * 1000);
     const rec = { path: b.local_path, key, id: this.mint('lsr'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, status: b.status, matched: !!seen, messageId: null };
     if (seen) { seen.attempt_id = rec.id; rec.messageId = seen.message_id; }
-    else { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id }).message_id; }
+    else if (wentOut) { rec.messageId = this.addMessage(conv, { direction: 'outbound', text: b.content.text, sourcePath: b.local_path === 'ble' ? 'ble' : 'unknown', attemptId: rec.id, identity: ident.name, fromReport: true, sentAt: b.sent_at, packetHash: 'packet_hash' in b ? normaliseHash(b.packet_hash) : null }).message_id; }
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
     return ok(201, this.recordBody(rec));
@@ -336,7 +400,7 @@ export class ChatBackend {
       if (n > 1) out.push(`${key} was transmitted ${n} times`);
       if (this.attempts.get(key)?.path !== 'backend') out.push(`${key} holds a local report and the Backend transmitted it`);
     }
-    for (const [key, rec] of this.attempts) if (rec.path === 'backend' && !rec.pending && !counts.has(key)) out.push(`${key} is a Backend attempt that was never queued for transmission`);
+    for (const [key, rec] of this.attempts) if (rec.path === 'backend' && !rec.pending && !rec.failed && !counts.has(key)) out.push(`${key} is a Backend attempt that was never queued for transmission`);
     return out;
   }
   /** Messages in all conversations that share one attempt key more than once. */

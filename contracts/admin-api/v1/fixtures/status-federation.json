@@ -1,0 +1,42 @@
+{
+ "instance_id": "peer-a",
+ "isolated_after_s": 3600,
+ "peers": [
+  {
+   "instance_id": "peer-a",
+   "self": true,
+   "state": "active",
+   "last_converged_at": 999990,
+   "authorization_age_s": 10,
+   "isolated": false,
+   "issues_grants": true,
+   "accepts_ingestion": true,
+   "local_data": "present",
+   "owner_action": null
+  },
+  {
+   "instance_id": "peer-b",
+   "self": false,
+   "state": "active",
+   "last_converged_at": 999000,
+   "authorization_age_s": 1000,
+   "isolated": false,
+   "issues_grants": true,
+   "accepts_ingestion": true,
+   "local_data": "present",
+   "owner_action": null
+  },
+  {
+   "instance_id": "peer-c",
+   "self": false,
+   "state": "active",
+   "last_converged_at": 990000,
+   "authorization_age_s": 10000,
+   "isolated": true,
+   "issues_grants": false,
+   "accepts_ingestion": true,
+   "local_data": "present",
+   "owner_action": null
+  }
+ ]
+}

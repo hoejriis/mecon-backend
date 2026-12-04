@@ -1,0 +1,16 @@
+{
+ "preview_id": "prv-1",
+ "action": "account.disable",
+ "target_id": "u-user-1",
+ "admin_rev": 0,
+ "expires_at": 1000300,
+ "confirm_token": "ct_cd71dbf013ba76cc6a4bdd0fd18e9b3c",
+ "effects": {
+  "sessions_revoked": true,
+  "devices_unassigned": [
+   "dev-1",
+   "dev-3"
+  ],
+  "retention_days": 30
+ }
+}

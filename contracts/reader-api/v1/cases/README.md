@@ -11,7 +11,7 @@ What several peers of one Deployment do about the same send attempt (its identit
 - `cases.schema.json`: the shape of a case file.
 - `worlds.json`: the precondition worlds the cases start from (users, fleets, devices, identities, contacts, channels, messages, switches), and the runner actions a case may take.
 - `session.json`, `devices.json`, `messaging.json`, `send.json`, `events.json`, `leases.json`: one file of cases per group, in the `two-fleets` world.
-- `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`: the chat send extensions (draft 12), 47 cases in the `chat-send` world; see below.
+- `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`: the chat send extensions (draft 12), 68 cases in the `chat-send` world; see below.
 
 ## Replaying a case
 
@@ -48,6 +48,7 @@ The five extension files test what [the extension section of the contract text](
 - **Action.** `observe-outbound` makes the Backend observe a message the Companion transmitted by itself (no attempt, no client attempt id). A runner that cannot express it reports the one case that uses it as not applicable.
 - **Captures in selectors.** A `where` of a capture may use `${name}`, as a `match` does.
 - **What each case reads.** A case that records or refuses a send reads the conversation's history afterwards, so that "nothing was recorded" and "one message, not two" are observed, not assumed.
+- **Automatic reports and their residual risk.** The Reader reports a direct send automatically when signed in (owner decision, 2026-12-03), so a report discloses to the user's own Backend a message it may never have observed. The cases check what the contract can express: a report needs the session, is readable only by those who could read the conversation, links on packet evidence only, and lists only a send that went out. Where it travels between peers, and what the Reader queues while signed out, are not expressible here and are stated in the contract text as safeguards and a recorded residual risk.
 - **Not yet passing.** A Backend that does not serve the extensions fails most of these cases; that is expected and is recorded as a strict expected failure, never as a pass. A Backend that serves no extension passes the six that need only refusals it already gives. `contracts/` executes every case against a reference model (`reader-chat-send-reference.mjs`), with the no-duplicate-transmission and one-message invariants checked after every step.
 
 ## Adding a case

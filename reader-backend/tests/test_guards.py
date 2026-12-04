@@ -32,7 +32,7 @@ def test_every_world_action_is_mapped():
     # `observe-outbound`, `observe-echo`, `observe-ack` and `transmit-pending` belong to the chat send extensions, which
     # the facade does not serve: they are unmapped here, and the cases that use them are not applicable or fail as
     # listed (tests/test_cases.py).
-    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-ack", "transmit-pending"}
+    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-echo-lower", "observe-ack", "transmit-pending"}
 
 
 def test_every_case_world_exists():

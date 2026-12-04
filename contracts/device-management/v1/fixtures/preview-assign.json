@@ -1,0 +1,15 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-3",
+ "operation": "device.assign",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_a7501c92800ddfeae67ad9b06064e512",
+ "change": {
+  "assigned_user_before": null,
+  "assigned_user_after": "u-user-1",
+  "authorization_revoked_for": [],
+  "identity_job": true
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "enrolment_id": "enr-1",
+ "fleet_id": "fl-a",
+ "role": "companion",
+ "enrolee_id": "u-owner-a",
+ "state": "completed",
+ "expires_at": 1000900,
+ "device_id": "dev-101",
+ "job_id": "job-1",
+ "job": {
+  "id": "job-1",
+  "operation": "device.enrol",
+  "device_id": "dev-101",
+  "fleet_id": "fl-a",
+  "state": "succeeded",
+  "created_at": 1000000,
+  "updated_at": 1000000,
+  "expires_at": 1000900,
+  "peer_id": "peer-a",
+  "caller_id": "u-owner-a",
+  "outcome": {
+   "reason": "device_final",
+   "device_status": "provisioned",
+   "at": 1000000
+  },
+  "cancel_requested_at": null,
+  "args": {
+   "role": "companion",
+   "enrolee_id": "u-owner-a"
+  },
+  "enrolment_id": "enr-1"
+ },
+ "audit_id": "aud-3"
+}

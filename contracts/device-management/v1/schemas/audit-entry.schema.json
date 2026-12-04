@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:device-management:v1:audit-entry",
+  "title": "An audit entry of the Device Management API contract",
+  "description": "What was done, by whom, to what: ids only, never a version, a name, a log line or any content a device reported. The same shape as AuditEntry in openapi.yaml, which the validator checks against every entry the reference writes.",
+  "type": "object",
+  "required": ["id", "at", "actor_id", "action", "request_id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
+    "at": {"type": "integer", "minimum": 0},
+    "actor_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "action": {"enum": ["enrolment_created", "enrolment_bound", "enrolment_completed", "enrolment_failed", "device_assigned", "device_unassigned", "update_started", "update_finished", "job_requested", "job_cancelled", "job_expired", "job_refused", "recovery_flagged", "recovery_cleared"]},
+    "fleet_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "device_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "job_id": {"type": "string", "pattern": "^job-[0-9]+$"},
+    "preview_id": {"type": "string", "pattern": "^prv-[0-9]+$"},
+    "enrolment_id": {"type": "string", "pattern": "^enr-[0-9]+$"},
+    "release_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "target_user_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "request_id": {"type": "string", "pattern": "^req-[0-9]+$"}
+  }
+}

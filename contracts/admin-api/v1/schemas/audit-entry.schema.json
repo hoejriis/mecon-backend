@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mecon:admin-api:v1:audit-entry",
+  "title": "An audit entry of the Admin API contract",
+  "description": "What was done, by whom, to what: ids, never a value, a message or a credential. The same shape as AuditEntry in openapi.yaml, which the validator checks against every entry the reference writes.",
+  "type": "object",
+  "required": ["id", "at", "actor_id", "action", "scope", "subject_id", "request_id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
+    "at": {"type": "integer", "minimum": 0},
+    "actor_id": {"type": "string", "minLength": 1},
+    "action": {"enum": ["fleet_created", "source_created", "account_purged", "account_enabled", "account_disabled", "admin_granted", "admin_revoked", "source_paused", "source_resumed", "source_retired", "node_drained", "node_resumed", "node_restart_requested", "node_credential_rotated", "node_removed", "backup_requested"]},
+    "scope": {"enum": ["account", "source", "node", "fleet", "deployment"]},
+    "subject_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "request_id": {"type": "string", "pattern": "^req-[0-9]+$"},
+    "preview_id": {"type": "string", "pattern": "^prv-[0-9]+$"},
+    "target_id": {"type": "string", "minLength": 1}
+  }
+}

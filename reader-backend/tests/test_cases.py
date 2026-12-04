@@ -28,6 +28,12 @@ NO_SCOPE = "no region scope is known: a named scope is refused as an invalid mem
 EXPECTED_FAILURES = {
     "identities-01": NO_MEMBERS,
     "identities-02": NO_HISTORY,
+    "identities-03": NO_HISTORY,
+    "identities-10": NO_MEMBERS,
+    "identities-11": "a send through a Companion that does not hold the contact is accepted as queued where the extension ends it failed with contact_not_held",
+    "identities-12": "the fake core lists only the contacts a fleet device holds by its first holder, and a send through a Companion that does not hold the contact is not failed",
+    "identities-13": NO_ROUTE,
+    "identities-14": NO_ROUTE,
     "identities-04": NO_AUTH,
     "identities-05": NO_AUTH,
     "identities-08": NO_AUTH,
@@ -63,6 +69,20 @@ EXPECTED_FAILURES = {
     "history-06": NO_LISTED,
     "history-07": NO_LISTED,
     "history-08": NO_LISTED,
+    "identities-09": "with sending switched off the facade answers 403 sending_disabled before it asks the core, so a foreign identity is not a 404 as the extension requires",
+    "history-09": NO_LISTED,
+    "paths-10": NO_REPORT,
+    "paths-12": NO_REPORT,
+    "paths-13": NO_REPORT,
+    "paths-17": NO_REPORT,
+    "paths-18": NO_REPORT,
+    "paths-19": NO_REPORT,
+    "paths-20": NO_REPORT,
+    "paths-21": NO_REPORT,
+    "paths-22": NO_REPORT,
+    "scope-09": NO_ROUTE,
+    "scope-10": NO_ROUTE,
+    "scope-11": NO_ROUTE,
     "compat-01": NO_HISTORY,
     "compat-02": NO_MEMBERS,
 }
@@ -70,6 +90,8 @@ EXPECTED_FAILURES = {
 NOT_APPLICABLE = {
     "paths-08": "action observe-outbound is not mapped for reader-api",
     "history-05": "unknown switch transmission",
+    "paths-14": "action observe-outbound is not mapped for reader-api",
+    "paths-15": "action observe-outbound is not mapped for reader-api",
 }
 
 

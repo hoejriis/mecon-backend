@@ -163,6 +163,12 @@ export interface paths {
          * @description Cursors on this endpoint are stable history cursors and never expire;
          *     there is no 410 here. A merged enrolled pair is one conversation (see
          *     `Conversation`).
+         *
+         *     Chat extensions. Conversations are listed most recently active first.
+         *     A Backend may fold the direct messages of all of a user's identities
+         *     with one contact into one conversation, or keep one conversation per
+         *     identity and contact; either way every direct message carries its own
+         *     `identity_id`, and a send lands in exactly one conversation.
          */
         get: operations["listConversations"];
         put?: never;
@@ -333,8 +339,9 @@ export interface paths {
          *
          *     **Sending switched off.** A Backend operator can switch Reader sending
          *     off. Then this operation answers **403** with code `sending_disabled`
-         *     and `retryable: false`, before anything is read or recorded: nothing
-         *     was sent, and nothing will be. `GET /session` reports
+         *     and `retryable: false`, before anything is recorded (the identity and
+         *     the target are resolved first, so one the caller cannot see is still
+         *     404): nothing was sent, and nothing will be. `GET /session` reports
          *     `capabilities.send` as `unavailable` at the same time, so a client
          *     that gates on capabilities never reaches this answer.
          *
@@ -360,7 +367,18 @@ export interface paths {
          *       text. There is no hidden split into several packets.
          *     * 422 `scope_not_available`: the named `scope_id` is not one this send
          *       can use. The Backend never sends in a wider scope in its place.
-         *     * 409 `path_conflict`: the key already holds a local send report.
+         *
+         *     **Accept, then fail.** Everything checkable before the attempt row
+         *     exists is a 4xx with no row; a refusal at dispatch is a recorded
+         *     attempt answered 201 that ends `failed`, never a 4xx that could hide
+         *     an attempt that reached the device. A direct message is sent only
+         *     through a Companion that holds the contact: if the sending identity's
+         *     Companion does not, the attempt is accepted and ends `failed` with
+         *     `status_evidence.detail` `contact_not_held: <the contact's name>`,
+         *     nothing is transmitted, no message is created and it is not listed in
+         *     the history. `GET /send-options` reports the same thing beforehand:
+         *     `paths.backend` is `unavailable` and `paths.direct` `not_permitted`
+         *     with reason `contact_not_held` for that identity and contact.
          */
         post: operations["createSendAttempt"];
         delete?: never;
@@ -464,11 +482,48 @@ export interface paths {
          *     a switch of endpoint, and the rule that an uncertain *send* is never
          *     retried does not apply to it.
          *
-         *     If the Backend already holds its own observation of the transmission
-         *     (the device was online and the Backend saw its outbound message), the
-         *     record is linked to that message (`matched: true`) and the history
-         *     gains none. Otherwise the report adds one outbound message to the
-         *     history, with `attempt_id` set to the record's `id`.
+         *     **Linking, and what is listed.** Only a send that went out
+         *     (`status` `transmitted` or `acked`) is part of the history. A report
+         *     of `failed`, `timed_out` or `unknown` is recorded (the record says
+         *     so, `message_id` is null) and adds no message, as an uncertain send
+         *     is never listed. A report of a send that went out is linked to a
+         *     message the Backend itself observed only on packet evidence: the
+         *     report's `packet_hash` equals that message's packet hash; or, when
+         *     the report carries none, it has the same text and its `sent_at` is
+         *     within 60 seconds of the observation, taking the oldest message not
+         *     yet linked first. Never by text alone, and a report whose
+         *     `packet_hash` differs from the observed message's is a different
+         *     send. A linked record has `matched: true` and the history gains no
+         *     message, and the message keeps the `message_id` it was first listed
+         *     under (whichever of the report and the observation came first);
+         *     otherwise the report adds one outbound message, with
+         *     `attempt_id` set to the record's `id`.
+         *
+         *     **Either order.** The outcome is the same whichever arrives first, a
+         *     report, the Backend's observation of the transmission, or an echo:
+         *     the history holds **one message per normalised packet hash**, and a
+         *     report with no hash and an observation of the same text inside the
+         *     window are one message in either order. A Backend may merge when it
+         *     writes or when it reads a history page; the contract states only the
+         *     outcome. The first observation of a packet is not an echo; each later
+         *     one raises `heard.count`.
+         *
+         *     **Clocks.** The window compares the device's own `sent_at` with the
+         *     Backend's clock at the moment it observed the transmission, so a
+         *     device clock that is off by more than the window defeats the link.
+         *     Skew counts against the window, and a miss costs a duplicate message,
+         *     never a lost one: both sends are listed.
+         *
+         *     **Privacy.** A report gives the Backend the text of a message it may
+         *     not have observed, so: it goes only to the user's own Backend over
+         *     their authenticated session (401 without one), and a Reader sends
+         *     none while signed out and shows the user anything queued while
+         *     signed out before it is sent; it is stored under the same retention
+         *     and access rules as an observed message, readable only by those who
+         *     could read that conversation; and it is held by the peer that
+         *     received it and never forwarded, with its text, to a federated peer
+         *     that did not observe it (only the key, with a digest of the body and
+         *     no text, travels, so that no peer transmits the same key).
          *
          *     The history message's `source_path` is `ble` for a Bluetooth report
          *     and `unknown` for a USB one: the enum has no `usb`, and a value an
@@ -729,8 +784,12 @@ export interface components {
             can_send: boolean;
             /**
              * @description Chat extensions. `true` for the one identity the Backend designates
-             *     as the caller's primary (the canonical identity of the caller's
-             *     primary Companion). At most one identity of a caller is primary.
+             *     as the caller's primary: the lowest-id sendable identity of the
+             *     caller (the one created first), which is the sendable identity of
+             *     the caller's primary Companion. At most one identity of a caller is
+             *     primary, and never one that only receives. A Companion carries one
+             *     sendable identity; any other identity on it is a receive-only
+             *     delegate.
              *     A caller with identities and no `primary: true` has no primary:
              *     the client then has no default sender and asks the user. Absent on
              *     a Backend that does not serve the chat extensions; the client then
@@ -840,10 +899,15 @@ export interface components {
             };
             attempt_id?: string | null;
             /**
-             * @description Chat extensions. For an outbound message the Backend transmitted:
+             * @description Chat extensions. For an outbound message the Backend transmitted,
+             *     observed or was told of by a report that carried one:
              *     the 16 hex digits that identify the native packet. It is the merge
              *     key: an observed packet with the same hash IS this message, never
-             *     another one, and a message is never merged by its text. `null` or
+             *     another one, and a message is never merged by its text. It is
+             *     exactly 16 uppercase hex digits. A Backend stores it uppercase
+             *     and normalises a lowercase hash it receives from a route to
+             *     uppercase before it uses it as the merge key, so an echo reported
+             *     in lowercase merges into the same message. `null` or
              *     absent on any other message and on a Backend without the extensions.
              */
             packet_hash?: string | null;
@@ -959,6 +1023,10 @@ export interface components {
                 transmissions?: number;
                 /** Format: date-time */
                 acked_at?: string | null;
+                /**
+                 * @description Why, in words. For an attempt that ended `failed` before it was transmitted it starts with the reason code and a colon
+                 *     (`contact_not_held: <contact name>`: the sending identity's Companion does not hold the contact).
+                 */
                 detail?: string | null;
                 /**
                  * @description `device`: the status was reported by the transmitting device
@@ -994,13 +1062,21 @@ export interface components {
         /**
          * @description A region scope a send may use. `breadth` orders the scopes offered for
          *     one identity and target from narrowest (0) to widest; ids are opaque
-         *     and clients never compare them. Exactly one is the default.
+         *     and clients never compare them. Exactly one is the default: the
+         *     fleet's configured default scope for that kind of target when the
+         *     fleet has one and it is offered for this target, and otherwise the
+         *     narrowest scope offered (decided by the owner, 2026-12-03). The
+         *     default may therefore be wider than the narrowest scope.
+         *     `wider_than_default` is true for every scope broader than the
+         *     default, so that a Reader can ask for confirmation before the user
+         *     names one.
          */
         RegionScope: {
             id: components["schemas"]["OpaqueId"];
             label: string;
             breadth: number;
             default: boolean;
+            wider_than_default: boolean;
         };
         /**
          * @description What one text may be, counted by the Backend as the native packet
@@ -1020,7 +1096,11 @@ export interface components {
             /** @description The most the native packet carries as message payload. */
             native_payload_bytes: number;
             overhead: {
-                /** @description The sender's label the packet carries in front of the text (channel messages); 0 for a direct message. */
+                /**
+                 * @description The label of the sending identity (the one `identity_id` names, never the primary identity of the conversation) that the packet
+                 *     carries in front of the text, with its separator: channel messages only; 0 for a direct message. The budget and the
+                 *     packet use this same label.
+                 */
                 sender_label_bytes: number;
                 /** @description What the region scope adds. */
                 scope_bytes: number;
@@ -1053,14 +1133,14 @@ export interface components {
                     /** @enum {string} */
                     state: "available" | "unavailable";
                     /** @enum {string|null} */
-                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | null;
+                    reason: "sending_disabled" | "identity_receive_only" | "identity_device_absent" | "contact_not_held" | null;
                 };
                 direct: {
                     /** @enum {string} */
                     state: "permitted" | "not_permitted";
                     device_id: string | null;
                     /** @enum {string|null} */
-                    reason: "identity_receive_only" | "identity_device_absent" | null;
+                    reason: "identity_receive_only" | "identity_device_absent" | "contact_not_held" | null;
                 };
             };
             as_of: components["schemas"]["Timestamp"];
@@ -1099,6 +1179,12 @@ export interface components {
                 text: string;
             };
             scope_id?: components["schemas"]["OpaqueId"];
+            /**
+             * @description The hash of the native packet the device transmitted, in either case of hex digits (the Backend
+             *     normalises it to uppercase). It is the evidence that links the report to a transmission the Backend
+             *     observed.
+             */
+            packet_hash?: string;
             /** @enum {string} */
             local_path: "ble" | "usb";
             /**

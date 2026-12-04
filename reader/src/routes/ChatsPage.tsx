@@ -182,8 +182,11 @@ function sourceLabel(m: Message): string {
  * the DM ack is the attempt's own status, shown by AttemptLine.
  */
 function heardLabel(m: Message): string | null {
-  if (m.direction !== 'outbound' || !m.heard) return null;
-  return m.heard.count > 0 ? `Sent · heard by ${m.heard.count}` : 'Sent · not heard by any observer yet';
+  if (m.direction !== 'outbound') return null;
+  if (!m.heard) return m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;
+  // A relayed message already says "Sent via <repeater>", so the heard part drops its own "Sent".
+  const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';
+  return m.heard.count > 0 ? `${lead} · heard by ${m.heard.count}` : `${lead} · not heard by any observer yet`;
 }
 
 function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['kind'] }) {
@@ -191,7 +194,7 @@ function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['k
   const online = useOnline();
   const [confirming, setConfirming] = useState(false);
   const [blockedMsg, setBlockedMsg] = useState<string | null>(null);
-  const v = describeAttempt(a, targetKind);
+  const v = describeAttempt(a, targetKind, fmtTime);
   const identity = m.identities.items.find((i) => i.id === a.request.identity_id) ?? null;
   // Send again is explicit, and so is its path: it starts on the path this attempt used, and only the user changes it.
   const path = useSendPath({
@@ -209,6 +212,11 @@ function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['k
         <span className="attempt-label">{v.label}</span>
         {v.detail && <span className="attempt-detail"> {v.detail}</span>}
       </p>
+      {v.relayNote && (
+        <p className="state-meta" data-testid="attempt-relay">
+          {v.relayNote}
+        </p>
+      )}
       {v.facts && (
         <p className="state-meta" data-testid="attempt-facts">
           {v.facts}

@@ -623,4 +623,60 @@ describe('sent messages: whether anyone heard them', () => {
     expect(await screen.findByText(/You · not yet in history · via /)).toBeInTheDocument();
     expect(screen.queryByText(/heard/)).not.toBeInTheDocument();
   });
+
+  it('a relayed message names the repeater beside the heard label', async () => {
+    withHistory([sent({ relay_origin: { id: 'rly_1', label: 'North repeater' }, heard: { count: 3, first_heard_at: '2030-01-15T10:00:05Z' } } as never)]);
+    await open();
+    const t = bubbleOf('Sent from the Reader').textContent ?? '';
+    expect(t).not.toMatch(/Sent · /);
+    expect(t).toMatch(/ · via Backend · Sent via North repeater · heard by 3/);
+  });
+
+  it('a relayed message that nobody has heard still names the repeater', async () => {
+    withHistory([sent({ relay_origin: { id: 'rly_1', label: 'North repeater' } } as never)]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent via North repeater · not heard by any observer yet');
+  });
+
+  it('a relayed message with no heard member still names the repeater', async () => {
+    const m = sent({ relay_origin: { id: 'rly_1', label: 'North repeater' } } as never);
+    delete (m as Partial<typeof m>).heard;
+    withHistory([m]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent(/via Backend · Sent via North repeater/);
+  });
+
+  it('a message with relay_origin null (own Companion) is unchanged', async () => {
+    withHistory([sent({ relay_origin: null, heard: { count: 2, first_heard_at: '2030-01-15T10:00:05Z' } } as never)]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).not.toHaveTextContent(/Sent via/);
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('via Backend · Sent · heard by 2');
+  });
+
+  it('an inbound message never shows a relay', async () => {
+    withHistory([sent(), sent({ message_id: 'msg_dm_in_2', direction: 'inbound', identity_id: null, sender_label: 'Peer', attempt_id: null, content: { kind: 'text', text: 'Inbound text' }, relay_origin: { id: 'rly_1', label: 'North repeater' } } as never)]);
+    await open();
+    expect(bubbleOf('Inbound text')).not.toHaveTextContent(/Sent via/);
+  });
+
+  it('a pending relayed attempt shows where it is going and when a hold gives up', async () => {
+    withHistory([sent()]);
+    b.on('POST /send-attempts', () =>
+      new Response(
+        JSON.stringify(
+          attemptFor(b.calls.at(-1)!.body, 'duty_held', 'device', {
+            status_evidence: { source: 'device', detail: 'duty_cycle_hold: North repeater', relay_origin: { id: 'rly_1', label: 'North repeater' } },
+            expires_at: '2030-01-15T11:00:00Z',
+          } as never),
+        ),
+        { status: 201 },
+      ),
+    );
+    const user = await open();
+    await user.type(screen.getByLabelText('Message'), 'pending text');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/Waiting for airtime on North repeater\. It gives up at /)).toBeInTheDocument();
+    expect(screen.getByTestId('attempt-relay')).toHaveTextContent('Going via North repeater.');
+    expect(screen.queryByText(/duty_cycle_hold/)).not.toBeInTheDocument();
+  });
 });

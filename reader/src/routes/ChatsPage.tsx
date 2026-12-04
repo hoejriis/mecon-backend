@@ -182,13 +182,11 @@ function sourceLabel(m: Message): string {
  * the DM ack is the attempt's own status, shown by AttemptLine.
  */
 function heardLabel(m: Message): string | null {
-  if (m.direction !== 'outbound' || !m.heard) return null;
-  return m.heard.count > 0 ? `Sent · heard by ${m.heard.count}` : 'Sent · not heard by any observer yet';
-}
-
-/** Which repeater carried a relayed outbound message. Absent on an older Backend and when the own Companion sent it. */
-function relayLabel(m: Message): string | null {
-  return m.direction === 'outbound' && m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;
+  if (m.direction !== 'outbound') return null;
+  if (!m.heard) return m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;
+  // A relayed message already says "Sent via <repeater>", so the heard part drops its own "Sent".
+  const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';
+  return m.heard.count > 0 ? `${lead} · heard by ${m.heard.count}` : `${lead} · not heard by any observer yet`;
 }
 
 function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['kind'] }) {
@@ -376,13 +374,12 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
             : (msg.sender_label ?? 'Unknown sender');
           const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
           const heard = heardLabel(msg);
-          const relayed = relayLabel(msg);
           return (
             <Bubble
               key={msg.message_id}
               out={out}
               text={msg.content.text}
-              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${relayed ? ` · ${relayed}` : ''}${heard ? ` · ${heard}` : ''}`}
+              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
             >
               {a && <AttemptLine a={a} targetKind={target.kind} />}
             </Bubble>

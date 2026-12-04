@@ -628,13 +628,22 @@ describe('sent messages: whether anyone heard them', () => {
     withHistory([sent({ relay_origin: { id: 'rly_1', label: 'North repeater' }, heard: { count: 3, first_heard_at: '2030-01-15T10:00:05Z' } } as never)]);
     await open();
     const t = bubbleOf('Sent from the Reader').textContent ?? '';
-    expect(t).toMatch(/ · via Backend · Sent via North repeater · Sent · heard by 3/);
+    expect(t).not.toMatch(/Sent · /);
+    expect(t).toMatch(/ · via Backend · Sent via North repeater · heard by 3/);
   });
 
   it('a relayed message that nobody has heard still names the repeater', async () => {
     withHistory([sent({ relay_origin: { id: 'rly_1', label: 'North repeater' } } as never)]);
     await open();
-    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent via North repeater · Sent · not heard by any observer yet');
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent('Sent via North repeater · not heard by any observer yet');
+  });
+
+  it('a relayed message with no heard member still names the repeater', async () => {
+    const m = sent({ relay_origin: { id: 'rly_1', label: 'North repeater' } } as never);
+    delete (m as Partial<typeof m>).heard;
+    withHistory([m]);
+    await open();
+    expect(bubbleOf('Sent from the Reader')).toHaveTextContent(/via Backend · Sent via North repeater/);
   });
 
   it('a message with relay_origin null (own Companion) is unchanged', async () => {

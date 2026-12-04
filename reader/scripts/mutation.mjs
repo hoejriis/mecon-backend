@@ -290,10 +290,12 @@ const MUTANTS = [
     edits: [["        relayNote: relay ? `Sent via ${relay}.` : undefined,\n        label: 'Transmitted',", "        label: 'Transmitted',"]] },
   { id: 'rly7', description: 'a queued relayed attempt does not say it is going via the repeater', file: 'src/messaging/attemptStatus.ts', tests: T.send,
     edits: [["tone: 'pending', relayNote: relay ? `Going via ${relay}.` : undefined }", "tone: 'pending' }"]] },
-  { id: 'rly8', description: 'the history shows a relay on an inbound message', file: 'src/routes/ChatsPage.tsx', tests: T.send,
-    edits: [["m.direction === 'outbound' && m.relay_origin ?", "m.relay_origin ?"]] },
-  { id: 'rly9', description: 'the history never shows the relayed label', file: 'src/routes/ChatsPage.tsx', tests: T.send,
-    edits: [["${relayed ? ` \u00b7 ${relayed}` : ''}", ""]] },
+  { id: 'rly8', description: 'the history shows a heard or relay label on an inbound message', file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["if (m.direction !== 'outbound') return null;", "if (false as boolean) return null;"]] },
+  { id: 'rly9', description: 'a relayed message without heard does not name the repeater', file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["return m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;", "return null;"]] },
+  { id: 'rly10', description: 'a relayed message keeps the plain Sent lead instead of Sent via the repeater', file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';", "const lead = 'Sent';"]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

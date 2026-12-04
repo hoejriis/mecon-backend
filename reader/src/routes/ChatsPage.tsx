@@ -176,6 +176,16 @@ function sourceLabel(m: Message): string {
   return m.source_path === 'backend' ? 'Backend' : m.source_path === 'ble' ? 'Bluetooth' : 'unknown source';
 }
 
+/**
+ * Delivery evidence on an outbound message the Backend transmitted. `heard` is present only when the Backend serves
+ * the send extensions, so an older Backend gets no extra text. It is evidence of an echo, never an acknowledgement:
+ * the DM ack is the attempt's own status, shown by AttemptLine.
+ */
+function heardLabel(m: Message): string | null {
+  if (m.direction !== 'outbound' || !m.heard) return null;
+  return m.heard.count > 0 ? `Sent · heard by ${m.heard.count}` : 'Sent · not heard by any observer yet';
+}
+
 function AttemptLine({ a, targetKind }: { a: LocalAttempt; targetKind: Target['kind'] }) {
   const m = useMessaging();
   const online = useOnline();
@@ -355,12 +365,13 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
               : 'You'
             : (msg.sender_label ?? 'Unknown sender');
           const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
+          const heard = heardLabel(msg);
           return (
             <Bubble
               key={msg.message_id}
               out={out}
               text={msg.content.text}
-              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}`}
+              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
             >
               {a && <AttemptLine a={a} targetKind={target.kind} />}
             </Bubble>

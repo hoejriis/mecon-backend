@@ -182,7 +182,7 @@ export function relayFailureText(detail: string | null, originLabel: string | nu
   const rest = (token: string) => detail.slice(token.length).trim();
   if (detail.startsWith('relay_lost:')) {
     const who = originLabel ?? (rest('relay_lost:') || 'the repeater');
-    return `Not sent: ${who} did not get airtime before the attempt ran out. Nothing was transmitted.`;
+    return `Not sent: ${who} could not send it before the attempt ran out (no airtime, or offline). Nothing was transmitted.`;
   }
   if (detail.startsWith('no_eligible_relay:')) {
     return 'Not sent: your own device could not send and no repeater of your fleet was online to send it. Nothing was transmitted.';
@@ -190,6 +190,10 @@ export function relayFailureText(detail: string | null, originLabel: string | nu
   if (detail.startsWith('relay_no_longer_eligible:')) {
     const who = originLabel ?? (rest('relay_no_longer_eligible:') || 'The repeater');
     return `Not sent: ${who} no longer belongs to your fleet, so it was not used. Nothing was transmitted.`;
+  }
+  if (detail.startsWith('contact_not_held:')) {
+    const who = rest('contact_not_held:') || 'this contact';
+    return `Not sent: the device this identity uses does not have ${who} as a contact. Nothing was transmitted.`;
   }
   return null;
 }

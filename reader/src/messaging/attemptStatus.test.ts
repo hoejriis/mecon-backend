@@ -134,8 +134,19 @@ describe('describeAttempt: sent via a repeater', () => {
 
   it('relay_lost reads as a plain reason, never the raw token', () => {
     const v = describeAttempt(relayed('failed', { relay_origin: origin, detail: 'relay_lost: North repeater' }), 'contact', fmt);
-    expect(v.detail).toBe('Not sent: North repeater did not get airtime before the attempt ran out. Nothing was transmitted.');
+    expect(v.detail).toBe('Not sent: North repeater could not send it before the attempt ran out (no airtime, or offline). Nothing was transmitted.');
     expect(v.detail).not.toMatch(/relay_lost/);
+  });
+
+  it('contact_not_held names the contact in plain words', () => {
+    const v = describeAttempt(relayed('failed', { detail: 'contact_not_held: Bob' }), 'contact', fmt);
+    expect(v.detail).toBe('Not sent: the device this identity uses does not have Bob as a contact. Nothing was transmitted.');
+    expect(v.detail).not.toMatch(/contact_not_held/);
+  });
+
+  it('contact_not_held without a name still reads plainly', () => {
+    const v = describeAttempt(relayed('failed', { detail: 'contact_not_held:' }), 'contact', fmt);
+    expect(v.detail).toBe('Not sent: the device this identity uses does not have this contact as a contact. Nothing was transmitted.');
   });
 
   it('no_eligible_relay reads as a plain reason', () => {

@@ -296,6 +296,8 @@ const MUTANTS = [
     edits: [["return m.relay_origin ? `Sent via ${m.relay_origin.label}` : null;", "return null;"]] },
   { id: 'rly10', description: 'a relayed message keeps the plain Sent lead instead of Sent via the repeater', file: 'src/routes/ChatsPage.tsx', tests: T.send,
     edits: [["const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';", "const lead = 'Sent';"]] },
+  { id: 'rly11', description: 'contact_not_held is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
+    edits: [["if (detail.startsWith('contact_not_held:')) {", "if (false as boolean) {"]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

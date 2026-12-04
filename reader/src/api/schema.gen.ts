@@ -169,9 +169,11 @@ export interface paths {
          *     with one contact into one conversation, or keep one conversation per
          *     identity and contact; either way every direct message carries its own
          *     `identity_id`, and a send lands in exactly one conversation. A folded
-         *     conversation's own `identity_id` is stable: the user's primary identity
-         *     when it is one of the folded identities, otherwise the lowest-id of
-         *     them; it never follows the newest message.
+         *     conversation's own `identity_id` is the user's primary identity when it
+         *     is one of the folded identities, otherwise the one of them the Backend
+         *     created first. It changes only when the primary identity or the set of
+         *     folded identities changes, never with a message, and the conversation
+         *     keeps its `id` when it does.
          */
         get: operations["listConversations"];
         put?: never;
@@ -854,8 +856,10 @@ export interface components {
          *     `identity_id` is the caller's own identity in this conversation. When a
          *     Backend folds the direct messages of several of the caller's identities
          *     with one contact into one conversation, it is the caller's primary
-         *     identity if that is among them, otherwise the lowest-id of them, and it
-         *     does not change with the newest message. For a channel conversation it is the caller's identity the Backend uses for
+         *     identity if that is among them, otherwise the one of them the Backend
+         *     created first; it changes only when the primary identity or the set of
+         *     folded identities changes, never with a message, and the conversation
+         *     keeps its `id`. For a channel conversation it is the caller's identity the Backend uses for
          *     that channel; a caller with no identity has no conversations.
          *     `unread_count` counts every row of the conversation newer than the
          *     caller's read mark; the mark belongs to the caller's own side of the

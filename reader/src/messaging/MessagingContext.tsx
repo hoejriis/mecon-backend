@@ -27,7 +27,7 @@ import { registerUpdateGuard } from '../update/guards';
 import { describeAttempt, isUncertainAttempt, pathOf, type LocalAttempt, type LocalPath, type LocalTarget } from './attemptStatus';
 import { destFor, type Directory } from './directory';
 import { preflightLocal, runLocalSend } from './localSend';
-import { REFETCH_WINDOW_MS, RefetchGate, type GateOutcome } from './refetchGate';
+import { MAX_RETRY_DELAY_MS, REFETCH_WINDOW_MS, RefetchGate, type GateOutcome } from './refetchGate';
 import {
   DEFAULT_RETRY_DELAYS_MS,
   newAttemptId,
@@ -94,6 +94,13 @@ function failedOutcome(e: unknown): GateOutcome {
 function isTooManyRequests(e: unknown): e is ApiError {
   return e instanceof ApiError && e.status === 429;
 }
+
+/** How long a load-more answered 429 waits before its one retry: Retry-After, capped as the gate caps it. */
+function loadMoreRetryDelay(e: ApiError, windowMs: number): number {
+  return Math.min(Math.max(e.retryAfterMs ?? windowMs, 0), MAX_RETRY_DELAY_MS);
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** A conversation fetched by id because it was not in the loaded list pages. */
 export type DeepLink =
@@ -293,7 +300,18 @@ export function MessagingProvider({
       else if (mode === 'reset') setConversations({ ...idle<Conversation>(), status: 'loading' });
       else setConversations((c) => (c.status === 'idle' ? { ...c, status: 'loading' } : c));
       try {
-        const page = await api.listConversations({ cursor, limit: PAGE_SIZE });
+        let page;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            page = await api.listConversations({ cursor, limit: PAGE_SIZE });
+            break;
+          } catch (e) {
+            // A load-more answered 429 waits and tries once more, still loading; a newer call cancels it.
+            if (mode !== 'more' || attempt > 0 || !isTooManyRequests(e) || n !== current()) throw e;
+            await sleep(loadMoreRetryDelay(e, refetchWindowMs));
+            if (n !== current()) return DROPPED;
+          }
+        }
         if (n !== current()) return DROPPED;
         setConversations((c) => {
           const items =
@@ -314,7 +332,7 @@ export function MessagingProvider({
       } catch (e) {
         if (n !== current()) return DROPPED;
         const retry = mode === 'more' ? undefined : failedOutcome(e);
-        if (isTooManyRequests(e)) {
+        if (isTooManyRequests(e) && mode !== 'more') {
           // The Backend asked for fewer concurrent reads: keep what is shown, no error, retry later.
           setConversations((c) => ({ ...c, loadingMore: mode === 'first' ? c.loadingMore : false }));
           return retry;
@@ -328,7 +346,7 @@ export function MessagingProvider({
         return retry;
       }
     },
-    [api, messaging],
+    [api, messaging, refetchWindowMs],
   );
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
@@ -443,7 +461,17 @@ export function MessagingProvider({
         return { ...m, [id]: c.status === 'idle' ? { ...c, status: 'loading' } : c };
       });
       try {
-        const page = await api.listMessages(id, { cursor, limit: PAGE_SIZE });
+        let page;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            page = await api.listMessages(id, { cursor, limit: PAGE_SIZE });
+            break;
+          } catch (e) {
+            if (mode !== 'more' || attempt > 0 || !isTooManyRequests(e) || msgSeq.current.get(key) !== n) throw e;
+            await sleep(loadMoreRetryDelay(e, refetchWindowMs));
+            if (msgSeq.current.get(key) !== n) return DROPPED;
+          }
+        }
         if (msgSeq.current.get(key) !== n) return DROPPED;
         setMessages((m) => {
           const c = m[id] ?? idle<Message>();
@@ -467,7 +495,7 @@ export function MessagingProvider({
       } catch (e) {
         if (msgSeq.current.get(key) !== n) return DROPPED;
         const retry = mode === 'more' ? undefined : failedOutcome(e);
-        if (isTooManyRequests(e)) {
+        if (isTooManyRequests(e) && mode !== 'more') {
           setMessages((m) => {
             const c = m[id] ?? idle<Message>();
             return { ...m, [id]: { ...c, loadingMore: mode === 'first' ? c.loadingMore : false } };
@@ -484,7 +512,7 @@ export function MessagingProvider({
         return retry;
       }
     },
-    [api, messaging],
+    [api, messaging, refetchWindowMs],
   );
 
   /** GET /send-attempts/{id}: idempotent and read-only. The caller checks the send capability. */
@@ -635,6 +663,7 @@ export function MessagingProvider({
     convGate.clear();
     for (const g of msgGates.current.values()) g.clear();
     msgSeq.current.clear();
+    seq.current.convMore++;
     setConversations(idle());
     setIdentities(idle());
     setChannels(idle());

@@ -6,7 +6,7 @@ import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { sessionWith } from '../test/backend';
 import { dmConversation, dmMessages, page } from '../test/m2';
 import { MessagingProvider, useMessaging, type MessagingValue } from './MessagingContext';
-import { MAX_CONSECUTIVE_FAILURES, RefetchGate } from './refetchGate';
+import { MAX_CONSECUTIVE_FAILURES, MAX_RETRY_DELAY_MS, RefetchGate } from './refetchGate';
 
 const WINDOW = 2000;
 const latest: { current: MessagingValue | null } = { current: null };
@@ -44,22 +44,25 @@ function makeApi(): ApiClient {
   } as unknown as ApiClient;
 }
 
-function mount(props: { pollMs?: number; events?: 'available' | 'unavailable' } = {}) {
+function tree(props: { pollMs?: number; events?: 'available' | 'unavailable'; messaging?: 'available' | 'unavailable' } = {}, api = makeApi()) {
   const auth = {
     status: 'signedIn',
-    session: sessionWith({ messaging: 'available', send: 'unavailable', events: props.events ?? 'available' }),
-    api: makeApi(),
+    session: sessionWith({ messaging: props.messaging ?? 'available', send: 'unavailable', events: props.events ?? 'available' }),
+    api,
     refreshSession,
   } as unknown as AuthValue;
-  return render(
+  return (
     <MemoryRouter>
       <AuthContext.Provider value={auth}>
         <MessagingProvider pollMs={props.pollMs ?? 0} retryDelaysMs={[]} refetchWindowMs={WINDOW}>
           <Probe />
         </MessagingProvider>
       </AuthContext.Provider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+function mount(props: { pollMs?: number; events?: 'available' | 'unavailable' } = {}) {
+  return render(tree(props));
 }
 
 async function flush(ms = 0) {
@@ -399,6 +402,259 @@ describe('load-more and refresh do not drop each other', () => {
     await flush(0);
     expect(live.messagesFor(dmConversation.id).items.map((m) => m.message_id)).toContain('msg_older');
     expect(live.messagesFor(dmConversation.id).loadingMore).toBe(false);
+  });
+});
+
+describe('load-more answered 429', () => {
+  const tooMany = (retryAfterMs: number | null) =>
+    new ApiError(429, { code: 'rate_limited', message: 'x', request_id: 'r', retryable: true }, 'x', retryAfterMs);
+  const older = { ...dmConversation, id: 'conv_older', title: 'Older' };
+  const oldMsg = { ...dmMessages[0]!, message_id: 'msg_older', observed_at: '2030-01-01T00:00:00Z' };
+  const ids = () => live.conversations.items.map((c) => c.id);
+  const msgIds = () => live.messagesFor(dmConversation.id).items.map((m) => m.message_id);
+
+  async function convCursor() {
+    await start();
+    listConversations.mockImplementation(async (o: { cursor: string | null }) =>
+      o.cursor ? page([older]) : page([dmConversation], 'cur_2'),
+    );
+    act(() => live.loadConversations());
+    await flush(WINDOW + 1);
+    listConversations.mockClear();
+  }
+  async function msgCursor() {
+    await start();
+    listMessages.mockImplementation(async (_id: string, o: { cursor: string | null }) =>
+      o.cursor ? page([oldMsg]) : page(dmMessages, 'old_1'),
+    );
+    act(() => live.loadMessages(dmConversation.id));
+    await flush(WINDOW + 1);
+    listMessages.mockClear();
+  }
+
+  it('conversations: 429 then 200 shows the older page without a second tap, no error meanwhile', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.loadingMore).toBe(true);
+    expect(live.conversations.error).toBeNull();
+    await flush(WINDOW - 1);
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.loadingMore).toBe(true);
+    expect(live.conversations.error).toBeNull();
+    await flush(2);
+    expect(listCalls()).toBe(2);
+    expect(ids()).toContain('conv_older');
+    expect(live.conversations.loadingMore).toBe(false);
+    expect(live.conversations.error).toBeNull();
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(2);
+  });
+
+  it('conversations: the retry waits for Retry-After', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(7000));
+    act(() => live.loadMoreConversations());
+    await flush(6900);
+    expect(listCalls()).toBe(1);
+    await flush(200);
+    expect(listCalls()).toBe(2);
+    expect(ids()).toContain('conv_older');
+  });
+
+  it('conversations: a long Retry-After is capped at the gate cap', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(10 * MAX_RETRY_DELAY_MS));
+    act(() => live.loadMoreConversations());
+    await flush(MAX_RETRY_DELAY_MS - 100);
+    expect(listCalls()).toBe(1);
+    await flush(200);
+    expect(listCalls()).toBe(2);
+    expect(ids()).toContain('conv_older');
+  });
+
+  it('conversations: 429 twice shows the failure affordance, and a tap loads again', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null)).mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadMoreConversations());
+    await flush(WINDOW + 1);
+    expect(listCalls()).toBe(2);
+    expect(live.conversations.loadingMore).toBe(false);
+    expect(live.conversations.error).not.toBeNull();
+    expect(live.conversations.status).toBe('ready');
+    expect(ids()).not.toContain('conv_older');
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(2); // no third attempt by itself
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(ids()).toContain('conv_older');
+    expect(live.conversations.error).toBeNull();
+  });
+
+  it('conversations: a 429 then another failure shows the failure affordance', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null)).mockRejectedValueOnce(new Error('offline'));
+    act(() => live.loadMoreConversations());
+    await flush(WINDOW + 1);
+    expect(live.conversations.loadingMore).toBe(false);
+    expect(live.conversations.error).not.toBeNull();
+  });
+
+  it('conversations: a non-429 failure is not retried', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(new Error('offline'));
+    act(() => live.loadMoreConversations());
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.error).not.toBeNull();
+  });
+
+  it('conversations: a reset during the wait cancels the retry, with no stale write', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    listConversations.mockImplementation(async () => page([dmConversation]));
+    await emit('resync_required');
+    const afterReset = listCalls();
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(afterReset); // the pending retry never fetched
+    expect(ids()).not.toContain('conv_older');
+    expect(live.conversations.loadingMore).toBe(false);
+  });
+
+  it('conversations: a new load-more during the wait replaces the pending retry', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    expect(listCalls()).toBe(2);
+    expect(ids()).toContain('conv_older');
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(2); // the first call's retry did not fire
+  });
+
+  it('conversations: messaging becoming unavailable during the wait cancels the retry', async () => {
+    const api = makeApi();
+    const view = render(tree({}, api));
+    await flush(0);
+    listConversations.mockImplementation(async (o: { cursor: string | null }) =>
+      o.cursor ? page([older]) : page([dmConversation], 'cur_2'),
+    );
+    act(() => live.loadConversations());
+    await flush(WINDOW + 1);
+    listConversations.mockClear();
+    listConversations.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadMoreConversations());
+    await flush(0);
+    view.rerender(tree({ messaging: 'unavailable' }, api));
+    await flush(10 * WINDOW);
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.items).toHaveLength(0);
+    expect(live.conversations.error).toBeNull();
+  });
+
+  it('messages: 429 then 200 shows the older page without a second tap', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    expect(msgCalls()).toBe(1);
+    expect(live.messagesFor(dmConversation.id).loadingMore).toBe(true);
+    expect(live.messagesFor(dmConversation.id).error).toBeNull();
+    await flush(WINDOW - 1);
+    expect(msgCalls()).toBe(1);
+    await flush(2);
+    expect(msgCalls()).toBe(2);
+    expect(msgIds()).toContain('msg_older');
+    expect(live.messagesFor(dmConversation.id).loadingMore).toBe(false);
+    await flush(10 * WINDOW);
+    expect(msgCalls()).toBe(2);
+  });
+
+  it('messages: the retry waits for Retry-After', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(7000));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(6900);
+    expect(msgCalls()).toBe(1);
+    await flush(200);
+    expect(msgCalls()).toBe(2);
+  });
+
+  it('messages: a long Retry-After is capped at the gate cap', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(10 * MAX_RETRY_DELAY_MS));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(MAX_RETRY_DELAY_MS - 100);
+    expect(msgCalls()).toBe(1);
+    await flush(200);
+    expect(msgCalls()).toBe(2);
+    expect(msgIds()).toContain('msg_older');
+  });
+
+  it('messages: 429 twice shows the failure affordance', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(null)).mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(WINDOW + 1);
+    expect(msgCalls()).toBe(2);
+    const m = live.messagesFor(dmConversation.id);
+    expect(m.loadingMore).toBe(false);
+    expect(m.error).not.toBeNull();
+    expect(m.status).toBe('ready');
+    await flush(10 * WINDOW);
+    expect(msgCalls()).toBe(2);
+  });
+
+  it('messages: a non-429 failure is not retried', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(new Error('offline'));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(10 * WINDOW);
+    expect(msgCalls()).toBe(1);
+    expect(live.messagesFor(dmConversation.id).error).not.toBeNull();
+  });
+
+  it('messages: a reset during the wait cancels the retry, with no stale write', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    listMessages.mockImplementation(async () => page(dmMessages));
+    await emit('resync_required');
+    const afterReset = msgCalls();
+    await flush(10 * WINDOW);
+    expect(msgCalls()).toBe(afterReset);
+    expect(msgIds()).not.toContain('msg_older');
+  });
+
+  it('messages: a new load-more during the wait replaces the pending retry', async () => {
+    await msgCursor();
+    listMessages.mockRejectedValueOnce(tooMany(null));
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    act(() => live.loadOlderMessages(dmConversation.id));
+    await flush(0);
+    expect(msgCalls()).toBe(2);
+    expect(msgIds()).toContain('msg_older');
+    await flush(10 * WINDOW);
+    expect(msgCalls()).toBe(2);
+  });
+
+  it('a refresh answered 429 is still kept quiet and retried by the gate, not as a load-more', async () => {
+    await convCursor();
+    listConversations.mockRejectedValueOnce(tooMany(null));
+    await emit('message');
+    expect(listCalls()).toBe(1);
+    expect(live.conversations.error).toBeNull();
+    await flush(WINDOW + 1);
+    expect(listCalls()).toBe(2);
+    expect(live.conversations.error).toBeNull();
   });
 });
 

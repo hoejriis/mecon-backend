@@ -101,17 +101,36 @@ DFU_KEEPS = ("waiting-bootloader", "transferring", "rebooting", "resuming", "fai
 DFU_RECONNECT = ("waiting-bootloader", "transferring", "rebooting", "failed", UF2)  # reconnect a lost socket, no device link
 
 
-HELLO_VERSION_FIELDS = ("mecon_firmware_version", "firmware_version", "version")
+HELLO_VERSION_FIELDS = ("firmware",)
+
+
+_VERSION_RE = re.compile(r"[0-9A-Za-z._+-]{1,64}")
+EPOCH_MAX = 2**32 - 1
 
 
 def hello_version(hello: dict) -> tuple[str | None, str]:
-    """The firmware version a hello states, and which field said so (`none` when it states none). Only a non-empty
-    string of a sane length counts; the version is a short label, never a key or a signature."""
+    """The firmware version a hello states and the field it came from. `none`: the hello states none. `invalid`: it
+    states something that is not a version label (device-reported text is never logged unless it matches
+    [0-9A-Za-z._+-]{1,64})."""
     for name in HELLO_VERSION_FIELDS:
-        v = hello.get(name)
-        if isinstance(v, str) and 0 < len(v) <= 64:
+        if name not in hello or hello[name] is None:
+            continue
+        v = hello[name]
+        if isinstance(v, str) and _VERSION_RE.fullmatch(v):
             return v, name
+        return None, "invalid"
     return None, "none"
+
+
+def hello_own_epoch(hello: dict) -> tuple[int | None, str]:
+    """The boot epoch the hello result itself states (`epoch`), for when the frame carried none: an integer from 0 to
+    2**32-1 only. Returns the source too: `hello`, `none` (absent) or `invalid`."""
+    v = hello.get("epoch")
+    if v is None:
+        return None, "none"
+    if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= EPOCH_MAX:
+        return v, "hello"
+    return None, "invalid"
 
 
 def hello_identity(hello: dict) -> str | None:
@@ -731,7 +750,8 @@ class HoldBridge:
         if self._dfu_phase == "resuming" and source != "dfu_resumed":
             return
         fw, fw_source = hello_version(self._hello)
-        fields = {"firmware": fw, "firmware_source": fw_source, "epoch": self._hello_epoch}
+        ep, ep_source = (self._hello_epoch, "frame") if self._hello_epoch is not None else hello_own_epoch(self._hello)
+        fields = {"firmware": fw, "firmware_source": fw_source, "epoch": ep, "epoch_source": ep_source}
         if self._link is None or self._hello_gen != self._link_gen or self._hello_stale:
             reason = "stale_boot" if self._hello_stale else "not_read_on_this_link"
             self.m.inc("hold_hello_dropped_total", 1, reason)

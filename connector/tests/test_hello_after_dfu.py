@@ -11,9 +11,11 @@ OLD, NEW = "0.3.22", "0.3.23"
 NODE_KEY = "ab" * 32
 
 
-def hello(fw, **extra):
-    return {"v": 1, "name": "synthetic", "node_key": NODE_KEY, "device_id": "0123456789abcdef", "epoch": 1,
-            "mecon_firmware_version": fw, **extra}
+def hello(fw, epoch=1, **extra):
+    """A hello result with the keys a public-firmware device returns (console and Companion alike)."""
+    return {"interface": "mecon-device", "device_id": "0123456789abcdef", "node_key": NODE_KEY, "device_id_sig": "SIG0",
+            "role": "repeater", "hardware": "synthetic-board", "firmware": fw, "variant": "synthetic", "upstream": "v1.18.0",
+            "epoch": epoch, "channel_nonce": "00" * 8, "capabilities": ["hello"], "limits": {"max_request": 2048}, **extra}
 
 
 def log_lines(r, event):
@@ -21,7 +23,7 @@ def log_lines(r, event):
 
 
 def uploaded_versions(conn):
-    return [f["hello"]["mecon_firmware_version"] for f in frames(conn, "iface_hello")]
+    return [f["hello"]["firmware"] for f in frames(conn, "iface_hello")]
 
 
 def dfu_to_rebooting(r, conn):
@@ -119,7 +121,7 @@ def test_a_paged_hello_does_not_join_pages_of_two_boots(mk):
     dev.hello_page_fn = pages
     conn = r.up()
     r.wait(lambda: r.bridge._hello is not None and r.bridge._hello.get("capabilities") == ["c"])
-    assert r.bridge._hello["mecon_firmware_version"] == NEW
+    assert r.bridge._hello["firmware"] == NEW
     r.settle()
     assert [f["hello"].get("capabilities") for f in frames(conn, "iface_hello")] == [["c"]]
 
@@ -131,8 +133,8 @@ def test_the_hello_log_line_carries_version_and_epoch_and_no_secret(mk):
     r.up()
     (line,) = log_lines(r, "hello_uploaded")
     assert line["level"] == "info"
-    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
-    assert (line["firmware"], line["firmware_source"], line["epoch"], line["source"]) == (NEW, "mecon_firmware_version", 7, "socket_open")
+    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "epoch_source", "source"}
+    assert (line["firmware"], line["firmware_source"], line["epoch"], line["source"]) == (NEW, "firmware", 7, "socket_open")
     text = r.logbuf.getvalue()
     for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET", "U1lOVEhFVElD"):
         assert secret not in text
@@ -158,54 +160,99 @@ def test_a_reboot_first_seen_in_the_hello_answer_closes_the_gate_and_nothing_goe
     assert r.m("downlink_closed_total") >= 1
 
 
-def console_hello(**extra):
-    return {"v": 1, "name": "synthetic", "node_key": NODE_KEY, "device_id": "0123456789abcdef", "epoch": 1, **extra}
-
-
-def console_line(tmp_path, hello_result):
-    r = HoldRig(tmp_path, mode="console")
+def console_line(tmp_path, hello_result, epoch=1, mode="console"):
+    r = HoldRig(tmp_path, mode=mode)
     r.dev.hello_result = hello_result
+    r.dev.epoch = epoch
     r.up()
     (line,) = log_lines(r, "hello_uploaded")
     return r, line
 
 
-def test_a_console_hello_with_a_version_field_logs_that_version_and_its_source(tmp_path):
-    r, line = console_line(tmp_path, console_hello(firmware_version=NEW, sig="SIGSECRET", usig="USIGSECRET", pubkey="PUBSECRET"))
-    assert (line["firmware"], line["firmware_source"]) == (NEW, "firmware_version")
-    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
-    for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET"):
+def test_a_console_hello_logs_its_firmware_and_the_source(tmp_path):
+    r, line = console_line(tmp_path, hello(NEW, sig="SIGSECRET", usig="USIGSECRET", pubkey="PUBSECRET"))
+    assert (line["firmware"], line["firmware_source"]) == (NEW, "firmware")
+    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "epoch_source", "source"}
+    for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "PUBSECRET", "SIG0"):
         assert secret not in r.logbuf.getvalue()
 
 
-def test_a_console_hello_with_a_plain_version_field_logs_it(tmp_path):
-    _, line = console_line(tmp_path, console_hello(version=NEW))
-    assert (line["firmware"], line["firmware_source"]) == (NEW, "version")
+def test_a_companion_hello_logs_its_firmware_too(tmp_path):
+    _, line = console_line(tmp_path, hello(NEW), mode="companion")
+    assert (line["firmware"], line["firmware_source"]) == (NEW, "firmware")
 
 
-def test_the_named_firmware_field_wins_over_the_console_ones(tmp_path):
-    _, line = console_line(tmp_path, console_hello(mecon_firmware_version=NEW, version=OLD, firmware_version=OLD))
-    assert (line["firmware"], line["firmware_source"]) == (NEW, "mecon_firmware_version")
-
-
-def test_a_console_hello_without_any_version_says_none_explicitly(tmp_path):
-    r, line = console_line(tmp_path, console_hello(sig="SIGSECRET", usig="USIGSECRET"))
+def test_other_version_like_keys_are_not_read(tmp_path):
+    h = hello(NEW)
+    del h["firmware"]
+    _, line = console_line(tmp_path, {**h, "version": OLD, "firmware_version": OLD, "mecon_firmware_version": OLD, "upstream": OLD})
     assert line["firmware"] is None and line["firmware_source"] == "none"
-    assert set(line) == {"ts", "level", "event", "firmware", "firmware_source", "epoch", "source"}
+
+
+def test_a_console_hello_without_a_firmware_says_none_explicitly(tmp_path):
+    h = hello(NEW, sig="SIGSECRET", usig="USIGSECRET")
+    del h["firmware"]
+    r, line = console_line(tmp_path, h)
+    assert line["firmware"] is None and line["firmware_source"] == "none"
     for secret in (NODE_KEY, "SIGSECRET", "USIGSECRET", "U1lOVEhFVElD"):
         assert secret not in r.logbuf.getvalue()
 
 
-def test_a_version_that_is_not_a_short_string_counts_as_none(tmp_path):
-    for bad in (7, "", "x" * 65, ["0.3.23"], None):
-        sub = tmp_path / f"d{len(repr(bad))}{type(bad).__name__}"
+def test_a_firmware_that_is_not_a_version_label_is_invalid_and_never_logged(tmp_path):
+    bads = (7, "", "x" * 65, ["0.3.23"], "v1\nINJECT", "v1\rX", "v 1", 'v1"x', "v1\x00", "é1", "v1/2", {"a": 1})
+    for n, bad in enumerate(bads):
+        sub = tmp_path / f"d{n}"
         sub.mkdir()
-        _, line = console_line(sub, console_hello(version=bad))
-        assert line["firmware"] is None and line["firmware_source"] == "none", bad
+        r, line = console_line(sub, hello(bad))
+        assert line["firmware"] is None and line["firmware_source"] == "invalid", bad
+        if isinstance(bad, str) and len(bad) > 1:
+            assert bad not in r.logbuf.getvalue()
+
+
+def test_a_firmware_of_64_characters_and_the_real_form_are_accepted(tmp_path):
+    for n, ok in enumerate(("v1.18.0-mecon.0.3.25", "a" * 64, "0.3.23+build_1")):
+        sub = tmp_path / f"o{n}"
+        sub.mkdir()
+        _, line = console_line(sub, hello(ok))
+        assert (line["firmware"], line["firmware_source"]) == (ok, "firmware")
+
+
+def test_a_null_firmware_is_none_not_invalid(tmp_path):
+    _, line = console_line(tmp_path, hello(None))
+    assert line["firmware"] is None and line["firmware_source"] == "none"
+
+
+def test_the_hello_own_epoch_is_logged_when_the_frame_carries_none(tmp_path):
+    _, line = console_line(tmp_path, hello(NEW, epoch=5), epoch=None)
+    assert (line["epoch"], line["epoch_source"]) == (5, "hello")
+
+
+def test_the_frame_epoch_wins_over_the_hello_own(tmp_path):
+    _, line = console_line(tmp_path, hello(NEW, epoch=5), epoch=9)
+    assert (line["epoch"], line["epoch_source"]) == (9, "frame")
+
+
+def test_a_bad_hello_epoch_is_invalid_and_an_absent_one_is_none(tmp_path):
+    for n, (bad, src) in enumerate(((True, "invalid"), (-1, "invalid"), ("3", "invalid"), (2**32, "invalid"), (1.5, "invalid"),
+                                    (None, "none"))):
+        sub = tmp_path / f"e{n}"
+        sub.mkdir()
+        _, line = console_line(sub, hello(NEW, epoch=bad), epoch=None)
+        assert line["epoch"] is None and line["epoch_source"] == src, bad
+    sub = tmp_path / "eabsent"
+    sub.mkdir()
+    h = hello(NEW)
+    del h["epoch"]
+    _, line = console_line(sub, h, epoch=None)
+    assert line["epoch"] is None and line["epoch_source"] == "none"
+    sub = tmp_path / "emax"
+    sub.mkdir()
+    _, line = console_line(sub, hello(NEW, epoch=2**32 - 1), epoch=None)
+    assert (line["epoch"], line["epoch_source"]) == (2**32 - 1, "hello")
 
 
 def test_the_uploaded_hello_is_the_device_hello_unchanged(tmp_path):
     r = HoldRig(tmp_path, mode="console")
-    r.dev.hello_result = console_hello(version=NEW)
+    r.dev.hello_result = hello(NEW)
     conn = r.up()
     assert [f["hello"] for f in frames(conn, "iface_hello")] == [r.dev.hello_result]

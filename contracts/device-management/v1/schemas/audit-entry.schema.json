@@ -18,6 +18,7 @@
     "enrolment_id": {"type": "string", "pattern": "^enr-[0-9]+$"},
     "release_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
     "target_user_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$"},
+    "revocation_id": {"type": "string", "pattern": "^revocation-[0-9]+$"},
     "request_id": {"type": "string", "pattern": "^req-[0-9]+$"}
   }
 }

@@ -248,6 +248,11 @@ paths:
         created first. It changes only when the primary identity or the set of
         folded identities changes, never with a message, and the conversation
         keeps its `id` when it does.
+        A Backend may limit how many list reads (this one and
+        `listMessages`) one session has in flight: past its limit it answers
+        429 `throttled` with `Retry-After` at once. That is never a verdict on
+        the data; a client keeps what it shows and reads again after the
+        wait.
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -260,6 +265,7 @@ paths:
               examples:
                 mergedPair: { externalValue: fixtures/conversations-merged-pair.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '422': { $ref: '#/components/responses/BadQuery' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -359,6 +365,9 @@ paths:
         never listed, and an attempt that is queued, held or uncertain stays
         an attempt only until the Backend has transmitted it. A second device
         of the same user lists the same message.
+
+        A Backend may limit how many list reads one session has in flight;
+        see `listConversations` (429 `throttled` with `Retry-After`).
       parameters:
         - name: conversation_id
           in: path
@@ -377,6 +386,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/BadQuery' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /contacts:

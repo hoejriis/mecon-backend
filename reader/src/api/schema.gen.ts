@@ -174,6 +174,11 @@ export interface paths {
          *     created first. It changes only when the primary identity or the set of
          *     folded identities changes, never with a message, and the conversation
          *     keeps its `id` when it does.
+         *     A Backend may limit how many list reads (this one and
+         *     `listMessages`) one session has in flight: past its limit it answers
+         *     429 `throttled` with `Retry-After` at once. That is never a verdict on
+         *     the data; a client keeps what it shows and reads again after the
+         *     wait.
          */
         get: operations["listConversations"];
         put?: never;
@@ -258,6 +263,9 @@ export interface paths {
          *     never listed, and an attempt that is queued, held or uncertain stays
          *     an attempt only until the Backend has transmitted it. A second device
          *     of the same user lists the same message.
+         *
+         *     A Backend may limit how many list reads one session has in flight;
+         *     see `listConversations` (429 `throttled` with `Retry-After`).
          */
         get: operations["listMessages"];
         put?: never;
@@ -1762,6 +1770,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -1872,6 +1881,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["BadQuery"];
+            429: components["responses"]["Throttled"];
             503: components["responses"]["Unavailable"];
         };
     };

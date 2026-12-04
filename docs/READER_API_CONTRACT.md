@@ -12,6 +12,7 @@ This public contract defines the interface between the MECON Reader and an autho
 - When `POST /logout` answers 503 or not at all, the Reader signs out locally and retries the server-side logout later; until then it does not use the session.
 - A malformed `limit` or `cursor` on a list is refused with 422 `invalid`, never clamped. History cursors never expire: one the Backend does not recognise as issued for that list is 422, never 410.
 - Login (`POST /login`) is throttled silently: over a limit it answers the same 202 and sends no mail, so throttling never reveals which addresses have accounts. It never answers 429.
+- The two list reads (`GET /conversations` and `GET /conversations/{id}/messages`) may be limited per session: past a Backend's limit on reads in flight it answers 429 `throttled` with `Retry-After` at once. It says nothing about the data; a client keeps what it shows and reads again after the wait.
 - Public contract schema uses OpenAPI 3.1 with synthetic, non-sensitive fixtures.
 
 ## REST resources

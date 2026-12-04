@@ -2386,70 +2386,20 @@
   },
   {
    "id": "asg-17",
-   "title": "With the audit down a disable changes no device and says which it deferred; the same trigger again, with the audit back, unassigns them",
+   "title": "A peer that receives an unassignment while its audit is down makes no job and keeps the debt; when the audit is back it makes the job once",
    "rules": [
     "dm-system-unassign",
     "dm-audit-fail-closed",
-    "dm-audit-write"
+    "dm-audit-write",
+    "dm-job-owner"
    ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
    "steps": [
-    {
-     "do": "world",
-     "op": "audit",
-     "down": true
-    },
-    {
-     "do": "world",
-     "op": "account-disabled",
-     "user": "u-user-1",
-     "revocation": "revocation-1",
-     "expect": {
-      "unassigned": [],
-      "deferred": [
-       "dev-1"
-      ]
-     }
-    },
-    {
-     "do": "peek",
-     "what": "jobs",
-     "expect": {
-      "count": 0
-     }
-    },
-    {
-     "do": "peek",
-     "what": "events",
-     "expect": {
-      "count": 0
-     }
-    },
-    {
-     "do": "device",
-     "actor": "u-owner-a",
-     "device": "dev-1",
-     "expect": {
-      "status": 200,
-      "body": {
-       "assigned_user_id": "u-user-1",
-       "identity_sync": "none"
-      }
-     }
-    },
-    {
-     "do": "device",
-     "actor": "u-user-1",
-     "device": "dev-1",
-     "expect": {
-      "status": 401,
-      "code": "unauthenticated"
-     }
-    },
-    {
-     "do": "world",
-     "op": "audit",
-     "down": false
-    },
     {
      "do": "world",
      "op": "account-disabled",
@@ -2460,6 +2410,22 @@
        "dev-1"
       ],
       "deferred": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true,
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
      }
     },
     {
@@ -2472,7 +2438,56 @@
        "assigned_user_id": null,
        "identity_sync": "pending"
       }
-     }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "retire-pending",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false,
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "retire-pending",
+     "expect": {
+      "retired": [
+       "dev-1"
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "retire-pending",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-a"
     },
     {
      "do": "peek",
@@ -2482,10 +2497,13 @@
       "items": [
        {
         "operation": "device.unassign",
-        "caller": "system"
+        "caller": "system",
+        "peer_id": "peer-a",
+        "state": "accepted"
        }
       ]
-     }
+     },
+     "peer": "peer-a"
     },
     {
      "do": "peek",
@@ -2495,9 +2513,20 @@
       "items": [
        {
         "actor_id": "system",
-        "revocation_id": "revocation-1"
+        "action": "job_requested",
+        "job_id": "job-1",
+        "target_user_id": "u-user-1"
        }
       ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
      }
     }
    ]
@@ -2652,7 +2681,7 @@
   },
   {
    "id": "asg-19",
-   "title": "A disable accepted at one peer makes its job there and nowhere else: the other peer only learns the assignment, and the job waits for the peer that holds the device's connection",
+   "title": "A disable accepted at a peer that does not hold the device makes no job there: the peer that holds the connection receives the put and makes the job that retires the identity",
    "rules": [
     "dm-system-unassign",
     "dm-job-owner",
@@ -2662,12 +2691,7 @@
     "peers": [
      "peer-a",
      "peer-b"
-    ],
-    "devices": {
-     "dev-1": {
-      "connection_peer": "peer-a"
-     }
-    }
+    ]
    },
    "steps": [
     {
@@ -2687,25 +2711,25 @@
      "do": "peek",
      "what": "jobs",
      "expect": {
-      "count": 1,
-      "items": [
-       {
-        "caller": "system",
-        "peer_id": "peer-b",
-        "state": "accepted"
-       }
-      ]
+      "count": 0
      },
      "peer": "peer-b"
     },
     {
-     "do": "deliver",
-     "peer": "peer-b",
-     "job": "job-1",
+     "do": "peek",
+     "what": "audit",
      "expect": {
-      "delivered": false,
-      "reason": "no_connection"
-     }
+      "count": 1,
+      "items": [
+       {
+        "actor_id": "system",
+        "action": "device_unassigned",
+        "device_id": "dev-1",
+        "revocation_id": "revocation-1"
+       }
+      ]
+     },
+     "peer": "peer-b"
     },
     {
      "do": "device",
@@ -2714,7 +2738,8 @@
      "expect": {
       "status": 200,
       "body": {
-       "assigned_user_id": "u-user-1"
+       "assigned_user_id": "u-user-1",
+       "identity_sync": "none"
       }
      },
      "peer": "peer-a"
@@ -2736,10 +2761,135 @@
       "status": 200,
       "body": {
        "assigned_user_id": null,
+       "identity_sync": "pending",
        "device_rev": 1
       }
      },
      "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "id": "job-1",
+        "operation": "device.unassign",
+        "device_id": "dev-1",
+        "caller": "system",
+        "peer_id": "peer-a",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-1"
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "not_owner"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "identity"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "identity_sync": "done"
+      }
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "asg-20",
+   "title": "When no peer holds the device, no job is made; the peer that gets the connection while the unassignment is still the current assignment makes it, once",
+   "rules": [
+    "dm-system-unassign",
+    "dm-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-1": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "world",
+     "op": "account-disabled",
+     "user": "u-user-1",
+     "revocation": "revocation-1",
+     "expect": {
+      "unassigned": [
+       "dev-1"
+      ],
+      "deferred": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
     },
     {
      "do": "peek",
@@ -2750,13 +2900,338 @@
      "peer": "peer-a"
     },
     {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "retire-pending",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": [
+       "dev-1"
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "caller": "system",
+        "peer_id": "peer-a",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-1"
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
      "do": "deliver",
      "peer": "peer-a",
      "job": "job-1",
      "expect": {
-      "delivered": false,
-      "reason": "not_owner"
+      "delivered": true
      }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "asg-21",
+   "title": "A device that is given to an account again before any peer holds it needs no retirement of the identity it never lost: the older unassignment is no longer current",
+   "rules": [
+    "dm-system-unassign",
+    "dm-stale"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-1": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "world",
+     "op": "account-disabled",
+     "user": "u-user-1",
+     "revocation": "revocation-1",
+     "expect": {
+      "unassigned": [
+       "dev-1"
+      ],
+      "deferred": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "operation": "device.assign",
+        "caller": "u-owner-a"
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-user-2",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2"
+      }
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "asg-22",
+   "title": "An owner's unassignment at a peer that does not hold the device is retired by the peer that does: the owner's own job waits at the peer that accepted it and makes no second retirement",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-job-owner",
+    "dm-peer-receive"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "device.unassign",
+        "peer_id": "peer-b",
+        "state": "accepted"
+       }
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "operation": "device.unassign",
+        "caller": "system",
+        "peer_id": "peer-a"
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "identity"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "identity_sync": "done"
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "identity_sync": "pending"
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "caller": "u-owner-a",
+        "state": "accepted"
+       }
+      ]
+     },
+     "peer": "peer-b"
     }
    ]
   }

@@ -201,13 +201,17 @@ export class Backend {
     this.events.push({ kind: 'assignment', entity: deviceId, stamp, data: { device_id: deviceId, fleet_id: dev.fleet, user_id: userId } });
     this.applied.set(deviceId, stamp);
   }
+  /** Whether this peer holds the connection to the device: the only peer that can deliver the device-side step. */
+  holds(dev) { return dev.connection_peer === this.instance; }
   /**
    * The system-initiated unassignment: an account of this Deployment was disabled on this peer (the Admin API's confirmed disable, whose
    * federated revocation is `revocation_id`). Every device assigned to the account is unassigned at once, with the same job, states, lifetime
    * and audit entry as an owner's unassignment, made by `system` and with no preview or confirmation token: the disable was already
    * confirmed. Nothing waits for the device. It is not an operation of the API: no request reaches it. A device being updated is
-   * unassigned all the same, since the account has lost its right whatever the device is doing. With the audit down nothing is changed
-   * (`deferred` names the devices) and the same trigger made again, with the audit back, does the work; with nothing left to unassign it does nothing.
+   * unassigned all the same. The identity-retirement job is made here only when this peer holds the device's connection; otherwise the
+   * assignment put carries the unassignment and the peer that holds the connection (now or later) makes the job (`retirePending`).
+   * The Admin API refuses a disable with 503 while the audit is down, so this is never reached then; a call anyway changes nothing
+   * (`deferred` names the devices) and the disable is made again by the Admin API when it can.
    */
   accountDisabled(userId, { revocation_id: revocationId } = {}) {
     const unassigned = [];
@@ -220,12 +224,48 @@ export class Backend {
       dev.assigned = null;
       dev.identity_sync = 'pending';
       this.emitAssignment(deviceId, null);
-      const job = this.makeJob('device.unassign', SYSTEM, dev, deviceId, { user_id: userId }, JOB_TTL_S);
+      const stamp = this.applied.get(deviceId);
+      const ids = { device_id: deviceId, fleet_id: dev.fleet, target_user_id: userId, revocation_id: revocationId };
+      if (this.holds(dev)) {
+        const job = this.makeJob('device.unassign', SYSTEM, dev, deviceId, { user_id: userId }, JOB_TTL_S);
+        job.assignment_stamp = stamp;
+        ids.job_id = job.id;
+      } else dev.retire = { stamp, was: userId };
       this.bump(deviceId);
-      this.writeAudit(SYSTEM, 'device_unassigned', { device_id: deviceId, fleet_id: dev.fleet, job_id: job.id, target_user_id: userId, revocation_id: revocationId });
+      this.writeAudit(SYSTEM, 'device_unassigned', ids);
       unassigned.push(deviceId);
     }
     return { unassigned, deferred };
+  }
+  /**
+   * The identity-retirement jobs this peer owes: for each device it holds the connection to, whose unassignment put is still the current
+   * assignment and for which no job was made for that put (at this peer, by an owner's apply or earlier), one `device.unassign` job by
+   * `system`, audited as a job requested. A put that is no longer current (the device was assigned again) is dropped. With the audit
+   * down nothing is made and the debt stays: the peer runs this again when the audit is back and whenever a device connects.
+   */
+  retirePending(deviceId) {
+    const retired = [];
+    for (const id of deviceId === undefined ? Object.keys(this.devices) : [deviceId]) {
+      const dev = this.devices[id];
+      if (!dev?.retire) continue;
+      if (dev.retire.stamp !== this.applied.get(id)) { dev.retire = null; continue; }
+      if (!this.holds(dev)) continue;
+      if (this.jobs.some((j) => j.device_id === id && j.operation === 'device.unassign' && j.assignment_stamp === dev.retire.stamp)) { dev.retire = null; continue; }
+      if (this.auditDown) continue;
+      const job = this.makeJob('device.unassign', SYSTEM, dev, id, { user_id: dev.retire.was }, JOB_TTL_S);
+      job.assignment_stamp = dev.retire.stamp;
+      this.writeAudit(SYSTEM, 'job_requested', { device_id: id, fleet_id: dev.fleet, job_id: job.id, target_user_id: dev.retire.was });
+      retired.push(id);
+    }
+    return { retired };
+  }
+  /** The device is now connected to this peer. It may owe the job of an unassignment that was made while no peer held the connection. */
+  deviceConnected(deviceId) {
+    const dev = this.devices[deviceId];
+    if (!dev) return { retired: [] };
+    dev.connection_peer = this.instance;
+    dev.online = true;
+    return this.retirePending(deviceId);
   }
   /** An assignment received through federation changes the state of its device like a local change: the later stamp wins and a preview made before it is stale. */
   receive(ev) {
@@ -236,7 +276,14 @@ export class Backend {
     if (!dev) return { received: true, applied: false, reason: 'unknown_device' };
     const held = this.applied.get(ev.entity);
     const wins = held === undefined || compareStamps(ev.stamp, held) > 0;
-    if (wins) { dev.assigned = ev.data.user_id; this.applied.set(ev.entity, ev.stamp); this.bump(ev.entity); }
+    if (wins) {
+      const was = dev.assigned;
+      dev.assigned = ev.data.user_id;
+      this.applied.set(ev.entity, ev.stamp);
+      this.bump(ev.entity);
+      // an unassignment owes the device a retirement of its identity; the peer that holds the connection makes the job, now or when it gets it
+      if (ev.data.user_id === null && was) { dev.identity_sync = 'pending'; dev.retire = { stamp: ev.stamp, was }; this.retirePending(ev.entity); }
+    }
     return { received: true, applied: wins };
   }
 
@@ -689,6 +736,8 @@ export class Backend {
       dev.identity_sync = 'pending';
       this.emitAssignment(p.device, null);
       job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: was }, JOB_TTL_S);
+      job.assignment_stamp = this.applied.get(p.device);
+      if (!this.holds(dev)) dev.retire = { stamp: job.assignment_stamp, was };
       action = 'device_unassigned';
     }
     this.bump(p.device);
@@ -790,7 +839,7 @@ export class Backend {
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
-    for (const e of this.audit) if ((e.actor_id === SYSTEM) !== (e.revocation_id !== undefined) || (e.actor_id === SYSTEM && e.action !== 'device_unassigned')) bad.push(`audit entry ${e.id} is the system's without being its unassignment, or names a revocation without it`);
+    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment or the request of its job, or names a revocation without being its unassignment`);
     for (const j of this.jobs) {
       if (j.caller === SYSTEM && (j.operation !== 'device.unassign' || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not an unassignment`);
       for (let i = 1; i < j.history.length; i++) if (!(TRANSITIONS[j.history[i - 1]] ?? []).includes(j.history[i])) bad.push(`job ${j.id} moved from ${j.history[i - 1]} to ${j.history[i]}`);

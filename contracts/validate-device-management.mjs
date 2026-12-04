@@ -117,6 +117,10 @@ export function replayCase(c, ctx) {
           const got = d.accountDisabled(st.user, { revocation_id: st.revocation });
           if (!st.expect) errors.push(`${where}: an account disabled that asserts nothing`);
           else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+        } else if (st.op === 'retire-pending' || st.op === 'connect') {
+          const got = st.op === 'connect' ? d.deviceConnected(st.device) : d.retirePending();
+          if (!st.expect) errors.push(`${where}: a ${st.op} that asserts nothing`);
+          else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
         } else errors.push(`${where}: unknown world action ${st.op}`);
         break;
       }

@@ -22,6 +22,14 @@ jobs:
           cache-dependency-path: contracts/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm test
+      - name: Every mutation script is in the matrix
+        run: |
+          missing=0
+          for f in scripts/mutation-*.mjs; do
+            s=$(basename "$f")
+            grep -q "script: $s }" ../.github/workflows/contracts.yml || { echo "not in the mutation matrix: $s"; missing=1; }
+          done
+          exit $missing
 
   # Each contract's mutation check runs as its own job, in parallel. Run one after another in a
   # single job they took over four hours; each is independent of the others.

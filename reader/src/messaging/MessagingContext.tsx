@@ -41,6 +41,8 @@ export interface Paged<T> {
   items: T[];
   nextCursor: string | null;
   loadingMore: boolean;
+  /** A load-more was throttled and waits to retry. */
+  busy?: boolean;
   error: string | null;
   requestId: string | null;
 }
@@ -296,7 +298,7 @@ export function MessagingProvider({
       const n = mode === 'more' ? ++seq.current.convMore : ++seq.current.conv;
       if (mode === 'reset') seq.current.convMore++;
       const current = () => (mode === 'more' ? seq.current.convMore : seq.current.conv);
-      if (mode === 'more') setConversations((c) => ({ ...c, loadingMore: true }));
+      if (mode === 'more') setConversations((c) => ({ ...c, loadingMore: true, busy: false }));
       else if (mode === 'reset') setConversations({ ...idle<Conversation>(), status: 'loading' });
       else setConversations((c) => (c.status === 'idle' ? { ...c, status: 'loading' } : c));
       try {
@@ -308,8 +310,10 @@ export function MessagingProvider({
           } catch (e) {
             // A load-more answered 429 waits and tries once more, still loading; a newer call cancels it.
             if (mode !== 'more' || attempt > 0 || !isTooManyRequests(e) || n !== current()) throw e;
+            setConversations((c) => ({ ...c, busy: true }));
             await sleep(loadMoreRetryDelay(e, refetchWindowMs));
             if (n !== current()) return DROPPED;
+            setConversations((c) => ({ ...c, busy: false }));
           }
         }
         if (n !== current()) return DROPPED;
@@ -325,6 +329,7 @@ export function MessagingProvider({
             items,
             nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
             loadingMore: mode === 'first' ? c.loadingMore : false,
+            busy: mode === 'first' ? c.busy : false,
             error: null,
             requestId: null,
           };
@@ -341,6 +346,7 @@ export function MessagingProvider({
           ...c,
           status: c.items.length ? 'ready' : 'error',
           loadingMore: mode === 'first' ? c.loadingMore : false,
+          busy: mode === 'first' ? c.busy : false,
           ...failure(e),
         }));
         return retry;
@@ -456,7 +462,7 @@ export function MessagingProvider({
       msgSeq.current.set(key, n);
       setMessages((m) => {
         const c = m[id] ?? idle<Message>();
-        if (mode === 'more') return { ...m, [id]: { ...c, loadingMore: true } };
+        if (mode === 'more') return { ...m, [id]: { ...c, loadingMore: true, busy: false } };
         if (mode === 'reset') return { ...m, [id]: { ...idle<Message>(), status: 'loading' } };
         return { ...m, [id]: c.status === 'idle' ? { ...c, status: 'loading' } : c };
       });
@@ -468,8 +474,10 @@ export function MessagingProvider({
             break;
           } catch (e) {
             if (mode !== 'more' || attempt > 0 || !isTooManyRequests(e) || msgSeq.current.get(key) !== n) throw e;
+            setMessages((m) => ({ ...m, [id]: { ...(m[id] ?? idle<Message>()), busy: true } }));
             await sleep(loadMoreRetryDelay(e, refetchWindowMs));
             if (msgSeq.current.get(key) !== n) return DROPPED;
+            setMessages((m) => ({ ...m, [id]: { ...(m[id] ?? idle<Message>()), busy: false } }));
           }
         }
         if (msgSeq.current.get(key) !== n) return DROPPED;
@@ -487,6 +495,7 @@ export function MessagingProvider({
               items,
               nextCursor: keepCursor ? c.nextCursor : page.next_cursor,
               loadingMore: mode === 'first' ? c.loadingMore : false,
+              busy: mode === 'first' ? c.busy : false,
               error: null,
               requestId: null,
             },
@@ -506,7 +515,7 @@ export function MessagingProvider({
           const c = m[id] ?? idle<Message>();
           return {
             ...m,
-            [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: mode === 'first' ? c.loadingMore : false, ...failure(e) },
+            [id]: { ...c, status: c.items.length ? 'ready' : 'error', loadingMore: mode === 'first' ? c.loadingMore : false, busy: mode === 'first' ? c.busy : false, ...failure(e) },
           };
         });
         return retry;

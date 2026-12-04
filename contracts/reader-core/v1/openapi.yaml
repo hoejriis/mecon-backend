@@ -1094,7 +1094,9 @@ components:
         created first; it changes only when the primary identity or the set of
         folded identities changes, never with a message, and the conversation
         keeps its `id`. For a channel conversation it is the caller's identity the Backend uses for
-        that channel; a caller with no identity has no conversations.
+        that channel, by the same rule: the primary identity when it can use the
+        channel, otherwise the one of them the Backend created first; a caller with
+        no identity has no conversations.
         `unread_count` counts every row of the conversation newer than the
         caller's read mark; the mark belongs to the caller's own side of the
         conversation, so marking one conversation read never changes another.

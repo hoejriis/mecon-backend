@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -62,6 +62,12 @@ export const REASONS = {
   downgrade: 'Installing an older release is not enabled in this version.',
   no_capability: 'The device does not advertise that it can do this.',
   role: 'This operation does not apply to a device of this role.',
+};
+/** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
+export const SYSTEM = 'system';
+/** What the system does by itself, each triggered by an event on the accepting peer and never asked for by any principal: `callable_by` is empty for every row. */
+export const SYSTEM_OPERATIONS = {
+  'system.device.unassign': { actor: SYSTEM, trigger: 'account_disabled', job_operation: 'device.unassign', audit_action: 'device_unassigned', needs_preview: false, callable_by: [] },
 };
 const READ_OPS = { 'health.read': 'health.read', 'diagnostics.read': 'diagnostics.read', 'logs.read': 'logs.read' };
 
@@ -146,7 +152,7 @@ export class Backend {
   owns(u, fleet) { return this.fleets[fleet]?.owners.includes(u) === true; }
   isMember(u, fleet) { return this.fleets[fleet]?.members.includes(u) === true; }
   ownedFleets(u) { return Object.keys(this.fleets).filter((f) => this.owns(u, f)); }
-  enabled(u) { return this.users[u] !== undefined && this.users[u].disabled !== true; }
+  enabled(u) { return u !== SYSTEM && this.users[u] !== undefined && this.users[u].disabled !== true; }
   /** Who is asking. A session of a disabled or unknown user is not a session. */
   session(actor) { return this.enabled(actor) ? actor : null; }
   assignedCount(user) { return Object.values(this.devices).filter((d) => d.assigned === user).length; }
@@ -194,6 +200,32 @@ export class Backend {
     const stamp = `${++this.lamport}@${this.instance}:${++this.seq}`;
     this.events.push({ kind: 'assignment', entity: deviceId, stamp, data: { device_id: deviceId, fleet_id: dev.fleet, user_id: userId } });
     this.applied.set(deviceId, stamp);
+  }
+  /**
+   * The system-initiated unassignment: an account of this Deployment was disabled on this peer (the Admin API's confirmed disable, whose
+   * federated revocation is `revocation_id`). Every device assigned to the account is unassigned at once, with the same job, states, lifetime
+   * and audit entry as an owner's unassignment, made by `system` and with no preview or confirmation token: the disable was already
+   * confirmed. Nothing waits for the device. It is not an operation of the API: no request reaches it. A device being updated is
+   * unassigned all the same, since the account has lost its right whatever the device is doing. With the audit down nothing is changed
+   * (`deferred` names the devices) and the same trigger made again, with the audit back, does the work; with nothing left to unassign it does nothing.
+   */
+  accountDisabled(userId, { revocation_id: revocationId } = {}) {
+    const unassigned = [];
+    const deferred = [];
+    if (this.users[userId] === undefined || typeof revocationId !== 'string') return { unassigned, deferred };
+    this.users[userId].disabled = true;
+    for (const [deviceId, dev] of Object.entries(this.devices)) {
+      if (dev.assigned !== userId) continue;
+      if (this.auditDown) { deferred.push(deviceId); continue; }
+      dev.assigned = null;
+      dev.identity_sync = 'pending';
+      this.emitAssignment(deviceId, null);
+      const job = this.makeJob('device.unassign', SYSTEM, dev, deviceId, { user_id: userId }, JOB_TTL_S);
+      this.bump(deviceId);
+      this.writeAudit(SYSTEM, 'device_unassigned', { device_id: deviceId, fleet_id: dev.fleet, job_id: job.id, target_user_id: userId, revocation_id: revocationId });
+      unassigned.push(deviceId);
+    }
+    return { unassigned, deferred };
   }
   /** An assignment received through federation changes the state of its device like a local change: the later stamp wins and a preview made before it is stale. */
   receive(ev) {
@@ -758,7 +790,9 @@ export class Backend {
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
+    for (const e of this.audit) if ((e.actor_id === SYSTEM) !== (e.revocation_id !== undefined) || (e.actor_id === SYSTEM && e.action !== 'device_unassigned')) bad.push(`audit entry ${e.id} is the system's without being its unassignment, or names a revocation without it`);
     for (const j of this.jobs) {
+      if (j.caller === SYSTEM && (j.operation !== 'device.unassign' || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not an unassignment`);
       for (let i = 1; i < j.history.length; i++) if (!(TRANSITIONS[j.history[i - 1]] ?? []).includes(j.history[i])) bad.push(`job ${j.id} moved from ${j.history[i - 1]} to ${j.history[i]}`);
       if (j.expires_at - j.created_at > JOB_TTL_S) bad.push(`job ${j.id} outlives the job lifetime`);
       if (TERMINAL.includes(j.state) && !(OUTCOME_REASONS[j.state] ?? []).includes(j.outcome?.reason)) bad.push(`job ${j.id} ended ${j.state} for the reason ${j.outcome?.reason}`);

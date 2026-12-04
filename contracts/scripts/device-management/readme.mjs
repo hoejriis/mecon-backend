@@ -38,7 +38,7 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | \`profile.json\` | The contract as data: the allowlist, the job states and moves, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established and the open choices. |
 | \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
 | \`schemas/audit-entry.schema.json\` | An audit entry: ids only, never a version, a name or anything a device reported. |
-| \`fixtures/examples.json\` | Two golden audit entries and ${nInvalid} documents the audit schemas must refuse. |
+| \`fixtures/examples.json\` | Three golden audit entries and ${nInvalid} documents the audit schemas must refuse. |
 ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, validated against the schema of the operation that returns it. |`).join('\n')}
 | \`cases/cases.schema.json\` | JSON Schema for the case files. |
 | \`cases/world.json\` | The synthetic world every case starts from. |
@@ -84,6 +84,12 @@ A Device User's first Companion is the case in which the enrolment names the Dev
 ## Assignment and unassignment
 
 \`previewOperation\` with \`device.assign\` or \`device.unassign\`, then \`applyPreview\` (\`dm-assign\`). A device has one assignee and is reassigned by unassigning it first. The Backend's assignment is in force when it is applied; the job is the device-side step, whose state the device view shows as \`identity_sync\` (\`dm-assign-immediate\`). Every change is previewed, confirmed with the token of its preview and applied once under an \`Idempotency-Key\` (\`dm-preview\`, \`dm-apply\`, \`dm-confirm\`, \`dm-idempotent\`, \`dm-order\`); a preview is for the device as it was (\`dm-stale\`).
+
+## Unassignment by the system
+
+An account that an Instance Admin disables loses its devices without a Fleet Owner asking (\`dm-system-unassign\`). The peer that accepted the disable unassigns each device assigned to the account by itself, as the actor \`system\`, with the same effect as the Fleet Owner's unassignment: the assignee is gone at once, \`identity_sync\` is \`pending\`, one \`assignment\` put with no user is made, and the same \`device.unassign\` job is made on that peer, in the same states, with the same seven-day lifetime, delivered like any other. A device that cannot be reached stays \`pending\` until it can, and if the lifetime ends first the job is \`expired\`, as for an owner's unassignment. It needs no preview and no confirmation token, because the disable was confirmed, and an update open on the device does not stop it.
+
+It is not an operation: it is in \`system_operations\` of \`profile.json\` and not in the allowlist or the document's paths, no principal can ask for it (an Instance Admin and a Fleet Owner included), a request as \`system\` has no session, and no account can be called \`system\` or be assigned a device by that name. Enabling the account again inside its retention does not restore the assignment: nothing remembers it. The audit entry has the actor \`system\`, the device, fleet, job and account, and the id of the revocation the disable made, and nothing else. In a case the trigger is the world step \`account-disabled\`, which names the account and the revocation and asserts which devices were unassigned and which were deferred because the audit was down.
 
 ## Firmware update
 

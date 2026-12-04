@@ -318,7 +318,7 @@
   },
   {
    "id": "ad-disable",
-   "text": "Disabling an account is destructive: it is previewed and applied with a confirmation token. The preview says the sessions of the account end at once, which devices become unassigned and how many days its data is kept (30). The apply revokes the account (a `revocation` event), ends its sessions, unassigns its devices as a consequence of the disable (an `assignment` event each). The unassignment is device management's, including its device-side identity-retirement step, which that contract runs as a system-owned job (identity sync pending, owned by the peer that accepted the change); the Admin starts no device operation itself and has none. The apply also keeps the account's data recoverably until it is deleted, and writes one audit entry. An Instance Admin never disables themselves (403 `self_target`); an account that is already disabled is 409 `invalid_state`; the only enabled owner of a fleet is 409 `sole_owner`: ownership is transferred first."
+   "text": "Disabling an account is destructive: it is previewed and applied with a confirmation token. The preview says the sessions of the account end at once, which devices become unassigned and how many days its data is kept (30). The apply revokes the account (a `revocation` event), ends its sessions, unassigns its devices as a consequence of the disable (an `assignment` event each). The unassignment is device management's (its rule `dm-system-unassign`): that contract unassigns each device by itself, as the actor `system`, and runs its device-side identity-retirement step as the same job as an owner's unassignment (identity sync pending, owned by the peer that accepted the disable), so that the identity and the delegated fleet channel keys of a disabled account's Companion are retired where the device is reachable; the Admin starts no device operation itself and has none, and a Fleet Owner then reassigns the device by that contract. The apply also keeps the account's data recoverably until it is deleted, and writes one audit entry. An Instance Admin never disables themselves (403 `self_target`); an account that is already disabled is 409 `invalid_state`; the only enabled owner of a fleet is 409 `sole_owner`: ownership is transferred first."
   },
   {
    "id": "ad-enable",
@@ -637,10 +637,6 @@
    "need": "Nothing new. It already says the Admin API holds account disable and re-enable, the grant of the Instance Admin role, fleet creation, and peer pairing and revocation; the last of these is the join and recovery contract's."
   },
   {
-   "contract": "device-management/v1",
-   "need": "Assigning and unassigning a device, and every device action, are that contract's, and an Instance Admin holds none of them (its `dm-no-widen`). It must offer a system-initiated unassignment (actor `system`), triggered by an account disable here, that runs the same device-side identity-retirement job as an owner's unassignment, so that the identity and the delegated fleet channel keys of a disabled account's Companion are retired where the device is reachable. The devices of a disabled account become unassigned here as a consequence of the disable (an `assignment` event with no user); the Fleet Owner then reassigns them by that contract."
-  },
-  {
    "contract": "Reader API session store",
    "need": "Ending every session of a disabled account at once at each endpoint that is reachable, and at an unreachable peer when it converges. How a session is revoked is that contract's; this one only says it must be at once."
   }
@@ -653,7 +649,6 @@
   "The Admin API cannot read a private message, but an operator who controls the running Backend and its storage is not cryptographically blind. This contract states the boundary of the API and claims no more.",
   "A restart or a credential rotation is answered `requested` or applied without this contract knowing that the node came back: a rotation invalidates the old credential at once, so a node that has not been given the new one is offline until it is. How the node is given it is not specified.",
   "The check that the last Backend instance in service is not drained counts what an administrator set, so draining the only healthy instance while a down one is marked in service is allowed.",
-  "Until device management provides that system-initiated unassignment, a disabled account's reachable Companion may keep its identity and the delegated fleet channel keys until the device-side job runs or the Fleet Owner reassigns the device.",
   "A confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it.",
   "A source registered with a contact the source did not mean to opt in to is silently dropped, so a client cannot tell from the answer except by the contact being absent."
  ],

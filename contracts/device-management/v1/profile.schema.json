@@ -10,6 +10,7 @@
     "builds_on",
     "principals",
     "operations",
+    "system_operations",
     "job_operations",
     "job_states",
     "terminal_states",
@@ -52,6 +53,24 @@
       "additionalProperties": {
         "type": "string",
         "pattern": "^[a-z-]+/v\\d+$"
+      }
+    },
+    "system_operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["operation", "actor", "trigger", "job_operation", "audit_action", "needs_preview", "callable_by"],
+        "additionalProperties": false,
+        "properties": {
+          "operation": { "type": "string", "pattern": "^system\\.[a-z.]+$" },
+          "actor": { "const": "system" },
+          "trigger": { "enum": ["account_disabled"] },
+          "job_operation": { "type": "string" },
+          "audit_action": { "type": "string" },
+          "needs_preview": { "const": false },
+          "callable_by": { "type": "array", "maxItems": 0 }
+        }
       }
     },
     "principals": {

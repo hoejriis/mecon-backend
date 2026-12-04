@@ -14,7 +14,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
-  Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
+  Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX,
 } from './device-management-reference.mjs';
 
@@ -113,7 +113,11 @@ export function replayCase(c, ctx) {
         if (st.op === 'fleet') Object.assign(d.fleets[st.fleet], st.set);
         else if (st.op === 'device') { Object.assign(d.devices[st.device], st.set); d.bump(st.device); } else if (st.op === 'user') Object.assign(d.users[st.user], st.set);
         else if (st.op === 'route') Object.assign(d.devices[st.device], st.set); else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
-        else errors.push(`${where}: unknown world action ${st.op}`);
+        else if (st.op === 'account-disabled') {
+          const got = d.accountDisabled(st.user, { revocation_id: st.revocation });
+          if (!st.expect) errors.push(`${where}: an account disabled that asserts nothing`);
+          else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+        } else errors.push(`${where}: unknown world action ${st.op}`);
         break;
       }
       case 'peek': {
@@ -201,6 +205,20 @@ export function allowlistProblems(ops = OPERATIONS) {
     if (!['enrol', 'direct', 'read', 'change'].includes(o.kind)) bad.push(`${name}: kind ${o.kind}`);
   }
   for (const name of Object.keys(CEILING)) if (!(name in ops)) bad.push(`${name}: missing from the table`);
+  return bad;
+}
+
+/** What a system operation may not be: an operation of the allowlist, a value of the document's operation enum, a word of its paths, or callable by anyone; and what it must name: a job operation and an audit action of the contract. */
+export function systemOperationProblems(sys, ops, document) {
+  const bad = [];
+  for (const [name, o] of Object.entries(sys)) {
+    if (name in ops) bad.push(`system operation ${name} is in the allowlist, a principal may ask for it`);
+    if ((document.components.schemas.Operation.enum ?? []).includes(name)) bad.push(`system operation ${name} is offered to a principal: it is a value of the operation enum of the document`);
+    if (JSON.stringify(document.paths).includes(name)) bad.push(`system operation ${name} is offered to a principal: the document's paths name it`);
+    if (o.callable_by.length !== 0) bad.push(`system operation ${name} is offered to a principal: it is callable by ${o.callable_by.join(', ')}`);
+    if (o.actor !== 'system' || o.needs_preview !== false) bad.push(`system operation ${name} is not the system's, or asks for a preview`);
+    if (!JOB_OPERATIONS.includes(o.job_operation) || !AUDIT_ACTIONS.includes(o.audit_action)) bad.push(`system operation ${name} names a job operation or an audit action the contract does not have`);
+  }
   return bad;
 }
 
@@ -303,6 +321,8 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
   if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })))) fail('profile.json system_operations differ from the reference');
+  for (const m of systemOperationProblems(SYSTEM_OPERATIONS, OPERATIONS, doc)) fail(m);
   if (profile.operations.length !== Object.keys(OPERATIONS).length) fail('profile.json has another number of operations than the reference');
   for (const [name, o] of Object.entries(OPERATIONS)) {
     const p = profile.operations.find((x) => x.operation === name);

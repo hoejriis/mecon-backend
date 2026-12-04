@@ -1,8 +1,9 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.1",
+ "version": "1.0.0-draft.2",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
+  "admin_api": "admin-api/v1",
   "settings_scopes": "settings-scopes/v1",
   "job_lifecycle": "job-lifecycle/v1",
   "device_dispatch": "device-dispatch/v1",
@@ -99,6 +100,17 @@
     "fleet_owner"
    ],
    "kind": "change"
+  }
+ ],
+ "system_operations": [
+  {
+   "operation": "system.device.unassign",
+   "actor": "system",
+   "trigger": "account_disabled",
+   "job_operation": "device.unassign",
+   "audit_action": "device_unassigned",
+   "needs_preview": false,
+   "callable_by": []
   }
  ],
  "job_operations": [
@@ -349,6 +361,10 @@
    "text": "An assignment or an unassignment is in force in the Backend as soon as it is applied: the assignee reads the device, or no longer does, from then. Its job is the device-side step (the identity the device holds), is delivered like any other job and is never what the Backend's authorization waits for. The device view says whether that step is `pending`, `done` or `failed`. It is not checked against the creator's right again before delivery, because it must not be stopped by the loss of the right that made it."
   },
   {
+   "id": "dm-system-unassign",
+   "text": "When an account is disabled on a peer (the Admin API's confirmed disable), that peer unassigns every device assigned to the account by itself: the actor is `system`, which is not an account and holds no session. It is the same unassignment as a Fleet Owner's and is in force at once: the assignee is gone, `identity_sync` is `pending`, one `assignment` put with no user is made, and the same `device.unassign` job is made on the peer, in the same states, with the same lifetime of seven days, delivered like any other and ended by the device's answer, by expiry or by the abandon deadline. It needs no preview and no confirmation token, since the disable was confirmed, and it is not stopped by an update that is open on the device. The audit entry is the unassignment's, with the actor `system`, the device, its fleet, the job, the account and the id of the revocation that the disable made, and ids only. It is no operation of the allowlist and no path of the document: no principal, an Instance Admin and a Fleet Owner included, can ask for it, a request as `system` has no session, and `system` is never an account that can be assigned a device. Enabling the account again inside its retention restores its sign-in and not its devices: nothing remembers the assignment. With the audit down nothing is changed and the same trigger made again, with the audit back, does the work; made again with nothing left to unassign it does nothing."
+  },
+  {
    "id": "dm-preview",
    "text": "A preview of an assignment, an unassignment or an update writes nothing: no job, no audit entry, no event, no change of the device. It shows what changes, names the device revision and an expiry (300 seconds, a draft value) and carries a confirmation token bound to the preview and its maker."
   },
@@ -466,7 +482,7 @@
   },
   {
    "id": "dm-audit-ids-only",
-   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported. The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
+   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported; the entry of a system unassignment adds the id of the revocation that caused it. The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
   },
   {
    "id": "dm-audit-read",
@@ -562,6 +578,16 @@
    "decision": "An assignment is in force in the Backend at once and the device-side identity step is a job that may be late, expire or fail; the device view says which. The alternative, waiting for the device, would let an unreachable device keep an unassigned user's access.",
    "rules": [
     "dm-assign-immediate"
+   ]
+  },
+  {
+   "id": "dc-system-unassign",
+   "by": "decided by the coder, following the Admin API contract's disable and \"revokes immediately where reachable\"",
+   "decision": "An account that is disabled must not keep a device identity and the delegated channel keys of its Companion until a Fleet Owner notices. The unassignment is therefore the same operation, made by the system, and not a second kind of retirement: one job with the states, lifetime and audit of the first means one thing to implement, to watch and to reason about. It needs no confirmation because the person who confirmed the disable already confirmed its consequences, and it is not an operation of any principal because a path a caller can reach is a path that can be misused to retire a device's identity.",
+   "rules": [
+    "dm-system-unassign",
+    "dm-assign-immediate",
+    "dm-audit-ids-only"
    ]
   },
   {
@@ -709,12 +735,14 @@
    "need": "Who publishes a release, withdraws one and says which hardware and roles it is built for, and where its artifact is kept. This contract reads a release as a record with a state (`published`, `draft`, `withdrawn`), its version, its hardware and roles and its methods."
   },
   {
-   "contract": "Admin API (not yet written)",
-   "need": "Fleet creation, account lifecycle and the removal of a device from the Deployment (retiring its identity) are not specified here."
+   "contract": "admin-api/v1",
+   "need": "The disable of an account, with its preview, confirmation and federated revocation, is that contract's. This contract makes the system unassignment (`dm-system-unassign`) when the accepting peer reports a disable and the revocation it made. The removal of a device from the Deployment (retiring its identity) and fleet creation are not specified here."
   }
  ],
  "residual_risks": [
   "An assignment is in force in the Backend at once, but the device keeps the old identity and its delegated receive keys until the device-side job is delivered. A device that is offline keeps them for as long as it is, and a job that expires after 7 days leaves `identity_sync` at `pending`. The Backend's authorization is revoked at once; the device is not, and offline revocation has the physical limits the access model states.",
+  "A system unassignment is made by the peer that accepted the disable, and its job is delivered only by that peer and only while it holds the connection to the device (`dm-job-owner`). When the device is held by another peer, or is offline, the account has lost the device in the Backend at once and the device keeps its identity and its delegated keys until that peer reaches it or the job expires after seven days, as for an owner's unassignment. Nothing here makes another peer deliver it.",
+  "The system unassignment trusts the report of a disable: this contract does not check that the revocation it is given exists or was confirmed, and a peer that reports one wrongly unassigns the devices of an account that is still enabled. The report is the accepting peer's own act and no request reaches it.",
   "The proof of an enrolment is a stand-in: the reference compares a hash, and a real Backend must verify what the device signed. A Reader that can make the device say `provisioned` with a forged proof defeats the check, which is only as good as that signature.",
   "A direct connection that is not the device it claims to be: the Backend learns the device only from what the Reader reports of it, until the confirmation, and the confirmation is the Reader's report of what the device said. The device's own signature on the proof is what ties the two together.",
   "A preview is checked against the state of the device in the Backend, not against the device itself: a device that is offline, or that refuses the update, leaves the job queued, failed or unknown, and the contract shows that and does not hide it.",
@@ -734,6 +762,7 @@
   "The numeric values: the preview, enrolment and read lifetimes, the open-read bound, the log bounds, and the abandon deadline are draft values, not decisions.",
   "The private enrolment design of the first Backend is not in this repository. This contract is written from the public decision register, access model, connector and hold contracts only; a difference between it and that design would show when an implementation replays the cases.",
   "How a release is published and withdrawn, who may do so, and where its artifact is (Release source); and how a device record is carried to a peer that did not enrol it.",
+  "How the accepting peer's disable reaches this rule in a real Backend (a call, an event or a queue), and that exactly one of the two contracts makes the federated `assignment` put of the unassignment: the reference of the Admin API makes its own, and a Backend that makes both sends the same put twice, which the later stamp wins harmlessly. Whether a disable and its unassignment are one transaction is not stated.",
   "Removing a device from a fleet, moving it to another fleet, a factory reset and the retirement of its identity other than by an unassignment (Admin API and a later version).",
   "Applying a fleet's defaults to its devices and a device's settings: the settings and fleet scopes contract.",
   "Rate limits other than the bounds stated, and the retention of the audit itself.",

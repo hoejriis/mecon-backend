@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -22,6 +22,11 @@ info:
 
     Errors use the Reader API's body: `{code, message, request_id, retryable}`. A caller with no relation to a device is told
     `not_found`, the answer for a device that does not exist; a caller with a relation and no permission is told `forbidden`.
+
+    One change is not an operation of this document: when an account is disabled on a peer, that peer unassigns the devices
+    of the account by itself, as the actor `system`. It makes the same job, with the same states, lifetime and audit entry, as an
+    unassignment by a Fleet Owner, and needs no preview or confirmation token because the disable was already confirmed. No
+    principal can ask for it, so it has no path here; it is described in `README.md` and in `system_operations` of `profile.json`.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -422,7 +427,7 @@ paths:
       operationId: readAudit
       summary: The audit of device operations of one device or one fleet
       description: |
-        A Fleet Owner of the fleet reads it. An entry names its actor, its action and the ids involved, never a version, a
+        A Fleet Owner of the fleet reads it. An entry names its actor (an account, a peer, or `system` for an unassignment made by an account disable, which also names the revocation), its action and the ids involved, never a version, a
         name, a log line or any content a device reported. A refused attempt is not an entry. Entries are read after a cursor.
         Exactly one of `device_id` and `fleet_id` is named.
       security:
@@ -900,6 +905,7 @@ components:
         enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
         release_id: { $ref: '#/components/schemas/Id' }
         target_user_id: { $ref: '#/components/schemas/Id' }
+        revocation_id: { type: string, pattern: '^revocation-[0-9]+$', description: 'The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
 
     AuditPage:

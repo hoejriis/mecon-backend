@@ -739,7 +739,7 @@ components:
         Retry-After: { schema: { type: integer } }
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Refusal' }
+          schema: { $ref: '#/components/schemas/ThrottledRefusal' }
           examples:
             throttled: { externalValue: fixtures/refusal-throttled.json }
     CoreUnavailable:
@@ -931,6 +931,11 @@ components:
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
 
+    ThrottledRefusal:
+      description: A `Refusal` that always carries `retry_after_s` (a list read's 429).
+      allOf:
+        - { $ref: '#/components/schemas/Refusal' }
+        - { type: object, required: [retry_after_s] }
     SendInvalid:
       description: createSendAttempt's 422. `invalid` is the Reader API's code for the same refusal.
       allOf:

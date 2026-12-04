@@ -3,8 +3,11 @@
 // the written rules and the cases agree. It models: identities with a primary and a send authorization, the native
 // payload budget counted in UTF-8 bytes with its overhead, region scopes (never widened), the Backend path and the
 // direct path, a local send report reconciled with the Backend's own record of the same key without a second message
-// or a second transmission, and the refusals that record nothing. `extensions: false` models a draft 11 Backend, which
-// the compatibility tests use to show that a client that gates on the capability still works against one.
+// or a second transmission, and the refusals that record nothing. It also models the relay path: when the sending
+// identity's own Companion is offline, the Backend transmits the packet through a repeater of the caller's own fleet,
+// never another fleet's, and says which. `extensions: false` models a draft 11 Backend and `relay: false` a Backend
+// that serves the extensions without the relay path; the compatibility tests use them to show that a client that gates
+// on the capability still works against either.
 import { createHash } from 'node:crypto';
 
 export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.12';
@@ -21,6 +24,8 @@ const SEND_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'ta
 const REPORT_MEMBERS = ['client_draft_id', 'client_attempt_id', 'identity_id', 'target', 'content', 'local_path', 'status', 'sent_at'];
 const HASH_IN = /^[0-9A-Fa-f]{16}$/;
 const REPORT_STATUSES = ['transmitted', 'acked', 'timed_out', 'failed', 'unknown'];
+/** Why a relay is not available for a send, beside the reasons the send itself is refused for. */
+export const RELAY_REASONS = ['own_companion_available', 'no_eligible_relay', 'duty_cycle_hold'];
 
 /** The packet hash as the Backend keeps it: exactly 16 uppercase hex digits, whatever case a route reports it in. */
 export const normaliseHash = (h) => h.toUpperCase();
@@ -66,8 +71,14 @@ const keyMatches = (req, b) => req.headers?.['Idempotency-Key'] === b.client_att
 const denial = (auth) => err(403, auth === 'receive_only' ? 'identity_receive_only' : 'identity_device_absent');
 
 export class ChatBackend {
-  constructor(world, { extensions = true, foldDMs = false } = {}) {
+  constructor(world, { extensions = true, foldDMs = false, relay = true } = {}) {
     this.world = world;
+    this.relay = extensions && relay; // false: a Backend with the extensions and without the relay path
+    this.online = new Map(Object.entries(world.devices).map(([n, d]) => [n, d.reachable !== false])); // device -> reachable now
+    this.exhausted = new Set(); // repeaters with no duty-cycle time left (the truth)
+    this.known = new Set(); // repeaters the Backend has seen refuse for duty, and has not seen regain time
+    this.moved = new Map(); // device -> the fleet that owns it now, null when no fleet of the world does
+    this.heardOnAir = new Set(); // repeaters whose next relay send is answered "already heard"
     this.foldDMs = foldDMs; // true: one conversation per contact for all of a user's identities; false: one per identity and contact
     this.tick = 0;
     this.extensions = extensions;
@@ -124,6 +135,26 @@ export class ChatBackend {
     return null;
   }
 
+  /** The fleet a device belongs to: a repeater names it, a Companion has its user's. */
+  deviceFleet(name) {
+    const d = this.world.devices[name];
+    if (this.moved.has(name)) return this.moved.get(name);
+    return d.fleet ?? Object.values(this.world.users).find((u) => u.devices.includes(name))?.fleet;
+  }
+  /** The repeaters that may carry a send of this user: repeaters of the user's own fleet that are online. */
+  eligibleRelays(user) {
+    return Object.keys(this.world.devices).filter((n) => this.world.devices[n].role === 'repeater' && this.deviceFleet(n) === this.user(user).fleet && this.online.get(n));
+  }
+  /** How a send of this identity is carried: by its own Companion, by a relay origin, or by nothing that is eligible. */
+  route(user, ident) {
+    if (!this.relay || this.online.get(ident.device)) return { kind: 'own' };
+    // Prefer a repeater not known to be out of duty-cycle time; when none is known to have time, take the first.
+    const eligible = this.eligibleRelays(user);
+    const origin = eligible.find((n) => !this.known.has(n)) ?? eligible[0];
+    return origin ? { kind: 'relay', origin } : { kind: 'none' };
+  }
+  originBody(name) { return { id: this.idOf(name, 'dev'), label: this.world.devices[name].label }; }
+
   conversation(user, identity, kind, targetName) {
     // A channel conversation belongs to the caller and is under the caller's primary identity (see `Conversation`).
     const ident = kind === 'channel' ? (this.primaryOf(user)?.name ?? identity) : identity;
@@ -135,7 +166,7 @@ export class ChatBackend {
     return this.conversations.get(key);
   }
   addMessage(conv, m) {
-    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, fromReport: !!m.fromReport, sentAt: m.sentAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null };
+    const msg = { message_id: this.mint('msg'), direction: m.direction, text: m.text, source_path: m.sourcePath, attempt_id: m.attemptId, observed: !!m.observed, observedAt: m.observedAt ?? null, fromReport: !!m.fromReport, sentAt: m.sentAt ?? null, packetHash: m.packetHash ?? null, heard: m.heard ?? null, relay: m.relay };
     msg.identity = m.identity ?? conv.identity;
     conv.activity = ++this.tick;
     this.messages.get(conv.key).unshift(msg);
@@ -146,7 +177,33 @@ export class ChatBackend {
   action(name, args) {
     if (name === 'sign-in') { this.sessions.set(args.client, args.user); return; }
     if (name === 'set-switch') { this.switches[args.switch] = args.value; return; }
-    if (name === 'transmit-pending') { for (const rec of this.byId.values()) if (rec.pending) this.transmit(rec); return; }
+    if (name === 'set-reachability') {
+      if (!this.online.has(args.device)) throw new Error(`unknown device ${args.device}`);
+      this.online.set(args.device, args.value === 'online');
+      this.releaseHeld();
+      return;
+    }
+    if (name === 'set-owner') {
+      if (this.world.devices[args.device]?.role !== 'repeater') throw new Error(`${args.device} is not a repeater`);
+      this.moved.set(args.device, args.fleet === 'shared' ? null : args.fleet);
+      this.releaseHeld();
+      return;
+    }
+    if (name === 'expire-held') { for (const rec of this.byId.values()) if (rec.held) this.lose(rec); return; }
+    if (name === 'set-already-heard') {
+      if (this.world.devices[args.device]?.role !== 'repeater') throw new Error(`${args.device} is not a repeater`);
+      this.heardOnAir.add(args.device);
+      return;
+    }
+    if (name === 'set-duty-cycle') {
+      if (this.world.devices[args.device]?.role !== 'repeater') throw new Error(`${args.device} is not a repeater`);
+      if (args.value === 'exhausted') { this.exhausted.add(args.device); return; }
+      this.exhausted.delete(args.device);
+      this.known.delete(args.device);
+      this.releaseHeld();
+      return;
+    }
+    if (name === 'transmit-pending') { for (const rec of this.byId.values()) if (rec.pending && !rec.held) this.tryTransmit(rec); return; }
     if (name === 'observe-echo' || name === 'observe-echo-lower' || name === 'observe-ack') {
       // An observed packet is matched to a message by its packet hash, never by its text. A route reports the hash in
       // either case; the Backend normalises it to uppercase before it is the merge key.
@@ -244,7 +301,8 @@ export class ChatBackend {
     const items = this.messages.get(c.key).map((m) => ({
       message_id: m.message_id, conversation_id: c.id, identity_id: c.kind === 'contact' ? this.idOf(m.identity, 'idn') : null, direction: m.direction,
       source_path: m.source_path, observed_at: '2030-01-01T00:00:00Z', content: { kind: 'text', text: m.text }, attempt_id: m.attempt_id, sender_label: null,
-      ...(this.extensions && m.packetHash ? { packet_hash: m.packetHash, ...(m.heard ? { heard: { ...m.heard } } : {}) } : {}) }));
+      ...(this.extensions && m.packetHash ? { packet_hash: m.packetHash, ...(m.heard ? { heard: { ...m.heard } } : {}) } : {}),
+      ...(this.relay && m.relay !== undefined ? { relay_origin: m.relay ? this.originBody(m.relay) : null } : {}) }));
     return ok(200, { items, next_cursor: null, as_of: '2030-01-01T00:00:00Z' });
   }
 
@@ -270,6 +328,14 @@ export class ChatBackend {
     if (auth === 'authorized' && target.kind === 'contact' && !this.holders(r.tname).includes(ident.device)) {
       paths.direct = { state: 'not_permitted', device_id: paths.direct.device_id, reason: 'contact_not_held' };
       if (paths.backend.state === 'available') paths.backend = { state: 'unavailable', reason: 'contact_not_held' };
+    }
+    if (this.relay) {
+      const route = this.route(user, ident);
+      const refused = paths.backend.state === 'unavailable' ? paths.backend.reason : null;
+      if (route.kind === 'none' && !refused) paths.backend = { state: 'unavailable', reason: 'no_eligible_relay' };
+      paths.relay = refused ? { state: 'unavailable', reason: refused }
+        : route.kind === 'own' ? { state: 'unavailable', reason: 'own_companion_available' }
+          : route.kind === 'relay' ? { state: 'available', reason: this.known.has(route.origin) ? 'duty_cycle_hold' : null } : { state: 'unavailable', reason: 'no_eligible_relay' };
     }
     const base = { identity_id: q.identity_id, target, send_authorization: auth, paths, as_of: '2030-01-01T00:00:00Z' };
     if (auth !== 'authorized') return ok(200, { ...base, scope_id: null, scopes: [], budget: null });
@@ -315,7 +381,7 @@ export class ChatBackend {
       const used = textBytes(b.content.text);
       if (used > budget.max_bytes) return err(422, 'over_budget', { budget, used_bytes: used });
     }
-    const rec = { path: 'backend', key, kind: b.target.kind, convArgs: [user, ident.name, b.target.kind, r.tname], text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
+    const rec = { path: 'backend', key, kind: b.target.kind, convArgs: [user, ident.name, b.target.kind, r.tname], text: b.content.text, packetHash: normaliseHash(createHash('sha256').update(key).digest('hex').slice(0, 16)), pending: true, acked: false, held: false, relay: null, id: this.mint('att'), digest: d, identity: ident.name, clientAttemptId: b.client_attempt_id, scope: scope ? this.idOf(`scope/${scope.name}`, 'scp') : null };
     this.attempts.set(key, rec);
     this.byId.set(rec.id, rec);
     // Everything above is checkable before the attempt row exists and is a 4xx with no row. A refusal at dispatch is a
@@ -325,20 +391,60 @@ export class ChatBackend {
       rec.failed = `contact_not_held: ${this.world.contacts[r.tname].display_name}`;
       return ok(201, this.attemptBody(rec));
     }
-    if (this.switches.transmission === 'on') this.transmit(rec);
+    // The relay path: when the identity's own Companion cannot send, the Backend carries the attempt through a
+    // repeater of the caller's own fleet, by itself, or ends it failed when there is none. A repeater with no duty-cycle
+    // time left holds the attempt; it is transmitted when the repeater has time again, never through another one.
+    const route = this.route(user, ident);
+    rec.ownUp = route.kind === 'own';
+    if (route.kind === 'none') {
+      rec.pending = false;
+      rec.failed = `no_eligible_relay: ${ident.display_name}`;
+      return ok(201, this.attemptBody(rec));
+    }
+    if (route.kind === 'relay') {
+      rec.relay = route.origin;
+    }
+    if (this.switches.transmission === 'on') this.tryTransmit(rec);
     return ok(201, this.attemptBody(rec));
   }
+  /**
+   * The Backend sends the attempt. A repeater with no duty-cycle time left refuses it and the attempt is held for that
+   * repeater: the Backend learns this from the refusal (it may also learn it from the repeater's own reports), never
+   * before the attempt exists.
+   */
+  tryTransmit(rec) {
+    if (rec.relay && this.exhausted.has(rec.relay)) { rec.held = true; this.known.add(rec.relay); return; }
+    this.transmit(rec);
+  }
+  /** A held attempt is released only when its repeater is still owned by the sender's fleet, online and has time. */
+  releaseHeld() {
+    for (const rec of this.byId.values()) {
+      if (!rec.held) continue;
+      if (this.deviceFleet(rec.relay) !== this.user(rec.convArgs[0]).fleet) { this.fail(rec, `relay_no_longer_eligible: ${this.world.devices[rec.relay].label}`); continue; }
+      if (!this.online.get(rec.relay) || this.exhausted.has(rec.relay)) continue;
+      rec.held = false;
+      if (this.switches.transmission === 'on') this.transmit(rec);
+    }
+  }
+  fail(rec, detail) { rec.held = false; rec.pending = false; rec.failed = detail; }
+  /** A held attempt whose hold outlived its lifetime ends failed, and is never sent through another origin. */
+  lose(rec) { this.fail(rec, `relay_lost: ${this.world.devices[rec.relay].label}`); }
   /** The Backend transmits the attempt: one transmission, and from this moment one history message, heard or not. */
   transmit(rec) {
     rec.pending = false;
     rec.convKey = this.conversation(...rec.convArgs).key;
-    this.radio.push({ key: rec.key });
-    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, identity: rec.identity, packetHash: rec.packetHash, heard: { count: 0, first_heard_at: null } });
+    this.radio.push({ key: rec.key, via: rec.relay, fleet: this.user(rec.convArgs[0]).fleet });
+    this.addMessage(this.conversations.get(rec.convKey), { direction: 'outbound', text: rec.text, sourcePath: 'backend', attemptId: rec.id, identity: rec.identity, packetHash: rec.packetHash, heard: this.takeAlreadyHeard(rec) ? { count: 1, first_heard_at: '2030-01-01T00:00:01Z' } : { count: 0, first_heard_at: null }, relay: this.relay ? rec.relay : undefined });
   }
+  /** The repeater answered "already heard": the packet's hash is on air. The attempt is still transmitted; the hash is heard. */
+  takeAlreadyHeard(rec) { return !!rec.relay && this.heardOnAir.delete(rec.relay); }
   attemptBody(rec) {
-    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.failed ? 'failed' : rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
-      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device', ...(rec.failed ? { detail: rec.failed } : {}) }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
+    const out = { id: rec.id, client_attempt_id: rec.clientAttemptId, path: 'backend', identity_id: this.idOf(rec.identity, 'idn'), status: rec.failed ? 'failed' : rec.held ? 'duty_held' : rec.pending ? 'queued' : rec.acked ? 'acked' : 'transmitted',
+      status_evidence: { accepted_at: '2030-01-01T00:00:00Z', source: 'device', ...(rec.failed ? { detail: rec.failed } : {}),
+        ...(rec.held ? { detail: `duty_cycle_hold: ${this.world.devices[rec.relay].label}` } : {}),
+        ...(this.relay ? { relay_origin: rec.relay ? this.originBody(rec.relay) : null } : {}) }, created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z' };
     if (this.extensions && rec.scope) out.scope_id = rec.scope;
+    if (this.relay && rec.held) out.expires_at = '2030-01-01T01:00:00Z'; // the attempt's lifetime while it is held
     return out;
   }
   getSendAttempt(user, req) {
@@ -399,6 +505,11 @@ export class ChatBackend {
     for (const [key, n] of counts) {
       if (n > 1) out.push(`${key} was transmitted ${n} times`);
       if (this.attempts.get(key)?.path !== 'backend') out.push(`${key} holds a local report and the Backend transmitted it`);
+    }
+    // Only a repeater of the caller's own fleet ever relays, and only when the own Companion could not send.
+    for (const t of this.radio) {
+      if (t.via && (this.world.devices[t.via].role !== 'repeater' || this.deviceFleet(t.via) !== t.fleet)) out.push(`${t.key} was relayed through ${t.via}, which is not a repeater of the sender's fleet`);
+      if (!t.via && this.relay && this.attempts.get(t.key)?.ownUp === false) out.push(`${t.key} was sent through an own Companion that was offline`);
     }
     for (const [key, rec] of this.attempts) if (rec.path === 'backend' && !rec.pending && !rec.failed && !counts.has(key)) out.push(`${key} is a Backend attempt that was never queued for transmission`);
     return out;

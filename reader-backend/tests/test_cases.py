@@ -13,7 +13,7 @@ import pytest
 from replay import CASES_DIR, NotApplicable, Replay, load_cases
 
 CASES = load_cases()
-EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat")
+EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat", "relay")
 
 NO_ROUTE = "GET /send-options is not served: the facade answers 404 where the extension answers 200 or its own refusal"
 NO_REPORT = "POST /local-send-reports is not served: the facade answers 404 where the extension records the report"
@@ -85,6 +85,7 @@ EXPECTED_FAILURES = {
     "scope-11": NO_ROUTE,
     "compat-01": NO_HISTORY,
     "compat-02": NO_MEMBERS,
+    "relay-01": NO_ROUTE,
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {
@@ -92,6 +93,7 @@ NOT_APPLICABLE = {
     "history-05": "unknown switch transmission",
     "paths-14": "action observe-outbound is not mapped for reader-api",
     "paths-15": "action observe-outbound is not mapped for reader-api",
+    **{f"relay-{n:02d}": "action set-reachability is not mapped for reader-api" for n in range(2, 27)},
 }
 
 

@@ -129,6 +129,46 @@ describe('event stream', () => {
   });
 });
 
+const throttled = () =>
+  new Response(JSON.stringify({ code: 'throttled', message: 'busy', request_id: 'r', retryable: true }), {
+    status: 429,
+    headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
+  });
+const busyLine = 'The server is busy; trying again shortly.';
+
+describe('load-more answered 429', () => {
+  it('conversations: a busy line shows during the wait and goes once the older page arrives', async () => {
+    routes();
+    b.on('GET /conversations?cursor=cur_2&limit=50', throttled, json(page([olderConversation])));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ });
+    expect(screen.queryByText(busyLine)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load more conversations' }));
+    expect(await screen.findByText(busyLine)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5100);
+    });
+    expect(await screen.findByRole('link', { name: /Older Peer/ })).toBeInTheDocument();
+    expect(screen.queryByText(busyLine)).not.toBeInTheDocument();
+  });
+
+  it('messages: a busy line shows during the wait and goes once the older page arrives', async () => {
+    routes();
+    b.on(`GET /conversations/${dmConversation.id}/messages?cursor=old_1&limit=50`, throttled, json(page([{ ...dmMessages[1]!, message_id: 'msg_dm_0000', content: { kind: 'text', text: 'Much older' } }], 'old_2')));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.click(screen.getByRole('button', { name: 'Load older messages' }));
+    expect(await screen.findByText(busyLine)).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5100);
+    });
+    expect(await screen.findByText('Much older')).toBeInTheDocument();
+    expect(screen.queryByText(busyLine)).not.toBeInTheDocument();
+  });
+});
+
 describe('conversation view', () => {
   it('shows history oldest-to-newest, with older pages on demand', async () => {
     routes();

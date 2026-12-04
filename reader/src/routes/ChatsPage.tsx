@@ -22,6 +22,9 @@ const FILTERS = [
 ] as const;
 type FilterId = (typeof FILTERS)[number]['id'];
 
+/** Shown while a throttled load-more waits for its retry. */
+const BUSY_TEXT = 'The server is busy; trying again shortly.';
+
 export function filterConversations(items: Conversation[], filter: FilterId): Conversation[] {
   switch (filter) {
     case 'unread':
@@ -148,6 +151,9 @@ export function ChatsList({ state }: { state: CapabilityState }) {
           >
             {conversations.loadingMore ? 'Loading…' : 'Load more conversations'}
           </button>
+        )}
+        {available && conversations.nextCursor && conversations.busy && (
+          <p role="status">{BUSY_TEXT}</p>
         )}
       </section>
       {available && <LiveStatus />}
@@ -361,6 +367,9 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
         >
           {page.loadingMore ? 'Loading…' : 'Load older messages'}
         </button>
+      )}
+      {page?.nextCursor && page.busy && (
+        <p role="status">{BUSY_TEXT}</p>
       )}
       {history}
       <ol className="msg-list" aria-label="Messages">

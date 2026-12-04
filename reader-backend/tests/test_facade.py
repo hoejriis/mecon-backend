@@ -10,7 +10,7 @@ import pytest
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.app import COOKIE, PREFIX
 from mecon_reader_backend.fakes import build
-from mecon_reader_backend.ports import Denied, Revocation
+from mecon_reader_backend.ports import CoreError, Denied, Revocation
 from replay import BASE, SAME_ORIGIN, WORLDS, asgi_get_stream, parse_sse, schema_validator
 
 ERROR_KEYS = {"code", "message", "request_id", "retryable"}
@@ -336,6 +336,56 @@ def test_a_core_error_the_operation_does_not_declare_is_not_passed_on():
         async with rig.client("alice") as c:
             assert_error(await c.get(PREFIX + "/devices"), 503, "unavailable", True)
             assert_error(await c.get(PREFIX + "/conversations/x"), 404, "not_found", False)
+    run(go())
+
+
+# ---- a core 429 on the list reads (and where it is not declared) ----
+
+@pytest.mark.parametrize("method,path", [("list_conversations", "/conversations"),
+                                         ("list_messages", "/conversations/x/messages"),
+                                         ("create_lease", None)])
+def test_a_core_429_reaches_the_client_with_its_retry_after(method, path):
+    async def go():
+        rig = Rig()
+
+        async def throttled(*a, **k):
+            raise CoreError("throttled", retry_after_s=17)
+        setattr(rig.core, method, throttled)
+        async with rig.client("alice") as c:
+            if path is None:
+                r = await c.post(PREFIX + "/leases", headers={"X-CSRF-Token": await rig.csrf(c)})
+            else:
+                r = await c.get(PREFIX + path)
+            assert_error(r, 429, "throttled", True)
+            assert r.headers["retry-after"] == "17"
+    run(go())
+
+
+def test_a_core_429_without_retry_after_has_no_header():
+    async def go():
+        rig = Rig()
+
+        async def throttled(*a, **k):
+            raise CoreError("throttled")
+        rig.core.list_conversations = throttled
+        async with rig.client("alice") as c:
+            r = await c.get(PREFIX + "/conversations")
+            assert_error(r, 429, "throttled", True)
+            assert "retry-after" not in r.headers
+    run(go())
+
+
+def test_a_core_429_on_a_route_that_does_not_declare_it_is_still_a_503():
+    async def go():
+        rig = Rig()
+
+        async def throttled(*a, **k):
+            raise CoreError("throttled", retry_after_s=17)
+        rig.core.list_devices = throttled
+        async with rig.client("alice") as c:
+            r = await c.get(PREFIX + "/devices")
+            assert_error(r, 503, "unavailable", True)
+            assert "retry-after" not in r.headers
     run(go())
 
 

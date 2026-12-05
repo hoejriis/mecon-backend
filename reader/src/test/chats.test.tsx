@@ -824,3 +824,64 @@ describe('composer: the text budget', () => {
     expect(await screen.findByText('20 of 20 bytes left')).toBeInTheDocument();
   });
 });
+
+describe('composer: who sends and how', () => {
+  const ext = (o: Partial<(typeof identities)[number]> & { id: string }) =>
+    ({ display_name: o.id, public_key_prefix: 'a1b2c3', device_id: 'dev_demo_0001', can_send: true, primary: false, send_authorization: 'authorized', ...o }) as (typeof identities)[number];
+
+  it('shows who sends and the path before anything is sent', async () => {
+    routes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const summary = await screen.findByTestId('composer-summary');
+    expect(summary).toHaveTextContent('From Demo Companion (a1b2c3) · Via the Backend');
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('never offers a receive-only identity, and starts with the primary where the conversation names none it can use', async () => {
+    routes();
+    b.on(
+      'GET /identities',
+      json(
+        page([
+          ext({ id: 'ident_demo_0001', display_name: 'Delegate', can_send: false, send_authorization: 'receive_only' }),
+          ext({ id: 'ident_demo_0002', display_name: 'Own spare', public_key_prefix: 'd4e5f6' }),
+          ext({ id: 'ident_demo_0004', display_name: 'Own primary', public_key_prefix: 'c0ffee', primary: true }),
+        ]),
+      ),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const pick = await screen.findByRole('combobox', { name: 'Send as' });
+    expect(within(pick).getAllByRole('option').map((o) => o.textContent)).toEqual(['Own spare (d4e5f6)', 'Own primary (c0ffee)']);
+    expect(pick).toHaveValue('ident_demo_0004');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Own primary (c0ffee)');
+  });
+
+  it('asks who sends when the Backend marks no primary, and sends nothing until the user picks', async () => {
+    routes();
+    b.on(
+      'GET /identities',
+      json(
+        page([
+          ext({ id: 'ident_demo_0001', display_name: 'Delegate', can_send: false, send_authorization: 'receive_only' }),
+          ext({ id: 'ident_demo_0002', display_name: 'Own one', public_key_prefix: 'd4e5f6' }),
+        ]),
+      ),
+    );
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'queued')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const pick = await screen.findByRole('combobox', { name: 'Send as' });
+    expect(pick).toHaveValue('');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('From nobody chosen yet');
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await user.selectOptions(pick, 'ident_demo_0002');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Own one (d4e5f6) · Via the Backend');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(posted()).toHaveLength(1);
+    expect((JSON.parse(posted()[0]!.body!) as SendRequest).identity_id).toBe('ident_demo_0002');
+  });
+});

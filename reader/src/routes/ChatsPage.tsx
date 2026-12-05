@@ -586,7 +586,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             onFocus={options.retry}
           />
         </label>
-        <button type="submit" className="btn" disabled={text.trim() === '' || !path.route || !!path.blocked || line.over}>
+        <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over}>
           Send
         </button>
       </div>

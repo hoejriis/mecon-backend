@@ -343,6 +343,12 @@ const MUTANTS = [
   // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
   { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
     edits: [[" || !!path.blocked || line.over}", " || !!path.blocked}"]] },
+  { id: 'snd1', description: 'Send is enabled before anyone is chosen to send', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["disabled={!chosen || text.trim() === ''", "disabled={text.trim() === ''"]] },
+  { id: 'snd2', description: 'a receive-only identity is offered as a sender', file: 'src/messaging/sender.ts', tests: T.chats,
+    edits: [["i.send_authorization !== 'receive_only' && ", ""]] },
+  { id: 'snd3', description: 'with no primary marked, the first identity is chosen anyway', file: 'src/messaging/sender.ts', tests: T.chats,
+    edits: [["(extensions ? null : (i.offered[0] ?? null))", "(i.offered[0] ?? null)"]] },
   { id: 'bud2', description: 'a submit of a text over the budget is not refused', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
     edits: [["if (!path.route || !chosen || line.over) return;", "if (!path.route || !chosen) return;"]] },
   { id: 'bud3', description: 'the budget counts characters, not UTF-8 bytes', file: 'src/messaging/textBudget.ts', tests: T.chats,

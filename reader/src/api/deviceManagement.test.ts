@@ -127,6 +127,12 @@ describe('device management: reads', () => {
     const { b, dm } = setup();
     for (const p of [
       () => dm.getDevice('../jobs'),
+      () => dm.getDevice('..'),
+      () => dm.getDevice('.'),
+      () => dm.startHealthRead('..', KEY),
+      () => dm.startHealthRead('.', KEY),
+      () => dm.listJobs('..'),
+      () => dm.getCapabilities('.'),
       () => dm.getDevice(''),
       () => dm.getDevice('a'.repeat(65)),
       () => dm.getCapabilities('dev 1'),
@@ -140,6 +146,15 @@ describe('device management: reads', () => {
       await expect(p()).rejects.toBeInstanceOf(DmArgumentError);
     }
     expect(b.calls).toEqual([]);
+  });
+
+  it('accepts an id that only contains dots among other characters', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/devices/dev.1', json(device));
+    await dm.getDevice('dev.1');
+    route(b, 'GET', '/devices/...', json(device));
+    await dm.getDevice('...');
+    expect(b.calls.map((c) => c.path)).toEqual(['/api/device-management/v1/devices/dev.1', '/api/device-management/v1/devices/...']);
   });
 
   it('hands a 401 to the sign-out path', async () => {

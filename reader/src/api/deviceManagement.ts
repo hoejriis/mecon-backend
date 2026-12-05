@@ -90,8 +90,11 @@ export function newIdempotencyKey(): string {
   return `dm-${crypto.randomUUID()}`;
 }
 
+/** `.` and `..` match the contract's `Id` but are path segments: a URL would resolve them away. */
+const DOT_SEGMENT = /^\.{1,2}$/;
+
 function checkId(value: string, re: RegExp, what: string): string {
-  if (typeof value !== 'string' || !re.test(value)) throw new DmArgumentError(`${what} is not a valid id`);
+  if (typeof value !== 'string' || !re.test(value) || DOT_SEGMENT.test(value)) throw new DmArgumentError(`${what} is not a valid id`);
   return encodeURIComponent(value);
 }
 

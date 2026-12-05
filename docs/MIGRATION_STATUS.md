@@ -60,7 +60,7 @@ Every versioned contract in `contracts/`, and the contracts proposed for the dep
 | [`join-recovery/v1`](../contracts/join-recovery/v1/README.md) | `1.0.0-draft.1` | Yes, 54 cases | Fake peers, joiners and a recovery host replay all 54 in `contracts/` CI, with a mutation check | Not started | No |
 | [`settings-scopes/v1`](../contracts/settings-scopes/v1/README.md) | `1.0.0-draft.1` | Yes, 88 cases | A reference model replays all 88 in `contracts/` CI, with a mutation check | Not started | No |
 | [`admin-api/v1`](../contracts/admin-api/v1/README.md) | `1.0.0-draft.1` | Yes, 89 cases | A reference model replays all 89 in `contracts/` CI, with a mutation check | Not started | No |
-| [`device-management/v1`](../contracts/device-management/v1/README.md) | `1.0.0-draft.4` | Yes, 95 cases | A reference model replays all 95 in `contracts/` CI, with a mutation check | Not started | No |
+| [`device-management/v1`](../contracts/device-management/v1/README.md) | `1.0.0-draft.4` | Yes, 96 cases | A reference model replays all 96 in `contracts/` CI, with a mutation check | Not started | No |
 | [`proxy/v1`](../contracts/proxy/v1/README.md) | `1.0.0-draft.2` | Yes, 41 cases | Fake Proxy and Backend tunnel replay all 41 in `contracts/` CI, with a mutation check | Not started | No |
 
 ### Proposed contracts (not published)

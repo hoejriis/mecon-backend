@@ -58,10 +58,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 95 cases', () => {
+test('the Device Management API contract validates, with 96 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 95);
+  assert.equal(r.cases, 96);
   assert.ok(r.cases >= 40);
 });
 
@@ -344,11 +344,13 @@ test('an enrolment binds the device it was shown and no other: the body, the sig
   for (const [b, code] of [
     [body({ connection: { transport: 'wifi' } }), 'invalid_value'], [body({ connection: undefined }), 'invalid_value'], [body({ device: undefined }), 'invalid_value'], [body({ fleet_id: undefined }), 'invalid_value'],
     [body({ binding_nonce: undefined }), 'invalid_value'], [body({ binding_nonce: 'has space' }), 'invalid_value'], [body({ binding_nonce: 'x'.repeat(33) }), 'invalid_value'],
+    // the nonce is 128 bits as 32 lowercase hex characters, and nothing shorter or of another alphabet
+    [body({ binding_nonce: 'a'.repeat(31) }), 'invalid_value'], [body({ binding_nonce: 'A'.repeat(32) }), 'invalid_value'], [body({ binding_nonce: 'x' }), 'invalid_value'],
     [body({}, { device_uid: 'nope' }), 'invalid_value'], [body({}, { node_key: 'AB'.repeat(32) }), 'invalid_value'], [body({}, { device_id_sig_nonce: 'short' }), 'invalid_value'],
     [body({}, { hardware: 'bad hw' }), 'invalid_value'], [body({}, { hardware: '..' }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
     [body({}, { firmware_version: 'v3' }), 'invalid_value'], [body({}, { capabilities: 'x' }), 'invalid_value'], [body({}, { capabilities: [1] }), 'invalid_value'],
     [body({ fleet_id: 'fl-b' }), 'wrong_fleet'],
-    [body({ binding_nonce: 'another-nonce' }), 'binding_invalid'], [(w) => signedBind(w, 'enr-2'), 'binding_invalid'],
+    [body({ binding_nonce: 'f'.repeat(32) }), 'binding_invalid'], [(w) => signedBind(w, 'enr-2'), 'binding_invalid'],
     [(w) => ({ ...signedBind(w, 'enr-2'), binding_nonce: nonceFor(w.instance, 'enr-1') }), 'binding_invalid'],
     [body({}, { device_uid: syntheticUid('new-0002') }), 'binding_invalid'], [body({}, { node_key: syntheticKey('new-0002').public_hex }), 'binding_invalid'],
     [body({}, { deployment_state: 'provisioned' }), 'already_enrolled'], [body({}, {}, 'dev-1'), 'already_enrolled'], [body({}, {}, 'dev-5'), 'already_enrolled'],
@@ -360,13 +362,13 @@ test('an enrolment binds the device it was shown and no other: the body, the sig
   two.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
   assert.equal(two.bindEnrolment('u-owner-a', 'enr-1', signedBind(two, 'enr-1')).status, 200);
   assert.equal(two.bindEnrolment('u-owner-a', 'enr-2', signedBind(two, 'enr-2')).error.code, 'already_enrolled');
-  // a device known by only one of its two ids is known
-  const known = (set) => { const w = world({ devices: { 'dev-3': set } }); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).error?.code; };
-  assert.equal(known({ uid: syntheticUid('new-0001') }), 'already_enrolled');
+  // a device is known by its node key; its device id is a signed label, so a known device id under another node key is another device
+  const known = (set) => { const w = world({ devices: { 'dev-3': set } }); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); const r = w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')); return r.error?.code ?? r.status; };
+  assert.equal(known({ uid: syntheticUid('new-0001') }), 200);
   assert.equal(known({ node_key: syntheticKey('new-0001').public_hex }), 'already_enrolled');
   // the order of the refusals: the body, the fleet, the binding, what the device is, the cable, then its role
-  assert.equal(trial(body({ fleet_id: 'fl-b', binding_nonce: 'another-nonce' })).error.code, 'wrong_fleet');
-  assert.equal(trial(body({ binding_nonce: 'another-nonce' }, { deployment_state: 'provisioned' })).error.code, 'binding_invalid');
+  assert.equal(trial(body({ fleet_id: 'fl-b', binding_nonce: 'f'.repeat(32) })).error.code, 'wrong_fleet');
+  assert.equal(trial(body({ binding_nonce: 'f'.repeat(32) }, { deployment_state: 'provisioned' })).error.code, 'binding_invalid');
   assert.equal(trial(body({ connection: { transport: 'ble' } }, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'already_enrolled');
   assert.equal(trial(body({ connection: { transport: 'ble' } }, { deployment_state: 'corrupt' })).error.code, 'invalid_value');
   assert.equal(trial(body({ connection: { transport: 'ble' } }, { role: 'repeater' })).error.code, 'cable_required');
@@ -1325,10 +1327,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: ninety-five cases, in eight files', () => {
+test('the case files are what the README says: ninety-six cases, in eight files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 95);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 96);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);

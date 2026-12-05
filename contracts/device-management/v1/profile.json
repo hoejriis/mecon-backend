@@ -337,11 +337,11 @@
   },
   {
    "id": "dm-enrol-refusals",
-   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record or is known to the Backend by its own device id or by its node key, either one (`already_enrolled`, whichever fleet it is in and without saying which), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`). These are checked after the binding (`dm-enrol-binding`), so that only a device that proved its node key learns whether it is known."
+   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record or its node key is already known to the Backend, on a device or on a bound enrolment (`already_enrolled`, whichever fleet it is in and without saying which), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`). These are checked after the binding (`dm-enrol-binding`), so that only a device that proved its node key learns whether that node key is known. A device is keyed on its node key and not on its device id, which is a signed label: a different node key that presents a known device id is a different device, is not refused because of the id, and gets no answer that reveals the other."
   },
   {
    "id": "dm-enrol-binding",
-   "text": "Every enrolment carries its own nonce (`binding_nonce`), issued when it is opened. The Reader sends the device `hello` with it, and the device answers with its device id, its node key and its Ed25519 signature by that node key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes, as the firmware's authority contract (section 3.5) defines it. The Backend verifies that signature with the node key presented, for this enrolment's nonce. A signature that does not verify, one over another nonce, by another key or for another device id, and a nonce that is not this enrolment's, are each `binding_invalid`, and the enrolment stays open. The bind records the device id and the node key together; the confirmation is verified against that node key."
+   "text": "Every enrolment carries its own nonce (`binding_nonce`), issued when it is opened: 128 bits that the Backend draws from a CSPRNG for that enrolment only, as 32 lowercase hex characters, never derived from anything a caller can learn or predict (the reference derives it, so that the cases can sign it). The Reader sends the device `hello` with it, and the device answers with its device id, its node key and its Ed25519 signature by that node key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes, as the firmware's authority contract (section 3.5) defines it. The Backend verifies that signature with the node key presented, for this enrolment's nonce. A signature that does not verify, one over another nonce, by another key or for another device id, and a nonce that is not this enrolment's, are each `binding_invalid`, and the enrolment stays open. The bind records the device id and the node key together; the confirmation is verified against that node key. The hardware, role, firmware version and capabilities of the `hello` are outside the signature: the device is stored with them as reported and marked so (`reported`), and nothing is authorized on them."
   },
   {
    "id": "dm-enrol-cable",
@@ -369,7 +369,7 @@
   },
   {
    "id": "dm-enrol-state",
-   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once, and so is its nonce: once it is bound, only the same device presenting the same signed answer is answered again (with the same bytes), and any other bind is `enrolment_state`. It lives 900 seconds unless the request asks for less, and never more: it is the authority for a physical act. The provisioning a bind hands out lives 900 seconds too, and that is the confirmation window. Its creator cancels it before it is bound and not after. A bound enrolment that is not confirmed within 900 seconds of the bind ends `unknown` and cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
+   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once, and so is its nonce: once it is bound, only the same device presenting the same signed answer is answered again (with the same bytes), and any other bind is `enrolment_state`. It lives 900 seconds unless the request asks for less, and never more: it is the authority for a physical act. The provisioning a bind hands out lives 900 seconds too, and that is the confirmation window. Its creator cancels it before it is bound and not after. A bound enrolment that is not confirmed within 900 seconds of the bind ends `failed`, its job `unknown`, and it cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
   },
   {
    "id": "dm-assign",
@@ -586,6 +586,15 @@
    ]
   },
   {
+   "id": "dc-device-keyed-on-node-key",
+   "by": "decided by the lead coder, on review",
+   "decision": "A device is keyed on its node key, the one thing it proves by signing, and its own device id is a signed label, not a unique key. Any key pair can sign any device id: were the id unique across the Deployment, a squatter could claim a real device's id first, block its enrolment, and learn from the refusal that the id exists. The hello's other claims are stored as reported and authorize nothing.",
+   "rules": [
+    "dm-enrol-refusals",
+    "dm-enrol-binding"
+   ]
+  },
+  {
    "id": "dc-default-owner",
    "by": "decision register (ADR on device assignment)",
    "decision": "On enrolment a device is assigned to the Fleet Owner who opened the enrolment unless the enrolment names another account; at most five devices per account and one assignee per device are enforced where they could be broken.",
@@ -794,8 +803,10 @@
   "An identity job refused as overtaken leaves the device with whatever identity it last took: when the older retirement was overtaken by a newer assignment before any peer held the device, only the newer identity is given, and whether the device keeps the older identity beside it is the firmware's (the needs ask that giving an identity replaces the one it holds).",
   "The system unassignment trusts the report of a disable: this contract does not check that the revocation it is given exists or was confirmed, and a peer that reports one wrongly unassigns the devices of an account that is still enabled. The report is the accepting peer's own act and no request reaches it.",
   "The binding proves that whoever answered `hello` holds the node key now, not that the node key is a genuine device's: a key made on a computer that answers over the USB cable is enrolled like a device. The enrolment, opened by the Fleet Owner for one account, is what limits that to the person it names.",
+  "The device id is self-asserted: any key pair can sign any device id, so two devices of the Deployment may carry the same device id, and a device id names nothing the Backend relies on. A device whose id another key also presents is still enrolled and refused by its own node key alone.",
+  "The hello's hardware, role, firmware version and capabilities are unsigned claims, stored as reported (`reported`). A device that misstates them is offered operations or releases that do not fit it; the device itself refuses what it cannot run, and nothing is authorized on them.",
   "The first provisioning is trust on first use for the device: it pins whatever Deployment authority key it is first given over the cable. A Reader that writes another Deployment's provisioning to the device does not enrol it here (the read-back would name the other Deployment and be refused), but the device is then that Deployment's until it is reset.",
-  "The freshness of a signed result is per node key: the confirmation keeps the result's boot and sequence with the device, and nothing earlier exists to compare a first result with. A read-back replayed from the same device, for the same Deployment and revision, proves the same thing again and so is not refused.",
+  "The freshness of a signed result is per node key: the confirmation keeps the result's boot and sequence with the device, and nothing earlier exists to compare a first result with. A read-back replayed from the same device, for the same Deployment and revision, proves the same thing again and so is not refused. The signed `deployment.get` that follows an unsigned read-back names no device id; it is bound to the device by the node key that signs it and to nothing fresh: the revision is always the first, and the boot and sequence are only checked for their shape.",
   "The authority set and its signature are passed through as the Deployment holds them; the reference does not check them, and the device does (`bad_authority_set`, reported as a refusal).",
   "A preview is checked against the state of the device in the Backend, not against the device itself: a device that is offline, or that refuses the update, leaves the job queued, failed or unknown, and the contract shows that and does not hide it.",
   "An update that the device reports as installed is confirmed only by its next hello. A device that installs and never says hello leaves the job `running` until the abandon deadline of 3600 seconds, then `unknown`, and the device's version in the Backend stays the old one while the device may run the new.",

@@ -163,7 +163,12 @@ export function openSignedResult(raw, nodeKey) {
     return null;
   }
 }
-/** The nonce a Backend issues with an enrolment, for the device to sign at the bind: 32 characters, within the firmware's `[0-9A-Za-z._-]{1,32}`. Synthetic: derived, so that cases can sign it. */
+/**
+ * The nonce a Backend issues with an enrolment, for the device to sign at the bind: 128 bits as 32 lowercase hex characters,
+ * within the firmware's `[0-9A-Za-z._-]{1,32}`. Synthetic: derived here so that cases can sign it. A real Backend must not
+ * derive it: it draws 128 bits from a CSPRNG for each enrolment, uses them once and for that enrolment only. A predictable
+ * nonce lets someone with brief cable access get a signed `hello` for a future enrolment and bind later without the device.
+ */
 export const nonceFor = (instance, enrolmentId) => sha(`binding-nonce|${instance}|${enrolmentId}`).slice(0, 32);
 /** The display fingerprint of a device identity: a hash of its node key. */
 export const fingerprintOf = (nodeKey) => `fp-${sha(`node-key|${nodeKey}`).slice(0, 16)}`;
@@ -172,7 +177,9 @@ const FP = /^fp-[a-z0-9-]{4,32}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const SIG64 = /^[A-Za-z0-9+/]{86}==$/;
-const NONCE = /^[0-9A-Za-z._-]{1,32}$/;
+const NONCE = /^[0-9a-f]{32}$/;
+/** The members of a device that hold what the device claimed in an unsigned `hello`, as it reported them. */
+export const REPORTED = ['hardware', 'firmware_version', 'capabilities'];
 /** A device's refusal code, as the firmware names it; `wrong_device` ends the enrolment, any other is reported and the enrolment stays bound. */
 const DEVICE_REFUSAL = /^[a-z][a-z0-9_]{0,47}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -591,7 +598,7 @@ export class Backend {
   // ---- reads
   deviceView(dev, deviceId) {
     return {
-      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, assigned_user_id: dev.assigned ?? null, firmware_version: dev.firmware, online: dev.online === true,
+      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, reported: [...(dev.reported ?? REPORTED)], assigned_user_id: dev.assigned ?? null, firmware_version: dev.firmware, online: dev.online === true,
       needs_recovery: dev.needs_recovery === true, identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
     };
   }
@@ -691,10 +698,14 @@ export class Backend {
     this.writeAudit(this.instance, 'job_refused', { job_id: job.id, fleet_id: en.fleet, enrolment_id: en.id });
     return this.fail('forbidden');
   }
-  /** Whether a device with this id or this node key is already known to the Deployment. */
-  knownIdentity(uid, nodeKey) {
-    return Object.values(this.devices).some((x) => x.uid === uid || x.node_key === nodeKey)
-      || [...this.enrolments.values()].some((x) => x.state === 'bound' && (x.uid === uid || x.node_key === nodeKey));
+  /**
+   * Whether a device with this node key is already known to the Deployment. A device is keyed on its node key, the one thing it
+   * proves by signing. Its own device id is a signed label and not a key: any key pair can sign any device id, so a device id
+   * unique across the Deployment would let a squatter claim a real device's id first, block its enrolment and learn that it exists.
+   */
+  knownIdentity(nodeKey) {
+    return Object.values(this.devices).some((x) => x.node_key === nodeKey)
+      || [...this.enrolments.values()].some((x) => x.state === 'bound' && x.node_key === nodeKey);
   }
   /**
    * The Reader presents the device it holds over a direct connection and what the device said in its `hello`, signed for this
@@ -720,7 +731,7 @@ export class Backend {
     if (!shaped) return this.fail('invalid_value');
     if (body.fleet_id !== en.fleet) return this.fail('wrong_fleet');
     if (body.binding_nonce !== en.nonce || !verifyDeviceId(d.device_uid, d.node_key, en.nonce, d.device_id_sig_nonce)) return this.fail('binding_invalid');
-    if (d.deployment_state === 'provisioned' || this.knownIdentity(d.device_uid, d.node_key)) return this.fail('already_enrolled');
+    if (d.deployment_state === 'provisioned' || this.knownIdentity(d.node_key)) return this.fail('already_enrolled');
     if (d.deployment_state === 'corrupt') return this.fail('invalid_value');
     if (body.connection.transport !== 'usb') return this.fail('cable_required');
     if (d.role !== en.role) return this.fail('role_mismatch');
@@ -789,7 +800,9 @@ export class Backend {
       return this.ok(200, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
     }
     const h = en.hello;
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
+    // the hardware, the firmware version and the capabilities are the device's unsigned `hello` claims: stored as reported and
+    // marked so (`reported`); nothing is authorized on them, and a later signed answer that states one may correct it
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
     en.state = 'completed';
     en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
@@ -1014,6 +1027,11 @@ export class Backend {
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
+    const nonces = [...this.enrolments.values()].map((en) => en.nonce);
+    if (new Set(nonces).size !== nonces.length) bad.push('two enrolments share a binding nonce');
+    const keys = Object.values(this.devices).map((d) => d.node_key).filter(Boolean);
+    if (new Set(keys).size !== keys.length) bad.push('two devices share a node key');
+    for (const en of this.enrolments.values()) if (en.state === 'completed' && this.devices[en.device_id]?.node_key !== en.node_key) bad.push(`the device of ${en.id} is not the node key that signed its bind`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
     for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment or the request of its job, or names a revocation without being its unassignment`);
     for (const j of this.jobs) {

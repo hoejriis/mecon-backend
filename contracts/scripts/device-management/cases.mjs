@@ -40,16 +40,16 @@ const UNASSIGN = { operation: 'device.unassign' };
 const HEALTH = { operation: 'health.read' };
 const DIAG = { operation: 'diagnostics.read' };
 const LOGS = (lines) => ({ operation: 'logs.read', ...(lines === undefined ? {} : { lines }) });
-/** What a synthetic device says in its `hello` for a nonce: its own device id and node key, both derived from `label`, and the signature that binds them for the nonce. `signer` signs instead, to make a signature by another key. */
-const helloOf = (label, nonce, o = {}, signer = label) => {
-  const uid = syntheticUid(label);
+/** What a synthetic device says in its `hello` for a nonce: its own device id and node key, both derived from `label`, and the signature that binds them for the nonce. `signer` signs instead, to make a signature by another key; `uidOf` presents another device's id, signed by this device's own key. */
+const helloOf = (label, nonce, o = {}, signer = label, uidOf = label) => {
+  const uid = syntheticUid(uidOf ?? label);
   const key = syntheticKey(label);
   return { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(signer === label ? key : syntheticKey(signer), uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read', 'update.ota'], ...o };
 };
-/** A bind of the device `label` over the USB cable, for the enrolment the step names; `x.nonceOf` signs another enrolment's nonce and `x.signer` signs with another device's key. */
+/** A bind of the device `label` over the USB cable, for the enrolment the step names; `x.nonceOf` signs another enrolment's nonce, `x.signer` signs with another device's key and `x.uidOf` presents another device's id. */
 const bindBody = (fleet, label, o = {}, transport = 'usb', x = {}) => (enr) => {
   const nonce = nonceFor('peer-a', x.nonceOf ?? enr);
-  return { fleet_id: fleet, binding_nonce: nonce, connection: { transport }, device: helloOf(label, nonce, o, x.signer) };
+  return { fleet_id: fleet, binding_nonce: nonce, connection: { transport }, device: helloOf(label, nonce, o, x.signer, x.uidOf) };
 };
 /** The members of the device `label`'s read-back after it took this Deployment's first provisioning, as the firmware lists them. */
 const readBackOf = (label, o = {}) => ({
@@ -221,14 +221,12 @@ const enrolment = file('enrol', [
     peek('jobs', { count: 0 }),
     peek('audit', { count: 0 }),
   ]),
-  c('enr-05', 'A device that is already enrolled, here or elsewhere, is refused, and so is a bind that names a fleet other than the enrolment\'s, a device of another role, or a record that is not usable; the enrolment stays open. A device is known by its own device id or by its node key, either one', ['dm-enrol-refusals', 'dm-enrol-state'], [
+  c('enr-05', 'A device that is already enrolled, here or elsewhere, is refused, and so is a bind that names a fleet other than the enrolment\'s, a device of another role, or a record that is not usable; the enrolment stays open. A device is known by its node key, on a device or on a bound enrolment', ['dm-enrol-refusals', 'dm-enrol-state'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0004', { deployment_state: 'provisioned' }), e(409, 'already_enrolled')),
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'dev-1'), e(409, 'already_enrolled')),
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'dev-5'), e(409, 'already_enrolled')),
-    world('device', { device: 'dev-3', set: { uid: syntheticUid('new-0004') } }),
-    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0004'), e(409, 'already_enrolled')),
-    world('device', { device: 'dev-3', set: { uid: syntheticUid('dev-3'), node_key: syntheticKey('new-0004').public_hex } }),
+    world('device', { device: 'dev-3', set: { node_key: syntheticKey('new-0004').public_hex } }),
     bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0004'), e(409, 'already_enrolled')),
     world('device', { device: 'dev-3', set: { node_key: syntheticKey('dev-3').public_hex } }),
     bind('u-owner-a', 'enr-1', bindBody('fl-b', 'new-0004'), e(409, 'wrong_fleet')),
@@ -396,6 +394,15 @@ const enrolment = file('enrol', [
     confirm('u-owner-a', 'enr-1', getBody('new-0046', { provision_revision: 2 }), e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', getBody('new-0046'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
     device('u-owner-a', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-owner-a' } })),
+  ]),
+  c('enr-21', 'A device is keyed on its node key and its device id is a signed label: a new node key that presents the device id of a device in another fleet is another device, bound and enrolled with no word about the first, and its hello\'s unsigned claims are marked as reported; the same node key presented again is already_enrolled', ['dm-enrol-refusals', 'dm-enrol-binding'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047', {}, 'usb', { uidOf: 'dev-5' }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0047', { device_id: syntheticUid('dev-5') }), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    device('u-owner-a', 'dev-101', e(200, null, { body: { fleet_id: 'fl-a', hardware: 'hw-a', firmware_version: '0.3.18', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0047'), e(409, 'already_enrolled')),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(200, null, { body: { state: 'bound' } })),
   ]),
 ]);
 

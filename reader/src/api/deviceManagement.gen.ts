@@ -101,7 +101,14 @@ export interface paths {
          *     the device `hello` with the enrolment's `binding_nonce`, and the body carries the fleet the person was shown, how the
          *     Reader is connected, and what the device answered: its device id and node key, and its Ed25519 signature by that node
          *     key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes. A
-         *     signature that does not verify, or a nonce that is not this enrolment's, is `binding_invalid`. The connection is not an
+         *     signature that does not verify, or a nonce that is not this enrolment's, is `binding_invalid`. The nonce is 128 bits
+         *     that the Backend draws from a CSPRNG for this enrolment alone, so a signed `hello` cannot be obtained ahead of an
+         *     enrolment. A device is known by its node key, the one thing it proves by signing: the same node key again is
+         *     `already_enrolled`, which says nothing about where the device is. The device id is a signed label, not a key: any key
+         *     pair can sign any device id, so a different node key that presents a known device id is a different device, is not
+         *     refused because of the id, and is told nothing about the other. The hardware, role, firmware version and capabilities
+         *     of the `hello` are outside the signature: the Backend stores them as reported and marks them so (`reported`), and
+         *     authorizes nothing on them. The connection is not an
          *     authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
          *     record takes its first provisioning over the USB cable only, so a bind over BLE is `cable_required` and the enrolment
          *     stays open. The answer names the device the Backend now knows it as and carries the provisioning the Reader writes over
@@ -364,6 +371,8 @@ export interface components {
             fleet_id: components["schemas"]["Id"];
             role: components["schemas"]["Role"];
             hardware: components["schemas"]["Id"];
+            /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
+            reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;
             firmware_version: components["schemas"]["Version"];
             online: boolean;
@@ -457,7 +466,7 @@ export interface components {
             expires_at: number;
             device_id: string | null;
             job_id: string;
-            /** @description This enrolment's nonce, for the device to sign in its `hello`. It is used by one bind. */
+            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. */
             binding_nonce: string;
             /** @description The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise. */
             device_refusal: string | null;
@@ -491,7 +500,7 @@ export interface components {
                 capabilities: string[];
             };
         };
-        /** @description One write the Reader makes before `deployment.provision`, in the order of `step`. The text is opaque: the Reader writes it as given, with the firmware's command for its kind. The person's own Wi-Fi comes before all of them and is not the Backend's. */
+        /** @description One write the Reader makes before `deployment.provision`, in the order of `step`. The text is opaque: the Reader writes it as given, with the firmware's command for its kind. It never carries a credential (a password, a private key or a token): a broker profile names where and how to connect, and a CA anchor is a public certificate. The person's own Wi-Fi comes before all of them and is not the Backend's. */
         ProvisioningStep: {
             step: number;
             /** @enum {string} */

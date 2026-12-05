@@ -51,6 +51,8 @@ jobs:
           - { name: Admin API, script: mutation-admin-api.mjs }
           - { name: Device management, script: mutation-device-management.mjs }
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
+          - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
+          - { name: Reader Web Push, script: mutation-reader-push.mjs }
     name: mutation (${{ matrix.name }})
     defaults:
       run:

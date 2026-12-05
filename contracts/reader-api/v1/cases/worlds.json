@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.12",
+  "contract": "mecon-reader-api/1.0.0-draft.14",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -439,6 +439,599 @@
           "channel": "wide"
         }
       }
+    },
+    "contact-channel-writes": {
+      "description": "The chat-send world with contact and channel writes. Alice has four identities as in chat-send: `alice_id` and `alice_alt` may send (each on its own Companion), `alice_rx` only receives and `alice_nodev` has no device. A Companion holds contacts and carries channel slots. Slot 0 of every Companion is the public channel and is never written. `alice_companion` carries Ops and Desk in slots 1 and 2 and holds Bob and Cara; `alice_companion_2` carries only the public channel, has room for two channels in all (so one more fits and a second does not) and holds exactly two contacts, Bob and Dan, which is all it has room for; `dora_companion` and `carol_companion` have room for eight. Contacts Alice can see are those a Companion of her fleet holds (Bob, Cara, Dan) and Fay, a repeater the north fleet's observers heard and no Companion holds; Erin and Gus belong to the south fleet and are invisible to her. Each contact has a synthetic full public key. Channels: Public (both fleets), Ops (north, Alice may share it), Desk (north, held, nobody may share it), Social (north, in the catalogue and carried by nobody), and Ops and Club of the south fleet, which Alice cannot see (Club is Carol's to share). A channel's `fleets` are the fleets whose catalogue lists it; membership is the slots of the Companions. Private channels have a synthetic 16-byte `secret` (32 hex digits) the Backend holds and no case ever sees; `sharers` are the users the Backend grants sharing. Every Companion starts online. `set-reachability` takes a Companion offline, so a write to it waits, and online, which applies the waiting writes in order; `expire-device-writes` ends the lifetime of every waiting write; `expire-invites` ends every invite's lifetime. Each case starts from a fresh copy with the capability on. Alice and Dora are north, Carol is south. An invite lives 86400 seconds and is redeemed once (`invite_limits`); the `invite_max_uses` switch changes the number of uses, and `expire-invites` ends every invite's life.",
+      "fleets": [
+        "north",
+        "south"
+      ],
+      "users": {
+        "alice": {
+          "email": "alice@example.test",
+          "display_name": "Alice (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "alice_companion",
+            "alice_companion_2"
+          ],
+          "identities": [
+            "alice_id",
+            "alice_alt",
+            "alice_rx",
+            "alice_nodev"
+          ]
+        },
+        "carol": {
+          "email": "carol@example.test",
+          "display_name": "Carol (synthetic)",
+          "fleet": "south",
+          "devices": [
+            "carol_companion"
+          ],
+          "identities": [
+            "carol_id"
+          ]
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "dora_companion"
+          ],
+          "identities": [
+            "dora_id"
+          ]
+        }
+      },
+      "devices": {
+        "alice_companion": {
+          "role": "companion",
+          "label": "Alice companion (synthetic)",
+          "reachable": true,
+          "contact_capacity": 8,
+          "channel_capacity": 8,
+          "slots": [
+            "public",
+            "north_ops",
+            "north_desk"
+          ]
+        },
+        "carol_companion": {
+          "role": "companion",
+          "label": "Carol companion (synthetic)",
+          "reachable": true,
+          "contact_capacity": 8,
+          "channel_capacity": 8,
+          "slots": [
+            "public",
+            "south_ops"
+          ]
+        },
+        "alice_companion_2": {
+          "role": "companion",
+          "label": "Alice second companion (synthetic)",
+          "reachable": true,
+          "contact_capacity": 2,
+          "channel_capacity": 2,
+          "slots": [
+            "public"
+          ]
+        },
+        "dora_companion": {
+          "role": "companion",
+          "label": "Dora companion (synthetic)",
+          "reachable": true,
+          "inventory_read": false,
+          "contact_capacity": 8,
+          "channel_capacity": 8,
+          "slots": [
+            "public"
+          ]
+        }
+      },
+      "identities": {
+        "alice_id": {
+          "display_name": "Alice (synthetic)",
+          "public_key_prefix": "a1a1a1a1",
+          "device": "alice_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "alice"
+        },
+        "carol_id": {
+          "display_name": "Carol (synthetic)",
+          "public_key_prefix": "c3c3c3c3",
+          "device": "carol_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "carol"
+        },
+        "alice_alt": {
+          "display_name": "Alice alt (synthetic)",
+          "public_key_prefix": "a2a2a2a2",
+          "device": "alice_companion_2",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "alice-alt"
+        },
+        "alice_rx": {
+          "display_name": "Alice delegate (synthetic)",
+          "public_key_prefix": "a3a3a3a3",
+          "device": "alice_companion",
+          "can_send": false,
+          "send_authorization": "receive_only",
+          "sender_label": "alice-rx"
+        },
+        "alice_nodev": {
+          "display_name": "Alice spare (synthetic)",
+          "public_key_prefix": "a4a4a4a4",
+          "device": null,
+          "can_send": false,
+          "send_authorization": "device_absent",
+          "sender_label": "alice-spare"
+        },
+        "dora_id": {
+          "display_name": "Dora (synthetic)",
+          "public_key_prefix": "d0d0d0d0",
+          "device": "dora_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "dora"
+        }
+      },
+      "contacts": {
+        "bob": {
+          "display_name": "Bob (synthetic)",
+          "public_key_prefix": "b0b0b0b0",
+          "kind": "companion",
+          "held_by": "alice_companion",
+          "also_held_by": [
+            "alice_companion_2",
+            "dora_companion"
+          ],
+          "public_key": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+        },
+        "erin": {
+          "display_name": "Erin (synthetic)",
+          "public_key_prefix": "e5e5e5e5",
+          "kind": "companion",
+          "held_by": "carol_companion",
+          "public_key": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+        },
+        "cara": {
+          "display_name": "Cara (synthetic)",
+          "public_key_prefix": "c4c4c4c4",
+          "kind": "companion",
+          "held_by": "alice_companion",
+          "public_key": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"
+        },
+        "dan": {
+          "display_name": "Dan (synthetic)",
+          "public_key_prefix": "d5d5d5d5",
+          "kind": "companion",
+          "held_by": "carol_companion",
+          "also_held_by": [
+            "alice_companion_2"
+          ],
+          "public_key": "d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5"
+        },
+        "fay": {
+          "display_name": "Fay (synthetic)",
+          "public_key_prefix": "fafafafa",
+          "public_key": "fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa",
+          "kind": "repeater",
+          "heard_by_fleets": [
+            "north"
+          ]
+        },
+        "gus": {
+          "display_name": "Gus (synthetic)",
+          "public_key_prefix": "60606060",
+          "public_key": "6060606060606060606060606060606060606060606060606060606060606060",
+          "kind": "companion",
+          "heard_by_fleets": [
+            "south"
+          ]
+        }
+      },
+      "channels": {
+        "public": {
+          "name": "Public (synthetic)",
+          "visibility": "public",
+          "fleets": [
+            "north",
+            "south"
+          ],
+          "secret": null,
+          "sharers": []
+        },
+        "north_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ],
+          "secret": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "sharers": [
+            "alice"
+          ]
+        },
+        "north_desk": {
+          "name": "Desk (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ],
+          "secret": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+          "sharers": []
+        },
+        "north_social": {
+          "name": "Social (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ],
+          "secret": "2c3d4e5f60718293a4b5c6d7e8f90a1b",
+          "sharers": []
+        },
+        "south_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "south"
+          ],
+          "secret": "3d4e5f60718293a4b5c6d7e8f90a1b2c",
+          "sharers": []
+        },
+        "south_club": {
+          "name": "Club (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "south"
+          ],
+          "secret": "4e5f60718293a4b5c6d7e8f90a1b2c3d",
+          "sharers": [
+            "carol"
+          ]
+        }
+      },
+      "messages": [
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "outbound",
+          "text": "hi bob (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alice (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "alice_id",
+          "channel": "north_ops",
+          "direction": "inbound",
+          "sender_label": "Bob (synthetic)",
+          "text": "ops note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "carol_id",
+          "peer": "erin",
+          "direction": "inbound",
+          "text": "hello carol (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "carol_id",
+          "channel": "south_ops",
+          "direction": "inbound",
+          "sender_label": "Erin (synthetic)",
+          "text": "south note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_alt",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alt (synthetic)",
+          "read": false
+        }
+      ],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on",
+        "transmission": "on",
+        "contact_channel_writes": "on",
+        "invite_throttle": "off"
+      },
+      "radio": {
+        "native_payload_bytes": 120,
+        "framing_bytes": 4,
+        "label_separator_bytes": 3,
+        "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - sender_label_bytes - scope_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message."
+      },
+      "scopes": {
+        "local": {
+          "label": "Local (synthetic)",
+          "breadth": 0,
+          "scope_bytes": 2,
+          "targets": [
+            "contact",
+            "channel"
+          ]
+        },
+        "regional": {
+          "label": "Regional (synthetic)",
+          "breadth": 1,
+          "scope_bytes": 4,
+          "targets": [
+            "contact",
+            "channel"
+          ]
+        },
+        "wide": {
+          "label": "Wide (synthetic)",
+          "breadth": 2,
+          "scope_bytes": 0,
+          "targets": [
+            "channel"
+          ]
+        }
+      },
+      "default_scope_rule": "The fleet's configured default scope for the target kind (`fleet_default_scopes`) when it is offered for the target; the narrowest scope offered when the fleet has none. The north fleet's default for channels is the wide scope; the south fleet has none.",
+      "fleet_default_scopes": {
+        "north": {
+          "channel": "wide"
+        }
+      },
+      "device_limits": {
+        "note": "Per Companion: `contact_capacity` contacts and `channel_capacity` channel slots, slot 0 included."
+      },
+      "invite_limits": {
+        "max_lifetime_s": 86400,
+        "max_uses": 1,
+        "note": "What this Backend allows an invite: it lives at most 86400 seconds (the contract allows up to 7 days) and may be redeemed once. A request may ask for less, never more; the `invite_max_uses` switch sets the number of uses this Backend allows."
+      }
+    },
+    "web-push": {
+      "description": "The chat-send world with Web Push. Users, Companions, identities, contacts, channels and messages are those of chat-send; it has no repeaters and no radio profile, since nothing here sends. The Backend's push service allowlist is `push_hosts`: push.example.test and updates.example.test (synthetic stand-ins for the browser vendors' push services); an endpoint on any other host is refused. The Backend hands each push to a synthetic push service, which the cases read with the `pushes` observable: one record per push it accepted, in order. Each case starts from a fresh copy with the capability on and no subscription; preferences start at their defaults (direct messages on, channel messages off, nothing muted). `receive-direct` and `receive-channel` bring in a new inbound message as the Backend would learn it from a Companion; `renew-session` gives a client's sign-in a new session id; `end-session` ends it; `push-service-gone` makes the push service answer 410 for an endpoint; `rotate-push-key` replaces the VAPID key pair.",
+      "fleets": [
+        "north",
+        "south"
+      ],
+      "users": {
+        "alice": {
+          "email": "alice@example.test",
+          "display_name": "Alice (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "alice_companion",
+            "alice_companion_2"
+          ],
+          "identities": [
+            "alice_id",
+            "alice_alt",
+            "alice_rx",
+            "alice_nodev"
+          ]
+        },
+        "carol": {
+          "email": "carol@example.test",
+          "display_name": "Carol (synthetic)",
+          "fleet": "south",
+          "devices": [
+            "carol_companion"
+          ],
+          "identities": [
+            "carol_id"
+          ]
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "dora_companion"
+          ],
+          "identities": [
+            "dora_id"
+          ]
+        }
+      },
+      "devices": {
+        "alice_companion": {
+          "role": "companion",
+          "label": "Alice companion (synthetic)",
+          "reachable": true
+        },
+        "carol_companion": {
+          "role": "companion",
+          "label": "Carol companion (synthetic)",
+          "reachable": true
+        },
+        "alice_companion_2": {
+          "role": "companion",
+          "label": "Alice second companion (synthetic)",
+          "reachable": true
+        },
+        "dora_companion": {
+          "role": "companion",
+          "label": "Dora companion (synthetic)",
+          "reachable": true,
+          "inventory_read": false
+        }
+      },
+      "identities": {
+        "alice_id": {
+          "display_name": "Alice (synthetic)",
+          "public_key_prefix": "a1a1a1a1",
+          "device": "alice_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "alice"
+        },
+        "carol_id": {
+          "display_name": "Carol (synthetic)",
+          "public_key_prefix": "c3c3c3c3",
+          "device": "carol_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "carol"
+        },
+        "alice_alt": {
+          "display_name": "Alice alt (synthetic)",
+          "public_key_prefix": "a2a2a2a2",
+          "device": "alice_companion_2",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "alice-alt"
+        },
+        "alice_rx": {
+          "display_name": "Alice delegate (synthetic)",
+          "public_key_prefix": "a3a3a3a3",
+          "device": "alice_companion",
+          "can_send": false,
+          "send_authorization": "receive_only",
+          "sender_label": "alice-rx"
+        },
+        "alice_nodev": {
+          "display_name": "Alice spare (synthetic)",
+          "public_key_prefix": "a4a4a4a4",
+          "device": null,
+          "can_send": false,
+          "send_authorization": "device_absent",
+          "sender_label": "alice-spare"
+        },
+        "dora_id": {
+          "display_name": "Dora (synthetic)",
+          "public_key_prefix": "d0d0d0d0",
+          "device": "dora_companion",
+          "can_send": true,
+          "send_authorization": "authorized",
+          "sender_label": "dora"
+        }
+      },
+      "contacts": {
+        "bob": {
+          "display_name": "Bob (synthetic)",
+          "public_key_prefix": "b0b0b0b0",
+          "kind": "companion",
+          "held_by": "alice_companion",
+          "also_held_by": [
+            "alice_companion_2",
+            "dora_companion"
+          ]
+        },
+        "erin": {
+          "display_name": "Erin (synthetic)",
+          "public_key_prefix": "e5e5e5e5",
+          "kind": "companion",
+          "held_by": "carol_companion"
+        },
+        "cara": {
+          "display_name": "Cara (synthetic)",
+          "public_key_prefix": "c4c4c4c4",
+          "kind": "companion",
+          "held_by": "alice_companion"
+        },
+        "dan": {
+          "display_name": "Dan (synthetic)",
+          "public_key_prefix": "d5d5d5d5",
+          "kind": "companion",
+          "held_by": "carol_companion",
+          "also_held_by": [
+            "alice_companion_2"
+          ]
+        }
+      },
+      "channels": {
+        "public": {
+          "name": "Public (synthetic)",
+          "visibility": "public",
+          "fleets": [
+            "north",
+            "south"
+          ]
+        },
+        "north_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ]
+        },
+        "south_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "south"
+          ]
+        }
+      },
+      "messages": [
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "outbound",
+          "text": "hi bob (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alice (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "alice_id",
+          "channel": "north_ops",
+          "direction": "inbound",
+          "sender_label": "Bob (synthetic)",
+          "text": "ops note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "carol_id",
+          "peer": "erin",
+          "direction": "inbound",
+          "text": "hello carol (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "carol_id",
+          "channel": "south_ops",
+          "direction": "inbound",
+          "sender_label": "Erin (synthetic)",
+          "text": "south note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_alt",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alt (synthetic)",
+          "read": false
+        }
+      ],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on",
+        "transmission": "on"
+      },
+      "push_hosts": [
+        "push.example.test",
+        "updates.example.test"
+      ],
+      "observables": [
+        "pushes"
+      ]
     }
   },
   "actions": {
@@ -460,7 +1053,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`)."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off."
     },
     "events-checkpoint": {
       "args": [],
@@ -528,7 +1121,7 @@
         "device",
         "value"
       ],
-      "description": "`value` is `online` or `offline`: whether the Backend takes `device` (a Companion or a repeater of the world) to be reachable now. How a Backend comes to judge a device offline is its own and is not specified. An offline Companion cannot transmit what the Backend sends as its identity; an offline repeater is not a relay origin, and an attempt held for it is not released until it is online again."
+      "description": "`value` is `online` or `offline`: whether the Backend takes `device` (a Companion or a repeater of the world) to be reachable now. How a Backend comes to judge a device offline is its own and is not specified. An offline Companion cannot transmit what the Backend sends as its identity; an offline repeater is not a relay origin, and an attempt held for it is not released until it is online again. In the contact and channel writes world, a Companion that is offline holds every write for it as `queued`; when it comes online the waiting writes are applied in the order they were made, each one succeeding or failing as the Companion's room allows."
     },
     "set-duty-cycle": {
       "args": [
@@ -553,6 +1146,65 @@
         "device"
       ],
       "description": "The next send relayed through `device` is answered by the repeater with \"already heard\": the packet's hash is already on air. The attempt is not failed: it is transmitted, and the hash's message counts that hearing."
+    },
+    "expire-device-writes": {
+      "args": [],
+      "description": "The lifetime of every device write still waiting for its Companion has ended: each ends `failed` with detail `queue_expired: <name>`, and the contact or channel is as it was before the write."
+    },
+    "expire-invites": {
+      "args": [],
+      "description": "The lifetime of every channel invite has ended: it is no longer redeemable (a redemption is 404, as for an unknown invite)."
+    },
+    "renew-session": {
+      "args": [
+        "client"
+      ],
+      "description": "The Backend renews or rotates `client`'s session: the same sign-in continues under a new session id, and the client's cookie follows it."
+    },
+    "receive-direct": {
+      "args": [
+        "identity",
+        "peer",
+        "text"
+      ],
+      "description": "A new direct message from the contact `peer` to `identity` arrives at the Backend (heard by the identity's Companion), at 2030-01-01T00:00:00Z. It appears in that conversation as one inbound message."
+    },
+    "receive-channel": {
+      "args": [
+        "identity",
+        "channel",
+        "sender_label",
+        "text"
+      ],
+      "description": "A new message on `channel`, sent by someone else under `sender_label`, arrives at the Backend through `identity`'s Companion, at 2030-01-01T00:00:00Z. It appears in the caller's channel conversation as one inbound message."
+    },
+    "push-service-gone": {
+      "args": [
+        "endpoint"
+      ],
+      "description": "From now on the push service answers 410 Gone for this endpoint (the browser unsubscribed or its subscription expired)."
+    },
+    "rotate-push-key": {
+      "args": [],
+      "description": "The Backend replaces its VAPID key pair: `GET /push/key` names a new `key_id`."
+    }
+  },
+  "observables": {
+    "pushes": {
+      "fields": [
+        "/endpoint",
+        "/kind",
+        "/conversation_id",
+        "/conversation_kind",
+        "/sender_label",
+        "/text",
+        "/truncated",
+        "/topic",
+        "/urgency",
+        "/ttl",
+        "/bytes"
+      ],
+      "description": "What the push service accepted from the Backend, one record per push: `endpoint` (the subscription's endpoint), the decrypted `PushPayload` members (`kind`, `conversation_id`, `conversation_kind`, `sender_label`, `text`, `truncated`), the headers the push service sees in the clear (`topic`, null when none is sent; `urgency`; `ttl` in seconds) and `bytes`, the size of the payload before encryption. An implementation observes it with a stand-in push service that decrypts what it receives with the subscription's keys."
     }
   }
 }

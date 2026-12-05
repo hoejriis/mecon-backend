@@ -8,6 +8,7 @@ import openapiTS, { astToString } from 'openapi-typescript';
 const TARGETS = [
   { spec: '../../contracts/reader-api/v1/openapi.yaml', out: '../src/api/schema.gen.ts', rel: 'contracts/reader-api/v1/openapi.yaml' },
   { spec: '../../contracts/observations/v1/openapi.yaml', out: '../src/api/observations.gen.ts', rel: 'contracts/observations/v1/openapi.yaml' },
+  { spec: '../../contracts/device-management/v1/openapi.yaml', out: '../src/api/deviceManagement.gen.ts', rel: 'contracts/device-management/v1/openapi.yaml' },
 ];
 
 let stale = false;

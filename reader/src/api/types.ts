@@ -27,6 +27,7 @@ export type SendRequest = S['SendRequest'];
 export type SendAttempt = S['SendAttempt'];
 export type SendOptions = S['SendOptions'];
 export type SendBudget = S['SendBudget'];
+export type RegionScope = S['RegionScope'];
 export type SendStatus = S['SendStatus'];
 export type EventEnvelope = S['EventEnvelope'];
 

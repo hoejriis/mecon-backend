@@ -194,6 +194,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 @supports not (field-sizing: content) { .composer-text textarea { min-height: 5.5em; } }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
 .composer-summary { margin: 0; font-size: var(--text-sm); }
+.composer-confirm { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); }
+.composer-confirm input { min-width: 1.25rem; min-height: 1.25rem; margin: 0.15rem 0 0; }
 .composer-summary-label { color: var(--text-muted); font-weight: var(--weight-medium); }
 .composer .budget-over { color: var(--danger); font-weight: var(--weight-medium); }
 

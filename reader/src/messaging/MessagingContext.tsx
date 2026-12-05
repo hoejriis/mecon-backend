@@ -165,7 +165,11 @@ export interface MessagingValue {
    */
   rehydrate(records: LocalAttempt[]): void;
   /** Explicit Send tap on the chosen path: a new attempt id, same draft id until it is sent. */
-  send(target: Target, identityId: string, route: SendRoute): SendResult;
+  /**
+   * `scopeId`: the region scope a Backend-path send goes in, sent as `scope_id` (chat extensions).
+   * Omitted: the Backend's default. A scope that cannot be sent is refused, never dropped.
+   */
+  send(target: Target, identityId: string, route: SendRoute, opts?: { scopeId?: string | null }): SendResult;
   /**
    * Explicit "Send again": a NEW attempt id for the same draft, on the path the user picks for it
    * (the same one or another; never chosen by the Reader).
@@ -780,12 +784,17 @@ export function MessagingProvider({
   );
 
   const send = useCallback(
-    (target: Target, identityId: string, route: SendRoute): SendResult => {
+    (target: Target, identityId: string, route: SendRoute, opts: { scopeId?: string | null } = {}): SendResult => {
       const key = targetKey(target);
       const d = drafts.current.get(key);
       const text = d?.text ?? '';
       if (!d || text.trim() === '') return { ok: false, reason: 'There is nothing to send.' };
-      const base = { identity_id: identityId, target, content: { kind: 'text' as const, text } };
+      const scopeId = route.path === 'backend' ? (opts.scopeId ?? null) : null;
+      // Dropping a chosen scope would send in the default, which may be wider: refuse instead.
+      if (scopeId && caps?.send_extensions !== 'available') {
+        return { ok: false, reason: 'This Backend cannot send in a chosen region.' };
+      }
+      const base = { identity_id: identityId, target, content: { kind: 'text' as const, text }, ...(scopeId ? { scope_id: scopeId } : {}) };
       // The draft is consumed synchronously so a double tap cannot send twice.
       const consume = () => {
         drafts.current.delete(key);
@@ -799,18 +808,22 @@ export function MessagingProvider({
       }
       return startLocal(d.draftId, base, route, consume).result;
     },
-    [sendState, startAttempt, startLocal],
+    [sendState, startAttempt, startLocal, caps?.send_extensions],
   );
 
   const sendAgain = useCallback(
     (clientAttemptId: string, route: SendRoute): SendResult => {
       const old = attemptsRef.current.find((a) => a.clientAttemptId === clientAttemptId);
       if (!old || old.supersededBy) return { ok: false, reason: 'This attempt was already sent again.' };
-      const { identity_id, target, content } = old.request;
+      const { identity_id, target, content, scope_id } = old.request;
       let next: string | null;
       if (route.path === 'backend') {
         if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };
-        next = startAttempt(old.draftId, { identity_id, target, content });
+        // Again in the same region scope: never the default, which may be wider, in its place.
+        if (scope_id && caps?.send_extensions !== 'available') {
+          return { ok: false, reason: 'This Backend cannot send in a chosen region.' };
+        }
+        next = startAttempt(old.draftId, { identity_id, target, content, ...(scope_id ? { scope_id } : {}) });
       } else {
         const r = startLocal(old.draftId, { identity_id, target, content }, route);
         if (!r.result.ok) return r.result;
@@ -819,7 +832,7 @@ export function MessagingProvider({
       if (next) patchAttempt(clientAttemptId, { supersededBy: next });
       return { ok: true };
     },
-    [sendState, startAttempt, startLocal, patchAttempt],
+    [sendState, startAttempt, startLocal, patchAttempt, caps?.send_extensions],
   );
 
   const recheck = useCallback(

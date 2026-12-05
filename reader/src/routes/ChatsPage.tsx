@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { CapabilityState, Conversation, Message, Target } from '../api/types';
@@ -8,6 +8,7 @@ import { useMessaging } from '../messaging/MessagingContext';
 import { useDevices } from '../device/DeviceContext';
 import { directoryOf } from '../messaging/directory';
 import { ownsIdentity } from '../messaging/localPath';
+import { isAtBottom, scrollAction, type ThreadShape } from '../messaging/threadScroll';
 import { SendPathControls, useSendPath, viaLabel } from './SendPathControls';
 
 /*
@@ -127,39 +128,39 @@ export function ChatsList({ state }: { state: CapabilityState }) {
 
   return (
     <>
-      <div className="chip-row" role="group" aria-label="Filter conversations">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className="chip"
-            aria-pressed={filter === f.id}
-            onClick={() => setFilter(f.id)}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-      <section className="list-region" aria-label={`${current.label} conversations`}>
-        {list}
-        {available && conversations.nextCursor && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={conversations.loadingMore}
-            onClick={m.loadMoreConversations}
-          >
-            {conversations.loadingMore ? 'Loading…' : 'Load more conversations'}
-          </button>
-        )}
-        {available && conversations.nextCursor && conversations.busy && (
-          <p role="status">{BUSY_TEXT}</p>
-        )}
-      </section>
-      {available && <LiveStatus />}
-      <p className="secondary-link">
-        <Link to="/chats/contacts">Contacts</Link>
-      </p>
+        <div className="chip-row" role="group" aria-label="Filter conversations">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className="chip"
+              aria-pressed={filter === f.id}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <section className="list-region" aria-label={`${current.label} conversations`}>
+          {list}
+          {available && conversations.nextCursor && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={conversations.loadingMore}
+              onClick={m.loadMoreConversations}
+            >
+              {conversations.loadingMore ? 'Loading…' : 'Load more conversations'}
+            </button>
+          )}
+          {available && conversations.nextCursor && conversations.busy && (
+            <p role="status">{BUSY_TEXT}</p>
+          )}
+        </section>
+        {available && <LiveStatus />}
+        <p className="secondary-link">
+          <Link to="/chats/contacts">Contacts</Link>
+        </p>
     </>
   );
 }
@@ -339,6 +340,49 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   }
   const pending = attempts.filter((a) => !merged.has(a.clientAttemptId));
 
+  // Scroll: open at the newest message, follow only from the bottom, keep the
+  // reader's place when older messages load, and offer a jump otherwise.
+  const threadRef = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const lastShape = useRef<ThreadShape | null>(null);
+  const lastHeight = useRef(0);
+  const [announced, setAnnounced] = useState(false);
+  const lastMsg = chronological[chronological.length - 1];
+  const shape: ThreadShape = {
+    key: id ?? `${target.kind}:${target.id}`,
+    ready: !id || page?.status === 'ready',
+    oldest: chronological[0]?.message_id ?? pending[0]?.clientAttemptId ?? null,
+    newest: pending.length ? pending[pending.length - 1]!.clientAttemptId : (lastMsg?.message_id ?? null),
+    newestIsOwn: pending.length > 0 || Boolean(lastMsg?.attempt_id && byAttempt.has(lastMsg.attempt_id)),
+    pending: pending.length,
+  };
+  const toBottom = () => {
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    atBottom.current = true;
+    setAnnounced(false);
+  };
+  useLayoutEffect(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    const action = scrollAction(lastShape.current, shape, atBottom.current);
+    if (action === 'bottom') toBottom();
+    else if (action === 'keep-place') el.scrollTop += el.scrollHeight - lastHeight.current;
+    else if (action === 'announce') setAnnounced(true);
+    if (shape.ready) lastShape.current = shape;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the shape's fields are the dependencies
+  }, [shape.key, shape.ready, shape.oldest, shape.newest, shape.newestIsOwn, shape.pending]);
+  // After every render: the height a later prepend is measured against.
+  useLayoutEffect(() => {
+    if (threadRef.current) lastHeight.current = threadRef.current.scrollHeight;
+  });
+  const onScroll = () => {
+    const el = threadRef.current;
+    if (!el) return;
+    atBottom.current = isAtBottom(el);
+    if (atBottom.current) setAnnounced(false);
+  };
+
   let history = null;
   if (id && page) {
     if (page.status === 'error') {
@@ -357,7 +401,8 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   }
 
   return (
-    <div className="thread">
+    <>
+    <div className="thread" ref={threadRef} onScroll={onScroll}>
       {page?.nextCursor && (
         <button
           type="button"
@@ -401,6 +446,12 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
         ))}
       </ol>
     </div>
+    {announced && (
+      <button type="button" className="btn btn-secondary jump-latest" onClick={toBottom}>
+        New messages below: jump to latest
+      </button>
+    )}
+    </>
   );
 }
 

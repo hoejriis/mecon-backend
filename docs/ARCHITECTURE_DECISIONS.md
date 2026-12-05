@@ -140,7 +140,7 @@ Target behaviour of each profile; not built.
 
 ## Reader navigation, connectivity header and compact GUI — 29 November 2026
 
-**Supersedes** the 17 November 2026 [five-tab navigation and separate Admin GUI](#reader-navigation-and-separate-admin-gui--revised-17-november-2026) for the target web Reader, and every wording that keeps Fleet out of the Reader or puts management in a separate GUI. The owner led this design in Issue #182 and approved it for development on 29 November 2026. It changes no native app scope, and grants no permission.
+**Supersedes** the 17 November 2026 [five-tab navigation and separate Admin GUI](#reader-navigation-and-separate-admin-gui--revised-17-november-2026) for the target web Reader, and every wording that keeps Fleet out of the Reader or puts management in a separate GUI. The owner led this design and approved it for development on 29 November 2026. It changes no native app scope, and grants no permission.
 
 **Navigation.**
 - **Bottom bar:** Chats, Map, Fleet and Settings, in that order, on phone, tablet and desktop. Channels stay within Chats.
@@ -148,7 +148,7 @@ Target behaviour of each profile; not built.
   - An owner sees the devices of the fleets they own.
   - An administrator sees the Deployment's infrastructure, without any right over fleet devices.
   - An account that holds both roles sees both.
-  - Neither role implies the other. The detailed workspace is Issue #17.
+  - Neither role implies the other. The detailed workspace is the Fleet workspace design.
 - **Nodes is replaced by Fleet.** A Device User's own assigned devices are reached from Settings (Device Settings).
 - **Tools is removed** without a replacement, since it had no function.
 - **Server-side authorization stays authoritative:** a tab or a section that shows is never a grant.
@@ -157,7 +157,7 @@ Target behaviour of each profile; not built.
 - It keeps the branding.
 - It shows connectivity: the Backend, and the carried device over USB or BLE, with the controls to connect that device.
 - It keeps four states apart: a transport that is unavailable, a browser that does not support it, a device that is not connected, and the actual connection state.
-- The Chat workspace's header also shows the primary or current authorized sender identity, the assigned or directly connected device, and the actual send path, keeping identity apart from transport (Issue #183).
+- The Chat workspace's header also shows the primary or current authorized sender identity, the assigned or directly connected device, and the actual send path, keeping identity apart from transport, as the Chat workspace specifies.
 - Showing a connection never changes a send path.
 
 **Settings.**
@@ -165,18 +165,18 @@ Target behaviour of each profile; not built.
 - It has a left menu:
   - User Settings
   - App Settings, for this browser. It holds Notifications, because a push subscription belongs to the browser; the preferences shown there are the account's.
-  - Device Settings: the account's own devices, as the Backend knows them, in one list, with the device connected to this browser over USB or BLE marked. Where the Device Management API is served, its detail and controls (such as a health read) appear on the same entry, not in a second list. A connected device the account does not hold is shown apart, as connected only.
+  - Device Settings: the owner's list names it "Device Settings (connected USB/BLE)". Read by the coder as the account's own devices, as the Backend knows them, in one list, with the device connected to this browser over USB or BLE marked. Where the Device Management API is served, its detail and controls (such as a health read) appear on the same entry, not in a second list. A connected device the account does not hold is shown apart, as connected only. This keeps the connected device and gives the old Nodes list a home; where the Settings design says otherwise, it wins.
   - Fleet Settings, a deep link from Fleet
   - User Admin, for an Instance Admin and a Fleet Owner, each with distinct rights
   - System Settings, for the Deployment's configuration
 - An ordinary Device User sees only the first three, with limited changes to their own device.
-- The detailed design is Issue #18. A Backend's or cloud node's own settings and status are reached through Fleet (Issue #17).
+- The detailed design is the Settings design. A Backend's or cloud node's own settings and status are reached through Fleet (the Fleet workspace design).
 
 **Compact layout.**
 - Less whitespace and padding, fewer multi-line elements, and dense single-line rows where they fit, on phone, tablet and desktop, without losing accessibility.
-- Split panes scroll independently, with a fixed header, navigation and composer. Every workspace shares this pattern, which the Chat workspace defines (Issue #183).
+- Split panes scroll independently, with a fixed header, navigation and composer. Every workspace shares this pattern, which the Chat workspace defines.
 
-**Map.** Its current function and appearance stay, apart from the shared shell and layout. A substantive Map redesign is deferred to Issue #184.
+**Map.** Its current function and appearance stay, apart from the shared shell and layout. A substantive Map redesign is deferred to a later design.
 
 **Preserved.**
 - Messaging safety: explicit BLE, USB and Backend paths, no silent switch of an attempt, and no retry of an uncertain send (ADR-012).
@@ -188,7 +188,7 @@ Target behaviour of each profile; not built.
 
 The Fleet and Admin workspaces are web only: they are part of the web Reader and not of a native client.
 
-**Open.** The Reader API `Session` carries no role. The Reader therefore has no contract signal for whether to show Fleet, or the role-gated Settings sections, to an Instance Admin or to the owner of a fleet with no device yet. Until a published contract carries that signal, the Reader does not show them. The signal is tracked in Issue #182.
+**Open.** The Reader API `Session` carries no role. The Reader therefore has no contract signal for whether to show Fleet, or the role-gated Settings sections, to an Instance Admin or to the owner of a fleet with no device yet. Until a published contract carries that signal, the Reader does not show them. The signal is listed under the open questions below.
 
 **Affected:**
 - [Reader UX](READER_UX.md)
@@ -223,7 +223,7 @@ Implementation-specific interfaces, test thresholds, migration and release gates
 - Reader offline lease parameters and trusted-unlock availability need implementation and hardware/browser verification; the bounded-cache principle is settled.
 - Third-party public-feed redistribution rights and privacy/security validation are **release gates**, not reasons to reopen the approved publication model.
 - Detailed cross-fleet authorization tests and integration are implementation work, not a new decision on whether reciprocal sharing is permitted.
-- **Reader role signal (open, Issue #182):** the Reader API session carries no role. It needs a contract signal before it can show Fleet, or the role-gated Settings sections, to an Instance Admin or to the owner of a fleet with no device.
+- **Reader role signal (open):** the Reader API session carries no role. It needs a contract signal before it can show Fleet, or the role-gated Settings sections, to an Instance Admin or to the owner of a fleet with no device.
 
 ## Superseded or rejected interpretations
 

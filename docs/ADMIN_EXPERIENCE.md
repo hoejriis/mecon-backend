@@ -6,7 +6,7 @@ The administrator operates one MECON Deployment (one trust domain) and its infra
 
 ## Deployment workspace
 
-The administrator reaches the Deployment's infrastructure through the web Reader's **Fleet** tab, without fleet-device rights, and reaches accounts and configuration through the User Admin and System Settings sections of Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); detailed design in Issues #17 and #18). It is not a separate GUI.
+The administrator reaches the Deployment's infrastructure through the web Reader's **Fleet** tab, without fleet-device rights, and reaches accounts and configuration through the User Admin and System Settings sections of Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); detailed in the Fleet workspace and Settings designs). It is not a separate GUI.
 
 - Dashboard: Backend instances, broker connections, USB Connectors, observation source health, ingest lag, storage, jobs, security alerts and explicit unknown/stale states.
 - Users: invitation-only enrollment, passkeys/WebAuthn and email magic links where SMTP is configured, session revocation, role grants and account lifecycle. Sessions default to 30 days subject to revocation.

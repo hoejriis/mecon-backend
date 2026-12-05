@@ -30,6 +30,20 @@ main:focus { outline: none; }
 }
 .lockup { display: block; height: 32px; width: auto; }
 .app-name { color: var(--text-muted); font-weight: 600; }
+.connectivity {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+  margin-left: auto; font-size: var(--text-sm); color: var(--text-muted);
+}
+.conn { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.conn::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.conn-ok::before { background: var(--brand-turquoise); }
+.conn-busy::before { background: var(--accent); }
+.conn-bad::before { background: var(--danger); }
+.conn-btn {
+  min-height: var(--tap-min); padding: 0 var(--space-2); border: 1px solid var(--border);
+  border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer;
+}
+.conn-msg { flex-basis: 100%; text-align: right; }
 .content { flex: 1; min-height: 0; overflow: auto; }
 
 .split { display: flex; height: 100%; }

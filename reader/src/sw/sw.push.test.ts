@@ -11,7 +11,7 @@ interface Win { url: string; focused: boolean; focus: () => Promise<Win>; naviga
 
 function loadWorker() {
   const listeners = new Map<string, Listener>();
-  const shown: Array<{ title: string; options: { body: string; tag: string; data: { url: string } } }> = [];
+  const shown: Array<{ title: string; options: { body: string; tag: string; data: { url: string }; silent?: boolean }; closed: boolean }> = [];
   const opened: string[] = [];
   const navigated: string[] = [];
   const windows: Win[] = [];
@@ -19,7 +19,10 @@ function loadWorker() {
     location: { origin: ORIGIN },
     addEventListener: (t: string, cb: Listener) => void listeners.set(t, cb),
     skipWaiting: async () => undefined,
-    registration: { showNotification: async (title: string, options: (typeof shown)[number]['options']) => void shown.push({ title, options }) },
+    registration: {
+      showNotification: async (title: string, options: (typeof shown)[number]['options']) => void shown.push({ title, options, closed: false }),
+      getNotifications: async ({ tag }: { tag: string }) => shown.filter((n) => n.options.tag === tag && !n.closed).map((n) => ({ close: () => void (n.closed = true) })),
+    },
     clients: {
       claim: async () => undefined,
       matchAll: async () => windows,
@@ -59,7 +62,7 @@ describe('service worker: Web Push', () => {
   it('shows the sender and the text, tagged by conversation, opening that conversation', async () => {
     const w = loadWorker();
     await w.push(message());
-    expect(w.shown).toEqual([{ title: 'Bob', options: { body: 'hello', tag: 'mecon-conv-cnv_1', data: { url: '/chats/c/cnv_1' } } }]);
+    expect(w.shown).toEqual([{ title: 'Bob', options: { body: 'hello', tag: 'mecon-conv-cnv_1', data: { url: '/chats/c/cnv_1' } }, closed: false }]);
   });
 
   it('marks a cut text and keeps a long body bounded', async () => {
@@ -70,17 +73,21 @@ describe('service worker: Web Push', () => {
     expect(Array.from(w.shown[1]!.options.body)).toHaveLength(401);
   });
 
-  it('shows nothing while a focused tab already shows that conversation, and shows it for an unfocused or another one', async () => {
+  it('while a focused tab shows that conversation, shows it silently and closes it at once; otherwise shows it', async () => {
     const w = loadWorker();
     w.window('/chats/c/cnv_1', true);
     await w.push(message());
-    expect(w.shown).toHaveLength(0);
-    await w.push(message({ conversation_id: 'cnv_2' }));
     expect(w.shown).toHaveLength(1);
+    expect(w.shown[0]!.options.silent).toBe(true);
+    expect(w.shown[0]!.closed).toBe(true);
+    await w.push(message({ conversation_id: 'cnv_2' }));
+    expect(w.shown[1]!.options.silent).toBeUndefined();
+    expect(w.shown[1]!.closed).toBe(false);
     const v = loadWorker();
     v.window('/chats/c/cnv_1', false);
     await v.push(message());
-    expect(v.shown).toHaveLength(1);
+    expect(v.shown[0]!.options.silent).toBeUndefined();
+    expect(v.shown[0]!.closed).toBe(false);
   });
 
   it('shows a test push, and a generic notice for a payload it does not know, never nothing', async () => {

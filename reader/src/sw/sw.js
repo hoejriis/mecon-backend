@@ -20,8 +20,9 @@
  *    never stored.
  *
  * Web Push (Reader API, "Web Push"): a `push` shows one notification per
- * message, tagged by conversation so a newer one replaces an older one, and
- * none while a focused tab already shows that conversation. A click opens the
+ * message, tagged by conversation so a newer one replaces an older one; while
+ * a focused tab already shows that conversation it is shown silently and closed
+ * at once (the browser requires a notification for every push). A click opens the
  * conversation, in an open tab when there is one.
  */
 'use strict';
@@ -177,13 +178,21 @@ function readPayload(data) {
 async function showPush(data) {
   const n = notificationFor(readPayload(data));
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  // A focused tab that already shows this conversation needs no notification.
+  // A focused tab that already shows this conversation needs no notification. Skipping it would break the browser's
+  // userVisibleOnly rule (Chromium then shows its own "updated in the background" notice), so it is shown silently
+  // and closed at once.
+  let quiet = false;
   if (n.options.data.url.startsWith(CONVERSATION_PATH)) {
     for (const c of windows) {
-      if (c.focused && new URL(c.url).pathname === n.options.data.url) return;
+      if (c.focused && new URL(c.url).pathname === n.options.data.url) quiet = true;
     }
   }
-  await self.registration.showNotification(n.title, n.options);
+  if (!quiet) {
+    await self.registration.showNotification(n.title, n.options);
+    return;
+  }
+  await self.registration.showNotification(n.title, { ...n.options, silent: true });
+  for (const shown of await self.registration.getNotifications({ tag: n.options.tag })) shown.close();
 }
 
 /** Only a Reader path is opened from a notification; anything else opens the chat list. */

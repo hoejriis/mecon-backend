@@ -126,8 +126,8 @@ offers "Turn on notifications" for this device (the permission prompt needs the
 tap). The worker shows one notification per pushed message: the sender label as
 the title and the text as the body (the text passes through the worker for the
 notification only and is never stored), tagged by conversation so a newer one
-replaces an older one, and none while a focused tab already shows that
-conversation. A click opens `/chats/c/<conversation id>` in an open tab, or a new
+replaces an older one; while a focused tab already shows that conversation it
+is shown silently and closed at once (the browser requires one per push). A click opens `/chats/c/<conversation id>` in an open tab, or a new
 one; only `/chats` and `/settings` paths are ever opened. The Reader registers
 the browser's subscription again on every start (it is bound to the session on
 the Backend), and before signing out it unregisters it and unsubscribes the

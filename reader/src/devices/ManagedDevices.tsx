@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
+import { AmbiguousSendError, ApiError } from '../api/client';
+import {
+  DmNotServedError,
+  deviceManagementFor,
+  newIdempotencyKey,
+  type DeviceManagementClient,
+  type DmCapabilities,
+  type DmDevice,
+  type DmDeviceCapabilities,
+  type DmJob,
+} from '../api/deviceManagement';
+import { Empty, ErrorState, Loading, Offline, Unavailable, useOnline } from '../components/States';
+
+/**
+ * The devices the signed-in account holds a principal toward, from the Device Management API
+ * (contracts/device-management/v1): what the Backend knows of each, and a health read where the
+ * contract allows it and the device advertises it. Read-only apart from that read.
+ *
+ * Truthful UI: a Backend that does not serve the API is shown as unavailable; a control is shown
+ * only for an operation the capabilities list as allowed and available (dm-capabilities); nothing
+ * a device did not report is shown, and the health result is shown as the device reported it.
+ */
+
+export const HEALTH_POLL_MS = 3000;
+/** Stop polling a read after this long; the person can look again. The contract's read lifetime is 600 s. */
+export const HEALTH_POLL_LIMIT_MS = 120_000;
+
+const TERMINAL = new Set<DmJob['state']>(['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown']);
+
+type Load =
+  | { status: 'loading' }
+  | { status: 'not_served' }
+  | { status: 'error'; message: string; requestId: string | null }
+  | { status: 'ready'; caps: DmCapabilities; pendingEnrolments: DmJob[] };
+
+function errorText(e: unknown): { message: string; requestId: string | null } {
+  if (e instanceof ApiError) return { message: e.message || e.code, requestId: e.requestId };
+  return { message: e instanceof Error ? e.message : 'Unknown error', requestId: null };
+}
+
+function can(d: DmDeviceCapabilities, op: string): 'available' | 'unsupported' | null {
+  const o = d.operations.find((x) => x.operation === op);
+  if (!o || !o.allowed) return null;
+  return o.availability;
+}
+
+const ROLE_TEXT: Record<DmDevice['role'], string> = { companion: 'Companion', repeater: 'Repeater' };
+
+function relation(d: DmDeviceCapabilities): string {
+  const p = new Set(d.principals);
+  if (p.has('assigned_user') && p.has('fleet_owner')) return 'assigned to you, in a fleet you own';
+  if (p.has('assigned_user')) return 'assigned to you';
+  if (p.has('fleet_owner')) return 'in a fleet you own';
+  return 'visible to you';
+}
+
+/** The scalar fields of a health result, as the device reported them (the contract leaves them open). */
+function reportedFields(result: Record<string, unknown>): Array<[string, string]> {
+  return Object.entries(result)
+    .filter(([k, v]) => k !== 'kind' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
+    .map(([k, v]) => [k, String(v)]);
+}
+
+type Read =
+  | { status: 'idle' }
+  | { status: 'sending'; key: string }
+  | { status: 'unknown'; key: string }
+  | { status: 'refused'; message: string; requestId: string | null }
+  | { status: 'job'; job: DmJob; stale: boolean };
+
+function HealthRead({ dm, deviceId }: { dm: DeviceManagementClient; deviceId: string }) {
+  const [read, setRead] = useState<Read>({ status: 'idle' });
+  const alive = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      alive.current = false;
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  /** One loop per read; a newer read or an unmount ends the older loop. */
+  const gen = useRef(0);
+  const follow = useCallback(
+    async (first: DmJob) => {
+      const mine = ++gen.current;
+      const current = () => alive.current && gen.current === mine;
+      const startedAt = Date.now();
+      let job = first;
+      while (!TERMINAL.has(job.state)) {
+        if (Date.now() - startedAt >= HEALTH_POLL_LIMIT_MS) {
+          setRead({ status: 'job', job, stale: true });
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          timer.current = setTimeout(resolve, HEALTH_POLL_MS);
+        });
+        if (!current()) return;
+        try {
+          job = await dm.getJob(job.id);
+        } catch {
+          if (current()) setRead({ status: 'job', job, stale: true });
+          return;
+        }
+        if (!current()) return;
+        setRead({ status: 'job', job, stale: false });
+      }
+    },
+    [dm],
+  );
+
+  /** Sends the read with this key. The same key is the same job: "check again" never makes a second read. */
+  const send = useCallback(
+    (key: string) => {
+      setRead({ status: 'sending', key });
+      dm.startHealthRead(deviceId, key).then(
+        ({ result }) => {
+          if (!alive.current) return;
+          setRead({ status: 'job', job: result.job, stale: false });
+          void follow(result.job);
+        },
+        (e: unknown) => {
+          if (!alive.current) return;
+          if (e instanceof AmbiguousSendError) setRead({ status: 'unknown', key });
+          else setRead({ status: 'refused', ...errorText(e) });
+        },
+      );
+    },
+    [dm, deviceId, follow],
+  );
+
+  const lookAgain = (job: DmJob) => {
+    setRead({ status: 'job', job, stale: false });
+    void follow(job);
+  };
+
+  if (read.status === 'sending') return <p className="state-body" role="status">Asking the device for its health…</p>;
+  if (read.status === 'unknown') {
+    return (
+      <div className="notice" role="alert">
+        <p>It is not known whether the Backend received the health read.</p>
+        <button type="button" className="btn btn-small btn-secondary" onClick={() => send(read.key)}>
+          Check again
+        </button>
+      </div>
+    );
+  }
+  const start = (
+    <button type="button" className="btn btn-small btn-secondary" onClick={() => send(newIdempotencyKey())}>
+      Read health
+    </button>
+  );
+  if (read.status === 'refused') {
+    return (
+      <>
+        <ErrorState title="Health read refused" body={read.message} requestId={read.requestId} />
+        {start}
+      </>
+    );
+  }
+  if (read.status === 'job') {
+    const { job } = read;
+    const done = TERMINAL.has(job.state);
+    const result = job.result && job.result.kind === 'health' ? (job.result as Record<string, unknown>) : null;
+    return (
+      <div className="health-read">
+        <p className="state-body" role="status">
+          Health read: {job.state}
+          {job.outcome?.reason ? ` (${job.outcome.reason})` : ''}
+        </p>
+        {job.result_withheld && <p className="state-body">The result is withheld: you no longer have access to this device.</p>}
+        {result && (
+          <>
+            <p className="state-body">As the device reported it:</p>
+            <ul className="cap-list">
+              {reportedFields(result).map(([k, v]) => (
+                <li key={k}>
+                  <span>{k}</span> <span>{v}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {!done && read.stale && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={() => lookAgain(job)}>
+            Look again
+          </button>
+        )}
+        {done && start}
+      </div>
+    );
+  }
+  return start;
+}
+
+function DeviceDetail({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
+  const readable = can(d, 'device.read') === 'available';
+  const health = can(d, 'health.read');
+  const [view, setView] = useState<{ status: 'loading' } | { status: 'ready'; device: DmDevice } | { status: 'error'; message: string }>({
+    status: 'loading',
+  });
+  useEffect(() => {
+    if (!readable) return;
+    let live = true;
+    dm.getDevice(d.device_id).then(
+      (device) => live && setView({ status: 'ready', device }),
+      (e: unknown) => live && setView({ status: 'error', message: errorText(e).message }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [dm, d.device_id, readable]);
+
+  return (
+    <li className="node">
+      <p className="node-label">
+        {ROLE_TEXT[d.role]} {d.device_id}
+      </p>
+      <p className="state-body">{relation(d)}</p>
+      {d.needs_recovery && (
+        <p className="notice" role="alert">
+          This device needs a recovery (a UF2 copy) before it can be updated.
+        </p>
+      )}
+      {readable && view.status === 'loading' && <p className="state-body">Loading the device…</p>}
+      {readable && view.status === 'error' && <p className="state-body">Could not load the device: {view.message}</p>}
+      {readable && view.status === 'ready' && (
+        <>
+          <p className="state-body">
+            Firmware {view.device.firmware_version} · {view.device.online ? 'online' : 'offline'} (as the Backend last knew it)
+          </p>
+          {view.device.identity_sync === 'pending' && <p className="state-body">Its identity change has not reached the device yet.</p>}
+          {view.device.identity_sync === 'failed' && <p className="state-body">Its identity change failed on the device.</p>}
+          {view.device.update && <p className="state-body">A firmware update is open: {view.device.update.phase}.</p>}
+        </>
+      )}
+      {health === 'available' && <HealthRead dm={dm} deviceId={d.device_id} />}
+      {health === 'unsupported' && <p className="state-body">This device does not support a health read.</p>}
+    </li>
+  );
+}
+
+export function ManagedDevices() {
+  const { api } = useAuth();
+  const online = useOnline();
+  const dm = useMemo(() => deviceManagementFor(api), [api]);
+  const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!online) return;
+    let live = true;
+    (async () => {
+      try {
+        const caps = await dm.getCapabilities();
+        // An enrolment that names this account is readable by it (dm-job-scope).
+        const jobs = await dm.listJobs();
+        const pendingEnrolments = jobs.jobs.filter(
+          (j) => j.operation === 'device.enrol' && !TERMINAL.has(j.state) && j.args.enrolee_id === caps.caller.user_id,
+        );
+        if (live) setLoad({ status: 'ready', caps, pendingEnrolments });
+      } catch (e) {
+        if (!live) return;
+        if (e instanceof DmNotServedError) setLoad({ status: 'not_served' });
+        else setLoad({ status: 'error', ...errorText(e) });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [dm, online, attempt]);
+
+  let body;
+  if (!online) body = <Offline />;
+  else if (load.status === 'loading') body = <Loading label="Loading managed devices" />;
+  else if (load.status === 'not_served') body = <Unavailable body="This Backend does not offer device management yet." />;
+  else if (load.status === 'error') {
+    body = (
+      <ErrorState title="Could not load managed devices" body={load.message} requestId={load.requestId}>
+        <button type="button" className="btn btn-small btn-secondary" onClick={() => {
+            setLoad({ status: 'loading' });
+            setAttempt((n) => n + 1);
+          }}>
+          Try again
+        </button>
+      </ErrorState>
+    );
+  } else {
+    const { caps, pendingEnrolments } = load;
+    body = (
+      <>
+        {pendingEnrolments.length > 0 && (
+          <p className="notice">
+            {pendingEnrolments.length === 1 ? 'An enrolment is' : `${pendingEnrolments.length} enrolments are`} waiting for you. Enrolling
+            from the Reader is not available yet.
+          </p>
+        )}
+        {caps.devices.length === 0 ? (
+          <Empty title="No managed devices" body="No device is assigned to you or in a fleet you own." />
+        ) : (
+          <ul className="node-list">
+            {caps.devices.map((d) => (
+              <DeviceDetail key={d.device_id} dm={dm} d={d} />
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+  return (
+    <section aria-labelledby="h-managed-devices">
+      <h2 id="h-managed-devices">Managed devices</h2>
+      {body}
+    </section>
+  );
+}

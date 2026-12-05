@@ -74,13 +74,15 @@ function HealthRead({ dm, deviceId }: { dm: DeviceManagementClient; deviceId: st
   const [read, setRead] = useState<Read>({ status: 'idle' });
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set on every mount: StrictMode mounts, cleans up and mounts again, and a flag only ever
+    // cleared would drop every answer after that replay.
+    alive.current = true;
+    return () => {
       alive.current = false;
       if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** One loop per read; a newer read or an unmount ends the older loop. */
   const gen = useRef(0);

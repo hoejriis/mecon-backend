@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
@@ -39,19 +40,20 @@ const healthJob = (state: DmJob['state'], extra: Partial<DmJob> = {}): DmJob =>
 const dm = (b: Backend, method: string, path: string, ...r: Array<() => Response>) => b.on(`${method} ${DM_BASE}${path}`, ...r);
 const dmCalls = (b: Backend) => b.calls.filter((c) => c.path.startsWith(DM_BASE));
 
-function mount(b: Backend) {
+function mount(b: Backend, opts: { strict?: boolean } = {}) {
   const session = sessionWith({});
   const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
   const value = { status: 'signedIn', session, devices: { status: 'idle' }, api, refreshSession: async () => null } as unknown as AuthValue;
   // The component builds its client on the global fetch; route that to the fake Backend as well.
   vi.stubGlobal('fetch', b.fetchMock);
-  return render(
+  const tree = (
     <MemoryRouter>
       <AuthContext.Provider value={value}>
         <ManagedDevices />
       </AuthContext.Provider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  return render(opts.strict ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
 const settle = async (ms = 0) => {
@@ -215,6 +217,22 @@ describe('managed devices: health read', () => {
     expect(screen.queryByText('nested')).toBeNull();
     await settle(HEALTH_POLL_MS * 3);
     expect(b.count(`GET ${DM_BASE}/jobs/job-1`)).toBe(2);
+    expect(b.count(`POST ${DM_BASE}/devices/dev-1/reads`)).toBe(1);
+  });
+
+  it('completes a read under StrictMode, whose effect replay must not leave the view deaf to answers', async () => {
+    const b = createBackend();
+    deviceUser(b);
+    dm(b, 'POST', '/devices/dev-1/reads', json(readAccepted, 202));
+    dm(b, 'GET', '/jobs/job-1', json(healthJob('succeeded', { outcome: { reason: 'device_final', device_status: 'result', at: 1 }, result: { kind: 'health', battery_pct: 61 } as DmJob['result'] })));
+    mount(b, { strict: true });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Read health' }));
+    await settle();
+    expect(screen.getByText('Health read: accepted')).toBeInTheDocument();
+    await settle(HEALTH_POLL_MS);
+    expect(screen.getByText('Health read: succeeded (device_final)')).toBeInTheDocument();
+    expect(screen.getByText('61')).toBeInTheDocument();
     expect(b.count(`POST ${DM_BASE}/devices/dev-1/reads`)).toBe(1);
   });
 

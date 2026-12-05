@@ -24,6 +24,12 @@ import type {
   SendAttempt,
   SendRequest,
   Session,
+  PushKey,
+  PushPreferences,
+  PushPreferencesUpdate,
+  PushSubscriptionCreate,
+  PushSubscriptionList,
+  PushSubscriptionRecord,
 } from './types';
 
 export const API_BASE = '/api/reader/v1';
@@ -176,6 +182,19 @@ export interface ApiClient {
   }): Promise<Response>;
   /** Open the SSE stream (raw Response; parse with api/sse). */
   openEvents(opts: { lastEventId?: string | null; signal?: AbortSignal }): Promise<Response>;
+  /**
+   * M6 (draft) Web Push. Each throws CapabilityError, with no request made,
+   * unless `capabilities.web_push` is `available`. The writes carry the CSRF token.
+   */
+  getPushKey(): Promise<PushKey>;
+  listPushSubscriptions(): Promise<PushSubscriptionList>;
+  /** Register this browser's subscription: 201 new, 200 the caller's existing one for this endpoint. */
+  createPushSubscription(body: PushSubscriptionCreate): Promise<PushSubscriptionRecord>;
+  /** A 404 (already gone) is not an error: the subscription is gone either way. */
+  deletePushSubscription(subscriptionId: string): Promise<void>;
+  testPushSubscription(subscriptionId: string): Promise<void>;
+  getPushPreferences(): Promise<PushPreferences>;
+  updatePushPreferences(body: PushPreferencesUpdate): Promise<PushPreferences>;
   /** The CSRF token of the current session, or null before one (shared by the other same-origin APIs). */
   csrfToken(): string | null;
   /** Forget the held CSRF token (signed out). */
@@ -474,6 +493,47 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
         },
         OBSERVATIONS_BASE,
       );
+    },
+    async getPushKey() {
+      need('web_push');
+      return json<PushKey>('/push/key', { cache: 'no-store' });
+    },
+    async listPushSubscriptions() {
+      need('web_push');
+      return json<PushSubscriptionList>('/push/subscriptions', { cache: 'no-store' });
+    },
+    async createPushSubscription(body) {
+      need('web_push');
+      const res = await write('/push/subscriptions', {
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as PushSubscriptionRecord;
+    },
+    async deletePushSubscription(subscriptionId) {
+      need('web_push');
+      const res = await write(`/push/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw await readError(res);
+    },
+    async testPushSubscription(subscriptionId) {
+      need('web_push');
+      const res = await write(`/push/subscriptions/${encodeURIComponent(subscriptionId)}/test`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw await readError(res);
+    },
+    async getPushPreferences() {
+      need('web_push');
+      return json<PushPreferences>('/push/preferences', { cache: 'no-store' });
+    },
+    async updatePushPreferences(body) {
+      need('web_push');
+      const res = await write('/push/preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as PushPreferences;
     },
     async openEvents({ lastEventId, signal }) {
       need('messaging', 'events');

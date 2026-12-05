@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.14`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.15`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -382,7 +382,7 @@ All three are decided by the coder.
 
 ## Web Push (M6 draft)
 
-**Draft, additive, target, not built.** Version `1.0.0-draft.14` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
+**Draft, additive, target, not built.** Added in version `1.0.0-draft.14` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
 
 What it adds, so the Reader can notify a user of a new message while it is closed: the Backend's VAPID public key, registering and unregistering a browser's push subscription, listing the user's subscriptions, a test push, the user's preferences (direct messages, channel messages, muted conversations), and what one push carries (`PushPayload`).
 
@@ -458,13 +458,27 @@ The operations also use `invalid` (422: bad keys, a stale `key_id`, a mute list 
 - The Reader side (the service worker handler, the settings toggle) is specified here and built in the Reader separately.
 - **Residual risk of "one endpoint, one owner".** A caller who learns another user's endpoint URL can register it and so take that subscription over. They read nothing, since the keys they send are their own and pushes go to the endpoint encrypted for those keys, which the browser cannot decrypt. But the victim stops receiving pushes until the Reader registers again, so the Reader registers its subscription again on every start.
 
+## Session roles (M7 draft)
+
+**Draft, additive.** Version `1.0.0-draft.15` adds two optional members to `Session.capabilities`, mirrored as optional members of the session lookup's `Caller.capabilities` (session lookup `1.0.0-draft.4`):
+
+- `fleet`: `available` when the account owns at least one fleet, an empty one included; `unavailable` otherwise.
+- `admin`: `available` for an Instance Admin; `unavailable` otherwise.
+
+The two are independent: an Instance Admin who owns no fleet has `admin` and not `fleet`. They tell the Reader whether to show the Fleet workspace and the administration sections of Settings, and they **grant nothing**. Every operation stays authorized on the server as before; an account that owns one fleet is still refused on another, and a refusal wins over a capability read earlier. Both are as of the session read, so a role that changes shows at the next read.
+
+- **Compatible.** No required member, status or operation changed. A client that knows neither member ignores them; a Backend that does not report them omits them, and a client reads an absent member as `unavailable` (it then shows neither section, which is the truthful default).
+- **Executed.** Two cases in the `fleet-roles` world: `session-17` (an account with no role reports both `unavailable`; a fleet owner reports `fleet` and is still answered 404 on another user's conversation) and `session-18` (an Instance Admin who owns no fleet reports `admin`, lists no devices, and is answered 404 on another user's conversation).
+- **The facade** relays both members from the session lookup as they come, refuses a lookup answer that names an unknown capability or a role state outside the enum (503, fail closed), and authorizes nothing on them.
+- **Not established:** no operation of this contract is scoped to a fleet owner or an Instance Admin yet; the Fleet and administration operations are separate contracts (device management among them).
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.14`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.15`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

@@ -1235,6 +1235,28 @@ export interface components {
                  *     answer 404.
                  */
                 web_push?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Session roles. `available` when the account owns at least one
+                 *     fleet, an empty one included; `unavailable` otherwise. It is
+                 *     independent of `admin`: an Instance Admin who owns no fleet has
+                 *     `admin` and not `fleet`. Advisory only: it decides whether the
+                 *     Reader shows the Fleet workspace and grants nothing, so every
+                 *     operation on a fleet or its devices is authorized on the server
+                 *     as before, and an account that owns one fleet is still refused
+                 *     on another. It is as of this session read; a role that changes
+                 *     shows at the next one, and a refusal wins over it meanwhile. A
+                 *     Backend that does not send it omits it, and a client reads an
+                 *     absent member as `unavailable`.
+                 */
+                fleet?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Session roles. `available` when the account is an enabled
+                 *     Instance Admin; `unavailable` otherwise. It is independent of
+                 *     `fleet` and implies no right over any fleet or its devices.
+                 *     Advisory only, as of this session read, and read as
+                 *     `unavailable` when absent, as `fleet` is.
+                 */
+                admin?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };

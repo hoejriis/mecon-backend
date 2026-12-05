@@ -14,6 +14,7 @@ What several peers of one Deployment do about the same send attempt (its identit
 - `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`, `relay.json`: the chat send extensions (draft 12), 94 cases in the `chat-send` world, 26 of them the relay path; see below.
 - `contacts.json`, `channels.json`: the contact and channel writes (draft 13), in the `contact-channel-writes` world.
 - `push.json`: Web Push (draft 14), in the `web-push` world; see below.
+- `session.json` cases `session-17` and `session-18` test the session roles (draft 15) in the `fleet-roles` world: `two-fleets` where alice owns fleet `north` and dora is an Instance Admin.
 
 ## Replaying a case
 

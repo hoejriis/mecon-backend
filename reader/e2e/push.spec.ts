@@ -37,7 +37,8 @@ test('the Notifications panel reads the settings and changes a preference with i
   await page.goto('/settings');
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Direct messages' })).toBeChecked();
-  await page.getByRole('checkbox', { name: 'Channel messages' }).check();
+  // The box shows the Backend's value, so it turns checked only once the change is answered and read back.
+  await page.getByRole('checkbox', { name: 'Channel messages' }).click();
   await expect(page.getByRole('checkbox', { name: 'Channel messages' })).toBeChecked();
   const patch = seen.find((s) => s.method === 'PATCH' && s.path === '/push/preferences');
   expect(JSON.parse(patch!.body!)).toEqual({ channels: true, expected_revision: 2 });

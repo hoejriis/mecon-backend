@@ -65,31 +65,37 @@ export function PushSettings({ env: given }: { env?: PushEnv }) {
         <p className="state-body">Notifications are not available in this browser.</p>
       ) : support === 'denied' ? (
         <p className="state-body">Notifications are blocked for this site. Allow them in the browser&apos;s site settings, then come back here.</p>
-      ) : state.status === 'loading' ? (
+      ) : null}
+      {state.status === 'loading' ? (
         <p className="state-body">Loading…</p>
       ) : state.status === 'error' ? (
         <p className="notice" role="alert">{state.message}</p>
       ) : (
         <>
-          <p className="state-body">
-            {state.current
-              ? 'This device is notified of new messages. A notification shows the sender and the message text; the browser maker’s push service carries it encrypted and cannot read it.'
-              : 'Get a notification on this device when a new message arrives. It shows the sender and the message text.'}
-          </p>
-          {state.current ? (
+          {support === 'supported' && (
             <>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => (await disablePush(api, env), 'Notifications are off on this device.'))}>
-                Turn off on this device
-              </button>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => (await api.testPushSubscription(state.current!.id), 'A test notification is on its way.'))}>
-                Send a test notification
-              </button>
+              <p className="state-body">
+                {state.current
+                  ? 'This device is notified of new messages. A notification shows the sender and the message text; the browser maker’s push service carries it encrypted and cannot read it.'
+                  : 'Get a notification on this device when a new message arrives. It shows the sender and the message text.'}
+              </p>
+              {state.current ? (
+                <>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => (await disablePush(api, env), 'Notifications are off on this device.'))}>
+                    Turn off on this device
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => (await api.testPushSubscription(state.current!.id), 'A test notification is on its way.'))}>
+                    Send a test notification
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn" disabled={busy} onClick={() => void run(async () => (await enablePush(api, env), 'Notifications are on for this device.'))}>
+                  Turn on notifications
+                </button>
+              )}
             </>
-          ) : (
-            <button type="button" className="btn" disabled={busy} onClick={() => void run(async () => (await enablePush(api, env), 'Notifications are on for this device.'))}>
-              Turn on notifications
-            </button>
           )}
+          {/* The preferences are the account's, for all its devices, so they are shown even where this browser cannot be notified. */}
           <fieldset className="push-prefs" disabled={busy}>
             <legend>Notify me of (all your devices)</legend>
             <label>

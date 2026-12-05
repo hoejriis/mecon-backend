@@ -104,6 +104,21 @@ describe('Web Push in the Reader', () => {
     expect(screen.queryByRole('button', { name: 'Turn on notifications' })).toBeNull();
   });
 
+  it('where this browser cannot be notified, still shows the account preferences, and no device button', async () => {
+    for (const support of ['denied', 'needs-install', 'unsupported']) {
+      push.support = support;
+      backend = createBackend();
+      vi.stubGlobal('fetch', backend.fetchMock);
+      backend.on('GET /session', json(sessionWith({ web_push: 'available' })));
+      backend.on('GET /push/subscriptions', json({ items: [sub(false)], next_cursor: null, as_of: 'x' }));
+      backend.on('GET /push/preferences', json(prefs({ channels: true })));
+      const view = mount();
+      expect(((await screen.findByRole('checkbox', { name: 'Channel messages' })) as HTMLInputElement).checked).toBe(true);
+      expect(screen.queryByRole('button', { name: /Turn on notifications|Turn off on this device|Send a test notification/ })).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('cleans up push before the logout request', async () => {
     backend.on('GET /session', json(sessionWith({ web_push: 'available' })));
     backend.on('GET /push/subscriptions', json({ items: [sub(true)], next_cursor: null, as_of: 'x' }));

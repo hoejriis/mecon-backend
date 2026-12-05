@@ -50,6 +50,18 @@ export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBacken
   for (const [i, s] of c.steps.entries()) {
     try {
       if (s.action) { backend.action(s.action, subst(s.args ?? {}, caps)); continue; }
+      if (s.observe !== undefined) {
+        // What the world's synthetic outside party received (for example the push service), as a list of records.
+        const list = backend.observe(s.observe);
+        const e = subst(s.expect, caps);
+        if (e.count !== undefined && list.length !== e.count) errors.push(`${at(i)}: ${list.length} ${s.observe} observed, expected ${e.count}`);
+        for (const m of e.match ?? []) {
+          const n = list.filter((it) => matches(it, m.where)).length;
+          const met = m.count !== undefined ? n === m.count : n >= m.at_least;
+          if (!met) errors.push(`${at(i)}: ${n} ${s.observe} match ${JSON.stringify(m.where)}, expected ${m.count !== undefined ? m.count : `at least ${m.at_least}`}`);
+        }
+        continue;
+      }
       const rq = subst(s.request, caps);
       const res = backend.handle(s.as ?? 'anonymous', rq);
       const e = subst(s.expect, caps);

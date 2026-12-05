@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.13
+  version: 1.0.0-draft.14
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -32,6 +32,13 @@ info:
       keeps working; a client uses none of it unless the session advertises
       it. See the "Contact and channel writes" section of
       docs/READER_API_CONTRACT.md.
+    * **M6** (Web Push) is a draft and additive: `GET /push/key`, `GET` and
+      `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`,
+      `POST /push/subscriptions/{subscription_id}/test`, `GET` and `PATCH
+      /push/preferences`, the `PushPayload` schema and
+      `capabilities.web_push`. A client that knows none of it keeps working;
+      a client uses none of it unless the session advertises it. See the
+      "Web Push" section of docs/READER_API_CONTRACT.md.
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
@@ -73,6 +80,8 @@ tags:
     description: M3 draft. Backend-signed offline lease and its verification keys.
   - name: writes
     description: M5 draft. Contact and channel writes, and the device writes they start.
+  - name: push
+    description: M6 draft. Web Push subscriptions, preferences and what a push carries.
 
 paths:
   /health:
@@ -835,6 +844,220 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /push/key:
+    get:
+      tags: [push]
+      operationId: getPushKey
+      summary: (M6 draft) The Backend's VAPID public key
+      description: |
+        Web Push. Served only when `capabilities.web_push` is `available`;
+        otherwise 404 (`not_found`).
+
+        The application server key a browser needs to subscribe
+        (`PushManager.subscribe({applicationServerKey})`): the Backend's VAPID
+        public key (RFC 8292), an uncompressed P-256 point as unpadded
+        base64url. The same for every caller of one Backend; it changes only
+        when the Backend rotates its VAPID key pair, and a client then
+        subscribes again (`key_id` tells it the key it subscribed with is no
+        longer current).
+      responses:
+        '200':
+          description: The key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushKey' }
+              examples:
+                key: { externalValue: fixtures/push-key.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /push/subscriptions:
+    get:
+      tags: [push]
+      operationId: listPushSubscriptions
+      summary: (M6 draft) The caller's push subscriptions
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404. Not paged.
+
+        The caller's own subscriptions, one per browser that subscribed and
+        whose session still lives. `current` is `true` on the one bound to the
+        session that asks. Never carries the subscription's keys, and shows
+        only the origin of its endpoint.
+      responses:
+        '200':
+          description: The caller's subscriptions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscriptionList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [push]
+      operationId: createPushSubscription
+      summary: (M6 draft) Register this browser's push subscription
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404.
+
+        Registers the browser's `PushSubscription` (its `endpoint` and
+        `keys`) for the caller. **Bound to the session** that registers it:
+        it lives while that session lives, follows the session when the
+        Backend renews or rotates it (the same sign-in under a new session
+        id), and is deleted when the session ends by logout, by revocation, or
+        by expiry without renewal. So signing out stops pushes to that
+        browser even when the Reader's own `DELETE` never arrives.
+
+        **One endpoint, one owner.** The same endpoint registered again by the
+        same user is the same subscription (200, keys replaced, now bound to
+        the asking session). An endpoint another user holds moves to the
+        caller and the other user's subscription is deleted, so a browser
+        that changed hands never receives the previous user's pushes.
+
+        **The endpoint must be a push service the Backend allows.** The
+        Backend makes outbound HTTPS requests to it, so it MUST check the
+        endpoint against a configured allowlist of push service hosts (for
+        example the hosts of the major browser vendors' push services; the
+        list is the Backend's configuration). An endpoint that is not
+        `https`, names a host outside the allowlist, carries user
+        information, a port other than 443 or a fragment, or is longer than
+        2048 characters is 422 `push_endpoint_rejected` and nothing is
+        recorded.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushSubscriptionCreate' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscription' }
+              examples:
+                subscription: { externalValue: fixtures/push-subscription.json }
+        '200':
+          description: The caller's existing subscription for this endpoint, now with these keys and this session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscription' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /push/subscriptions/{subscription_id}:
+    delete:
+      tags: [push]
+      operationId: deletePushSubscription
+      summary: (M6 draft) Unsubscribe a browser
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404. Deletes one of the caller's subscriptions; nothing is pushed to
+        it afterwards. A subscription of another user, and an id that does
+        not exist (or no longer exists), is 404. The Reader calls it on
+        sign-out before the logout, and after `PushSubscription.unsubscribe()`
+        in the browser.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - name: subscription_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /push/subscriptions/{subscription_id}/test:
+    post:
+      tags: [push]
+      operationId: testPushSubscription
+      summary: (M6 draft) Send a test push to one subscription
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404. Sends one `PushPayload` of kind `test` to one of the caller's
+        subscriptions, whatever the preferences, and answers 202 once it is
+        handed to the push service (delivery to the browser is not known). A
+        subscription of another user is 404. A Backend may answer 429
+        `throttled` with `Retry-After`; nothing is sent then.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - name: subscription_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/OpaqueId' }
+      responses:
+        '202':
+          description: Handed to the push service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushTestResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /push/preferences:
+    get:
+      tags: [push]
+      operationId: getPushPreferences
+      summary: (M6 draft) What the caller is pushed
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404. Per user: every subscription of the caller follows the same
+        preferences. Before any change: direct messages on, channel messages
+        off, nothing muted, `revision` 0.
+      responses:
+        '200':
+          description: The preferences
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushPreferences' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    patch:
+      tags: [push]
+      operationId: updatePushPreferences
+      summary: (M6 draft) Change what the caller is pushed
+      description: |
+        Served only when `capabilities.web_push` is `available`; otherwise
+        404. At least one member is given. `muted_conversation_ids` replaces
+        the whole list (at most 500 ids, no repeats); an id that is not a
+        conversation the caller can read is 422 and nothing changes. Every
+        change raises `revision` by one; a request that changes nothing
+        leaves it. With `expected_revision` the change is applied only when
+        it equals the current `revision`, otherwise 409 `revision_conflict`
+        and nothing changes.
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushPreferencesUpdate' }
+      responses:
+        '200':
+          description: The preferences now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushPreferences' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /send-attempts:
     post:
       tags: [messaging]
@@ -1406,7 +1629,7 @@ components:
       required: [code, message, request_id, retryable]
       additionalProperties: false
       properties:
-        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed] }
+        code: { type: string, examples: [unauthenticated, forbidden, csrf_failed, origin_rejected, sending_disabled, not_found, conflict, invalid, validation_failed, throttled, unavailable, lease_signing_unavailable, cursor_expired, identity_receive_only, identity_device_absent, over_budget, scope_not_available, path_conflict, invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected] }
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
@@ -1493,6 +1716,17 @@ components:
                 that does not serve them omits this member, and a client reads
                 an absent member as `unavailable`. A client calls these
                 operations only when this is `available`; otherwise they
+                answer 404.
+            web_push:
+              allOf:
+                - $ref: '#/components/schemas/CapabilityState'
+              description: |
+                Web Push: `GET /push/key`, `GET` and `POST
+                /push/subscriptions`, `DELETE` and `POST .../test` of one
+                subscription, and `GET` and `PATCH /push/preferences`. A
+                Backend that does not serve them omits this member, and a
+                client reads an absent member as `unavailable`. A client calls
+                these operations only when this is `available`; otherwise they
                 answer 404.
         contract_version:
           type: string
@@ -2006,6 +2240,177 @@ components:
       properties:
         expires_in_s: { type: integer, minimum: 1, maximum: 604800 }
         max_uses: { type: integer, minimum: 1 }
+
+    PushKey:
+      type: object
+      required: [public_key, key_id]
+      additionalProperties: false
+      properties:
+        public_key:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{87}$'
+          description: The VAPID public key, an uncompressed P-256 point (65 bytes) as unpadded base64url.
+        key_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: Names this key. A subscription made with another `key_id` is stale after a rotation and is subscribed again.
+
+    PushSubscriptionCreate:
+      type: object
+      required: [endpoint, keys]
+      additionalProperties: false
+      properties:
+        endpoint:
+          type: string
+          minLength: 9
+          maxLength: 2048
+          description: The browser's `PushSubscription.endpoint`, an `https` URL of a push service the Backend allows.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          additionalProperties: false
+          properties:
+            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291)." }
+            auth: { type: string, pattern: '^[A-Za-z0-9_-]{22}$', description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }
+        expiration_time:
+          type: [integer, 'null']
+          minimum: 0
+          description: "`PushSubscription.expirationTime` in milliseconds since the epoch, or null. The Backend stops pushing to it after that time."
+        key_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again.
+
+    PushSubscription:
+      description: |
+        A registered subscription as its owner sees it. Never carries the
+        `keys` or the full endpoint.
+      type: object
+      required: [id, endpoint_origin, current, created_at, last_delivered_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        endpoint_origin:
+          type: string
+          pattern: '^https://[^/?#]+$'
+          description: The scheme and host of the endpoint, to tell browsers apart.
+        current:
+          type: boolean
+          description: Bound to the session that asks.
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        last_delivered_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a push was last accepted by the push service for it, or null.
+    PushSubscriptionList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/PushSubscription' } }
+
+    PushTestResult:
+      type: object
+      required: [subscription_id, accepted_at]
+      additionalProperties: false
+      properties:
+        subscription_id: { $ref: '#/components/schemas/OpaqueId' }
+        accepted_at: { $ref: '#/components/schemas/Timestamp' }
+
+    PushPreferences:
+      type: object
+      required: [direct, channels, muted_conversation_ids, revision]
+      additionalProperties: false
+      properties:
+        direct:
+          type: boolean
+          description: Push new direct messages. On by default.
+        channels:
+          type: boolean
+          description: Push new channel messages. Off by default.
+        muted_conversation_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/OpaqueId' }
+          description: Conversations never pushed, whatever `direct` and `channels` say.
+        revision: { type: integer, minimum: 0, description: Raised by one by every change. }
+    PushPreferencesUpdate:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - required: [direct]
+        - required: [channels]
+        - required: [muted_conversation_ids]
+      properties:
+        direct: { type: boolean }
+        channels: { type: boolean }
+        muted_conversation_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        expected_revision: { type: integer, minimum: 0 }
+
+    PushPayload:
+      description: |
+        What one push carries: the plaintext the Backend encrypts for one
+        subscription (`aes128gcm`, RFC 8291) and sends with VAPID (RFC 8292).
+        Not an HTTP answer of this API; the Reader's service worker receives
+        it as the `push` event's data.
+
+        **The message text is shown** (decided by the owner, 2026-12-05). A
+        push of kind `message` carries the sender label and the text, the
+        same values the Reader's conversation view shows for that message,
+        and nothing the conversation view would not. The trade-off: the
+        browser vendor's push service carries the push. With Web Push
+        encryption it cannot read the content, but it sees that a push
+        happened, its size and its timing.
+
+        **Minimal.** Only these members; never a key, a token, an identity or
+        device id, an email address or anything of another conversation.
+        `text` is cut at a character boundary so the payload is at most 3000
+        UTF-8 bytes, and `truncated` says whether it was.
+
+        **When.** One push to each of the user's live subscriptions for a
+        new inbound message (never the user's own) in a conversation the
+        user can read, when `direct` (a direct message) or `channels` (a
+        channel message) is on and the conversation is not muted. Nothing is
+        pushed for history the Backend learns late (a backfill or an import)
+        unless it is newer than the subscription.
+
+        **Headers.** `Urgency: high` for a message, `normal` for a test. A
+        `TTL` of at most 86400 seconds. `Topic` (which the push service sees
+        in the clear) is an opaque value per user and conversation, for
+        example a keyed hash under a Backend secret cut to 32 base64url
+        characters: it lets the push service replace an undelivered push of
+        the same conversation, and it reveals no conversation, user or
+        message id. A push service answer of 404 or 410 deletes the
+        subscription.
+      oneOf:
+        - type: object
+          required: [v, kind, conversation_id, conversation_kind, sender_label, text, truncated, sent_at]
+          additionalProperties: false
+          properties:
+            v: { type: integer, const: 1 }
+            kind: { type: string, const: message }
+            conversation_id:
+              allOf:
+                - $ref: '#/components/schemas/OpaqueId'
+              description: The conversation to open on a click.
+            conversation_kind: { type: string, enum: [contact, channel] }
+            sender_label: { type: string, description: As the conversation view shows the sender. }
+            text: { type: string, description: 'The message text, maybe cut (`truncated`).' }
+            truncated: { type: boolean }
+            sent_at: { $ref: '#/components/schemas/Timestamp' }
+        - type: object
+          required: [v, kind, sent_at]
+          additionalProperties: false
+          properties:
+            v: { type: integer, const: 1 }
+            kind: { type: string, const: test }
+            sent_at: { $ref: '#/components/schemas/Timestamp' }
 
     SendRequest:
       type: object

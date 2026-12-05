@@ -48,10 +48,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 85 cases', () => {
+test('the Device Management API contract validates, with 89 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 85);
+  assert.equal(r.cases, 89);
   assert.ok(r.cases >= 40);
 });
 
@@ -831,7 +831,7 @@ test('the coverage of the cases: each thing the cases must show is named when it
   gap((g) => g.seen.featureStates.delete('available'), /no case shows a feature as available/);
   gap((g) => g.seen.availability.delete('unsupported'), /no case shows an operation as unsupported/);
   gap((g) => g.seen.availability.delete('available'), /no case shows an operation as available/);
-  for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority']) gap((g) => g.seen.deliveries.delete(r), new RegExp(`delivery refusal ${r}`));
+  for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) gap((g) => g.seen.deliveries.delete(r), new RegExp(`delivery refusal ${r}`));
   for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
   for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) gap((g) => g.seen.events.delete(k), new RegExp(`device event of the kind ${k}`));
   for (const k of ['events', 'jobs', 'audit', 'previews']) gap((g) => g.seen.peeks.delete(k), new RegExp(`reads the ${k}`));
@@ -1056,7 +1056,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.2', 'version: 1.0.0-draft.3')), /version 1\.0\.0-draft\.3 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.3', 'version: 1.0.0-draft.4')), /version 1\.0\.0-draft\.4 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1177,10 +1177,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: eighty-five cases, in eight files', () => {
+test('the case files are what the README says: eighty-nine cases, in eight files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 85);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 89);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -1355,7 +1355,7 @@ test('the system is not an account: it has no session even where a world names i
   assert.equal(w.jobs.length, 0);
 });
 
-test('the invariants name an audit entry of the system that is not its unassignment, a revocation on an entry of anyone else, and a system job that is not an unassignment', () => {
+test('the invariants name an audit entry of the system that is not its unassignment, a revocation on an entry of anyone else, and a system job that is not an identity job', () => {
   const w = world();
   w.accountDisabled('u-user-1', { revocation_id: REV });
   assert.deepEqual(w.invariants([]), []);
@@ -1363,8 +1363,9 @@ test('the invariants name an audit entry of the system that is not its unassignm
   broken((x) => { delete x.audit[0].revocation_id; }, /the system's without being its unassignment/);
   broken((x) => { x.audit[0].actor_id = 'u-owner-a'; }, /the system's without being its unassignment/);
   broken((x) => { x.audit[0].action = 'job_requested'; }, /the system's without being its unassignment/);
-  broken((x) => { x.jobs[0].operation = 'firmware.update'; x.jobs[0].update = { phase: 'queued' }; }, /is the system's and is not an unassignment/);
-  broken((x) => { x.jobs[0].enrolment_id = 'enr-1'; }, /is the system's and is not an unassignment/);
+  broken((x) => { x.jobs[0].operation = 'firmware.update'; x.jobs[0].update = { phase: 'queued' }; }, /is the system's and is not the identity job of an assignment put/);
+  broken((x) => { x.jobs[0].enrolment_id = 'enr-1'; }, /is the system's and is not the identity job of an assignment put/);
+  broken((x) => { delete x.jobs[0].assignment_stamp; }, /is the system's and is not the identity job of an assignment put/);
   broken((x) => { x.audit[0].action = 'job_cancelled'; delete x.audit[0].revocation_id; }, /the system's without being its unassignment/);
 });
 
@@ -1453,18 +1454,18 @@ test('when no peer holds the device the job is made by the peer that gets it, if
   b.accountDisabled('u-user-1', { revocation_id: REV });
   flow(b, a);
   assert.deepEqual([a.jobs.length, b.jobs.length], [0, 0]);
-  assert.deepEqual(a.deviceConnected('dev-1'), { retired: ['dev-1'] });
+  assert.deepEqual(a.deviceConnected('dev-1'), { retired: ['dev-1'], assigned: [] });
   assert.equal(a.devices['dev-1'].connection_peer, 'peer-a');
   assert.equal(a.jobs.length, 1);
-  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [] });
-  assert.deepEqual(a.deviceConnected('dev-nowhere'), { retired: [] });
+  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [], assigned: [] });
+  assert.deepEqual(a.deviceConnected('dev-nowhere'), { retired: [], assigned: [] });
   // given to someone else before it was held: the older put is not current and is dropped
   const { a: c, b: d } = peers(patch);
   d.accountDisabled('u-user-1', { revocation_id: REV });
   flow(d, c);
   const p = c.previewOperation('u-owner-a', 'dev-1', { operation: 'device.assign', user_id: 'u-user-2' }).body;
   assert.equal(c.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token }).status, 202);
-  assert.deepEqual(c.deviceConnected('dev-1'), { retired: [] });
+  assert.deepEqual(c.deviceConnected('dev-1'), { retired: [], assigned: [] });
   assert.equal(c.devices['dev-1'].retire, null);
   assert.equal(c.jobs.length, 1);
   assert.equal(c.jobs[0].operation, 'device.assign');
@@ -1480,7 +1481,7 @@ test('a peer with its audit down keeps the debt of a retirement and pays it once
   assert.equal(a.audit.length, 0);
   assert.deepEqual(a.retirePending(), { retired: [] });
   assert.equal(a.devices['dev-1'].retire.was, 'u-user-1');
-  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [] });
+  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [], assigned: [] });
   a.auditDown = false;
   assert.deepEqual(a.retirePending(), { retired: ['dev-1'] });
   assert.deepEqual(a.retirePending(), { retired: [] });
@@ -1496,7 +1497,7 @@ test('an owner\'s unassignment at a peer that does not hold the device is retire
   flow(b, a);
   assert.deepEqual(a.jobs.map((j) => [j.caller, j.operation, j.peer_id]), [[SYSTEM, 'device.unassign', 'peer-a']]);
   // the accepting peer, if it gets the connection later, has the owner's job for that put and makes no other
-  assert.deepEqual(b.deviceConnected('dev-1'), { retired: [] });
+  assert.deepEqual(b.deviceConnected('dev-1'), { retired: [], assigned: [] });
   assert.equal(b.jobs.length, 1);
   assert.equal(b.devices['dev-1'].retire, null);
   assert.deepEqual([...a.invariants([]), ...b.invariants([])], []);
@@ -1512,7 +1513,8 @@ test('an assignment put received for a device nobody was assigned to, or an assi
   const p = b.previewOperation('u-owner-a', 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).body;
   b.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k', confirm_token: p.confirm_token });
   flow(b, a);
-  assert.equal(a.jobs.length, 0);
+  // the holding peer owes the device the assignee's identity, and no retirement
+  assert.deepEqual(a.jobs.map((j) => [j.caller, j.operation]), [[SYSTEM, 'device.assign']]);
   assert.equal(a.devices['dev-3'].retire, undefined);
   const { a: c, b: d } = peers({ devices: { 'dev-3': { assigned: null } } });
   d.emitAssignment('dev-3', null);
@@ -1542,7 +1544,92 @@ test('an unassignment that is not the device\'s current assignment any more is n
   b.emitAssignment('dev-1', null);
   flow(b, a);
   assert.equal(a.devices['dev-1'].assigned, null);
-  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [] });
+  assert.deepEqual(a.deviceConnected('dev-1'), { retired: [], assigned: [] });
   assert.equal(a.jobs.length, 0);
   assert.equal(a.devices['dev-1'].retire, null);
+});
+
+const ownerAssign = (w, dev, user) => {
+  const p = w.previewOperation('u-owner-a', dev, { operation: 'device.assign', user_id: user }).body;
+  return w.applyPreview('u-owner-a', p.preview_id, { idempotency_key: `k-${w.jobs.length}`, confirm_token: p.confirm_token }).body;
+};
+
+test('an assignment accepted at a peer that does not hold the device is given to it by the peer that does, once per put', () => {
+  const { a, b } = peers();
+  const out = ownerAssign(b, 'dev-3', 'u-user-2');
+  assert.equal(out.job.peer_id, 'peer-b');
+  assert.equal(b.jobs[0].assignment_stamp, b.events[0].stamp);
+  assert.deepEqual(b.devices['dev-3'].grant, { stamp: b.events[0].stamp, user: 'u-user-2' });
+  assert.equal(b.deliver('job-1').reason, 'no_connection');
+  flow(b, a);
+  assert.deepEqual(a.jobs.map((j) => [j.caller, j.operation, j.peer_id, j.args.user_id, j.assignment_stamp]), [[SYSTEM, 'device.assign', 'peer-a', 'u-user-2', b.events[0].stamp]]);
+  assert.deepEqual(a.audit.map((e) => [e.actor_id, e.action, e.target_user_id, e.job_id]), [[SYSTEM, 'job_requested', 'u-user-2', 'job-1']]);
+  assert.equal(a.devices['dev-3'].identity_sync, 'pending');
+  // the same put again, or the debt replayed, makes nothing more
+  flow(b, a);
+  assert.deepEqual(a.assignPending(), { assigned: [] });
+  assert.equal(a.jobs.length, 1);
+  // the accepting peer that gets the connection later has the owner's job for that put and makes no other
+  assert.deepEqual(b.deviceConnected('dev-3'), { retired: [], assigned: [] });
+  assert.equal(b.jobs.length, 1);
+  assert.equal(b.devices['dev-3'].grant, null);
+  assert.deepEqual([...a.invariants([]), ...b.invariants([])], []);
+  // at the peer that holds the device the owner's job is the only one, and nothing is owed
+  const { a: c } = peers();
+  ownerAssign(c, 'dev-3', 'u-user-2');
+  assert.equal(c.devices['dev-3'].grant, undefined);
+  assert.equal(c.jobs.length, 1);
+  assert.equal(c.deliver('job-1').delivered, true);
+});
+
+test('a peer with its audit down keeps the debt of an assignment and pays it once, when the audit is back; a debt that is no longer current is dropped', () => {
+  const { a, b } = peers();
+  ownerAssign(b, 'dev-3', 'u-user-2');
+  a.auditDown = true;
+  flow(b, a);
+  assert.equal(a.jobs.length, 0);
+  assert.equal(a.devices['dev-3'].grant.user, 'u-user-2');
+  a.auditDown = false;
+  assert.deepEqual(a.assignPending(), { assigned: ['dev-3'] });
+  assert.deepEqual(a.assignPending(), { assigned: [] });
+  assert.equal(a.jobs.length, 1);
+  // a debt whose put was overtaken is dropped, not paid
+  const { a: c, b: d } = peers({ devices: { 'dev-3': { connection_peer: 'peer-z' } } });
+  ownerAssign(d, 'dev-3', 'u-user-2');
+  flow(d, c);
+  assert.equal(c.devices['dev-3'].grant.user, 'u-user-2');
+  d.emitAssignment('dev-3', null);
+  flow(d, c);
+  // the unassignment that overtook it is current, so the device is owed the retirement and not the identity
+  assert.deepEqual(c.deviceConnected('dev-3'), { retired: ['dev-3'], assigned: [] });
+  assert.equal(c.devices['dev-3'].grant, null);
+  assert.deepEqual(c.jobs.map((j) => [j.caller, j.operation, j.args.user_id]), [[SYSTEM, 'device.unassign', 'u-user-2']]);
+});
+
+test('an identity job whose put was overtaken is never delivered: it is refused, audited and answered superseded, and the current one is delivered', () => {
+  const { a, b } = peers({ devices: { 'dev-3': { connection_peer: 'peer-z' } } });
+  ownerAssign(b, 'dev-3', 'u-user-2');
+  const p = b.previewOperation('u-owner-a', 'dev-3', { operation: 'device.unassign' }).body;
+  b.applyPreview('u-owner-a', p.preview_id, { idempotency_key: 'k-u', confirm_token: p.confirm_token });
+  ownerAssign(b, 'dev-3', 'u-user-4');
+  b.deviceConnected('dev-3');
+  const before = b.audit.length;
+  assert.deepEqual(b.deliver('job-1'), { delivered: false, reason: 'superseded' });
+  assert.deepEqual([b.jobs[0].state, b.jobs[0].outcome.reason, b.jobs[0].deliveries], ['refused', 'nothing_ran', 0]);
+  assert.deepEqual(b.audit.slice(before).map((e) => [e.action, e.job_id, e.device_id]), [['job_refused', 'job-1', 'dev-3']]);
+  assert.equal(b.deliver('job-2').reason, 'superseded');
+  assert.equal(b.jobs[1].operation, 'device.unassign');
+  assert.equal(b.deliver('job-3').delivered, true);
+  // a refused job is terminal: it is not delivered later, whatever happens
+  assert.equal(b.deliver('job-1').reason, 'terminal');
+  assert.deepEqual(b.invariants([]), []);
+  void a;
+});
+
+test('a job that is not an identity job is delivered whatever the assignment does', () => {
+  const { a } = peers();
+  const r = a.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k-r' });
+  assert.equal(r.status, 202);
+  a.emitAssignment('dev-1', null);
+  assert.equal(a.deliver(r.body.job.id).delivered, true);
 });

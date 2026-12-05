@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.2",
+ "contract": "mecon-device-management/1.0.0-draft.3",
  "synthetic": true,
  "group": "assign",
  "cases": [
@@ -3230,6 +3230,756 @@
         "state": "accepted"
        }
       ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "asg-23",
+   "title": "An assignment accepted at a peer that does not hold the device is given to the device by the peer that does: it receives the put and makes the identity job, once, and the owner's own job waits where it was accepted",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-job-owner",
+    "dm-peer-receive"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "device.assign",
+        "peer_id": "peer-b",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-2"
+        }
+       }
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "id": "job-1",
+        "operation": "device.assign",
+        "device_id": "dev-3",
+        "caller": "system",
+        "peer_id": "peer-a",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-2"
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "actor_id": "system",
+        "action": "job_requested",
+        "device_id": "dev-3",
+        "fleet_id": "fl-a",
+        "job_id": "job-1",
+        "target_user_id": "u-user-2"
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2",
+       "identity_sync": "pending"
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "assign-pending",
+     "expect": {
+      "assigned": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "identity"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2",
+       "identity_sync": "done"
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2",
+       "identity_sync": "pending"
+      }
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "caller": "u-owner-a",
+        "state": "accepted"
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "asg-24",
+   "title": "When no peer holds the device, an assignment makes no identity job until a peer gets the connection while the assignment is still current; that peer makes it, once",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-3": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "assign-pending",
+     "expect": {
+      "assigned": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": [
+       "dev-3"
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "operation": "device.assign",
+        "caller": "system",
+        "peer_id": "peer-a",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-2"
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     },
+     "peer": "peer-a"
+    }
+   ]
+  },
+  {
+   "id": "asg-25",
+   "title": "A device assigned, unassigned and assigned again before any peer holds it is given only the identity of its current assignee; the jobs of the older puts are not delivered",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-stale",
+    "dm-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-3": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 3,
+      "applied": 3
+     }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": [
+       "dev-3"
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "operation": "device.assign",
+        "caller": "system",
+        "args": {
+         "user_id": "u-user-4"
+        }
+       }
+      ]
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "superseded"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-2",
+     "expect": {
+      "delivered": false,
+      "reason": "superseded"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-3",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "operation": "device.assign",
+        "state": "refused",
+        "outcome": {
+         "reason": "nothing_ran"
+        },
+        "args": {
+         "user_id": "u-user-2"
+        }
+       },
+       {
+        "operation": "device.unassign",
+        "state": "refused",
+        "outcome": {
+         "reason": "nothing_ran"
+        }
+       },
+       {
+        "operation": "device.assign",
+        "state": "dispatched",
+        "args": {
+         "user_id": "u-user-4"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "items": [
+       {
+        "action": "device_assigned"
+       },
+       {
+        "action": "device_unassigned"
+       },
+       {
+        "action": "device_assigned"
+       },
+       {
+        "action": "job_refused",
+        "job_id": "job-1"
+       },
+       {
+        "action": "job_refused",
+        "job_id": "job-2"
+       }
+      ]
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "asg-26",
+   "title": "An assignment job left waiting at the peer that accepted it is never delivered once its assignee has been unassigned: the peer that gets the connection later refuses it and retires the identity instead",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-revoke-now",
+    "dm-job-owner",
+    "dm-peer-receive"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "identity"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "sync",
+     "from": "peer-a",
+     "to": "peer-b",
+     "expect": {
+      "delivered": 1,
+      "applied": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [
+       "dev-3"
+      ],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "superseded"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "operation": "device.assign",
+        "caller": "u-owner-a",
+        "state": "refused",
+        "outcome": {
+         "reason": "nothing_ran"
+        }
+       },
+       {
+        "operation": "device.unassign",
+        "caller": "system",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-2"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
      },
      "peer": "peer-b"
     }

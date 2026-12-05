@@ -117,8 +117,8 @@ export function replayCase(c, ctx) {
           const got = d.accountDisabled(st.user, { revocation_id: st.revocation });
           if (!st.expect) errors.push(`${where}: an account disabled that asserts nothing`);
           else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
-        } else if (st.op === 'retire-pending' || st.op === 'connect') {
-          const got = st.op === 'connect' ? d.deviceConnected(st.device) : d.retirePending();
+        } else if (st.op === 'retire-pending' || st.op === 'assign-pending' || st.op === 'connect') {
+          const got = st.op === 'connect' ? d.deviceConnected(st.device) : st.op === 'assign-pending' ? d.assignPending() : d.retirePending();
           if (!st.expect) errors.push(`${where}: a ${st.op} that asserts nothing`);
           else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
         } else errors.push(`${where}: unknown world action ${st.op}`);
@@ -241,7 +241,7 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const s of AUDIT_ACTIONS) if (!seen.actions.has(s)) gaps.push(`no case writes the audit action ${s}`);
   for (const s of ['available', 'not_enabled']) if (!seen.featureStates.has(s)) gaps.push(`no case shows a feature as ${s}`);
   for (const s of ['available', 'unsupported']) if (!seen.availability.has(s)) gaps.push(`no case shows an operation as ${s}`);
-  for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority']) if (!seen.deliveries.has(r)) gaps.push(`no case asserts the delivery refusal ${r}`);
+  for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) if (!seen.deliveries.has(r)) gaps.push(`no case asserts the delivery refusal ${r}`);
   for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
   for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) if (!seen.events.has(k)) gaps.push(`no case reports a device event of the kind ${k}`);
   for (const w of ['events', 'jobs', 'audit', 'previews']) if (!seen.peeks.has(w)) gaps.push(`no case reads the ${w}`);

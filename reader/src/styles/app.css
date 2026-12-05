@@ -155,7 +155,7 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .conv-heading { font-size: var(--text-lg); margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
 /* Chats: the list and the open conversation scroll on their own; the conversation's heading and composer stay in place. */
 .chats .pane-list { overflow-y: auto; overscroll-behavior: contain; }
-.chats .pane-detail { min-height: 0; overflow: hidden; flex-direction: column; }
+.chats .pane-detail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; flex-direction: column; }
 @media (min-width: 900px) { .chats .pane-detail { display: flex; } }
 @media (max-width: 899px) { .chats.has-detail .pane-detail { display: flex; } }
 .chats .conv-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }

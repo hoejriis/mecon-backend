@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Identity, Target } from '../api/types';
 import type { MapOutcome } from '../device/destinations';
-import { availablePaths, defaultPath, deviceView, localUnavailable, ownsIdentity, type DeviceView } from './localPath';
+import { availablePaths, defaultPath, deviceView, identityMismatch, localUnavailable, ownsIdentity, type DeviceView } from './localPath';
 import { companionRig } from '../device/rig.test-util';
 
 const IDENT: Identity = { id: 'ident_1', display_name: 'Mine', public_key_prefix: '111111', device_id: 'dev_1', can_send: true };
@@ -83,6 +83,36 @@ describe('send paths: which are offered', () => {
 
   it('offline: no Backend, the local path remains (the guard then decides)', () => {
     expect(availablePaths({ ...base, online: false, sendState: 'unavailable', devices: [dev({ path: 'ble' })] })).toEqual(['ble']);
+  });
+});
+
+describe('send paths: a connected device that is not the sender’s own', () => {
+  const OTHER: Identity = { id: 'ident_2', display_name: 'Other', public_key_prefix: 'abab', device_id: 'dev_2', can_send: true };
+  const foreign = dev({ ownKey: 'ab'.repeat(32) });
+
+  it('is reported, and names the identity it does send as when exactly one offered identity owns it', () => {
+    expect(identityMismatch({ ...base, devices: [foreign] }, [IDENT, OTHER])).toEqual([{ path: 'usb', deviceIdentity: OTHER }]);
+  });
+
+  it('never reports the sender’s own device, and never names the sender itself', () => {
+    expect(identityMismatch({ ...base, devices: [dev()] }, [IDENT, OTHER])).toEqual([]);
+    // An identity with an empty prefix owns nothing; the device is foreign, and the sender is not offered as its owner.
+    expect(identityMismatch({ ...base, identity: { ...IDENT, public_key_prefix: '' }, devices: [dev()] }, [{ ...IDENT, public_key_prefix: '' }])).toEqual([
+      { path: 'usb', deviceIdentity: null },
+    ]);
+  });
+
+  it('names no identity the user may not send as, and none when two share the device’s prefix', () => {
+    expect(identityMismatch({ ...base, devices: [foreign] }, [IDENT])).toEqual([{ path: 'usb', deviceIdentity: null }]);
+    const twin = { ...OTHER, id: 'ident_3', public_key_prefix: 'ab' };
+    expect(identityMismatch({ ...base, devices: [foreign] }, [IDENT, OTHER, twin])).toEqual([{ path: 'usb', deviceIdentity: null }]);
+  });
+
+  it('says nothing with no sender, or about a device that is down, unidentified, or cannot send this kind', () => {
+    expect(identityMismatch({ ...base, identity: null, devices: [foreign] }, [OTHER])).toEqual([]);
+    expect(identityMismatch({ ...base, devices: [{ ...foreign, connected: false }] }, [OTHER])).toEqual([]);
+    expect(identityMismatch({ ...base, devices: [{ ...foreign, ownKey: null }] }, [OTHER])).toEqual([]);
+    expect(identityMismatch({ ...base, target: CH, devices: [{ ...foreign, capabilities: ['message.send.direct'] }] }, [OTHER])).toEqual([]);
   });
 });
 

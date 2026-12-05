@@ -106,6 +106,27 @@ export function localUnavailable(i: PathInput): Array<{ path: LocalPath; reason:
   return out;
 }
 
+/**
+ * Connected devices that could carry this kind of send but are not the sending identity's own device.
+ * Such a device is never used to send as another identity, and the Reader never switches the sender for
+ * the user: it says why the device is not offered, and names the identity the device does send as, but
+ * only when exactly one identity the user may send as is that device's own (a key prefix shared by two is
+ * no answer). A device that has not yet given its own key says nothing either way and is left out.
+ */
+export function identityMismatch(i: PathInput, offered: readonly Identity[]): Array<{ path: LocalPath; deviceIdentity: Identity | null }> {
+  const chosen = i.identity;
+  if (!chosen) return [];
+  const need = sendCapability(i.target.kind);
+  const out: Array<{ path: LocalPath; deviceIdentity: Identity | null }> = [];
+  for (const path of ['ble', 'usb'] as const) {
+    const d = i.devices.find((x) => x.path === path);
+    if (!d || !d.connected || !d.ownKey || !d.capabilities.includes(need) || ownsIdentity(d, chosen)) continue;
+    const owners = offered.filter((x) => x.id !== chosen.id && ownsIdentity(d, x));
+    out.push({ path, deviceIdentity: owners.length === 1 ? owners[0]! : null });
+  }
+  return out;
+}
+
 /** Online: Backend if offered, else the first local path. Offline: the first local path. Never a silent switch afterwards. */
 export function defaultPath(avail: readonly SendPath[], online: boolean): SendPath | null {
   if (online && avail.includes('backend')) return 'backend';

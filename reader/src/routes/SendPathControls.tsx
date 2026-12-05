@@ -4,7 +4,7 @@ import { useDevices } from '../device/DeviceContext';
 import type { BackendDest, MapOutcome } from '../device/destinations';
 import { PATH_LABEL, pathOf, type LocalAttempt, type LocalTarget, type SendPath } from '../messaging/attemptStatus';
 import { destFor, type Directory } from '../messaging/directory';
-import { availablePaths, defaultPath, deviceView, localUnavailable, type LocalDeviceHandle } from '../messaging/localPath';
+import { availablePaths, defaultPath, deviceView, identityMismatch, localUnavailable, type LocalDeviceHandle } from '../messaging/localPath';
 import { preflightLocal } from '../messaging/localSend';
 import type { SendRoute } from '../messaging/MessagingContext';
 
@@ -30,6 +30,10 @@ export interface SendPathState {
   route: SendRoute | null;
   /** Why a local send cannot start now (the guard's or the device's truthful reason), or null. */
   blocked: string | null;
+  /** Connected devices that are not the sending identity's own, so cannot send as it; see identityMismatch. */
+  mismatch: Array<{ path: 'ble' | 'usb'; deviceIdentity: Identity | null }>;
+  /** The sending identity's name, for the mismatch explanation; null with no sender. */
+  senderName: string | null;
 }
 
 /**
@@ -45,6 +49,8 @@ export function useSendPath(i: {
   /** What the Reader holds about Backend contacts, channels and conversations (live online, cached offline). */
   directory: Directory;
   initial?: { path: SendPath; to?: LocalTarget };
+  /** The identities the user may send as. Only these are ever named as a connected device's own. */
+  offered?: readonly Identity[];
 }): SendPathState {
   const devices = useDevices();
   const [picked, setPicked] = useState<SendPath | null>(i.initial?.path ?? null);
@@ -78,11 +84,24 @@ export function useSendPath(i: {
     unavailable: localUnavailable(input),
     route,
     blocked,
+    mismatch: identityMismatch(input, i.offered ?? []),
+    senderName: i.identity?.display_name ?? null,
   };
 }
 
 /** The visible, per-send path choice, the device connectors and the destination on the device. */
-export function SendPathControls({ s, target, idPrefix }: { s: SendPathState; target: Target; idPrefix: string }) {
+export function SendPathControls({
+  s,
+  target,
+  idPrefix,
+  onChooseSender,
+}: {
+  s: SendPathState;
+  target: Target;
+  idPrefix: string;
+  /** Where the sender can be changed (the composer, not Send again): offers the device's own identity as an explicit choice. */
+  onChooseSender?: (identityId: string) => void;
+}) {
   const devices = useDevices();
   const [connectMsg, setConnectMsg] = useState<string | null>(null);
   const local = s.path && s.path !== 'backend';
@@ -137,6 +156,20 @@ export function SendPathControls({ s, target, idPrefix }: { s: SendPathState; ta
         <p key={u.path} className="state-meta" data-testid={`local-unavailable-${u.path}`}>
           Not offered through {PATH_LABEL[u.path]}: {u.reason}
         </p>
+      ))}
+      {s.mismatch.map((x) => (
+        <div key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
+          <p>
+            Not offered through {PATH_LABEL[x.path]}: the connected device is not {s.senderName}’s own device, so it cannot send as{' '}
+            {s.senderName}. Nothing is sent as another identity for you.
+            {s.avail.includes('backend') ? ` The Backend can send as ${s.senderName}.` : ''}
+          </p>
+          {x.deviceIdentity && onChooseSender && (
+            <button type="button" className="btn btn-small btn-secondary" onClick={() => onChooseSender(x.deviceIdentity!.id)}>
+              Send as {x.deviceIdentity.display_name} instead
+            </button>
+          )}
+        </div>
       ))}
       {local && s.blocked && (
         <p className="state-meta" role="alert" data-testid="local-blocked">

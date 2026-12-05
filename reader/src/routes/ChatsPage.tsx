@@ -535,7 +535,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
       );
   const chosen = chooseSender({ offered: sendable, all: m.identities.items, picked, ownedByDevice, conversationIdentityId: defaultIdentityId });
   const text = m.draftText(target);
-  const path = useSendPath({ identity: chosen, target, online, sendState: m.sendState, directory: directoryOf(m), initial: undefined });
+  const path = useSendPath({ identity: chosen, target, online, sendState: m.sendState, directory: directoryOf(m), initial: undefined, offered: sendable });
   // The scope is the user's choice for this sender; a new sender starts again at the default.
   const [scopePick, setScopePick] = useState<{ sender: string; id: string; widerConfirmed: boolean } | null>(null);
   const pick = scopePick && scopePick.sender === chosen?.id ? scopePick : null;
@@ -598,7 +598,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
       ) : chosen ? null : (
         <p className="state-meta">No messaging identity is known yet.</p>
       )}
-      <SendPathControls s={path} target={target} idPrefix="compose" />
+      <SendPathControls s={path} target={target} idPrefix="compose" onChooseSender={setPicked} />
       {/* Who sends and how it travels, before anything is sent: the identity is not the transport. */}
       <p className="composer-summary" data-testid="composer-summary">
         <span className="composer-summary-label">From</span>{' '}

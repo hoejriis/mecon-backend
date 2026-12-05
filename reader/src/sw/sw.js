@@ -14,7 +14,15 @@
  *    old tab may still need the previous version's files); only then is it deleted.
  *    Caches older than the previous one are deleted on activation.
  *  - /api/ is never answered by the worker: the browser goes to the network.
- *  - no message text, draft or other private data passes through here.
+ *  - no draft or other private data passes through here. The one exception is
+ *    a Web Push for a new message: it carries the sender label and the text
+ *    (owner decision, 2026-12-05), which are shown in the notification and
+ *    never stored.
+ *
+ * Web Push (Reader API, "Web Push"): a `push` shows one notification per
+ * message, tagged by conversation so a newer one replaces an older one, and
+ * none while a focused tab already shows that conversation. A click opens the
+ * conversation, in an open tab when there is one.
  */
 'use strict';
 
@@ -132,6 +140,76 @@ self.addEventListener('message', (event) => {
   } else if (data.type === 'GET_VERSION' && event.source) {
     event.source.postMessage({ type: 'VERSION', version: BUILD.version, commit: BUILD.commit });
   }
+});
+
+const CONVERSATION_PATH = '/chats/c/';
+const TEXT_MAX = 400; // characters shown in a notification body
+
+/** The notification for one push payload, or null when nothing is to be shown. */
+function notificationFor(payload) {
+  if (!payload || typeof payload !== 'object' || payload.v !== 1) {
+    return { title: 'MECON Reader', options: { body: 'New message', tag: 'mecon-new', data: { url: '/chats' } } };
+  }
+  if (payload.kind === 'test') {
+    return { title: 'MECON Reader', options: { body: 'Notifications work on this device.', tag: 'mecon-test', data: { url: '/settings' } } };
+  }
+  if (payload.kind !== 'message' || typeof payload.conversation_id !== 'string' || !payload.conversation_id) {
+    return { title: 'MECON Reader', options: { body: 'New message', tag: 'mecon-new', data: { url: '/chats' } } };
+  }
+  const url = CONVERSATION_PATH + encodeURIComponent(payload.conversation_id);
+  const title = typeof payload.sender_label === 'string' && payload.sender_label ? payload.sender_label : 'New message';
+  let body = typeof payload.text === 'string' ? payload.text : '';
+  const chars = Array.from(body);
+  if (chars.length > TEXT_MAX) body = chars.slice(0, TEXT_MAX).join('') + '…';
+  else if (payload.truncated === true) body += '…';
+  return { title, options: { body, tag: 'mecon-conv-' + payload.conversation_id, data: { url } } };
+}
+
+function readPayload(data) {
+  if (!data) return null;
+  try {
+    return data.json();
+  } catch {
+    return null;
+  }
+}
+
+async function showPush(data) {
+  const n = notificationFor(readPayload(data));
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  // A focused tab that already shows this conversation needs no notification.
+  if (n.options.data.url.startsWith(CONVERSATION_PATH)) {
+    for (const c of windows) {
+      if (c.focused && new URL(c.url).pathname === n.options.data.url) return;
+    }
+  }
+  await self.registration.showNotification(n.title, n.options);
+}
+
+/** Only a Reader path is opened from a notification; anything else opens the chat list. */
+function safePath(url) {
+  return typeof url === 'string' && /^\/(chats|settings)(\/|$)/.test(url) ? url : '/chats';
+}
+
+async function openFromNotification(url) {
+  const path = safePath(url);
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const mine = windows.find((c) => new URL(c.url).origin === self.location.origin);
+  if (mine) {
+    const focused = await mine.focus();
+    if (focused && 'navigate' in focused) await focused.navigate(path);
+    return;
+  }
+  await self.clients.openWindow(path);
+}
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(showPush(event.data));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openFromNotification(event.notification.data && event.notification.data.url));
 });
 
 self.addEventListener('fetch', (event) => {

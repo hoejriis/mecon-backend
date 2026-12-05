@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Mutation check for the Reader's security-sensitive rules (send safety, CSRF, probe allowlist).
+ * Mutation check for the Reader's security-sensitive rules (send safety, CSRF, probe allowlist, Web Push).
  *
  * Each mutant breaks one rule in the source; the unit tests must then fail. The file is restored
  * afterwards whatever happens. Run from reader/:   node scripts/mutation.mjs
@@ -30,6 +30,7 @@ const T = {
   cold: ['src/test/coldStart.test.tsx'],
   chats: ['src/messaging', 'src/test/chats.test.tsx'],
   refetch: ['src/messaging', 'src/api/client.test.ts'],
+  push: ['src/push', 'src/sw/sw.push.test.ts', 'src/test/push.test.tsx', 'src/api/pushclient.test.ts'],
 };
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>, tests:string[]}>} */
@@ -339,6 +340,31 @@ const MUTANTS = [
     edits: [["const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';", "const lead = 'Sent';"]] },
   { id: 'rly11', description: 'contact_not_held is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
     edits: [["if (detail.startsWith('contact_not_held:')) {", "if (false as boolean) {"]] },
+  // Web Push: sign-out clean-up, re-registration, the notification click, CSRF on DELETE and PATCH
+  { id: 'wp1', description: 'sign-out does not clean up push', file: 'src/auth/AuthContext.tsx', tests: T.push,
+    edits: [['    await pushOnSignOut(api, browserPushEnv());\n', '']] },
+  { id: 'wp2', description: 'a start does not register the subscription again', file: 'src/auth/AuthContext.tsx', tests: T.push,
+    edits: [['    void syncPush(api, browserPushEnv()).catch(() => undefined);\n', '']] },
+  { id: 'wp3', description: 'sign-out leaves the browser subscribed', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [['    try {\n      await sub.unsubscribe();\n    } catch {', '    try {\n      void sub;\n    } catch {']] },
+  { id: 'wp4', description: 'turning off deletes the first subscription, not the current one', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [['  const current = list.items.find((s) => s.current);', '  const current = list.items[0];']] },
+  { id: 'wp5', description: 'a notification click opens any URL', file: 'src/sw/sw.js', tests: T.push,
+    edits: [["return typeof url === 'string' && /^\\/(chats|settings)(\\/|$)/.test(url) ? url : '/chats';", "return typeof url === 'string' ? url : '/chats';"]] },
+  { id: 'wp6', description: 'a focused tab showing the conversation still gets a notification', file: 'src/sw/sw.js', tests: T.push,
+    edits: [['if (c.focused && new URL(c.url).pathname === n.options.data.url) return;', 'if (c.focused && new URL(c.url).pathname === n.options.data.url) break;']] },
+  { id: 'wp7', description: 'write() sends DELETE and PATCH as POST', file: 'src/api/client.ts', tests: T.push,
+    edits: [["        method: init.method ?? 'POST',", "        method: 'POST',"]] },
+  { id: 'wp8', description: 'the push key is read without the capability check', file: 'src/api/client.ts', tests: T.push,
+    edits: [["    async getPushKey() {\n      need('web_push');", '    async getPushKey() {']] },
+  { id: 'wp9', description: 'a stale key is never retried', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [["if (!retried && e instanceof ApiError && e.status === 422 && e.code === 'invalid') {", "if (false as boolean) {"]] },
+  { id: 'wp10', description: 'an iPhone outside the home screen is reported supported', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [["  if (env.isIos && !env.isStandalone) return 'needs-install';\n", '']] },
+  { id: 'wp11', description: 'a delete answered 404 is an error', file: 'src/api/client.ts', tests: T.push,
+    edits: [['if (!res.ok && res.status !== 404) throw await readError(res);', 'if (!res.ok) throw await readError(res);']] },
+  { id: 'wp12', description: 'the Settings panel sends no expected revision', file: 'src/push/PushSettings.tsx', tests: T.push,
+    edits: [['await api.updatePushPreferences({ ...body, expected_revision: state.prefs.revision });', 'await api.updatePushPreferences({ ...body });']] },
 ];
 
 // ---------------------------------------------------------------------------------------------

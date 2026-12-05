@@ -462,11 +462,12 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
 }
 
 /** The text budget `GET /send-options` states for this identity and target, where the Backend serves it. */
-function useSendOptionsBudget(identityId: string | null, target: Target): SendOptionsBudget {
+function useSendOptionsBudget(identityId: string | null, target: Target): SendOptionsBudget & { retry(): void } {
   const { session, api } = useAuth();
   const served = session?.capabilities.send_extensions === 'available';
   const key = served && identityId ? `${identityId}\u0000${target.kind}\u0000${target.id}` : null;
   const [got, setGot] = useState<{ key: string; value: SendOptionsBudget } | null>(null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!key || !identityId) return;
     let live = true;
@@ -478,9 +479,16 @@ function useSendOptionsBudget(identityId: string | null, target: Target): SendOp
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the identity and target
-  }, [key, api]);
-  if (!key) return { status: 'not_served' };
-  return got?.key === key ? got.value : { status: 'loading' };
+  }, [key, api, tries]);
+  const value: SendOptionsBudget = !key ? { status: 'not_served' } : got?.key === key ? got.value : { status: 'loading' };
+  /** Asks again after a failed read (not after a 404, which says the Backend does not serve it). */
+  const retry = () => {
+    if (value.status === 'error') {
+      setGot(null);
+      setTries((n) => n + 1);
+    }
+  };
+  return { ...value, retry };
 }
 
 function Composer({ target, defaultIdentityId }: { target: Target; defaultIdentityId: string | null }) {
@@ -560,15 +568,23 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             aria-describedby="compose-budget"
             aria-invalid={line.over || undefined}
             onChange={(e) => m.setDraftText(target, e.target.value)}
+            onFocus={options.retry}
           />
         </label>
         <button type="submit" className="btn" disabled={text.trim() === '' || !path.route || !!path.blocked || line.over}>
           Send
         </button>
       </div>
-      <p id="compose-budget" className={line.over ? 'state-meta budget budget-over' : 'state-meta budget'} aria-live="polite">
+      {/* Not a live region: the count is tied to the box (aria-describedby) and read on demand, not on every key. */}
+      <p id="compose-budget" className={line.over ? 'state-meta budget budget-over' : 'state-meta budget'}>
         {line.text}
       </p>
+      {/* Only the move into "too long" is announced: the alert is inserted once, when the text crosses the budget. */}
+      {line.over && (
+        <p className="sr-only" role="alert">
+          Too long to send.
+        </p>
+      )}
       {refusal && (
         <p className="state-meta" role="alert" data-testid="send-refused">
           Not sent: {refusal} Your message is kept.

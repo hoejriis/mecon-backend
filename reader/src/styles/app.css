@@ -190,6 +190,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .composer-row > .btn { flex: none; min-height: var(--tap-min); margin-top: 0; }
 .composer-text { flex: 1; min-width: 0; }
 .composer-text textarea { field-sizing: content; min-height: var(--tap-min); max-height: 9em; resize: none; overflow-y: auto; }
+/* Where the box cannot grow with its text (no field-sizing, e.g. some Safari versions), give it room for a few lines. */
+@supports not (field-sizing: content) { .composer-text textarea { min-height: 5.5em; } }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
 .composer .budget-over { color: var(--danger); font-weight: var(--weight-medium); }
 

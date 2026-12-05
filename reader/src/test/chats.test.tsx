@@ -775,14 +775,21 @@ describe('composer: the text budget', () => {
     await user.type(box, 'abcd');
     expect(screen.getByText('0 of 10 bytes left')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    // The count is not announced on every key; only the move into "too long" is.
+    expect(screen.getByText('0 of 10 bytes left')).not.toHaveAttribute('aria-live');
+    expect(screen.queryByText('Too long to send.')).toBeNull();
     await user.type(box, 'e');
     expect(screen.getByText(/^1 byte too long \(10 at most\)\..*never cut or split/)).toBeInTheDocument();
+    const alert = screen.getByText('Too long to send.');
+    expect(alert).toHaveAttribute('role', 'alert');
     expect(box).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     fireEvent.submit(box.closest('form')!); // Enter or a script: refused all the same
     await tick(100);
     expect(posted()).toHaveLength(0);
     expect(box).toHaveValue('æøåabcde'); // the draft is kept whole
+    await user.type(box, 'f');
+    expect(screen.getByText('Too long to send.')).toBe(alert); // still the one alert, not a new one per key
   });
 
   it('says the budget is unknown, and still sends, where the Backend does not serve send-options', async () => {
@@ -806,12 +813,14 @@ describe('composer: the text budget', () => {
     expect(await screen.findByText('Budget unknown: this Backend does not state one.')).toBeInTheDocument();
   });
 
-  it('says the budget is unknown when send-options fails', async () => {
+  it('says the budget is unknown when send-options fails, and asks again when the box gains focus', async () => {
     withExtensions();
-    b.on(optionsPath(), json({ code: 'unavailable', message: 'x', request_id: 'r1', retryable: true }, 503));
+    b.on(optionsPath(), json({ code: 'unavailable', message: 'x', request_id: 'r1', retryable: true }, 503), json(options(20)));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await openDm(user);
     expect(await screen.findByText('Budget unknown: the Backend could not be asked.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled(); // empty draft
+    await user.click(screen.getByLabelText('Message'));
+    expect(await screen.findByText('20 of 20 bytes left')).toBeInTheDocument();
   });
 });

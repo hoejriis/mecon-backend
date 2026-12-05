@@ -28,6 +28,14 @@ export type ContactAdd = S['ContactAdd'];
 export type ContactUpdate = S['ContactUpdate'];
 export type ContactWrite = S['ContactWrite'];
 export type DeviceWrite = S['DeviceWrite'];
+// M5 (draft): channel writes.
+export type ChannelSource = S['ChannelSource'];
+export type ChannelAdd = S['ChannelAdd'];
+export type ChannelWrite = S['ChannelWrite'];
+export type ChannelCatalogue = S['ChannelCatalogue'];
+export type ChannelCatalogueEntry = S['ChannelCatalogueEntry'];
+export type ChannelInvite = S['ChannelInvite'];
+export type ChannelInviteRequest = S['ChannelInviteRequest'];
 export type Target = S['Target'];
 export type SendRequest = S['SendRequest'];
 export type SendAttempt = S['SendAttempt'];

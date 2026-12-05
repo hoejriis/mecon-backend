@@ -674,6 +674,10 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
           Not sent: {refusal} Your message is kept.
         </p>
       )}
+      {/* Location sharing is out of scope for the Reader API until its consent rules are settled: shown, not offered. */}
+      <p className="state-meta" data-testid="location-unavailable">
+        Share location: not available yet. The Reader never sends your location.
+      </p>
     </form>
   );
 }

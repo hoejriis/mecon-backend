@@ -33,6 +33,14 @@ export type LeaseOperation = S['LeaseOperation'];
 export type LeaseIssued = S['LeaseIssued'];
 export type LeaseKey = S['LeaseKey'];
 export type LeaseKeyList = S['LeaseKeyList'];
+// M6 (draft): Web Push.
+export type PushKey = S['PushKey'];
+export type PushSubscriptionCreate = S['PushSubscriptionCreate'];
+export type PushSubscriptionRecord = S['PushSubscription'];
+export type PushSubscriptionList = S['PushSubscriptionList'];
+export type PushPreferences = S['PushPreferences'];
+export type PushPreferencesUpdate = S['PushPreferencesUpdate'];
+export type PushPayload = S['PushPayload'];
 
 // Live observation API (authorized projection), contracts/observations/v1.
 export type Observer = obs['schemas']['Observer'];

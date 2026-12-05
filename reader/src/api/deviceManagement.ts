@@ -1,0 +1,230 @@
+import type { components } from './deviceManagement.gen';
+import { AmbiguousSendError, ApiError, type ApiClient } from './client';
+import type { ApiErrorBody } from './types';
+
+/**
+ * Client for the Device Management API (contracts/device-management/v1, draft), the part a
+ * Device User calls: what they may do with which device, their device, their jobs, a health
+ * read, and the bind and confirmation of an enrolment that names them. The Fleet Owner's
+ * operations (opening an enrolment, previews and applies, releases, the audit) are not built
+ * here; they belong to the Fleet workspace.
+ *
+ * Same origin and session as the Reader API: the session cookie, and the Reader API's CSRF token
+ * on every POST, refetched once on `csrf_failed`. No request is ever repeated on its own: a POST
+ * whose outcome cannot be known is an AmbiguousSendError, and the caller decides (a read repeated
+ * with the same Idempotency-Key is the same job).
+ *
+ * No Backend serves this API yet. A Backend that does not is told apart from a refusal, so that
+ * the Reader shows the feature as unavailable and never as an empty list: see DmNotServedError.
+ */
+type S = components['schemas'];
+export type DmCapabilities = S['Capabilities'];
+export type DmDeviceCapabilities = S['DeviceCapabilities'];
+export type DmDevice = S['DeviceView'];
+export type DmJob = S['Job'];
+export type DmJobList = S['JobList'];
+export type DmReadResult = S['ReadResult'];
+export type DmBindRequest = S['BindRequest'];
+export type DmBindResult = S['BindResult'];
+export type DmConfirmRequest = S['ConfirmRequest'];
+export type DmEnrolmentResult = S['EnrolmentResult'];
+
+export const DM_BASE = '/api/device-management/v1';
+/** The major version this client is written for; any other `contract` is not served to it. */
+export const DM_CONTRACT_PREFIX = 'mecon-device-management/1.';
+
+/** The contract's `Id`; anything else is refused before a request is made. */
+const ID = /^[A-Za-z0-9._-]{1,64}$/;
+const JOB_ID = /^job-[0-9]+$/;
+const ENROLMENT_ID = /^enr-[0-9]+$/;
+
+/** The Backend does not serve this API (no route, or another major version). Not a refusal. */
+export class DmNotServedError extends Error {
+  readonly reason: 'no_route' | 'version';
+  constructor(reason: 'no_route' | 'version', detail: string) {
+    super(`Device management is not served by this Backend: ${detail}`);
+    this.name = 'DmNotServedError';
+    this.reason = reason;
+  }
+}
+
+/** A malformed argument, refused before anything is sent. */
+export class DmArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DmArgumentError';
+  }
+}
+
+export interface DmSession {
+  /** The Reader API's current CSRF token, or null before a session. */
+  csrfToken(): string | null;
+  /** Refetch the session (and so the CSRF token); used once after `csrf_failed`. */
+  refreshSession(): Promise<unknown>;
+  /** A 401: the one sign-out path. */
+  onUnauthorized(): void;
+}
+
+export interface DmClientOptions extends DmSession {
+  fetchImpl?: typeof fetch;
+}
+
+export interface DeviceManagementClient {
+  /** The caller's devices and operations; with a device id, that one device. */
+  getCapabilities(deviceId?: string): Promise<DmCapabilities>;
+  getDevice(deviceId: string): Promise<DmDevice>;
+  /** The caller's own jobs (and an enrolment's job, for the account it names). */
+  listJobs(deviceId?: string): Promise<DmJobList>;
+  getJob(jobId: string): Promise<DmJob>;
+  /**
+   * Ask the device for its health. The key is the caller's, one per user action: the same key
+   * again is the same job (200), and a new key is a new read.
+   */
+  startHealthRead(deviceId: string, idempotencyKey: string): Promise<{ replayed: boolean; result: DmReadResult }>;
+  bindEnrolment(enrolmentId: string, req: DmBindRequest): Promise<DmBindResult>;
+  confirmEnrolment(enrolmentId: string, req: DmConfirmRequest): Promise<DmEnrolmentResult>;
+}
+
+/** A fresh Idempotency-Key for one user action (1 to 64 characters, as the contract allows). */
+export function newIdempotencyKey(): string {
+  return `dm-${crypto.randomUUID()}`;
+}
+
+function checkId(value: string, re: RegExp, what: string): string {
+  if (typeof value !== 'string' || !re.test(value)) throw new DmArgumentError(`${what} is not a valid id`);
+  return encodeURIComponent(value);
+}
+
+function isErrorBody(v: unknown): v is ApiErrorBody {
+  return !!v && typeof v === 'object' && typeof (v as { code?: unknown }).code === 'string';
+}
+
+async function readBody(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Turns a non-2xx answer into an error. A 404 that does not carry the contract's error body is
+ * a Backend with no such route: the API is not served.
+ */
+async function toError(res: Response): Promise<Error> {
+  const body = await readBody(res);
+  if (res.status === 404 && !isErrorBody(body)) return new DmNotServedError('no_route', `${res.status} without an error body`);
+  return new ApiError(res.status, isErrorBody(body) ? body : null, `Request failed (${res.status})`);
+}
+
+/**
+ * A POST answered with something that does not settle it. A 503 `unavailable` and a 501 are the
+ * contract's own answers that nothing was made; any other 5xx, a body that is not the contract's,
+ * or no answer at all leaves the outcome unknown.
+ */
+function settlesPost(res: Response, body: unknown): boolean {
+  if (res.status < 500) return true;
+  if (!isErrorBody(body)) return false;
+  return (res.status === 503 && body.code === 'unavailable') || res.status === 501;
+}
+
+export function createDeviceManagementClient(opts: DmClientOptions): DeviceManagementClient {
+  const doFetch = (input: string, init?: RequestInit) => (opts.fetchImpl ?? fetch)(input, init);
+
+  async function send(path: string, init: RequestInit): Promise<Response> {
+    const res = await doFetch(`${DM_BASE}${path}`, { credentials: 'same-origin', ...init });
+    if (res.status === 401) opts.onUnauthorized();
+    return res;
+  }
+
+  async function get<T>(path: string): Promise<T> {
+    const res = await send(path, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!res.ok) throw await toError(res);
+    return (await res.json()) as T;
+  }
+
+  /**
+   * One POST, with the CSRF token. A 403 `csrf_failed` refetches the session and sends once more,
+   * exactly as the Reader API client does; a csrf refusal made nothing, so that repeat is safe.
+   */
+  async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: T }> {
+    const attempt = async () => {
+      const token = opts.csrfToken();
+      try {
+        return await send(path, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...headers,
+            ...(token ? { 'X-CSRF-Token': token } : {}),
+          },
+          body: JSON.stringify(body),
+        });
+      } catch (e) {
+        throw new AmbiguousSendError(e);
+      }
+    };
+    let res = await attempt();
+    if (res.status === 403) {
+      const err = await readBody(res.clone());
+      if (isErrorBody(err) && err.code === 'csrf_failed') {
+        await opts.refreshSession();
+        res = await attempt();
+      }
+    }
+    if (res.ok) {
+      const parsed = await readBody(res);
+      if (parsed === undefined || parsed === null || typeof parsed !== 'object') throw new AmbiguousSendError(new Error(`unreadable ${res.status} answer`));
+      return { status: res.status, body: parsed as T };
+    }
+    const errBody = await readBody(res.clone());
+    if (!settlesPost(res, errBody)) throw new AmbiguousSendError(new Error(`status ${res.status}`));
+    throw await toError(res);
+  }
+
+  return {
+    async getCapabilities(deviceId) {
+      const q = deviceId === undefined ? '' : `?device_id=${checkId(deviceId, ID, 'device_id')}`;
+      let caps: DmCapabilities;
+      try {
+        caps = await get<DmCapabilities>(`/capabilities${q}`);
+      } catch (e) {
+        // Without a device id the contract has no 404 at all: any 404 means no such route.
+        if (deviceId === undefined && e instanceof ApiError && e.status === 404) throw new DmNotServedError('no_route', 'capabilities answered 404');
+        throw e;
+      }
+      if (typeof caps?.contract !== 'string' || !caps.contract.startsWith(DM_CONTRACT_PREFIX)) {
+        throw new DmNotServedError('version', `contract ${String(caps?.contract)}`);
+      }
+      return caps;
+    },
+    getDevice: async (deviceId) => get<DmDevice>(`/devices/${checkId(deviceId, ID, 'device_id')}`),
+    listJobs: async (deviceId) => get<DmJobList>(`/jobs${deviceId === undefined ? '' : `?device_id=${checkId(deviceId, ID, 'device_id')}`}`),
+    getJob: async (jobId) => get<DmJob>(`/jobs/${checkId(jobId, JOB_ID, 'job_id')}`),
+    async startHealthRead(deviceId, idempotencyKey) {
+      const path = `/devices/${checkId(deviceId, ID, 'device_id')}/reads`;
+      if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 64) {
+        throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
+      }
+      const r = await post<DmReadResult>(path, { operation: 'health.read' }, { 'Idempotency-Key': idempotencyKey });
+      return { replayed: r.status === 200, result: r.body };
+    },
+    async bindEnrolment(enrolmentId, req) {
+      return (await post<DmBindResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/bind`, req)).body;
+    },
+    async confirmEnrolment(enrolmentId, req) {
+      return (await post<DmEnrolmentResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/confirm`, req)).body;
+    },
+  };
+}
+
+/** The Device Management client on the Reader API client's session. */
+export function deviceManagementFor(api: ApiClient, fetchImpl?: typeof fetch): DeviceManagementClient {
+  return createDeviceManagementClient({
+    fetchImpl,
+    csrfToken: () => api.csrfToken(),
+    refreshSession: () => api.getSession(),
+    onUnauthorized: () => api.sessionEnded(),
+  });
+}

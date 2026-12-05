@@ -1,0 +1,288 @@
+import { AmbiguousSendError, ApiError, createApiClient } from './client';
+import {
+  DM_BASE,
+  DmArgumentError,
+  DmNotServedError,
+  createDeviceManagementClient,
+  deviceManagementFor,
+  newIdempotencyKey,
+  type DmBindRequest,
+} from './deviceManagement';
+import { createBackend, json, sessionWith, type Backend } from '../test/backend';
+import capabilities from '../../../contracts/device-management/v1/fixtures/capabilities.json';
+import device from '../../../contracts/device-management/v1/fixtures/device.json';
+import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
+import enrolmentCompleted from '../../../contracts/device-management/v1/fixtures/enrolment-completed.json';
+import errorForbidden from '../../../contracts/device-management/v1/fixtures/error-forbidden.json';
+import errorNotFound from '../../../contracts/device-management/v1/fixtures/error-not-found.json';
+import errorUnsupported from '../../../contracts/device-management/v1/fixtures/error-unsupported.json';
+import jobUpdateRunning from '../../../contracts/device-management/v1/fixtures/job-update-running.json';
+import readAccepted from '../../../contracts/device-management/v1/fixtures/read-accepted.json';
+
+const CSRF = 'csrf-token-1';
+const KEY = 'dm-key-0001';
+const unavailable = { code: 'unavailable', message: 'audit is down', request_id: 'req-9', retryable: true };
+const csrfFailed = { code: 'csrf_failed', message: 'csrf', request_id: 'req-8', retryable: false };
+const BIND: DmBindRequest = {
+  fleet_id: 'fl-a',
+  connection: { transport: 'usb' },
+  device: {
+    identity_fingerprint: 'fp-dev-101',
+    hardware: 'hw-a',
+    role: 'companion',
+    deployment_state: 'none',
+    firmware_version: '0.3.20',
+    capabilities: ['health.read'],
+  },
+};
+
+function setup(over: { csrf?: () => string | null; refresh?: () => Promise<unknown> } = {}) {
+  const b = createBackend();
+  const onUnauthorized = vi.fn();
+  const refreshSession = vi.fn(over.refresh ?? (async () => undefined));
+  const dm = createDeviceManagementClient({
+    fetchImpl: b.fetchMock as unknown as typeof fetch,
+    csrfToken: over.csrf ?? (() => CSRF),
+    refreshSession,
+    onUnauthorized,
+  });
+  return { b, dm, onUnauthorized, refreshSession };
+}
+
+const route = (b: Backend, method: string, path: string, ...r: Array<() => Response>) => b.on(`${method} ${DM_BASE}${path}`, ...r);
+const text = (status: number, body = 'Not Found') => () => new Response(body, { status, headers: { 'Content-Type': 'text/plain' } });
+
+describe('device management: reads', () => {
+  it('reads the capabilities, uncached and same-origin', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/capabilities', json(capabilities));
+    await expect(dm.getCapabilities()).resolves.toEqual(capabilities);
+    const [call] = b.calls;
+    expect(call).toMatchObject({ method: 'GET', path: `${DM_BASE}/capabilities` });
+    const init = b.fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(init).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
+  });
+
+  it('asks for one device by query', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/capabilities?device_id=dev-1', json(capabilities));
+    await dm.getCapabilities('dev-1');
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it('tells a Backend without the route apart from a refusal', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/capabilities', text(404));
+    await expect(dm.getCapabilities()).rejects.toMatchObject({ name: 'DmNotServedError', reason: 'no_route' });
+    // The contract has no 404 for the list itself, so even an error body there means no route.
+    route(b, 'GET', '/capabilities', json(errorNotFound, 404));
+    await expect(dm.getCapabilities()).rejects.toBeInstanceOf(DmNotServedError);
+    // For one device a contract 404 is the device's not_found, not a missing API.
+    route(b, 'GET', '/capabilities?device_id=dev-9', json(errorNotFound, 404));
+    await expect(dm.getCapabilities('dev-9')).rejects.toMatchObject({ name: 'ApiError', status: 404, code: 'not_found' });
+    route(b, 'GET', '/devices/dev-9', text(404));
+    await expect(dm.getDevice('dev-9')).rejects.toBeInstanceOf(DmNotServedError);
+  });
+
+  it('refuses a contract of another major version', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/capabilities', json({ ...capabilities, contract: 'mecon-device-management/2.0.0' }));
+    await expect(dm.getCapabilities()).rejects.toMatchObject({ name: 'DmNotServedError', reason: 'version' });
+    route(b, 'GET', '/capabilities', json({ ...capabilities, contract: undefined }));
+    await expect(dm.getCapabilities()).rejects.toMatchObject({ reason: 'version' });
+  });
+
+  it('reads a device, the jobs and one job', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/devices/dev-1', json(device));
+    route(b, 'GET', '/jobs', json({ jobs: [jobUpdateRunning] }));
+    route(b, 'GET', '/jobs?device_id=dev-1', json({ jobs: [] }));
+    route(b, 'GET', '/jobs/job-1', json(jobUpdateRunning));
+    await expect(dm.getDevice('dev-1')).resolves.toEqual(device);
+    await expect(dm.listJobs()).resolves.toEqual({ jobs: [jobUpdateRunning] });
+    await expect(dm.listJobs('dev-1')).resolves.toEqual({ jobs: [] });
+    await expect(dm.getJob('job-1')).resolves.toEqual(jobUpdateRunning);
+  });
+
+  it('passes the contract error body through', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/devices/dev-2', json(errorForbidden, 403));
+    const err = await dm.getDevice('dev-2').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 403, code: 'forbidden', requestId: 'req-1', retryable: false });
+  });
+
+  it('refuses a malformed id before anything is sent', async () => {
+    const { b, dm } = setup();
+    for (const p of [
+      () => dm.getDevice('../jobs'),
+      () => dm.getDevice(''),
+      () => dm.getDevice('a'.repeat(65)),
+      () => dm.getCapabilities('dev 1'),
+      () => dm.listJobs('dev/1'),
+      () => dm.getJob('1'),
+      () => dm.getJob('job-1?x=1'),
+      () => dm.startHealthRead('dev-1#', KEY),
+      () => dm.bindEnrolment('enr-x', BIND),
+      () => dm.confirmEnrolment('job-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-dev-101' }),
+    ]) {
+      await expect(p()).rejects.toBeInstanceOf(DmArgumentError);
+    }
+    expect(b.calls).toEqual([]);
+  });
+
+  it('hands a 401 to the sign-out path', async () => {
+    const { b, dm, onUnauthorized } = setup();
+    route(b, 'GET', '/jobs', json({ code: 'unauthenticated', message: 'no', request_id: 'req-1', retryable: false }, 401));
+    await expect(dm.listJobs()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('device management: health read', () => {
+  it('sends the CSRF token, the caller key and exactly the health operation', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(readAccepted, 202));
+    await expect(dm.startHealthRead('dev-1', KEY)).resolves.toEqual({ replayed: false, result: readAccepted });
+    const [call] = b.calls;
+    expect(call!.headers.get('X-CSRF-Token')).toBe(CSRF);
+    expect(call!.headers.get('Idempotency-Key')).toBe(KEY);
+    expect(JSON.parse(call!.body!)).toEqual({ operation: 'health.read' });
+  });
+
+  it('reports a replay of the same key (200) as the same job', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(readAccepted, 200));
+    await expect(dm.startHealthRead('dev-1', KEY)).resolves.toMatchObject({ replayed: true });
+  });
+
+  it('needs a key of 1 to 64 characters and sends nothing without one', async () => {
+    const { b, dm } = setup();
+    await expect(dm.startHealthRead('dev-1', '')).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.startHealthRead('dev-1', 'k'.repeat(65))).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toEqual([]);
+    const k = newIdempotencyKey();
+    expect(k.length).toBeGreaterThan(0);
+    expect(k.length).toBeLessThanOrEqual(64);
+    expect(newIdempotencyKey()).not.toBe(k);
+  });
+
+  it('never repeats a read whose outcome is unknown', async () => {
+    const { b, dm } = setup();
+    b.on(`POST ${DM_BASE}/devices/dev-1/reads`, () => {
+      throw new TypeError('network down');
+    });
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toBeInstanceOf(AmbiguousSendError);
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['a 502 from a proxy', text(502, 'Bad Gateway')],
+    ['a 500 with an error body', json({ code: 'internal', message: 'x', request_id: 'req-1', retryable: false }, 500)],
+    ['a 503 that is not the contract answer', text(503, 'busy')],
+    ['a 503 whose code is not unavailable', json({ code: 'overloaded', message: 'x', request_id: 'req-1', retryable: true }, 503)],
+    ['an unreadable 202', text(202, 'not json')],
+  ])('treats %s as unknown, sent once', async (_name, responder) => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', responder);
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toBeInstanceOf(AmbiguousSendError);
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it('treats the contract 503 unavailable and 501 as settled refusals', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(unavailable, 503));
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toMatchObject({ name: 'ApiError', status: 503, code: 'unavailable', retryable: true });
+    route(b, 'POST', '/devices/dev-1/reads', json(errorUnsupported, 501));
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toMatchObject({ name: 'ApiError', status: 501, code: 'unsupported' });
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it('refetches the session once on csrf_failed and sends once more with the same key', async () => {
+    let token = 'old-token';
+    const { b, dm, refreshSession } = setup({ csrf: () => token, refresh: async () => { token = 'new-token'; } });
+    route(b, 'POST', '/devices/dev-1/reads', json(csrfFailed, 403), json(readAccepted, 202));
+    await expect(dm.startHealthRead('dev-1', KEY)).resolves.toMatchObject({ replayed: false });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(b.calls.map((c) => [c.headers.get('X-CSRF-Token'), c.headers.get('Idempotency-Key')])).toEqual([
+      ['old-token', KEY],
+      ['new-token', KEY],
+    ]);
+  });
+
+  it('surfaces a second csrf_failed instead of looping', async () => {
+    const { b, dm, refreshSession } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(csrfFailed, 403));
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toMatchObject({ status: 403, code: 'csrf_failed' });
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it('does not refetch on any other 403', async () => {
+    const { b, dm, refreshSession } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(errorForbidden, 403));
+    await expect(dm.startHealthRead('dev-1', KEY)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(b.calls).toHaveLength(1);
+  });
+});
+
+describe('device management: enrolment', () => {
+  it('binds with the body as given and returns the provisioning reference', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/enrolments/enr-1/bind', json(enrolmentBound, 200));
+    const r = await dm.bindEnrolment('enr-1', BIND);
+    expect(r.provisioning.ref).toBe('prov-enr-1');
+    expect(JSON.parse(b.calls[0]!.body!)).toEqual(BIND);
+    expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBe(CSRF);
+    expect(b.calls[0]!.headers.get('Idempotency-Key')).toBeNull();
+  });
+
+  it('confirms with what the device answered', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/enrolments/enr-1/confirm', json(enrolmentCompleted, 200));
+    const req = { deployment_state: 'provisioned' as const, identity_fingerprint: 'fp-dev-101', proof: 'pf_0123456789abcdef01234567' };
+    await expect(dm.confirmEnrolment('enr-1', req)).resolves.toEqual(enrolmentCompleted);
+    expect(JSON.parse(b.calls[0]!.body!)).toEqual(req);
+  });
+
+  it('never repeats a bind or a confirmation on its own', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/enrolments/enr-1/bind', text(504, 'Gateway Timeout'));
+    route(b, 'POST', '/enrolments/enr-1/confirm', () => {
+      throw new TypeError('offline');
+    });
+    await expect(dm.bindEnrolment('enr-1', BIND)).rejects.toBeInstanceOf(AmbiguousSendError);
+    await expect(dm.confirmEnrolment('enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-dev-101' })).rejects.toBeInstanceOf(
+      AmbiguousSendError,
+    );
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it('passes a refusal through as the contract states it', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/enrolments/enr-1/bind', json({ code: 'already_enrolled', message: 'x', request_id: 'req-3', retryable: false }, 409));
+    await expect(dm.bindEnrolment('enr-1', BIND)).rejects.toMatchObject({ status: 409, code: 'already_enrolled' });
+  });
+});
+
+describe('device management on the Reader API session', () => {
+  it('uses the session CSRF token and its sign-out path', async () => {
+    const b = createBackend();
+    const onUnauthorized = vi.fn();
+    b.on('GET /session', json(sessionWith({})));
+    const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, onUnauthorized });
+    expect(api.csrfToken()).toBeNull();
+    const session = await api.getSession();
+    expect(api.csrfToken()).toBe(session.csrf_token);
+    const dm = deviceManagementFor(api, b.fetchMock as unknown as typeof fetch);
+    route(b, 'POST', '/devices/dev-1/reads', json(readAccepted, 202));
+    await dm.startHealthRead('dev-1', KEY);
+    expect(b.callsTo(`POST ${DM_BASE}/devices/dev-1/reads`)[0]!.headers.get('X-CSRF-Token')).toBe(session.csrf_token);
+    route(b, 'GET', '/jobs', json({ code: 'unauthenticated', message: 'no', request_id: 'req-1', retryable: false }, 401));
+    await expect(dm.listJobs()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    api.reset();
+    expect(api.csrfToken()).toBeNull();
+  });
+});

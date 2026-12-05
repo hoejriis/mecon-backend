@@ -296,11 +296,96 @@ export interface paths {
          */
         get: operations["listContacts"];
         put?: never;
-        post?: never;
+        /**
+         * (M5 draft) Add a contact to one identity's Companion
+         * @description Contact and channel writes. Served only when
+         *     `capabilities.contact_channel_writes` is `available`; otherwise 404
+         *     (`not_found`).
+         *
+         *     Adds the contact named by `source` to the Companion of `identity_id`:
+         *     from a node the caller can already see (`contact`), by full public
+         *     key (`public_key`), or from a contact link or QR payload (`link`,
+         *     `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
+         *     UTF-8, 1 to 32 characters>[&kind=companion|repeater|room_server]`;
+         *     a QR encodes the same string). A link with another prefix or version,
+         *     a repeated or unknown parameter, or a bad key or name is 422
+         *     `invalid_link`. A contact added by key or link is the caller's own
+         *     record with the name the caller supplied: it never takes the
+         *     advertised name of a contact the caller cannot see.
+         *
+         *     **Per identity.** The write is for one identity's Companion; the
+         *     label and favourite of a contact belong to the user (`PATCH`). The
+         *     same authorization as `GET /contacts` decides what the caller may
+         *     name: a `contact` source the caller cannot see is 404, and nothing
+         *     widens that scope. An identity of another user, and one that does not
+         *     exist, is 404; an identity that may not use its Companion
+         *     (`identity_receive_only`, `identity_device_absent`) is 403.
+         *
+         *     **Accepted, then maybe failed.** Everything the Backend can judge
+         *     before a write exists is a 4xx with nothing recorded. Otherwise the
+         *     answer is 201 with a `device_write`, whatever happens on the
+         *     Companion afterwards: `queued` (the Companion is offline), `applied`,
+         *     or `failed` with a reason (`device_full: <name>`,
+         *     `queue_expired: <name>`). A failed write leaves the contact where it
+         *     was. A client reads the outcome with `GET /device-writes/{write_id}`.
+         *     A 5xx is ambiguous: the same `Idempotency-Key` repeated is safe.
+         */
+        post: operations["addContact"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M5 draft) Remove a contact from one identity's Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Removes the contact from the Companion of `identity_id` by a device
+         *     write (decided by the coder: an explicit removal is an explicit
+         *     removal from the device it names, never a Backend-only hiding that a
+         *     Companion would undo). The contact stays listed while any other
+         *     Companion of the caller's fleet holds it or the fleet's observers
+         *     heard it. A contact the caller cannot
+         *     see, or an identity that is not the caller's, is 404; one the
+         *     identity's Companion does not hold is 409 `not_held`; an identity
+         *     that may not use its Companion is 403. Answered 201 with a
+         *     `device_write` like `POST /contacts`; a failed write leaves the
+         *     contact held.
+         */
+        delete: operations["removeContact"];
+        options?: never;
+        head?: never;
+        /**
+         * (M5 draft) The caller's own label and favourite of a contact
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     **Per user.** The label and the favourite belong to the caller: no
+         *     other user, and no device, sees them, and they never change the
+         *     contact's `display_name` (the name it advertises). Nothing is sent to
+         *     any Companion. A contact the caller cannot see is 404, never 403.
+         *     `label: null` clears the label. At least one of `label` and
+         *     `favourite` is given; a label that is empty after trimming is 422.
+         *
+         *     **Concurrency.** Every change raises the contact's `revision` by one
+         *     for the caller; a request that changes nothing leaves it. With
+         *     `expected_revision` the write is applied only when it equals the
+         *     caller's current `revision`, otherwise 409 `revision_conflict` and
+         *     nothing changes. Without it the write is last-writer-wins.
+         */
+        patch: operations["updateContact"];
         trace?: never;
     };
     "/channels": {
@@ -315,6 +400,150 @@ export interface paths {
          * @description Not paged: the whole list is returned with `next_cursor: null`.
          */
         get: operations["listChannels"];
+        put?: never;
+        /**
+         * (M5 draft) Put a channel on one identity's Companion
+         * @description Contact and channel writes. Served only when
+         *     `capabilities.contact_channel_writes` is `available`; otherwise 404.
+         *
+         *     Puts a channel on the Companion of `identity_id`: **joins** an
+         *     authorised channel of the caller's catalogue (`catalogue`), **adds a
+         *     private channel by name and key** (`key`), or **redeems an invite**
+         *     (`invite`). A channel that is not in the caller's catalogue is 404,
+         *     never 403 (the catalogue is what the caller may see). An invite that
+         *     is unknown, expired or not the caller's to redeem is 404 too, and
+         *     redeeming one grants that channel and nothing else. A malformed
+         *     invite link is 422 `invalid_link`.
+         *
+         *     **The key is write-only.** It is accepted here, once, and is never
+         *     returned, logged or shown again: not in any answer of this API, not
+         *     in an error, not in `device_write.detail`, not in an invite. What
+         *     other reads show of it is the one-byte `hash`, which reveals nothing
+         *     usable. A key already on that Companion is 409 `already_member`.
+         *
+         *     **Device rules.** A write goes through the Companion's channel slots.
+         *     Slot 0 is the public channel and is never written: the public channel
+         *     is on every Companion, so joining it is 409 `already_member`. A
+         *     Companion with no free slot refuses at dispatch, so the write is
+         *     accepted and ends `failed` with detail `no_free_slot: <channel name>`
+         *     (decided by the coder: the Backend cannot know a Companion's slots
+         *     before it asks). Same identity, authorization, idempotency and
+         *     accepted-then-failed rules as `POST /contacts`.
+         */
+        post: operations["addChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M5 draft) Channels the caller may join
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404. Not paged.
+         *
+         *     The channels the caller is authorised to join, whether or not one of
+         *     their Companions already carries it (`joined`). A channel the caller
+         *     is not authorised for is not listed, and `POST /channels` answers 404
+         *     for it. Never carries a key.
+         */
+        get: operations["listChannelCatalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M5 draft) Take a channel off one identity's Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Frees the slot of the channel on the Companion of `identity_id` by a
+         *     device write. A channel the caller cannot see, or an identity that is
+         *     not the caller's, is 404; one that Companion does not carry is 409
+         *     `not_member`; the public channel (slot 0) is 403
+         *     `public_channel_fixed`; an identity that may not use its Companion is
+         *     403. Answered 201 with a `device_write` like `POST /channels`; a
+         *     failed write leaves the channel where it was. Leaving does not revoke
+         *     invites already given and does not delete the channel's history.
+         */
+        delete: operations["leaveChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{channel_id}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M5 draft) Share a channel as an invite link or QR
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Mints an invite for a channel the caller may share. **Who may share
+         *     is the Backend's grant, not a consequence of reading the channel**
+         *     (decided by the coder): only a caller whom the Backend grants it
+         *     (`Channel.can_share` is `true`, for example the one who added the
+         *     channel by key) gets an invite; another caller who can see the
+         *     channel is 403 `channel_not_shareable`. A channel the caller cannot
+         *     see is 404.
+         *
+         *     The invite is an opaque, short-lived, bearer link
+         *     `mecon-channel:v1?invite=<token>` that a QR encodes as the same
+         *     string. **It carries no key**: the Backend holds the key and puts the
+         *     channel on the redeemer's Companion itself (`POST /channels` with an
+         *     `invite` source), so the key never leaves the Backend after it was
+         *     entered. A redeemed or expired invite is 404 for the redeemer. Each
+         *     call mints a new invite.
+         */
+        post: operations["createChannelInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/device-writes/{write_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M5 draft) What happened to a contact or channel write on its Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404. A write of another user, and an id that
+         *     does not exist, are 404.
+         */
+        get: operations["getDeviceWrite"];
         put?: never;
         post?: never;
         delete?: never;
@@ -738,6 +967,14 @@ export interface components {
              * @example over_budget
              * @example scope_not_available
              * @example path_conflict
+             * @example invalid_link
+             * @example already_held
+             * @example already_member
+             * @example not_held
+             * @example not_member
+             * @example revision_conflict
+             * @example channel_not_shareable
+             * @example public_channel_fixed
              */
             code: string;
             message: string;
@@ -792,6 +1029,18 @@ export interface components {
                  *     this is `available`.
                  */
                 send_extensions?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Contact and channel writes: `POST /contacts`, `PATCH` and
+                 *     `DELETE /contacts/{contact_id}`, `GET /channel-catalogue`,
+                 *     `POST /channels`, `DELETE /channels/{channel_id}`, `POST
+                 *     /channels/{channel_id}/invites`, `GET /device-writes/{write_id}`
+                 *     and the optional members of `Contact` and `Channel`. A Backend
+                 *     that does not serve them omits this member, and a client reads
+                 *     an absent member as `unavailable`. A client calls these
+                 *     operations only when this is `available`; otherwise they
+                 *     answer 404.
+                 */
+                contact_channel_writes?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };
@@ -996,7 +1245,24 @@ export interface components {
             public_key_prefix: string;
             /** @enum {string} */
             kind?: "companion" | "repeater" | "room_server" | "unknown";
+            /** @description The caller's own favourite. Per user, so another user of the same fleet has their own. */
             favourite?: boolean;
+            /**
+             * @description Contact and channel writes. The caller's own label for the
+             *     contact, `null` when there is none. Never the advertised name:
+             *     `display_name` is what the contact advertises and a label never
+             *     changes it. Per user. Absent on a Backend that does not serve the
+             *     writes.
+             */
+            label?: string | null;
+            /**
+             * @description Contact and channel writes. The caller's revision of this
+             *     contact's label and favourite: 0 before any change, raised by one
+             *     by every change. `expected_revision` of `PATCH /contacts/{contact_id}`
+             *     compares with it. Per user. Absent on a Backend that does not
+             *     serve the writes.
+             */
+            revision?: number;
             /** Format: date-time */
             last_heard_at: string | null;
         };
@@ -1020,9 +1286,132 @@ export interface components {
              *     client then has no hash to compare.
              */
             hash?: string | null;
+            /**
+             * @description Contact and channel writes. `true` when the Backend grants the
+             *     caller sharing this channel (`POST /channels/{channel_id}/invites`).
+             *     Being able to read a channel does not grant it. Absent on a
+             *     Backend that does not serve the writes.
+             */
+            can_share?: boolean;
         };
         ChannelList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["Channel"][];
+        };
+        /**
+         * @description Where an added contact comes from. `contact`: a contact the caller can
+         *     see (`Contact.id`). `public_key`: a full public key and the name to
+         *     show for it until the node advertises its own. `link`: a contact link
+         *     or the text of a QR code, `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
+         *     UTF-8, 1 to 32 characters>[&kind=companion|repeater|room_server]`.
+         */
+        ContactSource: {
+            /** @constant */
+            kind: "contact";
+            contact_id: components["schemas"]["OpaqueId"];
+        } | {
+            /** @constant */
+            kind: "public_key";
+            public_key: string;
+            name: string;
+        } | {
+            /** @constant */
+            kind: "link";
+            link: string;
+        };
+        ContactAdd: {
+            /** @description The identity whose Companion holds the contact. */
+            identity_id: components["schemas"]["OpaqueId"];
+            source: components["schemas"]["ContactSource"];
+        };
+        ContactUpdate: {
+            /** @description The caller's own label; `null` clears it. Empty after trimming is 422. */
+            label?: string | null;
+            favourite?: boolean;
+            /** @description Applied only when it equals the caller's current `revision` of the contact; otherwise 409 `revision_conflict`. */
+            expected_revision?: number;
+        } | unknown | unknown;
+        /** @enum {string} */
+        DeviceWriteKind: "contact_add" | "contact_remove" | "channel_add" | "channel_leave";
+        /**
+         * @description What a contact or channel write did on the identity's Companion. A
+         *     write is accepted before it reaches the Companion (the Backend cannot
+         *     know the Companion's state beforehand), so its outcome is read here:
+         *     `queued` (the Companion is offline; the write waits and is never lost
+         *     silently), `applied`, or `failed`. A `failed` write has left the
+         *     contact or channel as it was. `detail` starts with the reason code
+         *     and a colon (`device_full: <contact name>`, `no_free_slot: <channel
+         *     name>`, `queue_expired: <name>`), and never carries a key. `slot` is
+         *     the channel's slot once a channel write is applied.
+         */
+        DeviceWrite: {
+            id: components["schemas"]["OpaqueId"];
+            kind: components["schemas"]["DeviceWriteKind"];
+            identity_id: components["schemas"]["OpaqueId"];
+            target: components["schemas"]["Target"];
+            /** @enum {string} */
+            status: "queued" | "applied" | "failed";
+            detail: string | null;
+            slot: number | null;
+            created_at: components["schemas"]["Timestamp"];
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        ContactWrite: {
+            /** @description The contact as the caller now sees it, or `null` when a removal left it unlisted. */
+            contact: components["schemas"]["Contact"] | null;
+            device_write: components["schemas"]["DeviceWrite"];
+        };
+        /**
+         * @description Where an added channel comes from. `catalogue`: a channel of the
+         *     caller's catalogue. `key`: a private channel by name and 16-byte key
+         *     (32 hex digits), write-only. `invite`: an invite link or the text of a
+         *     QR code, `mecon-channel:v1?invite=<token>`.
+         */
+        ChannelSource: {
+            /** @constant */
+            kind: "catalogue";
+            channel_id: components["schemas"]["OpaqueId"];
+        } | {
+            /** @constant */
+            kind: "key";
+            name: string;
+            /** @description Write-only. Never returned, logged or shown again. */
+            key: string;
+        } | {
+            /** @constant */
+            kind: "invite";
+            invite: string;
+        };
+        ChannelAdd: {
+            /** @description The identity whose Companion carries the channel. */
+            identity_id: components["schemas"]["OpaqueId"];
+            source: components["schemas"]["ChannelSource"];
+        };
+        ChannelWrite: {
+            /** @description The channel as the caller now sees it, or `null` when leaving left it unlisted. */
+            channel: components["schemas"]["Channel"] | null;
+            device_write: components["schemas"]["DeviceWrite"];
+        };
+        ChannelCatalogueEntry: {
+            id: components["schemas"]["OpaqueId"];
+            name: string;
+            /** @enum {string} */
+            visibility: "public" | "private";
+            /** @description Whether one of the caller's Companions already carries the channel. */
+            joined: boolean;
+            hash?: string | null;
+        };
+        ChannelCatalogue: components["schemas"]["ListMeta"] & {
+            items: components["schemas"]["ChannelCatalogueEntry"][];
+        };
+        /**
+         * @description A bearer invite to one channel. `invite` is the link
+         *     `mecon-channel:v1?invite=<token>`; a QR code encodes the same string.
+         *     It carries no key. It stops working at `expires_at`.
+         */
+        ChannelInvite: {
+            channel_id: components["schemas"]["OpaqueId"];
+            invite: string;
+            expires_at: components["schemas"]["Timestamp"];
         };
         SendRequest: {
             client_draft_id: components["schemas"]["OpaqueId"];
@@ -1911,6 +2300,129 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    addContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactAdd"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    removeContact: {
+        parameters: {
+            query: {
+                identity_id: components["schemas"]["OpaqueId"];
+            };
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                contact_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["BadQuery"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                contact_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactUpdate"];
+            };
+        };
+        responses: {
+            /** @description The contact as the caller now sees it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contact"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     listChannels: {
         parameters: {
             query?: never;
@@ -1930,6 +2442,171 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelAdd"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listChannelCatalogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    leaveChannel: {
+        parameters: {
+            query: {
+                identity_id: components["schemas"]["OpaqueId"];
+            };
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                channel_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["BadQuery"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createChannelInvite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                channel_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invite */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getDeviceWrite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                write_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device write as it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
     };

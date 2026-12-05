@@ -42,7 +42,7 @@ const subst = (v, caps) => {
 const matches = (item, where) => Object.entries(where).every(([p, want]) => deep(ptr(item, p), want));
 
 /** Replays one case against a fresh backend; returns { errors, backend }. */
-export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBackend(w)) {
+export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBackend(w), label = 'no-duplicate-RF invariant') {
   const errors = [];
   const backend = mk(world);
   const caps = {};
@@ -71,7 +71,7 @@ export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBacken
       }
       if (!e.schema && s.expect.schema !== null) errors.push(`${at(i)}: no schema`);
     } catch (err) { errors.push(`${at(i)}: ${err.message}`); }
-    for (const m of backend.invariantErrors()) errors.push(`${at(i)}: no-duplicate-RF invariant: ${m}`);
+    for (const m of backend.invariantErrors()) errors.push(`${at(i)}: ${label}: ${m}`);
     for (const m of backend.duplicateMessages()) errors.push(`${at(i)}: duplicate history: ${m}`);
   }
   return { errors, backend };

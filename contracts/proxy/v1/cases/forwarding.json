@@ -122,6 +122,226 @@
        }
       }
      }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/contacts",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.addContact",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/contacts",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "PATCH",
+     "target": "/api/reader/v1/contacts/cnt_1",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.updateContact",
+      "upstream_saw": {
+       "method": "PATCH",
+       "path": "/api/reader/v1/contacts/cnt_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/contacts/cnt_1?identity_id=idn_1",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.removeContact",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/contacts/cnt_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/channel-catalogue",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listChannelCatalogue",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/channel-catalogue",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/channels",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.addChannel",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/channels",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "DELETE",
+     "target": "/api/reader/v1/channels/chn_1?identity_id=idn_1",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-3"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.leaveChannel",
+      "upstream_saw": {
+       "method": "DELETE",
+       "path": "/api/reader/v1/channels/chn_1",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-3"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/channels/chn_1/invites",
+     "body_bytes": 100,
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "content-type": "application/json"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.createChannelInvite",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/channels/chn_1/invites",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "content-type": "application/json"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/device-writes/dwr_1",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.getDeviceWrite",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/device-writes/dwr_1",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
     }
    ]
   },

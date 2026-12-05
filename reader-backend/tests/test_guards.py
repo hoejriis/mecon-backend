@@ -30,9 +30,10 @@ def test_every_world_action_is_mapped():
     used = {s["action"] for _, c in load_cases() for s in c["steps"] if "action" in s}
     assert used <= declared
     # `observe-outbound`, `observe-echo`, `observe-ack`, `transmit-pending`, `set-reachability` and `set-duty-cycle`
-    # belong to the chat send extensions, which the facade does not serve: they are unmapped here, and the cases that
+    # belong to the chat send extensions, and `expire-device-writes` and `expire-invites` to the contact and channel
+    # writes, which the facade does not serve: they are unmapped here, and the cases that
     # use them are not applicable or fail as listed (tests/test_cases.py).
-    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-echo-lower", "observe-ack", "transmit-pending", "set-reachability", "set-duty-cycle", "set-owner", "expire-held", "set-already-heard"}
+    assert declared == set(READER.actions) | {"observe-outbound", "observe-echo", "observe-echo-lower", "observe-ack", "transmit-pending", "set-reachability", "set-duty-cycle", "set-owner", "expire-held", "set-already-heard", "expire-device-writes", "expire-invites"}
 
 
 def test_every_case_world_exists():
@@ -50,7 +51,7 @@ def test_the_declared_status_table_matches_the_document():
 
 
 def test_csrf_operations_are_exactly_the_writes():
-    assert {op for op, o in OPS.items() if o["csrf"]} == {"logout", "markConversationRead", "createSendAttempt", "createLease", "reportLocalSend"}
+    assert {op for op, o in OPS.items() if o["csrf"]} == {"logout", "markConversationRead", "createSendAttempt", "createLease", "reportLocalSend", "addContact", "updateContact", "removeContact", "addChannel", "leaveChannel", "createChannelInvite"}
 
 
 def test_the_contract_version_matches_the_document():

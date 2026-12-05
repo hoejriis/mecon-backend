@@ -141,6 +141,70 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.addContact",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/contacts",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.updateContact",
+   "contract": "reader-api/v1",
+   "method": "PATCH",
+   "path_template": "/api/reader/v1/contacts/{contact_id}",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.removeContact",
+   "contract": "reader-api/v1",
+   "method": "DELETE",
+   "path_template": "/api/reader/v1/contacts/{contact_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.listChannelCatalogue",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/channel-catalogue",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.addChannel",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/channels",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.leaveChannel",
+   "contract": "reader-api/v1",
+   "method": "DELETE",
+   "path_template": "/api/reader/v1/channels/{channel_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.createChannelInvite",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/channels/{channel_id}/invites",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.getDeviceWrite",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/device-writes/{write_id}",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
    "id": "reader-api.streamEvents",
    "contract": "reader-api/v1",
    "method": "GET",

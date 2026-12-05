@@ -181,6 +181,30 @@ for (const vp of VIEWPORTS) {
       await expect(jump).toHaveCount(0);
     });
 
+    test("someone else's message is followed or announced while an own send stays pending", async ({ page }) => {
+      // An attempt whose outcome is unknown never merges into history (nor does any Bluetooth or USB
+      // send): it stays pending below the thread, and must not hide what others send.
+      const be = await mockMessagingBackend(page, { olderDmMessages: 60 });
+      be.postMode = 'abort';
+      await page.goto('/chats/c/conv_demo_0001');
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      await send(page, 'my unknown send');
+      await expect(page.getByText('Outcome unknown — not resent')).toBeVisible();
+      const thread = page.locator('.chats .thread');
+      const jump = page.getByRole('button', { name: 'New messages below: jump to latest' });
+
+      be.receiveDm('Followed past a pending send');
+      await expect(page.getByText('Followed past a pending send')).toBeAttached();
+      await expect.poll(() => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(jump).toHaveCount(0);
+
+      await thread.evaluate((el) => el.scrollTo(0, 0));
+      be.receiveDm('Announced past a pending send');
+      await expect(page.getByText('Announced past a pending send')).toBeAttached();
+      await expect(jump).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'New messages below.' })).toBeAttached();
+    });
+
     test('loading older messages keeps the reader in place', async ({ page }) => {
       await mockMessagingBackend(page, { olderDmMessages: 60, dmPageSize: 20 });
       await page.goto('/chats/c/conv_demo_0001');

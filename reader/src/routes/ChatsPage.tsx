@@ -128,39 +128,39 @@ export function ChatsList({ state }: { state: CapabilityState }) {
 
   return (
     <>
-        <div className="chip-row" role="group" aria-label="Filter conversations">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              className="chip"
-              aria-pressed={filter === f.id}
-              onClick={() => setFilter(f.id)}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <section className="list-region" aria-label={`${current.label} conversations`}>
-          {list}
-          {available && conversations.nextCursor && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={conversations.loadingMore}
-              onClick={m.loadMoreConversations}
-            >
-              {conversations.loadingMore ? 'Loading…' : 'Load more conversations'}
-            </button>
-          )}
-          {available && conversations.nextCursor && conversations.busy && (
-            <p role="status">{BUSY_TEXT}</p>
-          )}
-        </section>
-        {available && <LiveStatus />}
-        <p className="secondary-link">
-          <Link to="/chats/contacts">Contacts</Link>
-        </p>
+      <div className="chip-row" role="group" aria-label="Filter conversations">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className="chip"
+            aria-pressed={filter === f.id}
+            onClick={() => setFilter(f.id)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <section className="list-region" aria-label={`${current.label} conversations`}>
+        {list}
+        {available && conversations.nextCursor && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={conversations.loadingMore}
+            onClick={m.loadMoreConversations}
+          >
+            {conversations.loadingMore ? 'Loading…' : 'Load more conversations'}
+          </button>
+        )}
+        {available && conversations.nextCursor && conversations.busy && (
+          <p role="status">{BUSY_TEXT}</p>
+        )}
+      </section>
+      {available && <LiveStatus />}
+      <p className="secondary-link">
+        <Link to="/chats/contacts">Contacts</Link>
+      </p>
     </>
   );
 }
@@ -352,8 +352,8 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
     key: id ?? `${target.kind}:${target.id}`,
     ready: !id || page?.status === 'ready',
     oldest: chronological[0]?.message_id ?? pending[0]?.clientAttemptId ?? null,
-    newest: pending.length ? pending[pending.length - 1]!.clientAttemptId : (lastMsg?.message_id ?? null),
-    newestIsOwn: pending.length > 0 || Boolean(lastMsg?.attempt_id && byAttempt.has(lastMsg.attempt_id)),
+    newestHistory: lastMsg?.message_id ?? null,
+    newestHistoryIsOwn: Boolean(lastMsg?.attempt_id && byAttempt.has(lastMsg.attempt_id)),
     pending: pending.length,
   };
   const toBottom = () => {
@@ -371,7 +371,7 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
     else if (action === 'announce') setAnnounced(true);
     if (shape.ready) lastShape.current = shape;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the shape's fields are the dependencies
-  }, [shape.key, shape.ready, shape.oldest, shape.newest, shape.newestIsOwn, shape.pending]);
+  }, [shape.key, shape.ready, shape.oldest, shape.newestHistory, shape.newestHistoryIsOwn, shape.pending]);
   // After every render: the height a later prepend is measured against.
   useLayoutEffect(() => {
     if (threadRef.current) lastHeight.current = threadRef.current.scrollHeight;
@@ -402,55 +402,59 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
 
   return (
     <>
-    <div className="thread" ref={threadRef} onScroll={onScroll}>
-      {page?.nextCursor && (
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={page.loadingMore}
-          onClick={() => m.loadOlderMessages(id!)}
-        >
-          {page.loadingMore ? 'Loading…' : 'Load older messages'}
+      <div className="thread" ref={threadRef} onScroll={onScroll}>
+        {page?.nextCursor && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={page.loadingMore}
+            onClick={() => m.loadOlderMessages(id!)}
+          >
+            {page.loadingMore ? 'Loading…' : 'Load older messages'}
+          </button>
+        )}
+        {page?.nextCursor && page.busy && (
+          <p role="status">{BUSY_TEXT}</p>
+        )}
+        {history}
+        <ol className="msg-list" aria-label="Messages">
+          {chronological.map((msg) => {
+            const out = msg.direction === 'outbound';
+            // Channel traffic has no identity: sender_label is all there is.
+            const sender = out
+              ? msg.identity_id
+                ? nameOf(msg.identity_id)
+                : 'You'
+              : (msg.sender_label ?? 'Unknown sender');
+            const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
+            const heard = heardLabel(msg);
+            return (
+              <Bubble
+                key={msg.message_id}
+                out={out}
+                text={msg.content.text}
+                meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
+              >
+                {a && <AttemptLine a={a} targetKind={target.kind} />}
+              </Bubble>
+            );
+          })}
+          {pending.map((a) => (
+            <Bubble key={a.clientAttemptId} out text={a.request.content.text} meta={`You · not yet in history · via ${viaLabel(a)}`}>
+              <AttemptLine a={a} targetKind={target.kind} />
+            </Bubble>
+          ))}
+        </ol>
+      </div>
+      {/* Always present, so a screen reader hears the change. */}
+      <p className="sr-only" role="status">
+        {announced ? 'New messages below.' : ''}
+      </p>
+      {announced && (
+        <button type="button" className="btn btn-secondary jump-latest" onClick={toBottom}>
+          New messages below: jump to latest
         </button>
       )}
-      {page?.nextCursor && page.busy && (
-        <p role="status">{BUSY_TEXT}</p>
-      )}
-      {history}
-      <ol className="msg-list" aria-label="Messages">
-        {chronological.map((msg) => {
-          const out = msg.direction === 'outbound';
-          // Channel traffic has no identity: sender_label is all there is.
-          const sender = out
-            ? msg.identity_id
-              ? nameOf(msg.identity_id)
-              : 'You'
-            : (msg.sender_label ?? 'Unknown sender');
-          const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
-          const heard = heardLabel(msg);
-          return (
-            <Bubble
-              key={msg.message_id}
-              out={out}
-              text={msg.content.text}
-              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
-            >
-              {a && <AttemptLine a={a} targetKind={target.kind} />}
-            </Bubble>
-          );
-        })}
-        {pending.map((a) => (
-          <Bubble key={a.clientAttemptId} out text={a.request.content.text} meta={`You · not yet in history · via ${viaLabel(a)}`}>
-            <AttemptLine a={a} targetKind={target.kind} />
-          </Bubble>
-        ))}
-      </ol>
-    </div>
-    {announced && (
-      <button type="button" className="btn btn-secondary jump-latest" onClick={toBottom}>
-        New messages below: jump to latest
-      </button>
-    )}
     </>
   );
 }

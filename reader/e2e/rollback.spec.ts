@@ -112,7 +112,7 @@ test('rollback with a draft typed during the repair wait: no reload, the banner 
   expect(st.caches).toContain(`mecon-reader-shell-${NEW}`);
 
   // the confirmed-update banner offers the way out and says what is at risk
-  await expect(page.getByRole('status')).toContainText('Update');
+  await expect(page.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update');
   await page.getByRole('button', { name: /Update now|Repair|Reload/ }).click();
   await expect(page.getByRole('alertdialog')).toContainText('1 unsent draft would be lost');
   await page.getByRole('button', { name: 'Not now' }).click();

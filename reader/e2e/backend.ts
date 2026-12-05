@@ -23,6 +23,8 @@ export async function mockBackend(page: Page, opts: { approveAfterPolls?: number
     body: JSON.stringify(body),
   });
 
+  // The reference Backend does not serve the Device Management API: answer as a Backend without the route (404, no error body).
+  await page.route('**/api/device-management/v1/**', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
   await page.route('**/api/reader/v1/**', async (route) => {
     const req = route.request();
     state.requests.push(req);

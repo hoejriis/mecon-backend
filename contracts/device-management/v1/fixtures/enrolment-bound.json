@@ -7,6 +7,8 @@
  "expires_at": 1000900,
  "device_id": "dev-101",
  "job_id": "job-1",
+ "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+ "device_refusal": null,
  "job": {
   "id": "job-1",
   "operation": "device.enrol",
@@ -27,8 +29,39 @@
   "enrolment_id": "enr-1"
  },
  "provisioning": {
-  "ref": "prov-enr-1",
-  "expires_at": 1000900
+  "expires_at": 1000900,
+  "before": [
+   {
+    "step": 1,
+    "kind": "broker_profile",
+    "profile": 1,
+    "text": "{\"host\":\"broker.example.invalid\",\"port\":8883,\"tls\":true}"
+   },
+   {
+    "step": 2,
+    "kind": "ca_anchor",
+    "profile": 1,
+    "text": "-----BEGIN CERTIFICATE-----\nSYNTHETIC-CA-ANCHOR-db79a6da3fdb540e6080c900a889570e\n-----END CERTIFICATE-----\n"
+   }
+  ],
+  "deployment": {
+   "contract_version": 1,
+   "deployment_id": "dep-sample-1",
+   "deployment_name": "Sample deployment",
+   "node_public_key": "f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17",
+   "provision_revision": 1,
+   "dak": "bce5c76bc90aa0faebf34962584b9d0d2ca34549a8571527b0f8b63bcbd4d0a8",
+   "authority_epoch": 1,
+   "authority_set": "{\"v\":1,\"deployment_id\":\"dep-sample-1\",\"authority_epoch\":1,\"authority_revision\":1,\"issued_at\":1790000000,\"members\":[{\"instance_id\":\"mgr-1\",\"public_key\":\"76ef311a83066a70283d06107006f7761f680614849fe7edacbaf1a80230b0ff\",\"admitted_revision\":1}],\"revoked\":[]}",
+   "authority_set_sig": "MKFNEdG4V4NzhCenw8+izCQfBih9iXzbtYsmxQ0rGcgXIFDlbBAYUaDdufpwgLBIZQw7p+o7Ct6eSekVg70/DA==",
+   "broker_roles": [
+    {
+     "profile": 1,
+     "role": "primary"
+    }
+   ]
+  },
+  "deployment_text": "{\"contract_version\":1,\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"node_public_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"provision_revision\":1,\"dak\":\"bce5c76bc90aa0faebf34962584b9d0d2ca34549a8571527b0f8b63bcbd4d0a8\",\"authority_epoch\":1,\"authority_set\":\"{\\\"v\\\":1,\\\"deployment_id\\\":\\\"dep-sample-1\\\",\\\"authority_epoch\\\":1,\\\"authority_revision\\\":1,\\\"issued_at\\\":1790000000,\\\"members\\\":[{\\\"instance_id\\\":\\\"mgr-1\\\",\\\"public_key\\\":\\\"76ef311a83066a70283d06107006f7761f680614849fe7edacbaf1a80230b0ff\\\",\\\"admitted_revision\\\":1}],\\\"revoked\\\":[]}\",\"authority_set_sig\":\"MKFNEdG4V4NzhCenw8+izCQfBih9iXzbtYsmxQ0rGcgXIFDlbBAYUaDdufpwgLBIZQw7p+o7Ct6eSekVg70/DA==\",\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]}"
  },
  "audit_id": "aud-2"
 }

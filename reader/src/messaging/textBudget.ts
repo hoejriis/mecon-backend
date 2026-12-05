@@ -9,7 +9,7 @@
  * the send is refused before it is made, and the draft is kept.
  */
 import type { SendBudget } from '../api/types';
-import { MAX_DM_TEXT_BYTES, channelTextBudget } from '../ble/protocol';
+import { MAX_DM_TEXT_BYTES, channelTextBudget } from '../ble/textLimits';
 
 const utf8 = new TextEncoder();
 

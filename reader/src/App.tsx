@@ -11,6 +11,7 @@ import { OfflineSync } from './offline/OfflineSync';
 import { useOffline } from './offline/OfflineContext';
 import { MessagingProvider } from './messaging/MessagingContext';
 import { ChatsRoutes } from './routes/ChatsPage';
+import { ChannelsPage } from './routes/ChannelsPage';
 import { ContactsPage } from './routes/ContactsPage';
 import { Loading } from './components/States';
 import { SkipLink } from './components/SkipLink';
@@ -43,6 +44,7 @@ export function Shell() {
         <OfflineSync />
         <Routes>
           <Route path="/chats/contacts" element={<ContactsPage />} />
+          <Route path="/chats/channels" element={<ChannelsPage />} />
           <Route path="/chats/*" element={<ChatsRoutes />} />
           <Route path="/" element={<Navigate to={TABS[0]!.path} replace />} />
           {BleDevPage && (

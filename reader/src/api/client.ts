@@ -17,6 +17,7 @@ import type {
   LeaseIssued,
   LeaseKeyList,
   SendAttempt,
+  SendOptions,
   SendRequest,
   Session,
 } from './types';
@@ -119,6 +120,11 @@ export interface ApiClient {
   /** M2 draft: Backend contacts, one page. The Reader needs each one's `public_key_prefix` to find it on a connected device. */
   listContacts(page?: PageOpts): Promise<ContactList>;
   listChannels(): Promise<ChannelList>;
+  /**
+   * M4 draft: what a send as this identity to this target can carry (the text budget, scopes and
+   * paths), for the default scope. Needs `send_extensions`. Reads only; sends nothing.
+   */
+  getSendOptions(identityId: string, target: { kind: 'contact' | 'channel'; id: string }): Promise<SendOptions>;
   /**
    * POST one attempt. The Idempotency-Key is the request's client_attempt_id.
    * Calling it again with the same SendRequest is the idempotent re-POST that
@@ -292,6 +298,11 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     async listContacts(page) {
       need('messaging');
       return json<ContactList>(`/contacts${pageQuery(page)}`, { cache: 'no-store' });
+    },
+    async getSendOptions(identityId, target) {
+      need('messaging', 'send_extensions');
+      const q = new URLSearchParams({ identity_id: identityId, target_kind: target.kind, target_id: target.id });
+      return json<SendOptions>(`/send-options?${q}`, { cache: 'no-store' });
     },
     async listChannels() {
       need('messaging');

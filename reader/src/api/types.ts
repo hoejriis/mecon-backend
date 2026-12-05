@@ -25,6 +25,8 @@ export type ChannelList = S['ChannelList'];
 export type Target = S['Target'];
 export type SendRequest = S['SendRequest'];
 export type SendAttempt = S['SendAttempt'];
+export type SendOptions = S['SendOptions'];
+export type SendBudget = S['SendBudget'];
 export type SendStatus = S['SendStatus'];
 export type EventEnvelope = S['EventEnvelope'];
 

@@ -241,3 +241,18 @@ describe('createSendAttempt', () => {
     await expect(c.createSendAttempt(REQ)).rejects.toMatchObject({ status: 422, message: 'Text too long' });
   });
 });
+
+describe('getSendOptions', () => {
+  it('reads the options for one identity and target with no-store, only where send_extensions is available', async () => {
+    const b = createBackend();
+    const c = await signedIn(b, { ...ALL, send_extensions: 'available' });
+    b.on('GET /send-options?identity_id=ident_demo_0001&target_kind=contact&target_id=contact_demo_0001', json({ budget: null }));
+    await expect(c.getSendOptions('ident_demo_0001', { kind: 'contact', id: 'contact_demo_0001' })).resolves.toEqual({ budget: null });
+    expect(b.calls).toHaveLength(1);
+    expect(b.calls[0]!.method).toBe('GET');
+    const off = createBackend();
+    const without = await signedIn(off, { ...ALL, send_extensions: 'unavailable' });
+    await expect(without.getSendOptions('ident_demo_0001', { kind: 'contact', id: 'contact_demo_0001' })).rejects.toBeInstanceOf(CapabilityError);
+    expect(off.calls).toHaveLength(0);
+  });
+});

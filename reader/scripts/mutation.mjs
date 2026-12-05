@@ -339,6 +339,18 @@ const MUTANTS = [
     edits: [["const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';", "const lead = 'Sent';"]] },
   { id: 'rly11', description: 'contact_not_held is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
     edits: [["if (detail.startsWith('contact_not_held:')) {", "if (false as boolean) {"]] },
+
+  // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
+  { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [[" || !!path.blocked || line.over}", " || !!path.blocked}"]] },
+  { id: 'bud2', description: 'a submit of a text over the budget is not refused', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["if (!path.route || !chosen || line.over) return;", "if (!path.route || !chosen) return;"]] },
+  { id: 'bud3', description: 'the budget counts characters, not UTF-8 bytes', file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["return utf8.encode(text).length;", "return text.length;"]] },
+  { id: 'bud4', description: 'one byte over the budget is let through', file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["if (left >= 0) return", "if (left >= -1) return"]] },
+  { id: 'bud5', description: "a device path uses the Backend's budget instead of the firmware's", file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["if (i.path === 'backend') {", "if (i.path !== null) {"]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

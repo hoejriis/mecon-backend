@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { ApiError } from '../api/client';
 import type { CapabilityState, Conversation, Message, Target } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { describeAttempt, pathOf, type LocalAttempt } from '../messaging/attemptStatus';
@@ -9,6 +10,7 @@ import { useDevices } from '../device/DeviceContext';
 import { directoryOf } from '../messaging/directory';
 import { ownsIdentity } from '../messaging/localPath';
 import { isAtBottom, scrollAction, type ThreadShape } from '../messaging/threadScroll';
+import { budgetFor, budgetLine, utf8Bytes, type SendOptionsBudget } from '../messaging/textBudget';
 import { SendPathControls, useSendPath, viaLabel } from './SendPathControls';
 
 /*
@@ -455,6 +457,28 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   );
 }
 
+/** The text budget `GET /send-options` states for this identity and target, where the Backend serves it. */
+function useSendOptionsBudget(identityId: string | null, target: Target): SendOptionsBudget {
+  const { session, api } = useAuth();
+  const served = session?.capabilities.send_extensions === 'available';
+  const key = served && identityId ? `${identityId}\u0000${target.kind}\u0000${target.id}` : null;
+  const [got, setGot] = useState<{ key: string; value: SendOptionsBudget } | null>(null);
+  useEffect(() => {
+    if (!key || !identityId) return;
+    let live = true;
+    api.getSendOptions(identityId, target).then(
+      (o) => live && setGot({ key, value: { status: 'ready', budget: o.budget } }),
+      (e: unknown) => live && setGot({ key, value: e instanceof ApiError && e.status === 404 ? { status: 'not_served' } : { status: 'error' } }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the identity and target
+  }, [key, api]);
+  if (!key) return { status: 'not_served' };
+  return got?.key === key ? got.value : { status: 'loading' };
+}
+
 function Composer({ target, defaultIdentityId }: { target: Target; defaultIdentityId: string | null }) {
   const m = useMessaging();
   const online = useOnline();
@@ -478,6 +502,14 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
     null;
   const text = m.draftText(target);
   const path = useSendPath({ identity: chosen, target, online, sendState: m.sendState, directory: directoryOf(m), initial: undefined });
+  const options = useSendOptionsBudget(chosen?.id ?? null, target);
+  const budget = budgetFor({
+    path: path.route?.path ?? null,
+    targetKind: target.kind,
+    options,
+    deviceName: path.handle?.getSnapshot().companion?.selfInfo?.name,
+  });
+  const line = budgetLine(budget, utf8Bytes(text));
   const anyDevice = Object.keys(devices.handles).length > 0;
   // Connecting a device must stay reachable while the Backend cannot send: the connect buttons live in the composer.
   const canConnect = anyDevice || devices.hasApi('ble') || devices.hasApi('usb');
@@ -494,7 +526,8 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
       className="composer"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!path.route || !chosen) return;
+        // Text over a known budget is refused here, never cut or split on the way.
+        if (!path.route || !chosen || line.over) return;
         const r = m.send(target, chosen.id, path.route);
         setRefusal(r.ok ? null : r.reason);
       }}
@@ -513,19 +546,30 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
       ) : (
         <p className="state-meta">{chosen ? `Sending as ${chosen.display_name}` : 'No messaging identity is known yet.'}</p>
       )}
-      <label className="composer-field">
-        Message
-        <textarea rows={3} value={text} onChange={(e) => m.setDraftText(target, e.target.value)} />
-      </label>
       <SendPathControls s={path} target={target} idPrefix="compose" />
+      <div className="composer-row">
+        <label className="composer-field composer-text">
+          Message
+          <textarea
+            rows={1}
+            value={text}
+            aria-describedby="compose-budget"
+            aria-invalid={line.over || undefined}
+            onChange={(e) => m.setDraftText(target, e.target.value)}
+          />
+        </label>
+        <button type="submit" className="btn" disabled={text.trim() === '' || !path.route || !!path.blocked || line.over}>
+          Send
+        </button>
+      </div>
+      <p id="compose-budget" className={line.over ? 'state-meta budget budget-over' : 'state-meta budget'} aria-live="polite">
+        {line.text}
+      </p>
       {refusal && (
         <p className="state-meta" role="alert" data-testid="send-refused">
           Not sent: {refusal} Your message is kept.
         </p>
       )}
-      <button type="submit" className="btn" disabled={text.trim() === '' || !path.route || !!path.blocked}>
-        Send
-      </button>
     </form>
   );
 }

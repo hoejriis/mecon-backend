@@ -191,6 +191,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .composer-text { flex: 1; min-width: 0; }
 .composer-text textarea { field-sizing: content; min-height: var(--tap-min); max-height: 9em; resize: none; overflow-y: auto; }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
+.composer-summary { margin: 0; font-size: var(--text-sm); }
+.composer-summary-label { color: var(--text-muted); font-weight: var(--weight-medium); }
 .composer .budget-over { color: var(--danger); font-weight: var(--weight-medium); }
 
 /* Update banner: non-blocking, floats above the tab bar. */

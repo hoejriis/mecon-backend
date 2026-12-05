@@ -60,6 +60,7 @@ jobs:
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }
+          - { name: Reader API case validator, script: mutation-reader-cases.mjs }
     name: mutation (${{ matrix.name }})
     defaults:
       run:

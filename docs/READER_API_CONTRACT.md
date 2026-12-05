@@ -256,7 +256,7 @@ The three choices that were open are decided (relayed verbatim at 13:24Z), and s
 
 **Draft, additive, target, not built.** Version `1.0.0-draft.13` of the OpenAPI document (reader-core `1.0.0-draft.5` mirrors the optional members it adds to `Contact` and `Channel`). No Backend serves any of it. A reference model in `contracts/` executes the 66 new cases (`reader-writes-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: the eight routes answer 404 like a Backend without the extension, and the cases are recorded as strict expected failures.
 
-What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. The Reader's Contacts page uses the contact writes over the Backend path; the channel writes have no Reader screen yet.
+What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. The Reader's Contacts page uses the contact writes, and its Channels page the channel writes, over the Backend path.
 
 ### Compatible with every older client and server
 
@@ -378,7 +378,7 @@ All three are decided by the coder.
 - The rate limits of the writes (the share names 429 but no threshold), and revocation of an invite, are not specified; an invite is bounded only by its lifetime and uses until revocation exists.
 - The lifetime of an invite within its 7-day maximum is the Backend's, so no case pins it; the cases pin the uses (`max_uses`), and the clamping of a request is shown by the unit tests of the reference.
 - `reader-core` carries the two optional members of the shared schemas but has no operation for the writes, so a core cannot supply them through the facade until a later draft adds them.
-- No Backend implementation, no Reader screen for the channel writes (the Contacts page covers the contact writes), and no run against hardware or a real Backend.
+- No Backend implementation (the Reader's Contacts and Channels pages use the writes against mocked Backends only), and no run against hardware or a real Backend.
 
 ## Web Push (M6 draft)
 

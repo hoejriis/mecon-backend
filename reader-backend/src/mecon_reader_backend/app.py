@@ -59,6 +59,13 @@ DECLARED: dict[str, frozenset[int]] = {
     "leaveChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
     "createChannelInvite": frozenset({201, 401, 403, 404, 422, 429, 503}),
     "getDeviceWrite": frozenset({200, 401, 404, 503}),
+    "getPushKey": frozenset({200, 401, 404, 503}),
+    "listPushSubscriptions": frozenset({200, 401, 404, 503}),
+    "createPushSubscription": frozenset({200, 201, 401, 403, 404, 422, 503}),
+    "deletePushSubscription": frozenset({204, 401, 403, 404, 503}),
+    "testPushSubscription": frozenset({202, 401, 403, 404, 429, 503}),
+    "getPushPreferences": frozenset({200, 401, 404, 503}),
+    "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
     "listLeaseKeys": frozenset({200, 401, 404, 503}),
@@ -422,10 +429,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     # Not served either: the facade has no core operation for them, so it answers what a Backend without them answers
     # (404 `not_found`, after the session) and never advertises `capabilities.contact_channel_writes`.
 
-    def not_served(purpose: str):
+    # Web Push is not served for the same reason: no core operation, so 404 after the session and no
+    # `capabilities.web_push`.
+
+    def not_served(purpose: str, what: str = "the contact and channel writes"):
         async def handler(request: Request) -> Response:
             await authenticate(request, purpose)
-            raise Refusal(404, "not_found", "the contact and channel writes are not served")
+            raise Refusal(404, "not_found", f"{what} are not served")
         return handler
 
     # ---- events ----
@@ -487,6 +497,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/channels/{channel_id}", "DELETE", "leaveChannel", not_served("write")),
         ("/channels/{channel_id}/invites", "POST", "createChannelInvite", not_served("write")),
         ("/device-writes/{write_id}", "GET", "getDeviceWrite", not_served("read")),
+        ("/push/key", "GET", "getPushKey", not_served("read", "Web Push operations")),
+        ("/push/subscriptions", "GET", "listPushSubscriptions", not_served("read", "Web Push operations")),
+        ("/push/subscriptions", "POST", "createPushSubscription", not_served("write", "Web Push operations")),
+        ("/push/subscriptions/{subscription_id}", "DELETE", "deletePushSubscription", not_served("write", "Web Push operations")),
+        ("/push/subscriptions/{subscription_id}/test", "POST", "testPushSubscription", not_served("write", "Web Push operations")),
+        ("/push/preferences", "GET", "getPushPreferences", not_served("read", "Web Push operations")),
+        ("/push/preferences", "PATCH", "updatePushPreferences", not_served("write", "Web Push operations")),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

@@ -2,7 +2,12 @@ import type {
   ApiErrorBody,
   Capabilities,
   CapabilityState,
+  ChannelAdd,
+  ChannelCatalogue,
+  ChannelInvite,
+  ChannelInviteRequest,
   ChannelList,
+  ChannelWrite,
   Contact,
   ContactList,
   Conversation,
@@ -99,6 +104,16 @@ export interface ContactWriteResult {
   created: boolean;
 }
 
+/** The answer to a channel write that the Backend accepted. */
+export interface ChannelWriteResult {
+  write: ChannelWrite;
+  /** true for 201 (accepted now), false for 200 (idempotent repeat of an accepted write). */
+  created: boolean;
+}
+
+/** The fixed form of an invite link (the contract's `ChannelInvite.invite`). */
+const INVITE_LINK = /^mecon-channel:v1\?invite=[A-Za-z0-9_-]{22,128}$/;
+
 export interface ApiClientOptions {
   fetchImpl?: typeof fetch;
   /** Capabilities to start from (tests); normally learned from GET /session. */
@@ -157,6 +172,30 @@ export interface ApiClient {
   removeContact(contactId: string, identityId: string, idempotencyKey: string): Promise<ContactWriteResult>;
   /** The outcome of a device write: queued, applied or failed. */
   getDeviceWrite(writeId: string): Promise<DeviceWrite>;
+  /**
+   * M5 (draft) channel writes. Same gate as the contact writes: each throws
+   * CapabilityError, with no request made, unless
+   * `capabilities.contact_channel_writes` is `available`.
+   *
+   * The channels the caller may join (never carries a key).
+   */
+  listChannelCatalogue(): Promise<ChannelCatalogue>;
+  /**
+   * Put a channel on one identity's Companion: from the catalogue, by name and
+   * key, or by redeeming an invite. Same key and error rules as addContact. A
+   * key travels only in the JSON body, never in the URL.
+   */
+  addChannel(req: ChannelAdd, idempotencyKey: string): Promise<ChannelWriteResult>;
+  /** Take a channel off the Companion of `identityId` only. Same key and error rules as addContact. */
+  leaveChannel(channelId: string, identityId: string, idempotencyKey: string): Promise<ChannelWriteResult>;
+  /**
+   * Mint an invite for a channel the caller may share. Each call mints a new
+   * one (no Idempotency-Key in the contract). A refusal is an ApiError; a
+   * network error, timeout, 5xx or an answer that is not an invite is
+   * AmbiguousSendError (an invite the Reader never saw may exist until it
+   * expires). Never retried here.
+   */
+  createChannelInvite(channelId: string, req?: ChannelInviteRequest): Promise<ChannelInvite>;
   /** M3 (draft): issue or renew the offline lease. A 404 means this Backend issues none. */
   createLease(): Promise<LeaseIssued>;
   /** M3 (draft): the public keys that verify leases. */
@@ -279,7 +318,12 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
    * it with the same body. Any answer that does not settle the outcome is an
    * AmbiguousSendError.
    */
-  async function deviceWrite(path: string, method: 'POST' | 'DELETE', key: string, body?: unknown): Promise<ContactWriteResult> {
+  async function deviceWrite<W extends { device_write: DeviceWrite }>(
+    path: string,
+    method: 'POST' | 'DELETE',
+    key: string,
+    body?: unknown,
+  ): Promise<{ write: W; created: boolean }> {
     need('contact_channel_writes');
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), opts.sendTimeoutMs ?? SEND_TIMEOUT_MS);
@@ -305,9 +349,9 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       clearTimeout(timer);
     }
     if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on a device write'));
-    let parsed: ContactWrite;
+    let parsed: W;
     try {
-      parsed = JSON.parse(text) as ContactWrite;
+      parsed = JSON.parse(text) as W;
     } catch (e) {
       throw new AmbiguousSendError(e);
     }
@@ -371,7 +415,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       return json<ChannelList>('/channels', { cache: 'no-store' });
     },
     addContact(req, key) {
-      return deviceWrite('/contacts', 'POST', key, req);
+      return deviceWrite<ContactWrite>('/contacts', 'POST', key, req);
     },
     async updateContact(contactId, update) {
       need('contact_channel_writes');
@@ -385,11 +429,55 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     },
     removeContact(contactId, identityId, key) {
       const q = new URLSearchParams({ identity_id: identityId });
-      return deviceWrite(`/contacts/${encodeURIComponent(contactId)}?${q}`, 'DELETE', key);
+      return deviceWrite<ContactWrite>(`/contacts/${encodeURIComponent(contactId)}?${q}`, 'DELETE', key);
     },
     async getDeviceWrite(writeId) {
       need('contact_channel_writes');
       return json<DeviceWrite>(`/device-writes/${encodeURIComponent(writeId)}`, { cache: 'no-store' });
+    },
+    async listChannelCatalogue() {
+      need('contact_channel_writes');
+      return json<ChannelCatalogue>('/channel-catalogue', { cache: 'no-store' });
+    },
+    addChannel(req, key) {
+      return deviceWrite<ChannelWrite>('/channels', 'POST', key, req);
+    },
+    leaveChannel(channelId, identityId, key) {
+      const q = new URLSearchParams({ identity_id: identityId });
+      return deviceWrite<ChannelWrite>(`/channels/${encodeURIComponent(channelId)}?${q}`, 'DELETE', key);
+    },
+    async createChannelInvite(channelId, req) {
+      need('contact_channel_writes');
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), opts.sendTimeoutMs ?? SEND_TIMEOUT_MS);
+      let res: Response;
+      let text: string;
+      try {
+        res = await write(`/channels/${encodeURIComponent(channelId)}/invites`, {
+          method: 'POST',
+          headers: { Accept: 'application/json', ...(req ? { 'Content-Type': 'application/json' } : {}) },
+          ...(req ? { body: JSON.stringify(req) } : {}),
+          signal: ctl.signal,
+        });
+        if (!res.ok && res.status < 500) throw await readError(res);
+        text = await res.text();
+      } catch (e) {
+        if (e instanceof ApiError) throw e;
+        throw new AmbiguousSendError(e);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on an invite'));
+      let invite: ChannelInvite;
+      try {
+        invite = JSON.parse(text) as ChannelInvite;
+      } catch (e) {
+        throw new AmbiguousSendError(e);
+      }
+      if (!invite || typeof invite.invite !== 'string' || !INVITE_LINK.test(invite.invite)) {
+        throw new AmbiguousSendError(new Error('Answer carries no invite link'));
+      }
+      return invite;
     },
     async createLease() {
       const res = await write('/leases', { headers: { Accept: 'application/json' } });

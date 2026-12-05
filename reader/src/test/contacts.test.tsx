@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { App } from '../App';
 import { AuthProvider } from '../auth/AuthContext';
 import type { Capabilities, Contact, ContactWrite, DeviceWrite, Identity } from '../api/types';
-import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS } from '../routes/ContactsPage';
+import { FOLLOW_EVERY_MS, FOLLOW_FOR_MS } from '../writes/deviceWrites';
 import { createBackend, fx, json, sessionWith, type Backend } from './backend';
 import { identities, page } from './m2';
 

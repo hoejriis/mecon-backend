@@ -159,6 +159,8 @@ export function ChatsList({ state }: { state: CapabilityState }) {
       {available && <LiveStatus />}
       <p className="secondary-link">
         <Link to="/chats/contacts">Contacts</Link>
+        {' · '}
+        <Link to="/chats/channels">Channels</Link>
       </p>
     </>
   );

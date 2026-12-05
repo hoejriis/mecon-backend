@@ -64,6 +64,7 @@ function SettingsBody() {
       </ul>
       <section aria-labelledby="h-your-devices">
         <h2 id="h-your-devices">Your devices</h2>
+        {/* Gated by the session's `devices` capability, which outlived the Nodes tab. */}
         <DevicesBody state={session.capabilities.devices ?? 'unavailable'} />
       </section>
       {signOutError && (

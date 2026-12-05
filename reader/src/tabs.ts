@@ -6,7 +6,11 @@ export interface TabDef {
   listTitle: string;
   emptyTitle: string;
   emptyBody: string;
-  /** Session capability that gates this tab's content, when there is one. */
+  /**
+   * Session capability that gates this tab's content, when there is one.
+   * `devices` is no longer a tab capability: the Nodes tab is gone, and the
+   * session's `devices` capability now gates the devices section in Settings.
+   */
   capability?: 'messaging' | 'observations';
 }
 

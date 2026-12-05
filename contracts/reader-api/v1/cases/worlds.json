@@ -441,7 +441,7 @@
       }
     },
     "contact-channel-writes": {
-      "description": "The chat-send world with contact and channel writes. Alice has four identities as in chat-send: `alice_id` and `alice_alt` may send (each on its own Companion), `alice_rx` only receives and `alice_nodev` has no device. A Companion holds contacts and carries channel slots. Slot 0 of every Companion is the public channel and is never written. `alice_companion` carries Ops and Desk in slots 1 and 2 and holds Bob and Cara; `alice_companion_2` carries only the public channel, has room for two channels in all (so one more fits and a second does not) and holds exactly two contacts, Bob and Dan, which is all it has room for; `dora_companion` and `carol_companion` have room for eight. Contacts Alice can see are those a Companion of her fleet holds (Bob, Cara, Dan) and Fay, a repeater the north fleet's observers heard and no Companion holds; Erin and Gus belong to the south fleet and are invisible to her. Each contact has a synthetic full public key. Channels: Public (both fleets), Ops (north, Alice may share it), Desk (north, held, nobody may share it), Social (north, in the catalogue and carried by nobody), and Ops and Club of the south fleet, which Alice cannot see (Club is Carol's to share). A channel's `fleets` are the fleets whose catalogue lists it; membership is the slots of the Companions. Private channels have a synthetic 16-byte `secret` (32 hex digits) the Backend holds and no case ever sees; `sharers` are the users the Backend grants sharing. Every Companion starts online. `set-reachability` takes a Companion offline, so a write to it waits, and online, which applies the waiting writes in order; `expire-device-writes` ends the lifetime of every waiting write; `expire-invites` ends every invite's lifetime. Each case starts from a fresh copy with the capability on. Alice and Dora are north, Carol is south.",
+      "description": "The chat-send world with contact and channel writes. Alice has four identities as in chat-send: `alice_id` and `alice_alt` may send (each on its own Companion), `alice_rx` only receives and `alice_nodev` has no device. A Companion holds contacts and carries channel slots. Slot 0 of every Companion is the public channel and is never written. `alice_companion` carries Ops and Desk in slots 1 and 2 and holds Bob and Cara; `alice_companion_2` carries only the public channel, has room for two channels in all (so one more fits and a second does not) and holds exactly two contacts, Bob and Dan, which is all it has room for; `dora_companion` and `carol_companion` have room for eight. Contacts Alice can see are those a Companion of her fleet holds (Bob, Cara, Dan) and Fay, a repeater the north fleet's observers heard and no Companion holds; Erin and Gus belong to the south fleet and are invisible to her. Each contact has a synthetic full public key. Channels: Public (both fleets), Ops (north, Alice may share it), Desk (north, held, nobody may share it), Social (north, in the catalogue and carried by nobody), and Ops and Club of the south fleet, which Alice cannot see (Club is Carol's to share). A channel's `fleets` are the fleets whose catalogue lists it; membership is the slots of the Companions. Private channels have a synthetic 16-byte `secret` (32 hex digits) the Backend holds and no case ever sees; `sharers` are the users the Backend grants sharing. Every Companion starts online. `set-reachability` takes a Companion offline, so a write to it waits, and online, which applies the waiting writes in order; `expire-device-writes` ends the lifetime of every waiting write; `expire-invites` ends every invite's lifetime. Each case starts from a fresh copy with the capability on. Alice and Dora are north, Carol is south. An invite lives 86400 seconds and is redeemed once (`invite_limits`); the `invite_max_uses` switch changes the number of uses, and `expire-invites` ends every invite's life.",
       "fleets": [
         "north",
         "south"
@@ -747,7 +747,8 @@
         "sending": "on",
         "lease_signing": "on",
         "transmission": "on",
-        "contact_channel_writes": "on"
+        "contact_channel_writes": "on",
+        "invite_throttle": "off"
       },
       "radio": {
         "native_payload_bytes": 120,
@@ -791,6 +792,11 @@
       },
       "device_limits": {
         "note": "Per Companion: `contact_capacity` contacts and `channel_capacity` channel slots, slot 0 included."
+      },
+      "invite_limits": {
+        "max_lifetime_s": 86400,
+        "max_uses": 1,
+        "note": "What this Backend allows an invite: it lives at most 86400 seconds (the contract allows up to 7 days) and may be redeemed once. A request may ask for less, never more; the `invite_max_uses` switch sets the number of uses this Backend allows."
       }
     }
   },
@@ -813,7 +819,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404)."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404)."
     },
     "events-checkpoint": {
       "args": [],
@@ -913,7 +919,7 @@
     },
     "expire-invites": {
       "args": [],
-      "description": "The lifetime of every channel invite has ended."
+      "description": "The lifetime of every channel invite has ended: it is no longer redeemable (a redemption is 404, as for an unknown invite)."
     }
   }
 }

@@ -15,7 +15,7 @@ import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
-import { WritesBackend, parseContactLink, parseInviteLink, channelHash, REFUSALS, FAILURES, CONTRACT_VERSION, WRITE_OPERATIONS, LABEL_MAX, NAME_MAX } from './reader-writes-reference.mjs';
+import { WritesBackend, parseContactLink, parseInviteLink, channelHash, REFUSALS, FAILURES, CONTRACT_VERSION, WRITE_OPERATIONS, LABEL_MAX, NAME_MAX, INVITE_MAX_LIFETIME_S } from './reader-writes-reference.mjs';
 import { validateReaderWrites, replayCase, GROUPS, MIN_CASES, NEW_OPERATIONS } from './validate-reader-writes.mjs';
 import { replayCase as replay } from './validate-reader-chat-send.mjs';
 import { validateReaderCases } from './validate-reader-cases.mjs';
@@ -95,15 +95,16 @@ test('every write case file names the document version, ids are unique and carry
 });
 
 // ---- the formats
-test('a contact link is exactly mecon-contact:v1 with a 64-digit lowercase key, a name of 1 to 32 characters and an optional kind', () => {
+test('a contact link is exactly mecon-contact:v1 with a 64-digit lowercase key, a name of 1 to 32 UTF-8 bytes and an optional kind', () => {
   const key = 'ab'.repeat(32);
   assert.deepEqual(parseContactLink(`mecon-contact:v1?key=${key}&name=Zed`), { key, name: 'Zed', kind: 'unknown' });
   assert.deepEqual(parseContactLink(`mecon-contact:v1?name=${encodeURIComponent('Zoë 1')}&key=${key}&kind=room_server`), { key, name: 'Zoë 1', kind: 'room_server' });
   for (const k of ['companion', 'repeater', 'room_server']) assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=A&kind=${k}`).kind, k);
-  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${'é'.repeat(32)}`).name.length, 32);
+  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('é'.repeat(16))}`).name.length, 16);
+  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('é'.repeat(17))}`), null);
   assert.equal(NAME_MAX, 32);
-  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('😀'.repeat(32))}`).name, '😀'.repeat(32));
-  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('😀'.repeat(33))}`), null);
+  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('😀'.repeat(8))}`).name, '😀'.repeat(8));
+  assert.equal(parseContactLink(`mecon-contact:v1?key=${key}&name=${encodeURIComponent('😀'.repeat(9))}`), null);
   const bad = [`mecon-contact:v2?key=${key}&name=A`, `MECON-CONTACT:v1?key=${key}&name=A`, `mecon-contact:v1?key=${key}`, `mecon-contact:v1?name=A`, `mecon-contact:v1?key=${key}&name=`,
     `mecon-contact:v1?key=${key}&name=${'a'.repeat(33)}`, `mecon-contact:v1?key=${key}&name=A&name=B`, `mecon-contact:v1?key=${key}&key=${key}&name=A`, `mecon-contact:v1?key=${key}&name=A&kind=x`,
     `mecon-contact:v1?key=${key}&name=A&kind=companion&kind=repeater`, `mecon-contact:v1?key=${key}&name=A&extra=1`, `mecon-contact:v1?key=${key.toUpperCase()}&name=A`, `mecon-contact:v1?key=${key.slice(1)}&name=A`,
@@ -111,15 +112,17 @@ test('a contact link is exactly mecon-contact:v1 with a 64-digit lowercase key, 
   for (const l of bad) assert.equal(parseContactLink(l), null, String(l));
 });
 
-test('an invite link is mecon-channel:v1 with an opaque token of 8 to 128 URL-safe characters', () => {
-  assert.equal(parseInviteLink('mecon-channel:v1?invite=abcdefgh'), 'abcdefgh');
+test('an invite link is mecon-channel:v1 with an opaque token of 22 to 128 URL-safe characters (128 bits at least)', () => {
+  const t22 = 'abcdefghij_lmnopqrst-v';
+  assert.equal(parseInviteLink(`mecon-channel:v1?invite=${t22}`), t22);
   assert.equal(parseInviteLink(`mecon-channel:v1?invite=${'A_-9'.repeat(32)}`), 'A_-9'.repeat(32));
-  for (const l of ['mecon-channel:v1?invite=abcdefg', `mecon-channel:v1?invite=${'a'.repeat(129)}`, 'mecon-channel:v2?invite=abcdefgh', 'mecon-channel:v1?invite=abcdefg!', 'mecon-channel:v1?invite=abcdefgh&x=1', 'mecon-channel:v1?invite=', 'abcdefgh', null, 7]) assert.equal(parseInviteLink(l), null, String(l));
+  for (const l of [`mecon-channel:v1?invite=${t22.slice(1)}`, 'mecon-channel:v1?invite=abcdefgh', `mecon-channel:v1?invite=${'a'.repeat(129)}`, `mecon-channel:v2?invite=${t22}`, `mecon-channel:v1?invite=${t22.slice(1)}!`, `mecon-channel:v1?invite=${t22}&x=1`, 'mecon-channel:v1?invite=', t22, null, 7]) assert.equal(parseInviteLink(l), null, String(l));
   assert.ok(doc.components.schemas.ChannelInvite.properties.invite.pattern);
   const re = new RegExp(doc.components.schemas.ChannelInvite.properties.invite.pattern);
-  assert.ok(re.test('mecon-channel:v1?invite=abcdefgh'));
-  assert.ok(!re.test('mecon-channel:v1?invite=abcdefg'));
-  assert.ok(!re.test('mecon-channel:v2?invite=abcdefgh'));
+  assert.ok(re.test(`mecon-channel:v1?invite=${t22}`));
+  assert.ok(!re.test(`mecon-channel:v1?invite=${t22.slice(1)}`));
+  assert.ok(!re.test(`mecon-channel:v2?invite=${t22}`));
+  assert.ok(!re.test(`mecon-channel:v1?invite=${'a'.repeat(129)}`));
 });
 
 test('the channel hash is the first byte of the SHA-256 of the 16 key bytes, two lowercase hex digits', () => {
@@ -404,7 +407,7 @@ test('the key is write-only: it appears in no answer, no error, no device write 
   assert.deepEqual(x.b.leaks(), ['a key appears in the log']);
 });
 
-test('an invite carries no key, is redeemed by anyone who holds it for that channel only, and expires', () => {
+test('an invite carries no key and a token of 128 bits, is redeemed by anyone who holds it for that channel only, and ends as an unknown invite does', () => {
   const w = world();
   const ops = w.channel('north_ops');
   const inv = w.share(ops);
@@ -412,18 +415,120 @@ test('an invite carries no key, is redeemed by anyone who holds it for that chan
   assert.equal(valid('ChannelInvite', inv.body), true);
   assert.equal(inv.body.channel_id, ops);
   assert.ok(inv.body.invite.startsWith('mecon-channel:v1?invite='));
+  assert.ok(inv.body.invite.length - 'mecon-channel:v1?invite='.length >= 22);
   assert.ok(!inv.body.invite.includes('0a1b2c3d'));
-  assert.equal(w.share(ops).body.invite === inv.body.invite, false);
+  const second = w.share(ops);
+  assert.equal(second.body.invite === inv.body.invite, false);
+  assert.equal(second.body.invite.slice(24, 30) === inv.body.invite.slice(24, 30), false);
   const did = w.idn('dora_id', 'd');
   const r = w.join(did, { kind: 'invite', invite: inv.body.invite }, { client: 'd' });
   assert.deepEqual([r.status, r.body.channel.name, r.body.channel.can_share, r.body.device_write.slot], [201, 'Ops (synthetic)', false, 1]);
   assert.equal(w.call('listChannels', {}, 'd').body.items.length, 2);
   assert.equal(w.share(w.channel('north_ops', 'd'), { client: 'd' }).body.code, 'channel_not_shareable');
   w.b.action('expire-invites', {});
-  const late = w.join(w.idn('carol_id', 'c'), { kind: 'invite', invite: inv.body.invite }, { client: 'c' });
+  const late = w.join(w.idn('carol_id', 'c'), { kind: 'invite', invite: second.body.invite }, { client: 'c' });
   assert.deepEqual([late.status, late.body.code], [404, 'not_found']);
-  assert.equal(w.join(did, { kind: 'invite', invite: 'mecon-channel:v1?invite=neverissued' }, { client: 'd' }).status, 404);
-  assert.equal(w.join(did, { kind: 'invite', invite: 'mecon-channel:v9?invite=neverissued' }, { client: 'd' }).body.code, 'invalid_link');
+  const never = 'mecon-channel:v1?invite=neverissued_neverissued_x';
+  const unknown = w.join(did, { kind: 'invite', invite: never }, { client: 'd' });
+  assert.deepEqual(late.body, unknown.body);
+  assert.equal(w.join(did, { kind: 'invite', invite: 'mecon-channel:v9?invite=neverissued_neverissued_x' }, { client: 'd' }).body.code, 'invalid_link');
+  assert.equal(w.join(did, { kind: 'invite', invite: 'mecon-channel:v1?invite=neverissued' }, { client: 'd' }).body.code, 'invalid_link');
+});
+
+test('an invite is limited: the Backend chooses its life and uses, a request may ask for less and never gets more, and a redemption uses one only when it succeeds', () => {
+  const w = world();
+  const ops = w.channel('north_ops');
+  const ask = (body) => w.call('createChannelInvite', { path: { channel_id: ops }, body });
+  const life = (r) => (Date.parse(r.body.expires_at) - Date.parse('2030-01-01T00:00:00Z')) / 1000;
+  assert.deepEqual([ask(undefined).body.max_uses, life(ask(undefined))], [1, 86400]);
+  assert.deepEqual([ask({ max_uses: 5 }).body.max_uses, life(ask({ expires_in_s: 604800 })), life(ask({ expires_in_s: 3600 })), life(ask({ expires_in_s: 86400 })), life(ask({ expires_in_s: 1 }))], [1, 86400, 3600, 86400, 1]);
+  w.b.action('set-switch', { switch: 'invite_max_uses', value: '3' });
+  assert.deepEqual([ask(undefined).body.max_uses, ask({ max_uses: 2 }).body.max_uses, ask({ max_uses: 3 }).body.max_uses, ask({ max_uses: 4 }).body.max_uses, ask({ max_uses: 1 }).body.max_uses], [3, 2, 3, 3, 1]);
+  assert.equal(ask({}).body.max_uses, 3);
+  for (const bad of [{ max_uses: 0 }, { max_uses: -1 }, { max_uses: 1.5 }, { max_uses: '2' }, { expires_in_s: 0 }, { expires_in_s: 604801 }, { expires_in_s: 1.5 }, { expires_in_s: '9' }, { other: 1 }, { max_uses: 1, other: 1 }, 'x']) { const r = ask(bad); assert.deepEqual([r.status, r.body.code], [422, 'invalid'], JSON.stringify(bad)); }
+  const before = w.b.invites.size;
+  assert.equal(ask({ max_uses: 0 }).status, 422);
+  assert.equal(w.b.invites.size, before);
+  // uses: only a successful redemption by a user whose Companion did not carry the channel counts
+  const x = world();
+  x.b.action('set-switch', { switch: 'invite_max_uses', value: '2' });
+  const i = x.share(x.channel('north_ops')).body.invite;
+  const [did, cid, me, rx, alt] = [x.idn('dora_id', 'd'), x.idn('carol_id', 'c'), x.idn('alice_id'), x.idn('alice_rx'), x.idn('alice_alt')];
+  const use = (identity, client, key) => x.join(identity, { kind: 'invite', invite: i }, { client, headers: key ? { 'Idempotency-Key': key } : undefined });
+  const token = i.slice('mecon-channel:v1?invite='.length);
+  assert.equal(use(did, 'd', 'k1').status, 201);
+  assert.equal(x.b.invites.get(token).uses, 1);
+  assert.equal(use(did, 'd', 'k1').status, 200);
+  assert.equal(use(did, 'd').body.code, 'already_member');
+  assert.equal(use(rx, 'a').body.code, 'identity_receive_only');
+  assert.equal(use(me, 'a').body.code, 'already_member');
+  assert.equal(x.join(did, { kind: 'invite', invite: 'mecon-channel:v1?invite=short' }, { client: 'd' }).status, 422);
+  assert.equal(x.b.invites.get(token).uses, 1);
+  assert.equal(use(cid, 'c').status, 201);
+  assert.equal(x.b.invites.get(token).uses, 2);
+  assert.deepEqual([use(alt, 'a').status, use(did, 'd').status, use(cid, 'c').status], [404, 404, 404]);
+  assert.equal(x.b.invites.get(token).uses, 2);
+  // a single-use invite
+  const y = world();
+  const j = y.share(y.channel('north_ops')).body.invite;
+  assert.equal(y.join(y.idn('dora_id', 'd'), { kind: 'invite', invite: j }, { client: 'd' }).status, 201);
+  assert.equal(y.join(y.idn('carol_id', 'c'), { kind: 'invite', invite: j }, { client: 'c' }).status, 404);
+  assert.equal(y.join(y.idn('dora_id', 'd'), { kind: 'invite', invite: j }, { client: 'd' }).status, 404);
+});
+
+test('a session that mints invites too fast is 429 throttled with Retry-After, and nothing is minted', () => {
+  const w = world();
+  const ops = w.channel('north_ops');
+  w.b.action('set-switch', { switch: 'invite_throttle', value: 'on' });
+  const r = w.call('createChannelInvite', { path: { channel_id: ops } });
+  assert.deepEqual([r.status, r.body.code, r.body.retryable, r.headers['retry-after']], [429, 'throttled', true, '30']);
+  assert.equal(valid('Error', r.body), true);
+  assert.equal(w.b.invites.size, 0);
+  w.b.action('set-switch', { switch: 'invite_throttle', value: 'off' });
+  assert.equal(w.call('createChannelInvite', { path: { channel_id: ops } }).status, 201);
+  assert.equal(w.call('createChannelInvite', { path: { channel_id: ops } }).headers, undefined);
+});
+
+test('the replay checks the headers an answer must carry, must not carry or must carry with a value', () => {
+  const base = caseFile('channels').cases.find((c) => c.steps.some((st) => st.expect?.headers));
+  assert.ok(base);
+  const run = (headers, strip) => {
+    const c = JSON.parse(JSON.stringify(base));
+    c.steps.find((st) => st.expect?.headers).expect.headers = headers;
+    return replayCase(c, WORLD, schemaValidator, (w) => {
+      const b = new WritesBackend(w);
+      if (strip) { const h = b.handle.bind(b); b.handle = (cl, rq) => { const r = h(cl, rq); delete r.headers; return r; }; }
+      return b;
+    }, 'invariant').errors;
+  };
+  assert.deepEqual(run({ 'Retry-After': 'present' }), []);
+  assert.deepEqual(run({ 'retry-after': '30' }), []);
+  assert.deepEqual(run({ 'Retry-After': 'absent' }).length, 1);
+  assert.deepEqual(run({ 'Retry-After': '31' }).length, 1);
+  assert.deepEqual(run({ 'Retry-After': 'present' }, true).length, 1);
+  assert.deepEqual(run({ 'X-Other': 'absent' }), []);
+  assert.deepEqual(run({ 'X-Other': 'present' }).length, 1);
+});
+
+test('names and labels are limited in UTF-8 bytes, not characters', () => {
+  const w = world();
+  const me = w.idn('alice_id');
+  assert.equal(w.add(me, { kind: 'public_key', public_key: 'ab'.repeat(32), name: 'é'.repeat(16) }).status, 201);
+  assert.equal(w.add(me, { kind: 'public_key', public_key: 'cd'.repeat(32), name: 'é'.repeat(17) }).status, 422);
+  assert.equal(w.add(me, { kind: 'public_key', public_key: 'ef'.repeat(32), name: '😀'.repeat(8) }).status, 201);
+  assert.equal(w.add(me, { kind: 'public_key', public_key: '12'.repeat(32), name: '😀'.repeat(9) }).status, 422);
+  const bob = w.contact('bob');
+  assert.equal(w.patch(bob, { label: 'é'.repeat(32) }).status, 200);
+  assert.equal(w.patch(bob, { label: 'é'.repeat(33) }).status, 422);
+  assert.equal(w.patch(bob, { label: '😀'.repeat(16) }).status, 200);
+  assert.equal(w.patch(bob, { label: '😀'.repeat(17) }).status, 422);
+  assert.equal(w.join(me, { kind: 'key', name: 'é'.repeat(16), key: KEY }).status, 201);
+  assert.equal(w.join(me, { kind: 'key', name: 'é'.repeat(17), key: '5c3a'.repeat(8) }).status, 422);
+  assert.equal(w.join(me, { kind: 'key', name: '😀'.repeat(9), key: '5c3b'.repeat(8) }).status, 422);
+  assert.equal(LABEL_MAX, 64);
+  assert.equal(NAME_MAX, 32);
+  assert.equal(INVITE_MAX_LIFETIME_S, 7 * 24 * 3600);
+  assert.ok(doc.components.schemas.ChannelInviteRequest.properties.expires_in_s.maximum === INVITE_MAX_LIFETIME_S);
 });
 
 test('who may share is the Backend\'s grant: not every channel the caller reads, and the one who added a channel by key may', () => {
@@ -614,14 +719,18 @@ test('the new schemas are strict, valid and say what they must', () => {
   assert.deepEqual(s.ChannelWrite.required, ['channel', 'device_write']);
   assert.equal(valid('ContactWrite', { contact: null, device_write: dw }), true);
   assert.notEqual(valid('ContactWrite', { device_write: dw }), true);
-  assert.equal(valid('ChannelInvite', { channel_id: 'c', invite: 'mecon-channel:v1?invite=abcdefgh', expires_at: '2030-01-01T00:00:00Z' }), true);
-  for (const bad of [{ channel_id: 'c', invite: 'mecon-channel:v1?invite=abcdefgh', expires_at: '2030-01-01T00:00:00Z', key: KEY }, { channel_id: 'c', invite: 'x', expires_at: '2030-01-01T00:00:00Z' }, { channel_id: 'c', invite: 'mecon-channel:v1?invite=abcdefgh' }]) assert.notEqual(valid('ChannelInvite', bad), true);
+  assert.equal(valid('ChannelInvite', { channel_id: 'c', invite: `mecon-channel:v1?invite=${'a'.repeat(22)}`, expires_at: '2030-01-01T00:00:00Z', max_uses: 1 }), true);
+  const okInv = { channel_id: 'c', invite: `mecon-channel:v1?invite=${'a'.repeat(22)}`, expires_at: '2030-01-01T00:00:00Z', max_uses: 1 };
+  for (const bad of [{ ...okInv, key: KEY }, { ...okInv, invite: 'x' }, { ...okInv, invite: 'mecon-channel:v1?invite=abcdefgh' }, { ...okInv, max_uses: 0 }, { ...okInv, max_uses: 1.5 }, (({ max_uses, ...r }) => r)(okInv), (({ expires_at, ...r }) => r)(okInv)]) assert.notEqual(valid('ChannelInvite', bad), true);
   assert.equal(valid('ContactUpdate', { favourite: false }), true);
   assert.equal(valid('ContactUpdate', { label: null }), true);
   for (const bad of [{}, { expected_revision: 1 }, { label: '' }, { label: 'x'.repeat(65) }, { favourite: 1 }, { label: 'a', name: 'b' }, { label: 'a', expected_revision: -1 }]) assert.notEqual(valid('ContactUpdate', bad), true);
   for (const bad of [{ identity_id: 'i' }, { source: { kind: 'contact', contact_id: 'c' } }, { identity_id: 'i', source: { kind: 'contact', contact_id: 'c' }, x: 1 }, { identity_id: 'i', source: { kind: 'link', link: '' } }]) assert.notEqual(valid('ContactAdd', bad), true);
   for (const bad of [{ kind: 'public_key', public_key: 'a'.repeat(63), name: 'n' }, { kind: 'public_key', public_key: 'A'.repeat(64), name: 'n' }, { kind: 'public_key', public_key: 'a'.repeat(64), name: '' }, { kind: 'public_key', public_key: 'a'.repeat(64), name: 'n'.repeat(33) }]) assert.notEqual(valid('ContactSource', bad), true);
   for (const bad of [{ kind: 'key', name: 'n', key: 'a'.repeat(31) }, { kind: 'key', name: 'n', key: 'a'.repeat(33) }, { kind: 'key', name: 'n', key: 'A'.repeat(32) }, { kind: 'key', name: '', key: 'a'.repeat(32) }, { kind: 'key', name: 'n'.repeat(33), key: 'a'.repeat(32) }, { kind: 'invite', invite: '' }, { kind: 'catalogue' }]) assert.notEqual(valid('ChannelSource', bad), true);
+  assert.equal(valid('ChannelInviteRequest', {}), true);
+  assert.equal(valid('ChannelInviteRequest', { expires_in_s: 604800, max_uses: 1 }), true);
+  for (const bad of [{ expires_in_s: 604801 }, { expires_in_s: 0 }, { max_uses: 0 }, { x: 1 }]) assert.notEqual(valid('ChannelInviteRequest', bad), true);
   for (const good of [{ kind: 'key', name: 'n', key: 'a'.repeat(32) }, { kind: 'invite', invite: 'mecon-channel:v1?invite=abcdefgh' }, { kind: 'catalogue', channel_id: 'c' }]) assert.equal(valid('ChannelSource', good), true);
   assert.equal(valid('ChannelCatalogue', { items: [{ id: 'c', name: 'n', visibility: 'private', joined: true, hash: '5f' }], next_cursor: null, as_of: '2030-01-01T00:00:00Z' }), true);
   for (const bad of [{ id: 'c', name: 'n', visibility: 'private' }, { id: 'c', name: 'n', visibility: 'private', joined: true, key: KEY }, { id: 'c', name: 'n', visibility: 'secret', joined: true }, { id: 'c', name: 'n', visibility: 'private', joined: true, hash: '5F' }]) assert.notEqual(valid('ChannelCatalogueEntry', bad), true);
@@ -710,6 +819,21 @@ test('the validator fails when an operation, a source, a status, a mode, a membe
   assert.ok(one.messages.some((m) => m.includes('removeContact')));
   const origin = withCopy(without((t) => t.includes('"operation":"createChannelInvite"') && t.includes('"origin":"foreign"')));
   assert.ok(origin.messages.some((m) => m.includes('createChannelInvite')));
+});
+
+test('the validator fails when the limits of an invite, the throttle or a byte limit lose their coverage', () => {
+  const noRetry = withCopy((rd, wr) => { for (const g of GROUPS) { const f = rd(`cases/${g}.json`); for (const c of f.cases) for (const st of c.steps) if (st.expect?.headers) delete st.expect.headers; wr(`cases/${g}.json`, f); } });
+  assert.ok(noRetry.messages.some((m) => m.includes('Retry-After')));
+  for (const sw of ['invite_max_uses', 'invite_throttle', 'contact_channel_writes']) {
+    const r = withCopy(without((t) => t.includes(`"switch":"${sw}"`)));
+    assert.ok(r.messages.some((m) => m.includes(`the switch ${sw}`)), sw);
+  }
+  for (const m of ['max_uses', 'request:expires_in_s']) {
+    const r = withCopy(without((t) => t.includes('"operation":"createChannelInvite"') && (t.includes('max_uses') || t.includes('expires_in_s'))));
+    assert.ok(r.messages.some((x) => x.includes(m)), m);
+  }
+  const noThrottle = withCopy(without((t) => t.includes('"throttled"')));
+  assert.ok(noThrottle.messages.some((m) => m.includes('throttled')));
 });
 
 test('the validator fails below the minimum number of cases, for a wrong version, a request that expects no status and a tampered expectation', () => {

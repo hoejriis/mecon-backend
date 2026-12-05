@@ -1246,7 +1246,7 @@ components:
           maxLength: 64
           description: |
             Contact and channel writes. The caller's own label for the
-            contact, `null` when there is none. Never the advertised name:
+            contact (at most 64 UTF-8 bytes), `null` when there is none. Never the advertised name:
             `display_name` is what the contact advertises and a label never
             changes it. Per user. Absent on a Backend that does not serve the
             writes.

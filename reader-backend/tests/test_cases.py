@@ -119,6 +119,7 @@ EXPECTED_FAILURES = {
     "contacts-30": NO_WRITES_NODE,
     "contacts-31": NO_WRITES,
     "contacts-32": NO_WRITES_NODE,
+    "contacts-33": NO_WRITES,
     "channels-02": NO_WRITES,
     "channels-03": NO_WRITES,
     "channels-04": NO_WRITES,
@@ -131,7 +132,6 @@ EXPECTED_FAILURES = {
     "channels-11": NO_WRITES,
     "channels-12": NO_WRITES,
     "channels-13": NO_WRITES,
-    "channels-14": NO_WRITES,
     "channels-15": NO_WRITES,
     "channels-16": NO_WRITES,
     "channels-17": NO_WRITES,
@@ -145,6 +145,9 @@ EXPECTED_FAILURES = {
     "channels-25": NO_WRITES,
     "channels-26": NO_WRITES,
     "channels-27": NO_WRITES,
+    "channels-28": NO_WRITES,
+    "channels-29": NO_WRITES,
+    "channels-33": NO_WRITES,
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {
@@ -157,6 +160,10 @@ NOT_APPLICABLE = {
     "contacts-14": "action set-reachability is not mapped for reader-api",
     "contacts-15": "action set-reachability is not mapped for reader-api",
     "channels-01": "unknown switch contact_channel_writes",
+    "channels-14": "unknown switch invite_max_uses",
+    "channels-30": "unknown switch invite_max_uses",
+    "channels-31": "unknown switch invite_max_uses",
+    "channels-32": "unknown switch invite_throttle",
 }
 
 

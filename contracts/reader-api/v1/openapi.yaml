@@ -439,7 +439,7 @@ paths:
         from a node the caller can already see (`contact`), by full public
         key (`public_key`), or from a contact link or QR payload (`link`,
         `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
-        UTF-8, 1 to 32 characters>[&kind=companion|repeater|room_server]`;
+        UTF-8, 1 to 32 bytes>[&kind=companion|repeater|room_server]`;
         a QR encodes the same string). A link with another prefix or version,
         a repeated or unknown parameter, or a bad key or name is 422
         `invalid_link`. A contact added by key or link is the caller's own
@@ -766,14 +766,34 @@ paths:
         string. **It carries no key**: the Backend holds the key and puts the
         channel on the redeemer's Companion itself (`POST /channels` with an
         `invite` source), so the key never leaves the Backend after it was
-        entered. A redeemed or expired invite is 404 for the redeemer. Each
-        call mints a new invite.
+        entered. Each call mints a new invite.
+
+        **An invite is limited** (owner decision, 2026-12-05). The answer
+        carries `expires_at` and `max_uses`, which the Backend chooses: an
+        invite lives at most 7 days (`expires_in_s` is at most 604800; the
+        Backend may choose less) and the Backend's default `max_uses` is 1
+        (single use). A request may ask for a shorter life or fewer uses and
+        never gets more than the Backend allows; the answer states what it
+        got. Each successful redemption, by a user whose Companion did not
+        carry the channel, uses one; a redemption that is refused
+        (`already_member`, 403, 422), and a repeat of an accepted one under
+        its `Idempotency-Key`, uses nothing. After `expires_at`, or once
+        `max_uses` redemptions are made, a redemption is 404, the same as an
+        unknown invite. Revoking an invite before then is not specified yet;
+        the limits are what bounds a bearer link until it is. A Backend may
+        answer 429 `throttled` with `Retry-After` when a session mints too
+        many invites; nothing is minted then.
       parameters:
         - $ref: '#/components/parameters/Csrf'
         - name: channel_id
           in: path
           required: true
           schema: { $ref: '#/components/schemas/OpaqueId' }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChannelInviteRequest' }
       responses:
         '201':
           description: The invite
@@ -785,6 +805,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '429': { $ref: '#/components/responses/Throttled' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /device-writes/{write_id}:
@@ -1727,7 +1749,7 @@ components:
           maxLength: 64
           description: |
             Contact and channel writes. The caller's own label for the
-            contact, `null` when there is none. Never the advertised name:
+            contact (at most 64 UTF-8 bytes), `null` when there is none. Never the advertised name:
             `display_name` is what the contact advertises and a label never
             changes it. Per user. Absent on a Backend that does not serve the
             writes.
@@ -1788,9 +1810,10 @@ components:
       description: |
         Where an added contact comes from. `contact`: a contact the caller can
         see (`Contact.id`). `public_key`: a full public key and the name to
-        show for it until the node advertises its own. `link`: a contact link
+        show for it until the node advertises its own (at most 32 UTF-8
+        bytes; `maxLength` bounds characters, and the limit is bytes). `link`: a contact link
         or the text of a QR code, `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
-        UTF-8, 1 to 32 characters>[&kind=companion|repeater|room_server]`.
+        UTF-8, 1 to 32 bytes>[&kind=companion|repeater|room_server]`.
       oneOf:
         - type: object
           required: [kind, contact_id]
@@ -1834,7 +1857,7 @@ components:
           type: [string, 'null']
           minLength: 1
           maxLength: 64
-          description: The caller's own label; `null` clears it. Empty after trimming is 422.
+          description: The caller's own label, at most 64 UTF-8 bytes (`maxLength` bounds characters); `null` clears it. Empty after trimming, or over 64 bytes, is 422.
         favourite: { type: boolean }
         expected_revision:
           type: integer
@@ -1885,7 +1908,7 @@ components:
     ChannelSource:
       description: |
         Where an added channel comes from. `catalogue`: a channel of the
-        caller's catalogue. `key`: a private channel by name and 16-byte key
+        caller's catalogue. `key`: a private channel by name (at most 32 UTF-8 bytes) and 16-byte key
         (32 hex digits), write-only. `invite`: an invite link or the text of a
         QR code, `mecon-channel:v1?invite=<token>`.
       oneOf:
@@ -1960,14 +1983,29 @@ components:
       description: |
         A bearer invite to one channel. `invite` is the link
         `mecon-channel:v1?invite=<token>`; a QR code encodes the same string.
-        It carries no key. It stops working at `expires_at`.
+        It carries no key. It stops working at `expires_at` and after
+        `max_uses` redemptions, whichever comes first, as an unknown invite
+        does. Both are the Backend's limits: at most 7 days, and never more
+        than the Backend allows whatever the request asked.
       type: object
-      required: [channel_id, invite, expires_at]
+      required: [channel_id, invite, expires_at, max_uses]
       additionalProperties: false
       properties:
         channel_id: { $ref: '#/components/schemas/OpaqueId' }
-        invite: { type: string, pattern: '^mecon-channel:v1\?invite=[A-Za-z0-9_-]{8,128}$' }
+        invite: { type: string, pattern: '^mecon-channel:v1\?invite=[A-Za-z0-9_-]{22,128}$' }
         expires_at: { $ref: '#/components/schemas/Timestamp' }
+        max_uses: { type: integer, minimum: 1 }
+
+    ChannelInviteRequest:
+      description: |
+        What a request may ask of an invite: a shorter life (at most 7 days) or
+        fewer uses than the Backend would give. Both are optional, and the
+        answer states what the Backend gave.
+      type: object
+      additionalProperties: false
+      properties:
+        expires_in_s: { type: integer, minimum: 1, maximum: 604800 }
+        max_uses: { type: integer, minimum: 1 }
 
     SendRequest:
       type: object

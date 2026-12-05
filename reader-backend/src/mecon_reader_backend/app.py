@@ -57,7 +57,7 @@ DECLARED: dict[str, frozenset[int]] = {
     "listChannelCatalogue": frozenset({200, 401, 404, 503}),
     "addChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
     "leaveChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
-    "createChannelInvite": frozenset({201, 401, 403, 404, 503}),
+    "createChannelInvite": frozenset({201, 401, 403, 404, 422, 429, 503}),
     "getDeviceWrite": frozenset({200, 401, 404, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),

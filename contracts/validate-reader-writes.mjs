@@ -46,6 +46,8 @@ export function validateReaderWrites(dir = 'reader-api/v1') {
   const actions = new Set();
   const sources = new Set();
   const modes = new Set();
+  const switchesUsed = new Set();
+  const headersSeen = new Set();
   const details = [];
   let total = 0;
   for (const g of GROUPS) {
@@ -58,7 +60,8 @@ export function validateReaderWrites(dir = 'reader-api/v1') {
       for (const e of errors) fail(e);
       for (const [i, s] of c.steps.entries()) if (s.request && !s.expect?.status) fail(`${c.id} step ${i + 1}: a request that expects no status`);
       for (const s of c.steps) {
-        if (s.action) { actions.add(s.action); continue; }
+        if (s.action) { actions.add(s.action); if (s.action === 'set-switch') switchesUsed.add(s.args.switch); continue; }
+        for (const h of Object.keys(s.expect?.headers ?? {})) headersSeen.add(h.toLowerCase());
         ops.add(s.request.operation);
         if (s.request.csrf) modes.add(`csrf:${s.request.csrf}`);
         if (s.request.origin) modes.add(`origin:${s.request.origin}`);
@@ -77,7 +80,7 @@ export function validateReaderWrites(dir = 'reader-api/v1') {
   if (total < MIN_CASES) fail(`${total} cases execute, at least ${MIN_CASES} are required`);
   else ok(`${total} contact and channel write cases executed by the reference`);
   for (const code of Object.keys(REFUSALS)) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
-  for (const code of ['csrf_failed', 'origin_rejected', 'unauthenticated', 'not_found', 'conflict', 'invalid']) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
+  for (const code of ['csrf_failed', 'origin_rejected', 'unauthenticated', 'not_found', 'conflict', 'invalid', 'throttled']) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
   for (const op of NEW_OPERATIONS) if (!ops.has(op)) fail(`no case exercises ${op}`);
   for (const op of WRITE_OPERATIONS) for (const mode of ['csrf:wrong', 'origin:foreign']) if (!c_uses(data_all(read), op, mode)) fail(`no case refuses ${op} for ${mode}`);
   for (const mode of ['csrf:wrong', 'csrf:absent', 'origin:foreign']) if (!modes.has(mode)) fail(`no case uses ${mode}`);
@@ -85,9 +88,11 @@ export function validateReaderWrites(dir = 'reader-api/v1') {
   for (const st of ['queued', 'applied', 'failed']) if (!values.has(st)) fail(`no case asserts the device write status ${st}`);
   for (const f of FAILURES) if (!details.some((d) => d.startsWith(`${f}:`))) fail(`no case asserts the failure ${f}`);
   for (const k of ['contact_add', 'contact_remove', 'channel_add', 'channel_leave']) if (!values.has(k)) fail(`no case asserts the device write kind ${k}`);
-  for (const m of ['label', 'revision', 'favourite', 'can_share', 'hash', 'joined', 'slot', 'device_write', 'contact', 'channel', 'invite', 'channel_id', 'request:expected_revision', 'request:key', 'request:link', 'request:public_key', 'request:identity_id', 'request:source']) {
+  for (const m of ['label', 'revision', 'favourite', 'can_share', 'hash', 'joined', 'slot', 'device_write', 'contact', 'channel', 'invite', 'channel_id', 'request:expected_revision', 'request:key', 'request:link', 'request:public_key', 'request:identity_id', 'request:source', 'max_uses', 'request:max_uses', 'request:expires_in_s']) {
     if (!members.has(m)) fail(`no case asserts the member ${m}`);
   }
+  if (!headersSeen.has('retry-after')) fail('no case asserts Retry-After on a throttled answer');
+  for (const sw of ['contact_channel_writes', 'invite_max_uses', 'invite_throttle']) if (!switchesUsed.has(sw)) fail(`no case uses the switch ${sw}`);
   for (const a of ['set-reachability', 'expire-device-writes', 'expire-invites', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   return { checked, failures };
 }

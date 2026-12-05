@@ -28,7 +28,7 @@ Draft 12 of the Reader API adds optional chat send extensions (primary identity,
 
 ## Contact and channel writes: not served yet
 
-Draft 13 of the Reader API adds optional contact and channel writes (add, label, favourite and remove a contact; the channel catalogue, join, add by name and key, share as an invite, leave; and the device write each of them starts). The facade serves none of them: the eight new routes answer 404 `not_found` after the session is resolved (what a Backend without them answers), and `capabilities.contact_channel_writes` is never advertised, so a client that gates on it never uses them. The 59 new cases are listed in [`tests/test_cases.py`](tests/test_cases.py): 55 as strict expected failures with their reasons and 4 as not applicable (they need the `set-reachability` action or the `contact_channel_writes` switch, which the facade does not map).
+Draft 13 of the Reader API adds optional contact and channel writes (add, label, favourite and remove a contact; the channel catalogue, join, add by name and key, share as an invite, leave; and the device write each of them starts). The facade serves none of them: the eight new routes answer 404 `not_found` after the session is resolved (what a Backend without them answers), and `capabilities.contact_channel_writes` is never advertised, so a client that gates on it never uses them. The 66 new cases are listed in [`tests/test_cases.py`](tests/test_cases.py): 58 as strict expected failures with their reasons and 8 as not applicable (they need the `set-reachability` action or a switch the facade does not map: `contact_channel_writes`, `invite_max_uses`, `invite_throttle`).
 
 ## Ports
 

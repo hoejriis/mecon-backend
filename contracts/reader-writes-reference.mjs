@@ -26,13 +26,15 @@ export const REFUSALS = {
 };
 /** Why a device write fails, as the code its `detail` starts with. */
 export const FAILURES = ['device_full', 'no_free_slot', 'queue_expired'];
-export const LABEL_MAX = 64;
-export const NAME_MAX = 32;
+export const LABEL_MAX = 64; // UTF-8 bytes
+export const NAME_MAX = 32; // UTF-8 bytes
+/** The longest an invite may live, whatever a Backend would allow: 7 days. */
+export const INVITE_MAX_LIFETIME_S = 604800;
 export const CONTACT_LINK_PREFIX = 'mecon-contact:v1?';
 export const CHANNEL_LINK_PREFIX = 'mecon-channel:v1?invite=';
 const HEX64 = /^[0-9a-f]{64}$/;
 const HEX32 = /^[0-9a-f]{32}$/;
-const TOKEN = /^[A-Za-z0-9_-]{8,128}$/;
+const TOKEN = /^[A-Za-z0-9_-]{22,128}$/;
 const KINDS = ['companion', 'repeater', 'room_server'];
 const NOW = '2030-01-01T00:00:00Z';
 /** The operations that change something: they need a valid CSRF token and the Reader's own origin. */
@@ -42,9 +44,11 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const id128 = (v) => typeof v === 'string' && v.length >= 1 && v.length <= 128;
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v));
 const digest = (v) => createHash('sha256').update(canon(v)).digest('hex');
-const chars = (s) => [...s].length;
+/** The bytes a name or label takes in UTF-8, which is how the firmware field counts. */
+const bytes = (s) => new TextEncoder().encode(s).length;
 const ok = (status, body) => ({ status, body });
 const err = (status, code, extra = {}) => ({ status, body: { code, message: `${code} (synthetic)`, request_id: 'req_synthetic_ref', retryable: false, ...extra } });
+const throttled = () => ({ status: 429, headers: { 'retry-after': '30' }, body: { code: 'throttled', message: 'throttled (synthetic)', request_id: 'req_synthetic_ref', retryable: true } });
 /** An object with no member beyond those allowed; whether each member is there and well formed is checked beside it. */
 const sameKeys = (o, allowed) => isObj(o) && Object.keys(o).every((k) => allowed.includes(k));
 
@@ -68,7 +72,7 @@ export function parseContactLink(link) {
   if (!HEX64.test(seen.key ?? '')) return null;
   let name;
   try { name = decodeURIComponent(seen.name ?? ''); } catch { return null; }
-  if (chars(name) < 1 || chars(name) > NAME_MAX) return null;
+  if (bytes(name) < 1 || bytes(name) > NAME_MAX) return null;
   if ('kind' in seen && !KINDS.includes(seen.kind)) return null;
   return { key: seen.key, name, kind: seen.kind ?? 'unknown' };
 }
@@ -90,7 +94,7 @@ export class WritesBackend extends ChatBackend {
     this.queue = []; // device writes waiting for their Companion
     this.deviceWrites = new Map(); // server id -> record
     this.keys = new Map(); // `${user}|${op}|${key}` -> { digest, writeId, name }
-    this.invites = new Map(); // token -> { channel, creator, expired }
+    this.invites = new Map(); // token -> { channel, creator, expired, uses, max_uses }
     this.sent = []; // every answer body, as text
     this.audit = []; // what the Backend logs about a request: never a key
     this.secrets = new Set(Object.values(this.world.channels).map((c) => c.secret).filter(Boolean));
@@ -275,7 +279,7 @@ export class WritesBackend extends ChatBackend {
     const s = b.source;
     if (!isObj(s)) return false;
     if (s.kind === 'contact') return sameKeys(s, ['kind', 'contact_id']) && id128(s.contact_id);
-    if (s.kind === 'public_key') return sameKeys(s, ['kind', 'public_key', 'name']) && typeof s.public_key === 'string' && HEX64.test(s.public_key) && typeof s.name === 'string' && chars(s.name) >= 1 && chars(s.name) <= NAME_MAX;
+    if (s.kind === 'public_key') return sameKeys(s, ['kind', 'public_key', 'name']) && typeof s.public_key === 'string' && HEX64.test(s.public_key) && typeof s.name === 'string' && bytes(s.name) >= 1 && bytes(s.name) <= NAME_MAX;
     if (s.kind === 'link') return sameKeys(s, ['kind', 'link']) && typeof s.link === 'string' && s.link.length >= 1 && s.link.length <= 512;
     return false;
   }
@@ -316,7 +320,7 @@ export class WritesBackend extends ChatBackend {
   }
   validContactUpdate(b) {
     if (!sameKeys(b, ['label', 'favourite', 'expected_revision']) || !('label' in b || 'favourite' in b)) return false;
-    if ('label' in b && b.label !== null && !(typeof b.label === 'string' && chars(b.label) >= 1 && chars(b.label) <= LABEL_MAX)) return false;
+    if ('label' in b && b.label !== null && !(typeof b.label === 'string' && bytes(b.label) >= 1 && bytes(b.label) <= LABEL_MAX)) return false;
     if ('favourite' in b && typeof b.favourite !== 'boolean') return false;
     return !('expected_revision' in b) || (Number.isInteger(b.expected_revision) && b.expected_revision >= 0);
   }
@@ -358,7 +362,7 @@ export class WritesBackend extends ChatBackend {
     if (!sameKeys(b, ['identity_id', 'source']) || !id128(b.identity_id) || !isObj(b.source)) return false;
     const s = b.source;
     if (s.kind === 'catalogue') return sameKeys(s, ['kind', 'channel_id']) && id128(s.channel_id);
-    if (s.kind === 'key') return sameKeys(s, ['kind', 'name', 'key']) && typeof s.name === 'string' && chars(s.name) >= 1 && chars(s.name) <= NAME_MAX && typeof s.key === 'string' && HEX32.test(s.key);
+    if (s.kind === 'key') return sameKeys(s, ['kind', 'name', 'key']) && typeof s.name === 'string' && bytes(s.name) >= 1 && bytes(s.name) <= NAME_MAX && typeof s.key === 'string' && HEX32.test(s.key);
     if (s.kind === 'invite') return sameKeys(s, ['kind', 'invite']) && typeof s.invite === 'string' && s.invite.length >= 1 && s.invite.length <= 512;
     return false;
   }
@@ -380,13 +384,13 @@ export class WritesBackend extends ChatBackend {
     if (again) return this.answer(200, user, 'channel', again.repeat.name, this.deviceWrites.get(again.repeat.writeId));
     const ident = this.ident(user, b.identity_id);
     if (!ident) return err(404, 'not_found');
-    let name; let fresh = null;
+    let name; let fresh = null; let inv = null;
     if (b.source.kind === 'catalogue') {
       name = this.nameOf(b.source.channel_id);
       if (!name || !this.inCatalogue(user, name)) return err(404, 'not_found');
     } else if (b.source.kind === 'invite') {
-      const inv = this.invites.get(token);
-      if (!inv || inv.expired) return err(404, 'not_found');
+      inv = this.invites.get(token);
+      if (!inv || inv.expired || inv.uses >= inv.max_uses) return err(404, 'not_found');
       name = inv.channel;
     } else {
       // A key the caller already carries or made is that channel (under its own name); otherwise it is a new private
@@ -403,6 +407,7 @@ export class WritesBackend extends ChatBackend {
     if (this.desiredSlots(ident.device).includes(name)) return err(409, 'already_member');
     if (fresh) this.world.channels[name] = fresh;
     const w = this.newWrite(user, 'channel_add', ident, name);
+    if (inv) inv.uses += 1;
     this.remember(user, 'channel_add', req, b, w, name);
     return this.answer(201, user, 'channel', name, w);
   }
@@ -431,9 +436,18 @@ export class WritesBackend extends ChatBackend {
     const name = this.nameOf(req.path.channel_id);
     if (!name || !this.visibleChannel(user, name)) return err(404, 'not_found');
     if (!this.world.channels[name].sharers.includes(user)) return err(403, 'channel_not_shareable');
-    const token = this.mint('inv').replace(/[^A-Za-z0-9_-]/g, '_');
-    this.invites.set(token, { channel: name, creator: user, expired: false });
-    return ok(201, { channel_id: req.path.channel_id, invite: `${CHANNEL_LINK_PREFIX}${token}`, expires_at: '2030-01-02T00:00:00Z' });
+    if (this.switches.invite_throttle === 'on') return throttled();
+    const ask = req.body ?? {};
+    if (!sameKeys(ask, ['expires_in_s', 'max_uses']) || ['expires_in_s', 'max_uses'].some((k) => k in ask && !(Number.isInteger(ask[k]) && ask[k] >= 1))) return err(422, 'invalid');
+    if (ask.expires_in_s > INVITE_MAX_LIFETIME_S) return err(422, 'invalid');
+    // The Backend chooses the limits; a request may ask for a shorter life or fewer uses, never more.
+    const limits = this.world.invite_limits;
+    const cap = Number(this.switches.invite_max_uses ?? limits.max_uses);
+    const lifetime = Math.min(ask.expires_in_s ?? limits.max_lifetime_s, limits.max_lifetime_s);
+    const maxUses = Math.min(ask.max_uses ?? cap, cap);
+    const token = createHash('sha256').update(`invite ${this.mint('inv')}`).digest('base64url');
+    this.invites.set(token, { channel: name, creator: user, expired: false, uses: 0, max_uses: maxUses });
+    return ok(201, { channel_id: req.path.channel_id, invite: `${CHANNEL_LINK_PREFIX}${token}`, expires_at: new Date(Date.parse(NOW) + lifetime * 1000).toISOString().replace('.000Z', 'Z'), max_uses: maxUses });
   }
   getDeviceWrite(user, req) {
     const w = this.deviceWrites.get(req.path?.write_id);

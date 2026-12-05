@@ -570,7 +570,7 @@ function ChatsLayout() {
   const state: CapabilityState = session?.capabilities.messaging ?? 'unavailable';
   const available = state === 'available';
   const { pathname } = useLocation();
-  const hasDetail = available && /^\/chats\/(c|channel)\/[^/]+/.test(pathname);
+  const hasDetail = available && /^\/chats\/(c|channel)\/[^/]+\/?$/.test(pathname);
   return (
     <section className={hasDetail ? 'split chats has-detail' : 'split chats'} aria-labelledby="h-chats">
       <div className="pane pane-list" data-testid="chats-list-pane">

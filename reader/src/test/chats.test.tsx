@@ -114,6 +114,13 @@ describe('conversation list', () => {
     expect(screen.getByTestId('chats-list-pane')).toBe(pane);
   });
 
+  it('says "Nothing selected." for a path below a conversation that no route serves', async () => {
+    routes();
+    mount(`/chats/c/${dmConversation.id}/extra`);
+    await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ });
+    expect(screen.getByText('Nothing selected.')).toBeInTheDocument();
+  });
+
   it('makes no messaging request when the capability is unavailable, and says so', async () => {
     routes({ messaging: 'unavailable' });
     mount();

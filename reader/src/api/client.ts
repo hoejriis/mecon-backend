@@ -166,6 +166,8 @@ export interface ApiClient {
   testPushSubscription(subscriptionId: string): Promise<void>;
   getPushPreferences(): Promise<PushPreferences>;
   updatePushPreferences(body: PushPreferencesUpdate): Promise<PushPreferences>;
+  /** The CSRF token of the current session, or null before one (shared by the other same-origin APIs). */
+  csrfToken(): string | null;
   /** Forget the held CSRF token (signed out). */
   reset(): void;
   /**
@@ -451,6 +453,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
         signal,
       });
     },
+    csrfToken: () => csrfToken,
     reset() {
       csrfToken = null;
       capabilities = null;

@@ -1,0 +1,100 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { fixture } from './backend';
+
+// Contacts page against the production build and its CSP, with a route-mocked Backend.
+// Every id, name and key is synthetic.
+
+type Json = Record<string, unknown>;
+const AS_OF = '2030-01-15T10:00:00Z';
+const list = (items: unknown[]) => ({ items, next_cursor: null, as_of: AS_OF });
+const CSRF = 'csrf_synthetic_0123456789abcdef';
+
+interface Patch {
+  id: string;
+  csrf: string;
+  body: Json;
+}
+
+async function mockContacts(page: Page, writes: 'available' | 'unavailable') {
+  const session = fixture('session-device-user');
+  session.capabilities = {
+    devices: 'available',
+    messaging: 'available',
+    send: 'available',
+    events: 'unavailable',
+    observations: 'unavailable',
+    contact_channel_writes: writes,
+  };
+  const contacts: Json[] = [
+    { id: 'contact_demo_0001', display_name: 'Demo Peer', public_key_prefix: 'a1a1a1', kind: 'companion', favourite: false, label: null, revision: 2, last_heard_at: AS_OF },
+  ];
+  const identities = [{ id: 'ident_demo_0001', display_name: 'Demo Companion', public_key_prefix: 'a1b2c3', device_id: 'dev_demo_0001', can_send: true }];
+  const patches: Patch[] = [];
+  const writeCalls: string[] = [];
+  const j = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  await page.route('**/api/reader/v1/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace('/api/reader/v1', '');
+    const m = req.method();
+    if (m === 'GET' && path === '/session') return j(route, 200, session);
+    if (m === 'GET' && path === '/health') return j(route, 200, fixture('health'));
+    if (m === 'GET' && path === '/devices') return j(route, 200, fixture('devices-one'));
+    if (m === 'GET' && path === '/identities') return j(route, 200, list(identities));
+    if (m === 'GET' && path === '/contacts') return j(route, 200, list(contacts));
+    if (m === 'GET' && (path === '/conversations' || path === '/channels')) return j(route, 200, list([]));
+    if (m !== 'GET') writeCalls.push(`${m} ${path}`);
+    const pm = /^\/contacts\/([^/]+)$/.exec(path);
+    if (m === 'PATCH' && pm) {
+      const id = decodeURIComponent(pm[1]!);
+      const body = JSON.parse(req.postData() ?? '{}') as Json;
+      patches.push({ id, csrf: req.headers()['x-csrf-token'] ?? '', body });
+      const c = contacts.find((x) => x.id === id)!;
+      if (body.expected_revision !== c.revision) {
+        return j(route, 409, { code: 'revision_conflict', message: 'The contact changed since you read it.', request_id: 'r', retryable: false });
+      }
+      if ('favourite' in body) c.favourite = body.favourite;
+      if ('label' in body) c.label = body.label;
+      c.revision = (c.revision as number) + 1;
+      return j(route, 200, c);
+    }
+    return j(route, 404, { code: 'not_found', message: 'x', request_id: 'r', retryable: false });
+  });
+  return { patches, writeCalls };
+}
+
+test.describe('contacts', () => {
+  test('favourite and label PATCHes carry the revision and the CSRF token', async ({ page }) => {
+    const violations: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.text().includes('Content Security Policy')) violations.push(msg.text());
+    });
+    const be = await mockContacts(page, 'available');
+    await page.goto('/chats/contacts');
+    const star = page.getByRole('button', { name: 'Favourite Demo Peer' });
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    expect(be.patches[0]).toEqual({ id: 'contact_demo_0001', csrf: CSRF, body: { favourite: true, expected_revision: 2 } });
+
+    await page.getByRole('button', { name: 'Rename' }).click();
+    await page.getByLabel('Your label for Demo Peer').fill('My peer');
+    await page.getByRole('button', { name: 'Save label' }).click();
+    await expect(page.getByText('My peer', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Advertises as Demo Peer/)).toBeVisible();
+    expect(be.patches[1]).toEqual({ id: 'contact_demo_0001', csrf: CSRF, body: { label: 'My peer', expected_revision: 3 } });
+    expect(be.writeCalls).toEqual(['PATCH /contacts/contact_demo_0001', 'PATCH /contacts/contact_demo_0001']);
+    expect(violations).toEqual([]);
+  });
+
+  test('no write control without the capability', async ({ page }) => {
+    const be = await mockContacts(page, 'unavailable');
+    await page.goto('/chats/contacts');
+    await expect(page.getByText('Demo Peer', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Favourite/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Rename' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Add a contact' })).toHaveCount(0);
+    expect(be.writeCalls).toEqual([]);
+  });
+});

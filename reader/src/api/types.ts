@@ -22,6 +22,12 @@ export type Contact = S['Contact'];
 export type ContactList = S['ContactList'];
 export type Channel = S['Channel'];
 export type ChannelList = S['ChannelList'];
+// M5 (draft): contact writes, and the device writes they start.
+export type ContactSource = S['ContactSource'];
+export type ContactAdd = S['ContactAdd'];
+export type ContactUpdate = S['ContactUpdate'];
+export type ContactWrite = S['ContactWrite'];
+export type DeviceWrite = S['DeviceWrite'];
 export type Target = S['Target'];
 export type SendRequest = S['SendRequest'];
 export type SendAttempt = S['SendAttempt'];

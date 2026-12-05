@@ -140,6 +140,11 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
   async function get<T>(path: string): Promise<T> {
     const res = await send(path, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store' });
     if (!res.ok) throw await toError(res);
+    // A host that does not route /api serves its index.html with 200 (deploy/Caddyfile's
+    // try_files): an answer that is not JSON is no answer of this API.
+    if (!(res.headers.get('Content-Type') ?? '').toLowerCase().includes('application/json')) {
+      throw new DmNotServedError('no_route', `${res.status} answer that is not JSON`);
+    }
     return (await res.json()) as T;
   }
 

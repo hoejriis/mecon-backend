@@ -84,6 +84,17 @@ describe('device management: reads', () => {
     await expect(dm.getDevice('dev-9')).rejects.toBeInstanceOf(DmNotServedError);
   });
 
+  it('takes a 200 that is not JSON (a host serving its index.html) as not served', async () => {
+    const { b, dm } = setup();
+    const html = () => new Response('<!doctype html><title>Reader</title>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    route(b, 'GET', '/capabilities', html);
+    await expect(dm.getCapabilities()).rejects.toMatchObject({ name: 'DmNotServedError', reason: 'no_route' });
+    route(b, 'GET', '/jobs', html);
+    await expect(dm.listJobs()).rejects.toBeInstanceOf(DmNotServedError);
+    route(b, 'GET', '/jobs', () => new Response('{"jobs":[]}', { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
+    await expect(dm.listJobs()).resolves.toEqual({ jobs: [] });
+  });
+
   it('refuses a contract of another major version', async () => {
     const { b, dm } = setup();
     route(b, 'GET', '/capabilities', json({ ...capabilities, contract: 'mecon-device-management/2.0.0' }));

@@ -4,7 +4,7 @@ import type { LocalPath } from '../messaging/attemptStatus';
 import { useOnline } from './States';
 
 /**
- * The top bar's connectivity (Issue #182): the Backend, and the device the person carries over USB
+ * The top bar's connectivity (decided 29 November 2026): the Backend, and the device the person carries over USB
  * or Bluetooth, with the controls to connect it.
  *
  * Truthful states. A browser without the API says so ("not supported here"), which differs from a
@@ -26,9 +26,12 @@ export function linkShown(hasApi: boolean, snap: { link: string; phase: string }
     case 'requesting':
       return { text: 'connecting…', tone: 'busy', action: null };
     case 'connected':
-      return snap.phase === 'ready'
-        ? { text: 'connected', tone: 'ok', action: 'disconnect' }
-        : { text: 'identifying…', tone: 'busy', action: 'disconnect' };
+      // Only a ready link is connected. One that opened but could not be identified (not a MeshCore
+      // device, an unsupported role) says so for good, never "identifying…"; a closed one is not connected.
+      if (snap.phase === 'ready') return { text: 'connected', tone: 'ok', action: 'disconnect' };
+      if (snap.phase === 'failed') return { text: 'not identified', tone: 'bad', action: 'disconnect' };
+      if (snap.phase === 'closed') return { text: 'not connected', tone: 'off', action: 'connect' };
+      return { text: 'identifying…', tone: 'busy', action: 'disconnect' };
     case 'denied':
       return { text: 'access refused', tone: 'bad', action: 'connect' };
     case 'busy':
@@ -46,8 +49,10 @@ export function Connectivity() {
   const [message, setMessage] = useState<string | null>(null);
   return (
     <div className="connectivity" role="group" aria-label="Connectivity">
+      {/* This is the browser's own network flag, not the Backend: a Backend that is down or behind a
+          captive portal still reads "online" here, so the words claim no more than that. */}
       <span className={`conn conn-${online ? 'ok' : 'off'}`} data-testid="conn-backend">
-        Backend: {online ? 'signed in' : 'offline'}
+        Backend: {online ? 'online' : 'offline (this device)'}
       </span>
       {(['usb', 'ble'] as const).map((p) => {
         const s = linkShown(devices.hasApi(p), devices.handles[p]?.getSnapshot());

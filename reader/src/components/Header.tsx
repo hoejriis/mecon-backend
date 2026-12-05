@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-/** The brand lockup, and on signed-in screens the connectivity (Issue #182). */
+/** The brand lockup, and on signed-in screens the connectivity. */
 export function Header({ children }: { children?: ReactNode }) {
   return (
     <header className="app-header">

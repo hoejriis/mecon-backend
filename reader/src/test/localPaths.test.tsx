@@ -98,7 +98,7 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(pathNames()).toEqual([]);
   });
 
-  it('a connected own device: Backend and USB are both shown, Backend is the default', async () => {
+  it('a connected own device that found the contact: Backend and USB are both shown, USB is the default', async () => {
     routes();
     const r = await connectedRig();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -106,7 +106,24 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     await openDm(user);
     await screen.findByRole('radio', { name: 'USB' });
     expect(pathNames()).toEqual(['Backend', 'USB']);
-    expect(screen.getByRole('radio', { name: 'Backend' })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('the device default holds: unplugged before sending, the send waits for the user and nothing goes to the Backend', async () => {
+    routes();
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    await user.type(screen.getByLabelText('Message'), 'no silent switch');
+    act(() => r.h.unplug());
+    await screen.findByTestId('path-gone');
+    expect(screen.getByRole('radio', { name: 'Backend' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(posted()).toHaveLength(0);
   });
 
   it('a device that belongs to another identity is not offered (pick the spare identity)', async () => {
@@ -348,6 +365,7 @@ describe('SIMULATED: a local send, and what it never does', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount(r.session);
     await openDm(user);
+    await user.click(await screen.findByRole('radio', { name: 'Backend' }));
     await user.type(await screen.findByLabelText('Message'), 'via backend');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Outcome unknown — not resent');

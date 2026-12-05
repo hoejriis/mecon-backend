@@ -92,7 +92,7 @@ test.describe(`${SIMULATED}: Backend sending off (connect a device with no compo
 });
 
 test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
-  test('online with a device: choose Bluetooth, send, accepted and the recipient ACK are shown; nothing goes to the Backend', async ({ page }) => {
+  test('online with a device: Bluetooth is the default, send, accepted and the recipient ACK are shown; nothing goes to the Backend', async ({ page }) => {
     const violations: string[] = [];
     page.on('console', (m) => {
       if (m.text().includes('Content Security Policy')) violations.push(m.text());
@@ -107,8 +107,9 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     await expect(page.getByRole('radio', { name: 'Bluetooth' })).toHaveCount(0);
 
     await connectBluetooth(page);
-    await expect(page.getByRole('radio', { name: 'Backend' })).toBeChecked(); // the default while online
-    await page.getByRole('radio', { name: 'Bluetooth' }).check();
+    // The connected device is the sender's own and found the contact: it is the default, before the Backend.
+    await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Backend' })).not.toBeChecked();
     await chooseAlice(page);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('hello over bluetooth');
     await page.getByRole('button', { name: 'Send', exact: true }).click();

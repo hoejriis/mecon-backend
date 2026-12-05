@@ -440,6 +440,12 @@ const MUTANTS = [
     edits: [["patch(key, { phase: 'accepted', write: w, req: null });", "patch(key, { phase: 'accepted', write: w });"]] },
   { id: 'ch16', description: 'the invite shows no use limit', file: 'src/routes/ChannelsPage.tsx', tests: T.channels,
     edits: [["{invite.max_uses === 1 ? 'Single use.' : `Up to ${invite.max_uses} uses.`}", ""]] },
+  { id: 'dpf1', description: 'a device path that needs a contact picked is chosen over the Backend', file: 'src/messaging/localPath.ts', tests: T.send,
+    edits: [["avail.find((p): p is LocalPath => p !== 'backend' && ready.includes(p));", "avail.find((p): p is LocalPath => p !== 'backend');"]] },
+  { id: 'dpf2', description: 'a ready device path is not preferred over the Backend', file: 'src/messaging/localPath.ts', tests: T.send,
+    edits: [["  if (direct) return direct;\n", ""]] },
+  { id: 'dpf3', description: 'a device default that goes away is silently replaced by the Backend', file: 'src/routes/SendPathControls.tsx', tests: T.send,
+    edits: [["const wanted = picked ?? heldPath ?? defaultPath(", "const wanted = picked ?? defaultPath("]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

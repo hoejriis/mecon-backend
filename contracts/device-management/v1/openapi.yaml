@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it

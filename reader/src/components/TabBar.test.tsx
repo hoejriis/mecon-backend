@@ -44,6 +44,8 @@ describe('TabBar', () => {
     renderAt('/nodes');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 2, name: 'Your devices' })).toBeInTheDocument();
+    // One list of devices: no second heading for the Device Management API's devices.
+    expect(screen.queryByRole('heading', { name: /managed devices/i })).toBeNull();
   });
 
   it.each(['/tools', '/fleet'])('sends %s to Chats', (path) => {

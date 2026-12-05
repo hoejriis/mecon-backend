@@ -67,6 +67,9 @@
               },
               {
                 "$ref": "#/$defs/request"
+              },
+              {
+                "$ref": "#/$defs/observe"
               }
             ]
           }
@@ -335,6 +338,40 @@
               "items": {
                 "type": "string"
               }
+            }
+          }
+        }
+      }
+    },
+    "observe": {
+      "type": "object",
+      "required": [
+        "observe",
+        "expect"
+      ],
+      "additionalProperties": false,
+      "description": "Read what the world's synthetic outside party received (an observable the world declares, see worlds.json `observables`), as a list of records, and check it. A runner that cannot observe it reports the case as not applicable.",
+      "properties": {
+        "observe": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*$"
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many records there are in all."
+            },
+            "match": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/match"
+              },
+              "description": "As a response's `match`, with `at` the empty pointer (the list itself)."
             }
           }
         }

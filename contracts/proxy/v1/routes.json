@@ -229,6 +229,62 @@
    "body": "none"
   },
   {
+   "id": "reader-api.getPushKey",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/push/key",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.listPushSubscriptions",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/push/subscriptions",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.createPushSubscription",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/push/subscriptions",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.deletePushSubscription",
+   "contract": "reader-api/v1",
+   "method": "DELETE",
+   "path_template": "/api/reader/v1/push/subscriptions/{subscription_id}",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.testPushSubscription",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/push/subscriptions/{subscription_id}/test",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.getPushPreferences",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/push/preferences",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.updatePushPreferences",
+   "contract": "reader-api/v1",
+   "method": "PATCH",
+   "path_template": "/api/reader/v1/push/preferences",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "observations.listObservers",
    "contract": "observations/v1",
    "method": "GET",

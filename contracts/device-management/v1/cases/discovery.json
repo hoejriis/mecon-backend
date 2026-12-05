@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.2",
+ "contract": "mecon-device-management/1.0.0-draft.3",
  "synthetic": true,
  "group": "discovery",
  "cases": [
@@ -27,7 +27,7 @@
        "dev-8"
       ],
       "body": {
-       "contract": "mecon-device-management/1.0.0-draft.2",
+       "contract": "mecon-device-management/1.0.0-draft.3",
        "caller": {
         "user_id": "u-owner-a",
         "is_admin": false,

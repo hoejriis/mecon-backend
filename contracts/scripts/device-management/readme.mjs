@@ -83,7 +83,7 @@ A Device User's first Companion is the case in which the enrolment names the Dev
 
 ## Assignment and unassignment
 
-\`previewOperation\` with \`device.assign\` or \`device.unassign\`, then \`applyPreview\` (\`dm-assign\`). A device has one assignee and is reassigned by unassigning it first. The Backend's assignment is in force when it is applied; the job is the device-side step, whose state the device view shows as \`identity_sync\` (\`dm-assign-immediate\`). Every change is previewed, confirmed with the token of its preview and applied once under an \`Idempotency-Key\` (\`dm-preview\`, \`dm-apply\`, \`dm-confirm\`, \`dm-idempotent\`, \`dm-order\`); a preview is for the device as it was (\`dm-stale\`).
+\`previewOperation\` with \`device.assign\` or \`device.unassign\`, then \`applyPreview\` (\`dm-assign\`). A device has one assignee and is reassigned by unassigning it first. The Backend's assignment is in force when it is applied; the job is the device-side step, whose state the device view shows as \`identity_sync\` (\`dm-assign-immediate\`). That job is made by the peer that holds the device's connection: the owner's own job waits at the peer that accepted the apply, and a peer that holds the device, or gets it later, makes one \`device.assign\` job by \`system\` for the put, as for an unassignment. An identity job whose put has been overtaken is never delivered: it ends \`refused\` and the delivery answers \`superseded\`. Every change is previewed, confirmed with the token of its preview and applied once under an \`Idempotency-Key\` (\`dm-preview\`, \`dm-apply\`, \`dm-confirm\`, \`dm-idempotent\`, \`dm-order\`); a preview is for the device as it was (\`dm-stale\`).
 
 ## Unassignment by the system
 

@@ -147,6 +147,8 @@ export interface ApiClient {
   }): Promise<Response>;
   /** Open the SSE stream (raw Response; parse with api/sse). */
   openEvents(opts: { lastEventId?: string | null; signal?: AbortSignal }): Promise<Response>;
+  /** The CSRF token of the current session, or null before one (shared by the other same-origin APIs). */
+  csrfToken(): string | null;
   /** Forget the held CSRF token (signed out). */
   reset(): void;
   /**
@@ -391,6 +393,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
         signal,
       });
     },
+    csrfToken: () => csrfToken,
     reset() {
       csrfToken = null;
       capabilities = null;

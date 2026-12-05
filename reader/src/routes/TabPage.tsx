@@ -1,48 +1,46 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import type { CapabilityState, Device } from '../api/types';
+import type { CapabilityState } from '../api/types';
 import { BUILD_COMMIT } from '../buildInfo';
 import type { TabDef } from '../tabs';
 import { OfflineSettings } from '../offline/OfflineSettings';
 import { MapView } from '../map/MapView';
+import { ManagedDevices } from '../devices/ManagedDevices';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 
 function CapState({ state }: { state: Exclude<CapabilityState, 'available'> }) {
   return state === 'forbidden' ? <Forbidden /> : <Unavailable />;
 }
 
-function batteryText(pct: number | null | undefined): string {
-  return pct === null || pct === undefined ? 'unknown' : `${pct}%`;
-}
-
-function NodeList({ items }: { items: Device[] }) {
-  if (items.length === 0) return <Empty title="No devices" body="No devices are assigned to your account." />;
-  return (
-    <ul className="node-list">
-      {items.map((d) => (
-        <li key={d.id} className="node">
-          <p className="node-label">{d.label}</p>
-          <p className="state-body">
-            {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The account's own assigned devices, from the Reader API (formerly the Nodes tab). */
+/**
+ * Device Settings: the account's own devices in one list (formerly the Nodes tab). The Reader API's
+ * assigned devices are the entries; the Device Management API's detail joins them inside ManagedDevices.
+ */
 function DevicesBody({ state }: { state: CapabilityState }) {
   const { devices, loadDevices } = useAuth();
   const online = useOnline();
   useEffect(() => {
     if (state === 'available') void loadDevices();
   }, [state, loadDevices]);
-  if (state !== 'available') return <CapState state={state} />;
-  if (devices.status === 'error') return online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />;
+  if (state !== 'available') {
+    return (
+      <>
+        <CapState state={state} />
+        <ManagedDevices />
+      </>
+    );
+  }
+  if (devices.status === 'error') {
+    return (
+      <>
+        {online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />}
+        <ManagedDevices />
+      </>
+    );
+  }
   if (devices.status !== 'ready') return online ? <Loading label="Loading your devices" /> : <Offline />;
-  return <NodeList items={devices.items} />;
+  return <ManagedDevices assigned={devices.items} />;
 }
 
 function SettingsBody() {

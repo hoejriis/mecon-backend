@@ -12,6 +12,8 @@ What several peers of one Deployment do about the same send attempt (its identit
 - `worlds.json`: the precondition worlds the cases start from (users, fleets, devices, identities, contacts, channels, messages, switches), and the runner actions a case may take.
 - `session.json`, `devices.json`, `messaging.json`, `send.json`, `events.json`, `leases.json`: one file of cases per group, in the `two-fleets` world.
 - `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`, `relay.json`: the chat send extensions (draft 12), 94 cases in the `chat-send` world, 26 of them the relay path; see below.
+- `contacts.json`, `channels.json`: the contact and channel writes (draft 13), in the `contact-channel-writes` world.
+- `push.json`: Web Push (draft 14), in the `web-push` world; see below.
 
 ## Replaying a case
 
@@ -31,7 +33,8 @@ What several peers of one Deployment do about the same send attempt (its identit
    - `lease` decodes `token`, finds its `key_id` in `keys` (a pointer into this response or a capture), and verifies the Ed25519 signature as `LeaseToken` describes.
    - It checks `user_id`, that the lifetime is at most `max_lifetime_s`, and that every identity's operations include or exclude the listed ones.
 7. **Session outages and revocations.** `session-authority-down` makes the Backend unable to establish who any session is, until `session-authority-up`. A client's cookie jar applies whatever `Set-Cookie` the Backend sends, so a session that works again afterwards proves no answer during the outage cleared the cookie. `end-session` ends a client's session on the server while the client keeps its cookie.
-8. **Captures.** `capture` stores a value from the response for later steps: a JSON pointer, or `{at, where, field}` for the first matching array item. A capturing action (`events-checkpoint`) stores its result under its `capture` name.
+8. **Observations.** An `observe` step reads what the world's synthetic outside party has received so far, as a list of records (the `pushes` the push service accepted, for example). The world names the observables it offers, and `observables` in `worlds.json` declares each one's fields. `expect.count` must equal the number of records, and each `expect.match` counts the records whose pointers all equal the `where` values (`at` is always `""`, the list itself). An implementation observes with a stand-in for that party (for pushes, a push service on an allowed host that decrypts what it receives with the subscription's keys). A runner that cannot observe it reports the case as not applicable, never as passed.
+9. **Captures.** `capture` stores a value from the response for later steps: a JSON pointer, or `{at, where, field}` for the first matching array item. A capturing action (`events-checkpoint`) stores its result under its `capture` name.
 
 **Not covered yet:** an open stream receiving `session_revoked` when its session is revoked. A case's stream read stops once caught up, so it cannot hold a stream open across an action; `events-05` covers what follows instead (the old session cannot open the stream again). Like the observation cases' `access_revoked`, it needs a runner that holds a stream open across an action. The Reader API document still requires the envelope.
 
@@ -51,6 +54,14 @@ The extension files test what [the extension section of the contract text](../..
 - **What each case reads.** A case that records or refuses a send reads the conversation's history afterwards, so that "nothing was recorded" and "one message, not two" are observed, not assumed.
 - **Automatic reports and their residual risk.** The Reader reports a direct send automatically when signed in (owner decision, 2026-12-03), so a report discloses to the user's own Backend a message it may never have observed. The cases check what the contract can express: a report needs the session, is readable only by those who could read the conversation, links on packet evidence only, and lists only a send that went out. Where it travels between peers, and what the Reader queues while signed out, are not expressible here and are stated in the contract text as safeguards and a recorded residual risk.
 - **Not yet passing.** A Backend that does not serve the extensions fails most of these cases; that is expected and is recorded as a strict expected failure, never as a pass. A Backend that serves no extension passes the six that need only refusals it already gives. `contracts/` executes every case against a reference model (`reader-chat-send-reference.mjs`), with the no-duplicate-transmission and one-message invariants checked after every step.
+
+## Web Push cases
+
+`push.json` tests the Web Push section of the contract (draft 14), 40 cases in the `web-push` world (`chat-send` with a push service allowlist, `push_hosts`, and the `pushes` observable).
+
+- **Actions.** `receive-direct` and `receive-channel` bring in a new inbound message; `renew-session` gives a sign-in a new session id (the subscription follows it); `end-session` ends it (the subscription goes); `push-service-gone` makes the push service answer 410; `rotate-push-key` replaces the VAPID key; the `web_push` and `push_throttle` switches turn the capability and the test push throttle on or off.
+- **What is observed.** Each push record is the decrypted `PushPayload` plus what the push service sees in the clear (`topic`, `urgency`, `ttl`) and the payload size. The cases pin when a push goes out (a new inbound message, the preferences, a mute, the user's own message never), to which subscriptions (the user's live ones only), what it carries (the sender label and the text as the conversation view shows them, cut and marked `truncated` past the size limit) and that the Topic is no id.
+- **What `contracts/` adds.** The reference model (`reader-push-reference.mjs`) executes every case, and after every step checks that no push exceeds 3000 bytes, carries a subscription key or goes to a user who cannot read its conversation, that no Topic contains an id, that no answer carries an auth secret, and that no subscription outlives its session, shares an endpoint or names a host off the allowlist.
 
 ## Adding a case
 

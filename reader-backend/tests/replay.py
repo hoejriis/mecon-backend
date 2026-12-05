@@ -106,7 +106,7 @@ class Contract:
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
-                   "contacts", "channels"), PREFIX,
+                   "contacts", "channels", "push"), PREFIX,
                   ("sign-in", "approve-login", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up"),
@@ -454,6 +454,10 @@ class Replay:
             for i, step in enumerate(self.case["steps"], 1):
                 if "action" in step:
                     self.act(step)
+                elif "observe" in step:
+                    # What a synthetic outside party received (the push service, for Web Push): the fakes model no such
+                    # party, so a case that observes one is not applicable here (cases/README.md, "Observations").
+                    raise NotApplicable(f"observe {step['observe']} is not mapped for {self.contract.name}")
                 else:
                     await self.request(i, step)
         finally:

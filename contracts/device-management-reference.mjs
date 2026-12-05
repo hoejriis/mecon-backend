@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.2';
+export const CONTRACT_VERSION = '1.0.0-draft.3';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -230,7 +230,9 @@ export class Backend {
         const job = this.makeJob('device.unassign', SYSTEM, dev, deviceId, { user_id: userId }, JOB_TTL_S);
         job.assignment_stamp = stamp;
         ids.job_id = job.id;
-      } else dev.retire = { stamp, was: userId };
+      }
+      // the debt stays until a job for this put has left `accepted`: one that expires undelivered does not pay it
+      dev.retire = { stamp, was: userId };
       this.bump(deviceId);
       this.writeAudit(SYSTEM, 'device_unassigned', ids);
       unassigned.push(deviceId);
@@ -250,7 +252,8 @@ export class Backend {
       if (!dev?.retire) continue;
       if (dev.retire.stamp !== this.applied.get(id)) { dev.retire = null; continue; }
       if (!this.holds(dev)) continue;
-      if (this.jobs.some((j) => j.device_id === id && j.operation === 'device.unassign' && j.assignment_stamp === dev.retire.stamp)) { dev.retire = null; continue; }
+      const prior = this.identityJob(id, 'device.unassign', dev.retire.stamp);
+      if (prior) { if (prior.state !== 'accepted') dev.retire = null; continue; }
       if (this.auditDown) continue;
       const job = this.makeJob('device.unassign', SYSTEM, dev, id, { user_id: dev.retire.was }, JOB_TTL_S);
       job.assignment_stamp = dev.retire.stamp;
@@ -259,13 +262,43 @@ export class Backend {
     }
     return { retired };
   }
-  /** The device is now connected to this peer. It may owe the job of an unassignment that was made while no peer held the connection. */
+  /**
+   * The identity jobs of assignments this peer owes: for each device it holds the connection to, whose assignment put is still the
+   * current assignment and for which no `device.assign` job names that put at this peer (an owner's apply here, or an earlier one), one
+   * `device.assign` job by `system` that gives the device the assignee's identity, audited as a job requested. A put that is no longer
+   * current is dropped. With the audit down nothing is made and the debt stays, as for a retirement.
+   */
+  assignPending(deviceId) {
+    const assigned = [];
+    for (const id of deviceId === undefined ? Object.keys(this.devices) : [deviceId]) {
+      const dev = this.devices[id];
+      if (!dev?.grant) continue;
+      if (dev.grant.stamp !== this.applied.get(id)) { dev.grant = null; continue; }
+      if (!this.holds(dev)) continue;
+      const prior = this.identityJob(id, 'device.assign', dev.grant.stamp);
+      if (prior) { if (prior.state !== 'accepted') dev.grant = null; continue; }
+      if (this.auditDown) continue;
+      const job = this.makeJob('device.assign', SYSTEM, dev, id, { user_id: dev.grant.user }, JOB_TTL_S);
+      job.assignment_stamp = dev.grant.stamp;
+      this.writeAudit(SYSTEM, 'job_requested', { device_id: id, fleet_id: dev.fleet, job_id: job.id, target_user_id: dev.grant.user });
+      assigned.push(id);
+    }
+    return { assigned };
+  }
+  /**
+   * This peer's identity job for one assignment put, unless it expired: a job that expired was never delivered (only an `accepted`
+   * job expires), so it paid nothing and the debt is still owed. Any other job for the put, waiting or settled, is the one job.
+   */
+  identityJob(deviceId, operation, stamp) {
+    return this.jobs.find((j) => j.device_id === deviceId && j.operation === operation && j.assignment_stamp === stamp && j.state !== 'expired');
+  }
+  /** The device is now connected to this peer. It may owe the identity job of an assignment or an unassignment made while no peer held the connection. */
   deviceConnected(deviceId) {
     const dev = this.devices[deviceId];
-    if (!dev) return { retired: [] };
+    if (!dev) return { retired: [], assigned: [] };
     dev.connection_peer = this.instance;
     dev.online = true;
-    return this.retirePending(deviceId);
+    return { ...this.retirePending(deviceId), ...this.assignPending(deviceId) };
   }
   /** An assignment received through federation changes the state of its device like a local change: the later stamp wins and a preview made before it is stale. */
   receive(ev) {
@@ -283,6 +316,8 @@ export class Backend {
       this.bump(ev.entity);
       // an unassignment owes the device a retirement of its identity; the peer that holds the connection makes the job, now or when it gets it
       if (ev.data.user_id === null && was) { dev.identity_sync = 'pending'; dev.retire = { stamp: ev.stamp, was }; this.retirePending(ev.entity); }
+      // an assignment owes the device the assignee's identity, made by the peer that holds the connection in the same way
+      if (ev.data.user_id !== null) { dev.identity_sync = 'pending'; dev.grant = { stamp: ev.stamp, user: ev.data.user_id }; this.assignPending(ev.entity); }
     }
     return { received: true, applied: wins };
   }
@@ -363,6 +398,12 @@ export class Backend {
       }
     }
     if (dev.connection_peer !== this.instance || dev.online !== true) return { delivered: false, reason: 'no_connection' };
+    if (identityJob && job.assignment_stamp !== this.applied.get(job.device_id)) {
+      // the put this job carries is no longer the device's assignment: delivering it would give the device an identity it must not hold
+      this.move(job, 'refused', 'nothing_ran');
+      this.writeAudit(this.instance, 'job_refused', { job_id: job.id, device_id: job.device_id, fleet_id: job.fleet_id });
+      return { delivered: false, reason: 'superseded' };
+    }
     if (job.operation === 'firmware.update' && job.args.method === 'serial_dfu' && dev.hold?.serial_dfu !== true) return { delivered: false, reason: 'no_route' };
     job.deliveries++;
     job.dispatched_at = this.now;
@@ -729,6 +770,8 @@ export class Backend {
       dev.identity_sync = 'pending';
       this.emitAssignment(p.device, dev.assigned);
       job = this.makeJob('device.assign', actor, dev, p.device, { user_id: p.args.user_id }, JOB_TTL_S);
+      job.assignment_stamp = this.applied.get(p.device);
+      dev.grant = { stamp: job.assignment_stamp, user: p.args.user_id };
       action = 'device_assigned';
     } else {
       const was = dev.assigned;
@@ -737,7 +780,7 @@ export class Backend {
       this.emitAssignment(p.device, null);
       job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: was }, JOB_TTL_S);
       job.assignment_stamp = this.applied.get(p.device);
-      if (!this.holds(dev)) dev.retire = { stamp: job.assignment_stamp, was };
+      dev.retire = { stamp: job.assignment_stamp, was };
       action = 'device_unassigned';
     }
     this.bump(p.device);
@@ -841,7 +884,7 @@ export class Backend {
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
     for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment or the request of its job, or names a revocation without being its unassignment`);
     for (const j of this.jobs) {
-      if (j.caller === SYSTEM && (j.operation !== 'device.unassign' || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not an unassignment`);
+      if (j.caller === SYSTEM && (!['device.assign', 'device.unassign'].includes(j.operation) || j.assignment_stamp === undefined || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not the identity job of an assignment put`);
       for (let i = 1; i < j.history.length; i++) if (!(TRANSITIONS[j.history[i - 1]] ?? []).includes(j.history[i])) bad.push(`job ${j.id} moved from ${j.history[i - 1]} to ${j.history[i]}`);
       if (j.expires_at - j.created_at > JOB_TTL_S) bad.push(`job ${j.id} outlives the job lifetime`);
       if (TERMINAL.includes(j.state) && !(OUTCOME_REASONS[j.state] ?? []).includes(j.outcome?.reason)) bad.push(`job ${j.id} ended ${j.state} for the reason ${j.outcome?.reason}`);

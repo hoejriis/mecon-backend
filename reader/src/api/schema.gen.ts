@@ -567,6 +567,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) The Backend's VAPID public key
+         * @description Web Push. Served only when `capabilities.web_push` is `available`;
+         *     otherwise 404 (`not_found`).
+         *
+         *     The application server key a browser needs to subscribe
+         *     (`PushManager.subscribe({applicationServerKey})`): the Backend's VAPID
+         *     public key (RFC 8292), an uncompressed P-256 point as unpadded
+         *     base64url. The same for every caller of one Backend; it changes only
+         *     when the Backend rotates its VAPID key pair, and a client then
+         *     subscribes again (`key_id` tells it the key it subscribed with is no
+         *     longer current).
+         */
+        get: operations["getPushKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) The caller's push subscriptions
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Not paged.
+         *
+         *     The caller's own subscriptions, one per browser that subscribed and
+         *     whose session still lives. `current` is `true` on the one bound to the
+         *     session that asks. Never carries the subscription's keys, and shows
+         *     only the origin of its endpoint.
+         */
+        get: operations["listPushSubscriptions"];
+        put?: never;
+        /**
+         * (M6 draft) Register this browser's push subscription
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404.
+         *
+         *     Registers the browser's `PushSubscription` (its `endpoint` and
+         *     `keys`) for the caller. **Bound to the session** that registers it:
+         *     it lives while that session lives, follows the session when the
+         *     Backend renews or rotates it (the same sign-in under a new session
+         *     id), and is deleted when the session ends by logout, by revocation, or
+         *     by expiry without renewal. So signing out stops pushes to that
+         *     browser even when the Reader's own `DELETE` never arrives.
+         *
+         *     **One endpoint, one owner.** The same endpoint registered again by the
+         *     same user is the same subscription (200, keys replaced, now bound to
+         *     the asking session). An endpoint another user holds moves to the
+         *     caller and the other user's subscription is deleted, so a browser
+         *     that changed hands never receives the previous user's pushes.
+         *
+         *     **The endpoint must be a push service the Backend allows.** The
+         *     Backend makes outbound HTTPS requests to it, so it MUST check the
+         *     endpoint against a configured allowlist of push service hosts (for
+         *     example the hosts of the major browser vendors' push services; the
+         *     list is the Backend's configuration). An endpoint that is not
+         *     `https`, names a host outside the allowlist, carries user
+         *     information, a port other than 443 or a fragment, or is longer than
+         *     2048 characters is 422 `push_endpoint_rejected` and nothing is
+         *     recorded.
+         */
+        post: operations["createPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M6 draft) Unsubscribe a browser
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Deletes one of the caller's subscriptions; nothing is pushed to
+         *     it afterwards. A subscription of another user, and an id that does
+         *     not exist (or no longer exists), is 404. The Reader calls it on
+         *     sign-out before the logout, and after `PushSubscription.unsubscribe()`
+         *     in the browser.
+         */
+        delete: operations["deletePushSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions/{subscription_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M6 draft) Send a test push to one subscription
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Sends one `PushPayload` of kind `test` to one of the caller's
+         *     subscriptions, whatever the preferences, and answers 202 once it is
+         *     handed to the push service (delivery to the browser is not known). A
+         *     subscription of another user is 404. A Backend may answer 429
+         *     `throttled` with `Retry-After`; nothing is sent then.
+         */
+        post: operations["testPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) What the caller is pushed
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Per user: every subscription of the caller follows the same
+         *     preferences. Before any change: direct messages on, channel messages
+         *     off, nothing muted, `revision` 0.
+         */
+        get: operations["getPushPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * (M6 draft) Change what the caller is pushed
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. At least one member is given. `muted_conversation_ids` replaces
+         *     the whole list (at most 500 ids, no repeats); an id that is not a
+         *     conversation the caller can read is 422 and nothing changes. Every
+         *     change raises `revision` by one; a request that changes nothing
+         *     leaves it. With `expected_revision` the change is applied only when
+         *     it equals the current `revision`, otherwise 409 `revision_conflict`
+         *     and nothing changes.
+         */
+        patch: operations["updatePushPreferences"];
+        trace?: never;
+    };
     "/send-attempts": {
         parameters: {
             query?: never;
@@ -990,6 +1158,7 @@ export interface components {
              * @example revision_conflict
              * @example channel_not_shareable
              * @example public_channel_fixed
+             * @example push_endpoint_rejected
              */
             code: string;
             message: string;
@@ -1056,6 +1225,16 @@ export interface components {
                  *     answer 404.
                  */
                 contact_channel_writes?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Web Push: `GET /push/key`, `GET` and `POST
+                 *     /push/subscriptions`, `DELETE` and `POST .../test` of one
+                 *     subscription, and `GET` and `PATCH /push/preferences`. A
+                 *     Backend that does not serve them omits this member, and a
+                 *     client reads an absent member as `unavailable`. A client calls
+                 *     these operations only when this is `available`; otherwise they
+                 *     answer 404.
+                 */
+                web_push?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };
@@ -1441,6 +1620,123 @@ export interface components {
         ChannelInviteRequest: {
             expires_in_s?: number;
             max_uses?: number;
+        };
+        PushKey: {
+            /** @description The VAPID public key, an uncompressed P-256 point (65 bytes) as unpadded base64url. */
+            public_key: string;
+            /** @description Names this key. A subscription made with another `key_id` is stale after a rotation and is subscribed again. */
+            key_id: components["schemas"]["OpaqueId"];
+        };
+        PushSubscriptionCreate: {
+            /** @description The browser's `PushSubscription.endpoint`, an `https` URL of a push service the Backend allows. */
+            endpoint: string;
+            keys: {
+                /** @description The browser's P-256 public key, unpadded base64url (RFC 8291). */
+                p256dh: string;
+                /** @description The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only. */
+                auth: string;
+            };
+            /** @description `PushSubscription.expirationTime` in milliseconds since the epoch, or null. The Backend stops pushing to it after that time. */
+            expiration_time?: number | null;
+            /** @description The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again. */
+            key_id?: components["schemas"]["OpaqueId"];
+        };
+        /**
+         * @description A registered subscription as its owner sees it. Never carries the
+         *     `keys` or the full endpoint.
+         */
+        PushSubscription: {
+            id: components["schemas"]["OpaqueId"];
+            /** @description The scheme and host of the endpoint, to tell browsers apart. */
+            endpoint_origin: string;
+            /** @description Bound to the session that asks. */
+            current: boolean;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: date-time
+             * @description When a push was last accepted by the push service for it, or null.
+             */
+            last_delivered_at: string | null;
+        };
+        PushSubscriptionList: components["schemas"]["ListMeta"] & {
+            items: components["schemas"]["PushSubscription"][];
+        };
+        PushTestResult: {
+            subscription_id: components["schemas"]["OpaqueId"];
+            accepted_at: components["schemas"]["Timestamp"];
+        };
+        PushPreferences: {
+            /** @description Push new direct messages. On by default. */
+            direct: boolean;
+            /** @description Push new channel messages. Off by default. */
+            channels: boolean;
+            /** @description Conversations never pushed, whatever `direct` and `channels` say. */
+            muted_conversation_ids: components["schemas"]["OpaqueId"][];
+            /** @description Raised by one by every change. */
+            revision: number;
+        };
+        PushPreferencesUpdate: {
+            direct?: boolean;
+            channels?: boolean;
+            muted_conversation_ids?: components["schemas"]["OpaqueId"][];
+            expected_revision?: number;
+        } | unknown | unknown | unknown;
+        /**
+         * @description What one push carries: the plaintext the Backend encrypts for one
+         *     subscription (`aes128gcm`, RFC 8291) and sends with VAPID (RFC 8292).
+         *     Not an HTTP answer of this API; the Reader's service worker receives
+         *     it as the `push` event's data.
+         *
+         *     **The message text is shown** (decided by the owner, 2026-12-05). A
+         *     push of kind `message` carries the sender label and the text, the
+         *     same values the Reader's conversation view shows for that message,
+         *     and nothing the conversation view would not. The trade-off: the
+         *     browser vendor's push service carries the push. With Web Push
+         *     encryption it cannot read the content, but it sees that a push
+         *     happened, its size and its timing.
+         *
+         *     **Minimal.** Only these members; never a key, a token, an identity or
+         *     device id, an email address or anything of another conversation.
+         *     `text` is cut at a character boundary so the payload is at most 3000
+         *     UTF-8 bytes, and `truncated` says whether it was.
+         *
+         *     **When.** One push to each of the user's live subscriptions for a
+         *     new inbound message (never the user's own) in a conversation the
+         *     user can read, when `direct` (a direct message) or `channels` (a
+         *     channel message) is on and the conversation is not muted. Nothing is
+         *     pushed for history the Backend learns late (a backfill or an import)
+         *     unless it is newer than the subscription.
+         *
+         *     **Headers.** `Urgency: high` for a message, `normal` for a test. A
+         *     `TTL` of at most 86400 seconds. `Topic` (which the push service sees
+         *     in the clear) is an opaque value per user and conversation, for
+         *     example a keyed hash under a Backend secret cut to 32 base64url
+         *     characters: it lets the push service replace an undelivered push of
+         *     the same conversation, and it reveals no conversation, user or
+         *     message id. A push service answer of 404 or 410 deletes the
+         *     subscription.
+         */
+        PushPayload: {
+            /** @constant */
+            v: 1;
+            /** @constant */
+            kind: "message";
+            /** @description The conversation to open on a click. */
+            conversation_id: components["schemas"]["OpaqueId"];
+            /** @enum {string} */
+            conversation_kind: "contact" | "channel";
+            /** @description As the conversation view shows the sender. */
+            sender_label: string;
+            /** @description The message text, maybe cut (`truncated`). */
+            text: string;
+            truncated: boolean;
+            sent_at: components["schemas"]["Timestamp"];
+        } | {
+            /** @constant */
+            v: 1;
+            /** @constant */
+            kind: "test";
+            sent_at: components["schemas"]["Timestamp"];
         };
         SendRequest: {
             client_draft_id: components["schemas"]["OpaqueId"];
@@ -2642,6 +2938,206 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPushKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKey"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listPushSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscriptionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createPushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscriptionCreate"];
+            };
+        };
+        responses: {
+            /** @description The caller's existing subscription for this endpoint, now with these keys and this session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deletePushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    testPushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Handed to the push service */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPushPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePushPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description The preferences now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
             503: components["responses"]["Unavailable"];
         };
     };

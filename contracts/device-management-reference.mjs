@@ -230,7 +230,9 @@ export class Backend {
         const job = this.makeJob('device.unassign', SYSTEM, dev, deviceId, { user_id: userId }, JOB_TTL_S);
         job.assignment_stamp = stamp;
         ids.job_id = job.id;
-      } else dev.retire = { stamp, was: userId };
+      }
+      // the debt stays until a job for this put has left `accepted`: one that expires undelivered does not pay it
+      dev.retire = { stamp, was: userId };
       this.bump(deviceId);
       this.writeAudit(SYSTEM, 'device_unassigned', ids);
       unassigned.push(deviceId);
@@ -250,7 +252,8 @@ export class Backend {
       if (!dev?.retire) continue;
       if (dev.retire.stamp !== this.applied.get(id)) { dev.retire = null; continue; }
       if (!this.holds(dev)) continue;
-      if (this.jobs.some((j) => j.device_id === id && j.operation === 'device.unassign' && j.assignment_stamp === dev.retire.stamp)) { dev.retire = null; continue; }
+      const prior = this.identityJob(id, 'device.unassign', dev.retire.stamp);
+      if (prior) { if (prior.state !== 'accepted') dev.retire = null; continue; }
       if (this.auditDown) continue;
       const job = this.makeJob('device.unassign', SYSTEM, dev, id, { user_id: dev.retire.was }, JOB_TTL_S);
       job.assignment_stamp = dev.retire.stamp;
@@ -272,7 +275,8 @@ export class Backend {
       if (!dev?.grant) continue;
       if (dev.grant.stamp !== this.applied.get(id)) { dev.grant = null; continue; }
       if (!this.holds(dev)) continue;
-      if (this.jobs.some((j) => j.device_id === id && j.operation === 'device.assign' && j.assignment_stamp === dev.grant.stamp)) { dev.grant = null; continue; }
+      const prior = this.identityJob(id, 'device.assign', dev.grant.stamp);
+      if (prior) { if (prior.state !== 'accepted') dev.grant = null; continue; }
       if (this.auditDown) continue;
       const job = this.makeJob('device.assign', SYSTEM, dev, id, { user_id: dev.grant.user }, JOB_TTL_S);
       job.assignment_stamp = dev.grant.stamp;
@@ -280,6 +284,13 @@ export class Backend {
       assigned.push(id);
     }
     return { assigned };
+  }
+  /**
+   * This peer's identity job for one assignment put, unless it expired: a job that expired was never delivered (only an `accepted`
+   * job expires), so it paid nothing and the debt is still owed. Any other job for the put, waiting or settled, is the one job.
+   */
+  identityJob(deviceId, operation, stamp) {
+    return this.jobs.find((j) => j.device_id === deviceId && j.operation === operation && j.assignment_stamp === stamp && j.state !== 'expired');
   }
   /** The device is now connected to this peer. It may owe the identity job of an assignment or an unassignment made while no peer held the connection. */
   deviceConnected(deviceId) {
@@ -760,7 +771,7 @@ export class Backend {
       this.emitAssignment(p.device, dev.assigned);
       job = this.makeJob('device.assign', actor, dev, p.device, { user_id: p.args.user_id }, JOB_TTL_S);
       job.assignment_stamp = this.applied.get(p.device);
-      if (!this.holds(dev)) dev.grant = { stamp: job.assignment_stamp, user: p.args.user_id };
+      dev.grant = { stamp: job.assignment_stamp, user: p.args.user_id };
       action = 'device_assigned';
     } else {
       const was = dev.assigned;
@@ -769,7 +780,7 @@ export class Backend {
       this.emitAssignment(p.device, null);
       job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: was }, JOB_TTL_S);
       job.assignment_stamp = this.applied.get(p.device);
-      if (!this.holds(dev)) dev.retire = { stamp: job.assignment_stamp, was };
+      dev.retire = { stamp: job.assignment_stamp, was };
       action = 'device_unassigned';
     }
     this.bump(p.device);

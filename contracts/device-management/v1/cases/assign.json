@@ -3984,6 +3984,270 @@
      "peer": "peer-b"
     }
    ]
+  },
+  {
+   "id": "asg-27",
+   "title": "An assignment whose job expired undelivered at the peer that accepted it is still owed: when that peer gets the connection it makes one new identity job, and a delivered job pays the debt",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-3": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "assign-pending",
+     "expect": {
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "tick",
+     "seconds": 604800
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 1
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": [
+       "dev-3"
+      ]
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "operation": "device.assign",
+        "caller": "u-owner-a",
+        "state": "expired"
+       },
+       {
+        "operation": "device.assign",
+        "caller": "system",
+        "peer_id": "peer-b",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-2"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-3",
+     "expect": {
+      "retired": [],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     },
+     "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "asg-28",
+   "title": "An unassignment whose job expired undelivered at the peer that accepted it still retires the identity: when that peer gets the connection it makes one new retirement job",
+   "rules": [
+    "dm-assign-immediate",
+    "dm-revoke-now",
+    "dm-job-owner"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ],
+    "devices": {
+     "dev-1": {
+      "connection_peer": "peer-z"
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "retire-pending",
+     "expect": {
+      "retired": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "tick",
+     "seconds": 604800
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 1
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": [
+       "dev-1"
+      ],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "operation": "device.unassign",
+        "caller": "u-owner-a",
+        "state": "expired"
+       },
+       {
+        "operation": "device.unassign",
+        "caller": "system",
+        "peer_id": "peer-b",
+        "state": "accepted",
+        "args": {
+         "user_id": "u-user-1"
+        }
+       }
+      ]
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-b",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "connect",
+     "device": "dev-1",
+     "expect": {
+      "retired": [],
+      "assigned": []
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     },
+     "peer": "peer-b"
+    }
+   ]
   }
  ]
 }

@@ -667,6 +667,37 @@ const assign = file('assign', [
     deliver('peer-b', 'job-2', { delivered: true }),
     at('peer-b', device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null } }))),
   ], TWO),
+  c('asg-27', 'An assignment whose job expired undelivered at the peer that accepted it is still owed: when that peer gets the connection it makes one new identity job, and a delivered job pays the debt', ['dm-assign-immediate', 'dm-job-owner'], [
+    at('peer-b', preview('u-owner-a', 'dev-3', ASSIGN('u-user-2'), e(200), 'p1')),
+    at('peer-b', apply('u-owner-a', '$p1', 'k-1', e(202), '$p1')),
+    at('peer-b', world('assign-pending', { expect: { assigned: [] } })),
+    tick(604800),
+    at('peer-b', sweep({ expired: 1 })),
+    at('peer-b', world('connect', { device: 'dev-3', expect: { retired: [], assigned: ['dev-3'] } })),
+    at('peer-b', peek('jobs', { count: 2, items: [
+      { operation: 'device.assign', caller: 'u-owner-a', state: 'expired' },
+      { operation: 'device.assign', caller: 'system', peer_id: 'peer-b', state: 'accepted', args: { user_id: 'u-user-2' } },
+    ] })),
+    at('peer-b', world('connect', { device: 'dev-3', expect: { retired: [], assigned: [] } })),
+    deliver('peer-b', 'job-2', { delivered: true }),
+    at('peer-b', world('connect', { device: 'dev-3', expect: { retired: [], assigned: [] } })),
+    at('peer-b', peek('jobs', { count: 2 })),
+  ], { ...TWO, devices: { 'dev-3': { connection_peer: 'peer-z' } } }),
+  c('asg-28', 'An unassignment whose job expired undelivered at the peer that accepted it still retires the identity: when that peer gets the connection it makes one new retirement job', ['dm-assign-immediate', 'dm-revoke-now', 'dm-job-owner'], [
+    at('peer-b', preview('u-owner-a', 'dev-1', UNASSIGN, e(200), 'p1')),
+    at('peer-b', apply('u-owner-a', '$p1', 'k-1', e(202), '$p1')),
+    at('peer-b', world('retire-pending', { expect: { retired: [] } })),
+    tick(604800),
+    at('peer-b', sweep({ expired: 1 })),
+    at('peer-b', world('connect', { device: 'dev-1', expect: { retired: ['dev-1'], assigned: [] } })),
+    at('peer-b', peek('jobs', { count: 2, items: [
+      { operation: 'device.unassign', caller: 'u-owner-a', state: 'expired' },
+      { operation: 'device.unassign', caller: 'system', peer_id: 'peer-b', state: 'accepted', args: { user_id: 'u-user-1' } },
+    ] })),
+    deliver('peer-b', 'job-2', { delivered: true }),
+    at('peer-b', world('connect', { device: 'dev-1', expect: { retired: [], assigned: [] } })),
+    at('peer-b', peek('jobs', { count: 2 })),
+  ], { ...TWO, devices: { 'dev-1': { connection_peer: 'peer-z' } } }),
 ]);
 
 const update = file('update', [

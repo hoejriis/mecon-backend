@@ -48,10 +48,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 89 cases', () => {
+test('the Device Management API contract validates, with 91 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 89);
+  assert.equal(r.cases, 91);
   assert.ok(r.cases >= 40);
 });
 
@@ -1177,10 +1177,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: eighty-nine cases, in eight files', () => {
+test('the case files are what the README says: ninety-one cases, in eight files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 89);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 91);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -1499,13 +1499,55 @@ test('an owner\'s unassignment at a peer that does not hold the device is retire
   // the accepting peer, if it gets the connection later, has the owner's job for that put and makes no other
   assert.deepEqual(b.deviceConnected('dev-1'), { retired: [], assigned: [] });
   assert.equal(b.jobs.length, 1);
+  // the debt stays while that job waits, and is paid once it is delivered
+  assert.equal(b.devices['dev-1'].retire.was, 'u-user-1');
+  assert.equal(b.deliver('job-1').delivered, true);
+  assert.deepEqual(b.retirePending(), { retired: [] });
   assert.equal(b.devices['dev-1'].retire, null);
   assert.deepEqual([...a.invariants([]), ...b.invariants([])], []);
   // an owner's unassignment at the peer that holds the device makes the owner's job there and no other
   const { a: c } = peers();
   ownerUnassign(c, 'dev-1');
-  assert.equal(c.devices['dev-1'].retire, undefined);
+  assert.deepEqual(c.retirePending(), { retired: [] });
   assert.equal(c.jobs.length, 1);
+});
+
+test('an identity job that expired undelivered at the accepting peer does not pay the debt: that peer makes one new job when it gets the device', () => {
+  const patch = { devices: { 'dev-1': { connection_peer: 'peer-z' }, 'dev-3': { connection_peer: 'peer-z' } } };
+  const { b } = peers(patch);
+  ownerAssign(b, 'dev-3', 'u-user-2');
+  ownerUnassign(b, 'dev-1');
+  // a debt survives a pass while its job waits
+  assert.deepEqual(b.assignPending(), { assigned: [] });
+  assert.deepEqual(b.retirePending(), { retired: [] });
+  b.now += JOB_TTL_S;
+  b.sweepJobs();
+  assert.deepEqual(b.jobs.map((j) => j.state), ['expired', 'expired']);
+  assert.deepEqual(b.deviceConnected('dev-3'), { retired: [], assigned: ['dev-3'] });
+  assert.deepEqual(b.deviceConnected('dev-1'), { retired: ['dev-1'], assigned: [] });
+  assert.deepEqual(b.jobs.slice(2).map((j) => [j.caller, j.operation, j.state, j.args.user_id, j.assignment_stamp]), [
+    [SYSTEM, 'device.assign', 'accepted', 'u-user-2', b.jobs[0].assignment_stamp],
+    [SYSTEM, 'device.unassign', 'accepted', 'u-user-1', b.jobs[1].assignment_stamp],
+  ]);
+  // once: a second connection makes nothing more, and a delivered job pays the debt
+  assert.deepEqual(b.deviceConnected('dev-3'), { retired: [], assigned: [] });
+  assert.equal(b.deliver('job-3').delivered, true);
+  assert.equal(b.deliver('job-4').delivered, true);
+  assert.deepEqual(b.deviceConnected('dev-3'), { retired: [], assigned: [] });
+  assert.deepEqual(b.deviceConnected('dev-1'), { retired: [], assigned: [] });
+  assert.deepEqual([b.devices['dev-3'].grant, b.devices['dev-1'].retire], [null, null]);
+  assert.equal(b.jobs.length, 4);
+  assert.deepEqual(b.invariants([]), []);
+  // the peer that held the device when it accepted the put owes it the same way, if its job expired after the device went away
+  const { a } = peers();
+  ownerAssign(a, 'dev-3', 'u-user-2');
+  ownerUnassign(a, 'dev-1');
+  a.now += JOB_TTL_S;
+  a.sweepJobs();
+  assert.deepEqual(a.jobs.map((j) => j.state), ['expired', 'expired']);
+  assert.deepEqual(a.deviceConnected('dev-3'), { retired: [], assigned: ['dev-3'] });
+  assert.deepEqual(a.deviceConnected('dev-1'), { retired: ['dev-1'], assigned: [] });
+  assert.equal(a.jobs.length, 4);
 });
 
 test('an assignment put received for a device nobody was assigned to, or an assignment to someone, owes no retirement', () => {
@@ -1572,12 +1614,16 @@ test('an assignment accepted at a peer that does not hold the device is given to
   // the accepting peer that gets the connection later has the owner's job for that put and makes no other
   assert.deepEqual(b.deviceConnected('dev-3'), { retired: [], assigned: [] });
   assert.equal(b.jobs.length, 1);
+  // the debt stays while that job waits, and is paid once it is delivered
+  assert.equal(b.devices['dev-3'].grant.user, 'u-user-2');
+  assert.equal(b.deliver('job-1').delivered, true);
+  assert.deepEqual(b.assignPending(), { assigned: [] });
   assert.equal(b.devices['dev-3'].grant, null);
   assert.deepEqual([...a.invariants([]), ...b.invariants([])], []);
-  // at the peer that holds the device the owner's job is the only one, and nothing is owed
+  // at the peer that holds the device the owner's job is the only one
   const { a: c } = peers();
   ownerAssign(c, 'dev-3', 'u-user-2');
-  assert.equal(c.devices['dev-3'].grant, undefined);
+  assert.deepEqual(c.assignPending(), { assigned: [] });
   assert.equal(c.jobs.length, 1);
   assert.equal(c.deliver('job-1').delivered, true);
 });

@@ -148,7 +148,7 @@
       }
     },
     "fleet-roles": {
-      "description": "`two-fleets` with session roles (draft 15): Alice owns the `north` fleet, and Dora, a member of `north`, is an enabled Instance Admin who owns no fleet. Carol owns nothing and is no administrator. A Backend that serves the session roles reports them in `capabilities.fleet` and `capabilities.admin`; the roles change nothing else in the world, so every other answer is the one `two-fleets` gives. Every name, key prefix and address is made up.",
+      "description": "`two-fleets` with session roles (draft 15): Alice owns the `north` fleet, and Dora, a member of `north`, is an enabled Instance Admin who owns no fleet. Frank is an ordinary member of `north` with a Companion and a direct conversation of his own, so a case can show that neither the owner of his fleet nor an administrator in it reads that conversation or lists that device. Carol owns nothing and is no administrator. A Backend that serves the session roles reports them in `capabilities.fleet` and `capabilities.admin`; the roles change nothing else in the world, so every other answer is the one `two-fleets` gives. Every name, key prefix and address is made up.",
       "fleets": [
         "north",
         "south"
@@ -186,6 +186,17 @@
           "devices": [],
           "identities": [],
           "role": "instance_admin"
+        },
+        "frank": {
+          "email": "frank@example.test",
+          "display_name": "Frank (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "frank_companion"
+          ],
+          "identities": [
+            "frank_id"
+          ]
         }
       },
       "devices": {
@@ -197,6 +208,11 @@
         "carol_companion": {
           "role": "companion",
           "label": "Carol companion (synthetic)",
+          "reachable": true
+        },
+        "frank_companion": {
+          "role": "companion",
+          "label": "Frank companion (synthetic)",
           "reachable": true
         }
       },
@@ -212,6 +228,12 @@
           "public_key_prefix": "c3c3c3c3",
           "device": "carol_companion",
           "can_send": true
+        },
+        "frank_id": {
+          "display_name": "Frank (synthetic)",
+          "public_key_prefix": "f6f6f6f6",
+          "device": "frank_companion",
+          "can_send": true
         }
       },
       "contacts": {
@@ -226,6 +248,12 @@
           "public_key_prefix": "e5e5e5e5",
           "kind": "companion",
           "held_by": "carol_companion"
+        },
+        "gail": {
+          "display_name": "Gail (synthetic)",
+          "public_key_prefix": "a7a7a7a7",
+          "kind": "companion",
+          "held_by": "frank_companion"
         }
       },
       "channels": {
@@ -274,6 +302,13 @@
           "sender_label": "Bob (synthetic)",
           "text": "ops note (synthetic)",
           "read": true
+        },
+        {
+          "identity": "frank_id",
+          "peer": "gail",
+          "direction": "inbound",
+          "text": "hello frank (synthetic)",
+          "read": false
         },
         {
           "identity": "carol_id",

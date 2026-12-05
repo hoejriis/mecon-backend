@@ -1243,7 +1243,9 @@ export interface components {
                  *     Reader shows the Fleet workspace and grants nothing, so every
                  *     operation on a fleet or its devices is authorized on the server
                  *     as before, and an account that owns one fleet is still refused
-                 *     on another. It is as of this session read; a role that changes
+                 *     on another. It reads no member's conversations, in its own fleet
+                 *     or another: it is for the Fleet workspace's own operations, which
+                 *     are authorized in their own contracts. It is as of this session read; a role that changes
                  *     shows at the next one, and a refusal wins over it meanwhile. A
                  *     Backend that does not send it omits it, and a client reads an
                  *     absent member as `unavailable`.

@@ -6,7 +6,7 @@
 
 ## Navigation
 
-> **Revised 29 November 2026** ([decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); Issue #182). This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings navigation and the separate management GUI. It is target UX: the deployed Reader still shows the five-tab shell.
+> **Revised 29 November 2026** ([decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)). This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings navigation and the separate management GUI. It is target UX: the deployed Reader still shows the five-tab shell.
 
 **Web Reader:** [MeshCore One](https://github.com/Avi0n/MeshCoreOne) stays the primary GUI inspiration. The Reader uses original React/TypeScript components and official MECON branding under Apache-2.0, and copies no GPLv3 application source or protected assets.
 
@@ -23,17 +23,17 @@
 - On a phone, the same list and detail use equivalent list-to-detail navigation.
 
 The tabs:
-- **Chats:** DMs, channels, unread states, a compact composer, the sender identity and the actual send path, and truthful send outcomes. The workspace is specified in Issue #183.
+- **Chats:** DMs, channels, unread states, a compact composer, the sender identity and the actual send path, and truthful send outcomes. The workspace is specified in the Chat workspace design.
 - **Map:**
   - Authorized live packet observations, at known receiving-observer locations only.
   - No invented transmitter locations or RF paths.
-  - Its function and appearance are unchanged apart from the shared shell. A redesign is deferred to Issue #184.
+  - Its function and appearance are unchanged apart from the shared shell. A redesign is deferred to a later design.
 - **Fleet:** Fleet replaces Nodes and shows only to Fleet Owners and Instance Admins.
   - An owner sees the devices of the fleets they own.
   - An administrator sees the Deployment's infrastructure, without any right over fleet devices.
   - An account with both roles sees both.
   - Fleet Settings is a deep link into Settings.
-  - The workspace is specified in Issues #17 and #18.
+  - The workspace is specified in the Fleet workspace and Settings designs.
 - **Settings:** a role-aware left menu.
   - User Settings; App Settings for this browser, Notifications included; and Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
   - Fleet Settings, User Admin (an Instance Admin and a Fleet Owner, each with distinct rights) and System Settings, each only when the account's role allows it.

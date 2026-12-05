@@ -6,7 +6,7 @@ A Fleet Owner operates one or more fleets, assigns Companions to people and main
 
 ## Fleet workspace
 
-The workspace is the web Reader's **Fleet** tab, shown to Fleet Owners and Instance Admins, with Fleet Settings as a deep link into Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); detailed design in Issue #17). It is not a separate GUI.
+The workspace is the web Reader's **Fleet** tab, shown to Fleet Owners and Instance Admins, with Fleet Settings as a deep link into Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); detailed in the Fleet workspace design). It is not a separate GUI.
 
 - Fleet overview: devices, roles, availability, firmware, battery, last-heard and honest telemetry freshness.
 - Device inventory, enrollment and assignment: one assigned user per device, including owner; maximum five assigned devices per user. Assignment, enrollment and management authority are distinct operations.

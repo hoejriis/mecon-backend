@@ -35,7 +35,7 @@ The tabs:
   - Fleet Settings is a deep link into Settings.
   - The workspace is specified in Issues #17 and #18.
 - **Settings:** a role-aware left menu.
-  - User Settings, App Settings, and Device Settings for the connected USB or BLE device and the user's own assigned devices.
+  - User Settings; App Settings for this browser, Notifications included; and Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
   - Fleet Settings, User Admin (an Instance Admin and a Fleet Owner, each with distinct rights) and System Settings, each only when the account's role allows it.
   - An ordinary Device User sees only the first three.
 

@@ -164,8 +164,8 @@ Target behaviour of each profile; not built.
 - Its contents depend on the signed-in account's roles and capabilities.
 - It has a left menu:
   - User Settings
-  - App Settings
-  - Device Settings, for the connected USB or BLE device
+  - App Settings, for this browser. It holds Notifications, because a push subscription belongs to the browser; the preferences shown there are the account's.
+  - Device Settings: the account's own devices, as the Backend knows them, in one list, with the device connected to this browser over USB or BLE marked. Where the Device Management API is served, its detail and controls (such as a health read) appear on the same entry, not in a second list. A connected device the account does not hold is shown apart, as connected only.
   - Fleet Settings, a deep link from Fleet
   - User Admin, for an Instance Admin and a Fleet Owner, each with distinct rights
   - System Settings, for the Deployment's configuration

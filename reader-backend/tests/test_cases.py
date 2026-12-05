@@ -1,6 +1,6 @@
 """One test per published Reader API case, replayed against the facade over the fake adapters.
 
-A case either passes, or is one of the chat send extension cases (draft 12) the facade does not implement yet. Those are
+A case either passes, or is one of the chat send extension cases (draft 12) and the contact and channel write cases (draft 13) the facade does not implement yet. Those are
 recorded below as strict expected failures with their reason, never as passes: a listed case that passes fails the
 suite (so the entry is removed when the facade catches up), and a case that fails without being listed fails it too.
 A case the runner cannot express is not applicable, with its reason.
@@ -13,7 +13,7 @@ import pytest
 from replay import CASES_DIR, NotApplicable, Replay, load_cases
 
 CASES = load_cases()
-EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat", "relay")
+EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat", "relay", "contacts", "channels")
 
 NO_ROUTE = "GET /send-options is not served: the facade answers 404 where the extension answers 200 or its own refusal"
 NO_REPORT = "POST /local-send-reports is not served: the facade answers 404 where the extension records the report"
@@ -23,6 +23,10 @@ NO_BUDGET = "no payload budget is enforced: a text over the budget is accepted (
 NO_AUTH = "a send as an identity that may not send is answered 404 where the extension answers 403 identity_receive_only or identity_device_absent"
 NO_LISTED = "the fake core does not list a transmitted send in the history, so the message the case counts (with its packet hash and heard evidence) is absent"
 NO_SCOPE = "no region scope is known: a named scope is refused as an invalid member (422 invalid) where the extension answers scope_not_available"
+
+NO_WRITES = "the contact and channel writes are not served: the facade answers 404 where the extension answers 201, 200 or its own refusal"
+NO_WRITES_CAPABILITY = "the session does not advertise capabilities.contact_channel_writes, which the extension adds"
+NO_WRITES_NODE = "the fake core lists no contact that only the fleet's observers heard, which the world's writes cases start from"
 
 # case id -> why the facade does not pass it yet. Only the extension cases may be listed.
 EXPECTED_FAILURES = {
@@ -86,6 +90,64 @@ EXPECTED_FAILURES = {
     "compat-01": NO_HISTORY,
     "compat-02": NO_MEMBERS,
     "relay-01": NO_ROUTE,
+    "contacts-01": NO_WRITES_CAPABILITY,
+    "contacts-03": NO_WRITES_NODE,
+    "contacts-04": NO_WRITES,
+    "contacts-05": NO_WRITES,
+    "contacts-06": NO_WRITES_NODE,
+    "contacts-07": NO_WRITES,
+    "contacts-08": NO_WRITES,
+    "contacts-09": NO_WRITES,
+    "contacts-10": NO_WRITES,
+    "contacts-11": NO_WRITES_NODE,
+    "contacts-12": NO_WRITES,
+    "contacts-13": NO_WRITES_NODE,
+    "contacts-16": NO_WRITES_NODE,
+    "contacts-17": NO_WRITES,
+    "contacts-18": NO_WRITES,
+    "contacts-19": NO_WRITES,
+    "contacts-20": NO_WRITES_NODE,
+    "contacts-21": NO_WRITES,
+    "contacts-22": NO_WRITES,
+    "contacts-23": NO_WRITES,
+    "contacts-24": NO_WRITES,
+    "contacts-25": NO_WRITES,
+    "contacts-26": NO_WRITES,
+    "contacts-27": NO_WRITES,
+    "contacts-28": NO_WRITES_NODE,
+    "contacts-29": NO_WRITES_NODE,
+    "contacts-30": NO_WRITES_NODE,
+    "contacts-31": NO_WRITES,
+    "contacts-32": NO_WRITES_NODE,
+    "contacts-33": NO_WRITES,
+    "channels-02": NO_WRITES,
+    "channels-03": NO_WRITES,
+    "channels-04": NO_WRITES,
+    "channels-05": NO_WRITES,
+    "channels-06": NO_WRITES,
+    "channels-07": NO_WRITES,
+    "channels-08": NO_WRITES,
+    "channels-09": NO_WRITES,
+    "channels-10": NO_WRITES,
+    "channels-11": NO_WRITES,
+    "channels-12": NO_WRITES,
+    "channels-13": NO_WRITES,
+    "channels-15": NO_WRITES,
+    "channels-16": NO_WRITES,
+    "channels-17": NO_WRITES,
+    "channels-18": NO_WRITES,
+    "channels-19": NO_WRITES,
+    "channels-20": NO_WRITES,
+    "channels-21": NO_WRITES,
+    "channels-22": NO_WRITES,
+    "channels-23": NO_WRITES,
+    "channels-24": NO_WRITES,
+    "channels-25": NO_WRITES,
+    "channels-26": NO_WRITES,
+    "channels-27": NO_WRITES,
+    "channels-28": NO_WRITES,
+    "channels-29": NO_WRITES,
+    "channels-33": NO_WRITES,
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {
@@ -94,6 +156,14 @@ NOT_APPLICABLE = {
     "paths-14": "action observe-outbound is not mapped for reader-api",
     "paths-15": "action observe-outbound is not mapped for reader-api",
     **{f"relay-{n:02d}": "action set-reachability is not mapped for reader-api" for n in range(2, 27)},
+    "contacts-02": "unknown switch contact_channel_writes",
+    "contacts-14": "action set-reachability is not mapped for reader-api",
+    "contacts-15": "action set-reachability is not mapped for reader-api",
+    "channels-01": "unknown switch contact_channel_writes",
+    "channels-14": "unknown switch invite_max_uses",
+    "channels-30": "unknown switch invite_max_uses",
+    "channels-31": "unknown switch invite_max_uses",
+    "channels-32": "unknown switch invite_throttle",
 }
 
 

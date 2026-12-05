@@ -42,7 +42,7 @@ const subst = (v, caps) => {
 const matches = (item, where) => Object.entries(where).every(([p, want]) => deep(ptr(item, p), want));
 
 /** Replays one case against a fresh backend; returns { errors, backend }. */
-export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBackend(w)) {
+export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBackend(w), label = 'no-duplicate-RF invariant') {
   const errors = [];
   const backend = mk(world);
   const caps = {};
@@ -58,6 +58,10 @@ export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBacken
         const v = schemaValidator(e.schema);
         if (!v(res.body)) errors.push(`${at(i)}: body does not match ${e.schema}: ${JSON.stringify(v.errors).slice(0, 300)}`);
       }
+      for (const [h, want] of Object.entries(e.headers ?? {})) {
+        const got = res.headers?.[h.toLowerCase()];
+        if (want === 'present' ? got === undefined : want === 'absent' ? got !== undefined : got !== want) errors.push(`${at(i)}: header ${h} is ${JSON.stringify(got)}, expected ${want}`);
+      }
       for (const [p, want] of Object.entries(e.body ?? {})) if (!deep(ptr(res.body, p), want)) errors.push(`${at(i)}: ${p} is ${JSON.stringify(ptr(res.body, p))}, expected ${JSON.stringify(want)}`);
       for (const m of e.match ?? []) {
         const arr = ptr(res.body, m.at);
@@ -71,7 +75,7 @@ export function replayCase(c, world, schemaValidator, mk = (w) => new ChatBacken
       }
       if (!e.schema && s.expect.schema !== null) errors.push(`${at(i)}: no schema`);
     } catch (err) { errors.push(`${at(i)}: ${err.message}`); }
-    for (const m of backend.invariantErrors()) errors.push(`${at(i)}: no-duplicate-RF invariant: ${m}`);
+    for (const m of backend.invariantErrors()) errors.push(`${at(i)}: ${label}: ${m}`);
     for (const m of backend.duplicateMessages()) errors.push(`${at(i)}: duplicate history: ${m}`);
   }
   return { errors, backend };

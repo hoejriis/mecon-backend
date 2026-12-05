@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -1237,9 +1237,29 @@ components:
         display_name: { type: string }
         public_key_prefix: { type: string, pattern: '^[0-9a-f]{2,16}$' }
         kind: { type: string, enum: [companion, repeater, room_server, unknown] }
-        favourite: { type: boolean }
+        favourite:
+          type: boolean
+          description: "The caller's own favourite. Per user, so another user of the same fleet has their own."
+        label:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 64
+          description: |
+            Contact and channel writes. The caller's own label for the
+            contact (at most 64 UTF-8 bytes), `null` when there is none. Never the advertised name:
+            `display_name` is what the contact advertises and a label never
+            changes it. Per user. Absent on a Backend that does not serve the
+            writes.
+        revision:
+          type: integer
+          minimum: 0
+          description: |
+            Contact and channel writes. The caller's revision of this
+            contact's label and favourite: 0 before any change, raised by one
+            by every change. `expected_revision` of `PATCH /contacts/{contact_id}`
+            compares with it. Per user. Absent on a Backend that does not
+            serve the writes.
         last_heard_at: { type: [string, 'null'], format: date-time }
-
     ContactList:
       allOf:
         - $ref: '#/components/schemas/ListMeta'
@@ -1268,7 +1288,13 @@ components:
             the same channel; it is not an identifier (channels can collide on
             it). `null`, or absent, when the Backend does not know it; a
             client then has no hash to compare.
-
+        can_share:
+          type: boolean
+          description: |
+            Contact and channel writes. `true` when the Backend grants the
+            caller sharing this channel (`POST /channels/{channel_id}/invites`).
+            Being able to read a channel does not grant it. Absent on a
+            Backend that does not serve the writes.
     ChannelList:
       allOf:
         - $ref: '#/components/schemas/ListMeta'

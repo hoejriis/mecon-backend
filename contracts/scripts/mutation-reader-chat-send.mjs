@@ -206,7 +206,7 @@ const MUTANTS = [
   m('x19', 'a match at least one is satisfied by none', V, ["n < m.at_least", "n < 0"]),
   m('x20', 'the history must hold the attempt: pointers are not compared deeply', V, ["const deep = (a, b) => JSON.stringify(a) === JSON.stringify(b);", "const deep = (a, b) => JSON.stringify(a) == JSON.stringify(b) || a === undefined || b === undefined;"]),
   // the published documents
-  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.12", "version: 1.0.0-draft.13"]),
+  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.13", "version: 1.0.0-draft.14"]),
   m('d2', 'the session no longer describes the extensions capability', API, ["            send_extensions:\n              allOf:", "            send_extensions_removed:\n              allOf:"]),
   m('d3', 'the new scope member of a send is required', API, ["required: [client_draft_id, client_attempt_id, identity_id, target, content]\n      additionalProperties: false", "required: [client_draft_id, client_attempt_id, identity_id, target, content, scope_id]\n      additionalProperties: false"]),
   m('d4', 'an identity must state whether it is primary', API, ["required: [id, display_name, public_key_prefix, device_id, can_send]", "required: [id, display_name, public_key_prefix, device_id, can_send, primary]"]),

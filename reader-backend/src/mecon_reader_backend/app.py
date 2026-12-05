@@ -51,6 +51,14 @@ DECLARED: dict[str, frozenset[int]] = {
     "getSendAttempt": frozenset({200, 401, 404, 503}),
     "getSendOptions": frozenset({200, 401, 404, 422, 503}),
     "reportLocalSend": frozenset({200, 201, 401, 403, 404, 409, 422, 429, 503}),
+    "addContact": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
+    "updateContact": frozenset({200, 401, 403, 404, 409, 422, 503}),
+    "removeContact": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
+    "listChannelCatalogue": frozenset({200, 401, 404, 503}),
+    "addChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
+    "leaveChannel": frozenset({200, 201, 401, 403, 404, 409, 422, 503}),
+    "createChannelInvite": frozenset({201, 401, 403, 404, 422, 429, 503}),
+    "getDeviceWrite": frozenset({200, 401, 404, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
     "listLeaseKeys": frozenset({200, 401, 404, 503}),
@@ -410,6 +418,16 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         await authenticate(request, "write")
         raise Refusal(404, "not_found", "the chat send extensions are not served")
 
+    # ---- contact and channel writes ----
+    # Not served either: the facade has no core operation for them, so it answers what a Backend without them answers
+    # (404 `not_found`, after the session) and never advertises `capabilities.contact_channel_writes`.
+
+    def not_served(purpose: str):
+        async def handler(request: Request) -> Response:
+            await authenticate(request, purpose)
+            raise Refusal(404, "not_found", "the contact and channel writes are not served")
+        return handler
+
     # ---- events ----
 
     async def stream_events(request: Request) -> Response:
@@ -461,6 +479,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/send-attempts/{attempt_id}", "GET", "getSendAttempt", get_send),
         ("/send-options", "GET", "getSendOptions", get_send_options),
         ("/local-send-reports", "POST", "reportLocalSend", report_local_send),
+        ("/contacts", "POST", "addContact", not_served("write")),
+        ("/contacts/{contact_id}", "PATCH", "updateContact", not_served("write")),
+        ("/contacts/{contact_id}", "DELETE", "removeContact", not_served("write")),
+        ("/channel-catalogue", "GET", "listChannelCatalogue", not_served("read")),
+        ("/channels", "POST", "addChannel", not_served("write")),
+        ("/channels/{channel_id}", "DELETE", "leaveChannel", not_served("write")),
+        ("/channels/{channel_id}/invites", "POST", "createChannelInvite", not_served("write")),
+        ("/device-writes/{write_id}", "GET", "getDeviceWrite", not_served("read")),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

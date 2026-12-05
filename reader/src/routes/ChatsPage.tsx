@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { CapabilityState, Conversation, Message, Target } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
@@ -560,30 +560,38 @@ function ChannelRoute() {
   );
 }
 
-function ChatsLayout({ detail }: { detail: React.ReactNode | null }) {
+/**
+ * The Chats workspace: the conversation list beside the open conversation. Both scroll on their own, and the conversation's
+ * heading and composer stay where they are (the shared split-pane pattern). The list is one element for the whole workspace,
+ * so opening a conversation never remounts it and it keeps its place, beside the conversation or, on a phone, behind it.
+ */
+function ChatsLayout() {
   const { session } = useAuth();
   const state: CapabilityState = session?.capabilities.messaging ?? 'unavailable';
+  const available = state === 'available';
+  const { pathname } = useLocation();
+  const hasDetail = available && /^\/chats\/(c|channel)\/[^/]+/.test(pathname);
   return (
-    <section className={detail ? 'split has-detail' : 'split'} aria-labelledby="h-chats">
-      <div className="pane pane-list">
+    <section className={hasDetail ? 'split chats has-detail' : 'split chats'} aria-labelledby="h-chats">
+      <div className="pane pane-list" data-testid="chats-list-pane">
         <h1 id="h-chats">Conversations</h1>
         <ChatsList state={state} />
       </div>
       <section className="pane pane-detail" aria-label="Chats detail">
-        {detail ?? <p className="state-body">Nothing selected.</p>}
+        {hasDetail ? <Outlet /> : <p className="state-body">Nothing selected.</p>}
       </section>
     </section>
   );
 }
 
 export function ChatsRoutes() {
-  const { session } = useAuth();
-  const available = session?.capabilities.messaging === 'available';
   return (
     <Routes>
-      <Route path="c/:conversationId" element={<ChatsLayout detail={available ? <ConversationRoute /> : null} />} />
-      <Route path="channel/:channelId" element={<ChatsLayout detail={available ? <ChannelRoute /> : null} />} />
-      <Route path="*" element={<ChatsLayout detail={null} />} />
+      <Route element={<ChatsLayout />}>
+        <Route path="c/:conversationId" element={<ConversationRoute />} />
+        <Route path="channel/:channelId" element={<ChannelRoute />} />
+        <Route path="*" element={null} />
+      </Route>
     </Routes>
   );
 }

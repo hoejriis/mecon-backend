@@ -97,6 +97,23 @@ describe('conversation list', () => {
     expect(screen.getAllByRole('link', { name: /Demo Peer/ })).toHaveLength(1);
   });
 
+  it('keeps one list element when a conversation opens and closes, so the list never loses its place', async () => {
+    routes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await screen.findByRole('link', { name: /Demo Peer \(merged pair\)/ });
+    const pane = screen.getByTestId('chats-list-pane');
+    await user.click(screen.getByRole('link', { name: /Demo Peer \(merged pair\)/ }));
+    await screen.findByText('Hello from the peer');
+    expect(screen.getByTestId('chats-list-pane')).toBe(pane);
+    await user.click(screen.getByRole('link', { name: /Demo Channel/ }));
+    await screen.findByRole('heading', { name: 'Demo Channel' });
+    expect(screen.getByTestId('chats-list-pane')).toBe(pane);
+    await user.click(screen.getByRole('link', { name: 'Back to conversations' }));
+    expect(await screen.findByText('Nothing selected.')).toBeInTheDocument();
+    expect(screen.getByTestId('chats-list-pane')).toBe(pane);
+  });
+
   it('makes no messaging request when the capability is unavailable, and says so', async () => {
     routes({ messaging: 'unavailable' });
     mount();

@@ -7,10 +7,12 @@
  * including the "<sender name>: " prefix the firmware prepends, so the Reader
  * refuses any channel text that would not fit whole.
  */
+const utf8 = new TextEncoder();
+
 export const MAX_DM_TEXT_BYTES = 160;
 export const MAX_CHANNEL_PAYLOAD_BYTES = 160;
 
 /** Bytes left for channel text once the firmware prepends "<name>: ". */
 export function channelTextBudget(senderName: string): number {
-  return MAX_CHANNEL_PAYLOAD_BYTES - new TextEncoder().encode(`${senderName}: `).length;
+  return MAX_CHANNEL_PAYLOAD_BYTES - utf8.encode(`${senderName}: `).length;
 }

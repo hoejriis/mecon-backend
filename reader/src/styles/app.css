@@ -155,7 +155,7 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .conv-heading { font-size: var(--text-lg); margin: 0 0 var(--space-3); overflow-wrap: anywhere; }
 /* Chats: the list and the open conversation scroll on their own; the conversation's heading and composer stay in place. */
 .chats .pane-list { overflow-y: auto; overscroll-behavior: contain; }
-.chats .pane-detail { min-height: 0; overflow: hidden; flex-direction: column; }
+.chats .pane-detail { min-height: 0; overflow-y: auto; overscroll-behavior: contain; flex-direction: column; }
 @media (min-width: 900px) { .chats .pane-detail { display: flex; } }
 @media (max-width: 899px) { .chats.has-detail .pane-detail { display: flex; } }
 .chats .conv-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -190,6 +190,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .composer-row > .btn { flex: none; min-height: var(--tap-min); margin-top: 0; }
 .composer-text { flex: 1; min-width: 0; }
 .composer-text textarea { field-sizing: content; min-height: var(--tap-min); max-height: 9em; resize: none; overflow-y: auto; }
+/* Where the box cannot grow with its text (no field-sizing, e.g. some Safari versions), give it room for a few lines. */
+@supports not (field-sizing: content) { .composer-text textarea { min-height: 5.5em; } }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
 .composer-summary { margin: 0; font-size: var(--text-sm); }
 .composer-summary-label { color: var(--text-muted); font-weight: var(--weight-medium); }

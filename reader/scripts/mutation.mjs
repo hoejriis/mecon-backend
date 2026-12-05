@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Mutation check for the Reader's security-sensitive rules (send safety, CSRF, probe allowlist).
+ * Mutation check for the Reader's security-sensitive rules (send safety, CSRF, probe allowlist, Web Push).
  *
  * Each mutant breaks one rule in the source; the unit tests must then fail. The file is restored
  * afterwards whatever happens. Run from reader/:   node scripts/mutation.mjs
@@ -30,6 +30,8 @@ const T = {
   cold: ['src/test/coldStart.test.tsx'],
   chats: ['src/messaging', 'src/test/chats.test.tsx'],
   refetch: ['src/messaging', 'src/api/client.test.ts'],
+  push: ['src/push', 'src/sw/sw.push.test.ts', 'src/test/push.test.tsx', 'src/api/pushclient.test.ts'],
+  contacts: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx'],
 };
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>, tests:string[]}>} */
@@ -339,6 +341,68 @@ const MUTANTS = [
     edits: [["const lead = m.relay_origin ? `Sent via ${m.relay_origin.label}` : 'Sent';", "const lead = 'Sent';"]] },
   { id: 'rly11', description: 'contact_not_held is shown as the raw token', file: 'src/messaging/attemptStatus.ts', tests: T.send,
     edits: [["if (detail.startsWith('contact_not_held:')) {", "if (false as boolean) {"]] },
+  // Web Push: sign-out clean-up, re-registration, the notification click, CSRF on DELETE and PATCH
+  { id: 'wp1', description: 'sign-out does not clean up push', file: 'src/auth/AuthContext.tsx', tests: T.push,
+    edits: [['    await pushOnSignOut(api, browserPushEnv());\n', '']] },
+  { id: 'wp2', description: 'a start does not register the subscription again', file: 'src/auth/AuthContext.tsx', tests: T.push,
+    edits: [['    void syncPush(api, browserPushEnv()).catch(() => undefined);\n', '']] },
+  { id: 'wp3', description: 'sign-out leaves the browser subscribed', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [['    try {\n      await sub.unsubscribe();\n    } catch {', '    try {\n      void sub;\n    } catch {']] },
+  { id: 'wp4', description: 'turning off deletes the first subscription, not the current one', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [['  const current = list.items.find((s) => s.current);', '  const current = list.items[0];']] },
+  { id: 'wp5', description: 'a notification click opens any URL', file: 'src/sw/sw.js', tests: T.push,
+    edits: [["return typeof url === 'string' && /^\\/(chats|settings)(\\/|$)/.test(url) ? url : '/chats';", "return typeof url === 'string' ? url : '/chats';"]] },
+  { id: 'wp6', description: 'a focused tab showing the conversation still gets a sounding notification', file: 'src/sw/sw.js', tests: T.push,
+    edits: [['if (c.focused && new URL(c.url).pathname === n.options.data.url) quiet = true;', 'if (c.focused && new URL(c.url).pathname === n.options.data.url) quiet = false;']] },
+  { id: 'wp13', description: 'the silent notification is left open', file: 'src/sw/sw.js', tests: T.push,
+    edits: [['  for (const shown of await self.registration.getNotifications({ tag: n.options.tag })) shown.close();', '']] },
+  { id: 'wp7', description: 'write() sends DELETE and PATCH as POST', file: 'src/api/client.ts', tests: T.push,
+    edits: [["        method: init.method ?? 'POST',", "        method: 'POST',"]] },
+  { id: 'wp8', description: 'the push key is read without the capability check', file: 'src/api/client.ts', tests: T.push,
+    edits: [["    async getPushKey() {\n      need('web_push');", '    async getPushKey() {']] },
+  { id: 'wp9', description: 'a stale key is never retried', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [["if (!retried && e instanceof ApiError && e.status === 422 && e.code === 'invalid') {", "if (false as boolean) {"]] },
+  { id: 'wp10', description: 'an iPhone outside the home screen is reported supported', file: 'src/push/webPush.ts', tests: T.push,
+    edits: [["  if (env.isIos && !env.isStandalone) return 'needs-install';\n", '']] },
+  { id: 'wp11', description: 'a delete answered 404 is an error', file: 'src/api/client.ts', tests: T.push,
+    edits: [['if (!res.ok && res.status !== 404) throw await readError(res);', 'if (!res.ok) throw await readError(res);']] },
+  { id: 'wp12', description: 'the Settings panel sends no expected revision', file: 'src/push/PushSettings.tsx', tests: T.push,
+    edits: [['await api.updatePushPreferences({ ...body, expected_revision: state.prefs.revision });', 'await api.updatePushPreferences({ ...body });']] },
+  // Contact writes (Backend path): capability gate, Idempotency-Key, ambiguity, revision, follow loop
+  { id: 'cw1', description: 'a contact device write sends no Idempotency-Key', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["          'Idempotency-Key': key,\n", ""]] },
+  { id: 'cw2', description: 'add and remove contact skip the contact_channel_writes check', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["    need('contact_channel_writes');\n    const ctl = new AbortController();", "    const ctl = new AbortController();"]] },
+  { id: 'cw3', description: 'updateContact skips the contact_channel_writes check', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["    async updateContact(contactId, update) {\n      need('contact_channel_writes');", "    async updateContact(contactId, update) {"]] },
+  { id: 'cw4', description: 'a 5xx on a contact device write is a refusal, not ambiguous', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on a device write'));", "if (res.status >= 500) throw new ApiError(res.status, null, 'Server error on a device write');"]] },
+  { id: 'cw5', description: 'a network error on a contact device write is a refusal, not ambiguous', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["      if (e instanceof ApiError) throw e;\n      throw new AmbiguousSendError(e);\n    } finally {", "      throw e;\n    } finally {"]] },
+  { id: 'cw6', description: 'a 2xx without a device write is taken as an outcome', file: 'src/api/client.ts', tests: T.contacts,
+    edits: [["if (!parsed || typeof parsed !== 'object' || !parsed.device_write || typeof parsed.device_write.id !== 'string') {", "if (false as boolean) {"]] },
+  { id: 'cw7', description: 'Check again mints a new Idempotency-Key', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["(rec: WriteRecord) => void run(rec.key, rec.req)", "(rec: WriteRecord) => void run(newWriteKey(), rec.req)"]] },
+  { id: 'cw8', description: 'an ambiguous contact write is shown as refused', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["if (e instanceof AmbiguousSendError) patch(key, { phase: 'unknown' });\n        else ", ""]] },
+  { id: 'cw9', description: 'an ambiguous contact write is resent automatically with a new key', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["if (e instanceof AmbiguousSendError) patch(key, { phase: 'unknown' });", "if (e instanceof AmbiguousSendError) { patch(key, { phase: 'unknown' }); setTimeout(() => void run(newWriteKey(), req), 1000); }"]] },
+  { id: 'cw10', description: 'write controls are shown without contact_channel_writes', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["const writes = available && session?.capabilities.contact_channel_writes === 'available';", "const writes = available;"]] },
+  { id: 'cw11', description: 'a label or favourite PATCH omits expected_revision', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["        ...(typeof c.revision === 'number' ? { expected_revision: c.revision } : {}),\n", ""]] },
+  { id: 'cw12', description: 'a revision_conflict does not read the list again', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["check the contact and try again.`);\n        loadContacts();", "check the contact and try again.`);"]] },
+  { id: 'cw13', description: 'the queued-write follow loop has no deadline', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["if (Date.now() >= deadline) {", "if (deadline < 0) {"]] },
+  { id: 'cw14', description: 'the follow loop keeps going after unmount', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["      following.current = false;\n      clearTimeout(timer);", "      clearTimeout(timer);"]] },
+  { id: 'cw15', description: 'with several Companions the first is chosen for the user', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["(idents.find((i) => i.id === picked) ?? null)", "(idents.find((i) => i.id === picked) ?? idents[0] ?? null)"]] },
+  { id: 'cw16', description: 'an identity that may not use its Companion is offered for a write', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["return items.filter((i) => i.can_send && i.device_id !== null);", "return items.filter((i) => i.device_id !== null);"]] },
+  { id: 'cw17', description: 'an identity without a device is offered for a write', file: 'src/routes/ContactsPage.tsx', tests: T.contacts,
+    edits: [["return items.filter((i) => i.can_send && i.device_id !== null);", "return items.filter((i) => i.can_send);"]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

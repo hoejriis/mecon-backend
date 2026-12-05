@@ -1,6 +1,6 @@
 # Device User — target product experience
 
-**Target UX; only the Device User Reader GUI (Bluefy-targeted) is MVP1.** Navigation is the five bottom tabs Chats / Nodes / Map / Tools / Settings; see the [Reader interaction specification](READER_UX.md).
+**Target UX; only the Device User Reader GUI (Bluefy-targeted) is MVP1.** Navigation is the bottom bar Chats / Map / Fleet / Settings, with Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)); see the [Reader interaction specification](READER_UX.md).
 
 ## Everyday tasks
 
@@ -8,8 +8,8 @@ A Device User opens MECON Reader and immediately recognizes the MeshCore concept
 
 - **Chats (Channels inside Chats):** read and send direct messages, switch conversations, see true send/ACK/unknown status; no invented read receipts.
 - **Channels** (within Chats): public and authorized private channels; distinguish channel keys/membership from favourites.
-- **Contacts** (reached from Chats and Nodes): adverts and contact information where supported, open conversation and manage authorized contacts.
-- **Companion** (Nodes, Tools and Settings): assigned devices, active identity, battery, BLE and Backend connection, supported actions and clear reconnect.
+- **Contacts** (reached from Chats): adverts and contact information where supported, open conversation and manage authorized contacts.
+- **Companion** (the top bar and Settings, under Device Settings): assigned devices, active identity, battery, BLE and Backend connection, supported actions and clear reconnect.
 - **Settings:** personal preferences, accessibility, session, transport and privacy explanation.
 
 The user sees **messages** to a public channel or one of their authorized identities/private channels, **not raw observations** or a fleet's packet analytics.

@@ -5,7 +5,9 @@ import type { CapabilityState, Device } from '../api/types';
 import { BUILD_COMMIT } from '../buildInfo';
 import type { TabDef } from '../tabs';
 import { OfflineSettings } from '../offline/OfflineSettings';
+import { PushSettings } from '../push/PushSettings';
 import { MapView } from '../map/MapView';
+import { ManagedDevices } from '../devices/ManagedDevices';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 
 function CapState({ state }: { state: Exclude<CapabilityState, 'available'> }) {
@@ -61,12 +63,14 @@ function SettingsBody() {
           </li>
         ))}
       </ul>
+      <ManagedDevices />
       {signOutError && (
         <p className="notice" role="alert">
           {signOutError}
         </p>
       )}
       <OfflineSettings />
+      <PushSettings />
       <button type="button" className="btn" onClick={() => void signOut()}>
         Sign out
       </button>

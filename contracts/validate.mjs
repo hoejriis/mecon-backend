@@ -134,6 +134,12 @@ import { validateReaderWrites } from './validate-reader-writes.mjs';
 const writes = validateReaderWrites();
 checked += writes.checked;
 failures += writes.failures;
+
+// The Reader API's Web Push cases, executed against a reference Backend (subscriptions, preferences, the pushes it sends).
+import { validateReaderPush } from './validate-reader-push.mjs';
+const push = validateReaderPush();
+checked += push.checked;
+failures += push.failures;
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;

@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.13`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.14`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -35,6 +35,8 @@ This public contract defines the interface between the MECON Reader and an autho
 | `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
 | `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
 | `GET /device-writes/{write_id}` | (M5 draft) What a contact or channel write did on its Companion |
+| `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test` | (M6 draft) The VAPID public key; the caller's browser subscriptions, registering and unregistering one, and a test push |
+| `GET` and `PATCH /push/preferences` | (M6 draft) What the caller is pushed: direct messages, channel messages, muted conversations |
 | `POST /send-attempts` | Explicit Backend-path send with idempotency key, selected identity, target and content |
 | `GET /send-attempts/{id}` | Send attempt and evidenced state |
 | `GET /send-options` | (M4 draft) The payload budget in bytes, region scopes and paths for one identity and target |
@@ -254,7 +256,7 @@ The three choices that were open are decided (relayed verbatim at 13:24Z), and s
 
 **Draft, additive, target, not built.** Version `1.0.0-draft.13` of the OpenAPI document (reader-core `1.0.0-draft.5` mirrors the optional members it adds to `Contact` and `Channel`). No Backend serves any of it. A reference model in `contracts/` executes the 66 new cases (`reader-writes-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: the eight routes answer 404 like a Backend without the extension, and the cases are recorded as strict expected failures.
 
-What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. No Reader screen is part of this change.
+What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. The Reader's Contacts page uses the contact writes over the Backend path; the channel writes have no Reader screen yet.
 
 ### Compatible with every older client and server
 
@@ -376,7 +378,85 @@ All three are decided by the coder.
 - The rate limits of the writes (the share names 429 but no threshold), and revocation of an invite, are not specified; an invite is bounded only by its lifetime and uses until revocation exists.
 - The lifetime of an invite within its 7-day maximum is the Backend's, so no case pins it; the cases pin the uses (`max_uses`), and the clamping of a request is shown by the unit tests of the reference.
 - `reader-core` carries the two optional members of the shared schemas but has no operation for the writes, so a core cannot supply them through the facade until a later draft adds them.
-- No implementation, no Reader screen, and no run against hardware or a real Backend.
+- No Backend implementation, no Reader screen for the channel writes (the Contacts page covers the contact writes), and no run against hardware or a real Backend.
+
+## Web Push (M6 draft)
+
+**Draft, additive, target, not built.** Version `1.0.0-draft.14` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
+
+What it adds, so the Reader can notify a user of a new message while it is closed: the Backend's VAPID public key, registering and unregistering a browser's push subscription, listing the user's subscriptions, a test push, the user's preferences (direct messages, channel messages, muted conversations), and what one push carries (`PushPayload`).
+
+### Compatible with every older client and server
+
+Every addition is new or optional, and nothing is renamed, removed or made required:
+
+- **New operations:** `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test`, `GET` and `PATCH /push/preferences`.
+- **New capability:** `capabilities.web_push`. A Backend that does not serve Web Push omits it, a client reads an absent member as `unavailable`, and the operations then answer 404.
+- **New refusal:** 422 `push_endpoint_rejected`.
+- A draft 13 client never calls these operations and is never pushed to.
+
+### Subscriptions: one per browser, bound to the session
+
+- **Registering.** The Reader asks `GET /push/key` for the application server key, subscribes in the browser, and sends the subscription's `endpoint` and `keys` to `POST /push/subscriptions`. The answer is 201, or 200 for an endpoint the same user already registered (the keys are replaced and it is bound to the asking session). A subscription made with a VAPID key that is no longer current (`key_id`) is 422, and the Reader subscribes again.
+- **Bound to the session.** A subscription lives while the session that registered it lives. It follows the session when the Backend renews or rotates it (the same sign-in under a new session id). It is deleted when the session ends: by logout, by revocation, or by expiry without renewal. So signing out stops pushes to that browser even when the Reader's own unsubscribe never arrives. The Reader also calls `DELETE /push/subscriptions/{subscription_id}` before it logs out.
+- **One endpoint, one owner.** An endpoint another user holds moves to the caller, and the other user's subscription is deleted, so a browser that changed hands never receives the previous user's pushes.
+- **Listing.** `GET /push/subscriptions` lists the caller's own subscriptions, each with the origin of its endpoint, `current` for the one bound to the asking session, and when a push was last accepted for it. It never shows the keys or the full endpoint.
+- **Gone.** A push service answer of 404 or 410 deletes the subscription.
+
+### The endpoint allowlist
+
+The Backend sends an HTTPS request to every endpoint it pushes to, and the endpoint comes from the client. So the Backend **must** check each endpoint against a configured allowlist of push service hosts (for example the hosts of the major browser vendors' push services; the list is the Backend's configuration). An endpoint that is not `https`, names a host outside the allowlist, carries user information, a port other than 443 or a fragment, or is longer than 2048 characters is 422 `push_endpoint_rejected`, and nothing is recorded. This is what keeps the push path from reaching internal addresses.
+
+### What a push carries
+
+**The message text is shown** (decided by the owner, 2026-12-05). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
+
+**The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
+
+**The Topic.** The `Topic` header travels unencrypted to the push service. It lets the push service replace an undelivered push of the same conversation, so it is per user and conversation. It is opaque: for example a keyed hash under a Backend secret, cut to 32 base64url characters. It reveals no conversation, user or message id, so the push service cannot link pushes to conversations across users.
+
+**Other headers.** `Urgency: high` for a message and `normal` for a test, and a `TTL` of at most 86400 seconds.
+
+### When a push goes out
+
+One push to each of the user's live subscriptions, for a new inbound message (never the user's own) in a conversation the user can read, when:
+
+- it is a direct message and `direct` is on (on by default), or it is a channel message and `channels` is on (off by default);
+- and the conversation is not muted.
+
+Nothing is pushed for history the Backend learns late (a backfill or an import) unless it is newer than the subscription. Preferences are per user: every subscription of the user follows them. `PATCH /push/preferences` replaces the muted list (at most 500 conversations, each one the caller can read), raises `revision` by one on a change, and with `expected_revision` refuses a stale change with 409 `revision_conflict`.
+
+A test push (`POST .../test`) goes to one subscription whatever the preferences. A Backend may throttle it (429 with `Retry-After`; nothing is sent).
+
+### The Reader
+
+The Reader's service worker shows a notification for a `message` push, unless a focused tab already shows that conversation, and opens the conversation on a click. On an iPhone or iPad, Web Push works only for the Reader installed to the home screen (iOS 16.4 and later), not in a browser tab.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `push_endpoint_rejected` | 422 | register a subscription | The endpoint is not one the Backend may send to (scheme, host, port, user information, fragment or length) |
+
+The operations also use `invalid` (422: bad keys, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
+
+### Decided by the owner, 2026-12-05
+
+- **Pushes show the message text** ("Show the text"), with the trade-off above stated in the contract. The payload is otherwise minimal.
+
+### Decided by the coder
+
+- **Subscriptions are bound to the session** and follow a renewed session. Otherwise pushes would outlive a sign-out, or stop on every renewal.
+- **Preferences are per user, not per browser.** A user who mutes a conversation mutes it everywhere.
+- **The cases observe the push service.** A case reads what a synthetic push service accepted with an `observe` step (see the cases README), so a Backend's replay can pin when a push goes out and what it carries.
+
+### Not established
+
+- Delivery to the browser: the Backend learns only that the push service accepted a push.
+- The allowlist's real hosts, and how a Backend learns a session was renewed, are the Backend's own.
+- How a Backend tells "new" from "learned late" is its own; no case pins it.
+- The Reader re-registers on every start, but a subscription the browser itself replaces between starts (`pushsubscriptionchange`) is registered only at the next start.
+- **Residual risk of "one endpoint, one owner".** A caller who learns another user's endpoint URL can register it and so take that subscription over. They read nothing, since the keys they send are their own and pushes go to the endpoint encrypted for those keys, which the browser cannot decrypt. But the victim stops receiving pushes until the Reader registers again, so the Reader registers its subscription again on every start.
 
 ## Events and synchronization
 
@@ -384,7 +464,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.13`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.14`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

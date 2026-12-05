@@ -5,10 +5,10 @@
 // job lifetime of the settings and fleet scopes contract, the audit with ids only, and the one federated fact (an assignment).
 // The validator replays every case against it; a future implementation replays the same case files through its own adapter.
 // Synthetic: no network, no database, no device, no real clock (the world has a counter of seconds that a case advances).
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.3';
+export const CONTRACT_VERSION = '1.0.0-draft.4';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -49,13 +49,13 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
   device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
-  invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, release_not_published: 422, release_incompatible: 422,
+  invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
   confirmation_required: 428, unsupported: 501, not_enabled: 501, unavailable: 503,
 };
 export const REASONS = {
@@ -106,12 +106,77 @@ export function mergeWorld(base, patch) {
   for (const [k, v] of Object.entries(patch)) out[k] = v !== null && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k]) ? mergeWorld(out[k], v) : clone(v);
   return out;
 }
-/** The proof a device gives after it was provisioned: what the Backend expects to read back from its own `deployment.get` answer. A stand-in for a signature. */
-export const proofFor = (enrolmentId, fingerprint, deploymentId) => `pf_${sha(`${enrolmentId}|${fingerprint}|${deploymentId}`).slice(0, 24)}`;
+// ---- device identity, from the firmware's authority contract (sections 3.4, 3.5 and 6.1). Real Ed25519 throughout: a signature
+// is verified, never compared as a string. The keys here are synthetic, derived from labels so that cases are reproducible.
+/** The domain of the signature that binds a device's id to its node key for one nonce (section 3.5). */
+export const DEVID_DOMAIN = 'MECON-DEVID-v1';
+/** The domain of a device's signed result (section 3.4), and the kind it signs. */
+export const UPLINK_DOMAIN = 'MECON-UPLINK-v1';
+/** The most bytes the `deployment` object of a `deployment.provision` may take, as the firmware bounds the whole message. */
+export const PROVISION_MAX_BYTES = 4096;
+/** The most bytes a reported read-back may take: a signed result fits 1,536 bytes on the device; this leaves room and no more. */
+export const READ_BACK_MAX_BYTES = 4096;
+const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
+const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+/** A synthetic Ed25519 key, derived from a label. Never a real device's key. */
+export function syntheticKey(label) {
+  const seed = createHash('sha256').update(`synthetic-ed25519|${label}`).digest();
+  const priv = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: 'der', type: 'pkcs8' });
+  const pub = createPublicKey(priv).export({ format: 'der', type: 'spki' }).subarray(-32);
+  return { priv, public_hex: pub.toString('hex') };
+}
+/** A synthetic 16-byte device id, hex, derived from a label. */
+export const syntheticUid = (label) => sha(`synthetic-uid|${label}`).slice(0, 32);
+function edVerifyHex(nodeKey, message, sigB64) {
+  try {
+    const pub = createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(nodeKey, 'hex')]), format: 'der', type: 'spki' });
+    return edVerify(null, message, pub, Buffer.from(sigB64, 'base64'));
+  } catch {
+    return false;
+  }
+}
+/** The raw bytes a device signs in `device_id_sig_nonce`: the domain, 0x00, the device id (16 bytes), the node key (32 bytes), the nonce's ASCII bytes. No other separator. */
+export const deviceIdMessage = (uid, nodeKey, nonce) => Buffer.concat([Buffer.from(DEVID_DOMAIN, 'ascii'), Buffer.from([0]), Buffer.from(uid, 'hex'), Buffer.from(nodeKey, 'hex'), Buffer.from(nonce, 'ascii')]);
+/** What a (synthetic) device puts in `device_id_sig_nonce` for `hello` with this nonce: standard base64, padded, 88 characters. */
+export const signDeviceId = (key, uid, nonce) => edSign(null, deviceIdMessage(uid, key.public_hex, nonce), key.priv).toString('base64');
+/** Whether `sig` is the node key's binding of this device id for this nonce. */
+export const verifyDeviceId = (uid, nodeKey, nonce, sig) => edVerifyHex(nodeKey, deviceIdMessage(uid, nodeKey, nonce), sig);
+/** The bytes a device signs for a result: the domain, 0x00, `result`, 0x00, then the object's text without its `usig` member. */
+export const resultMessage = (text) => Buffer.concat([Buffer.from(UPLINK_DOMAIN, 'ascii'), Buffer.from([0]), Buffer.from('result', 'ascii'), Buffer.from([0]), Buffer.from(text, 'utf8')]);
+const USIG_TAIL = /,"usig":"([A-Za-z0-9+/]{86}==)"\}$/;
+/** A (synthetic) device's signed result: `op` first, `usig_boot` and `usig_seq` last, then the signature appended as the very last member. */
+export function signResult(key, op, members, boot = 1, seq = 1) {
+  const text = JSON.stringify({ op, ...members, usig_boot: boot, usig_seq: seq });
+  const sig = edSign(null, resultMessage(text), key.priv).toString('base64');
+  return `${text.slice(0, -1)},"usig":"${sig}"}`;
+}
+/** The signed result's object if `raw` is one the node key signed, else null. Exactly the trailing `usig` member is stripped and the bytes are verified as received: no canonicalisation. */
+export function openSignedResult(raw, nodeKey) {
+  const m = USIG_TAIL.exec(raw);
+  if (!m) return null;
+  const text = `${raw.slice(0, raw.length - m[0].length)}}`;
+  if (!edVerifyHex(nodeKey, resultMessage(text), m[1])) return null;
+  try {
+    const obj = JSON.parse(text);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch {
+    return null;
+  }
+}
+/** The nonce a Backend issues with an enrolment, for the device to sign at the bind: 32 characters, within the firmware's `[0-9A-Za-z._-]{1,32}`. Synthetic: derived, so that cases can sign it. */
+export const nonceFor = (instance, enrolmentId) => sha(`binding-nonce|${instance}|${enrolmentId}`).slice(0, 32);
+/** The display fingerprint of a device identity: a hash of its node key. */
+export const fingerprintOf = (nodeKey) => `fp-${sha(`node-key|${nodeKey}`).slice(0, 16)}`;
 
 const FP = /^fp-[a-z0-9-]{4,32}$/;
+const HEX32 = /^[0-9a-f]{32}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const SIG64 = /^[A-Za-z0-9+/]{86}==$/;
+const NONCE = /^[0-9A-Za-z._-]{1,32}$/;
+/** A device's refusal code, as the firmware names it; `wrong_device` ends the enrolment, any other is reported and the enrolment stays bound. */
+const DEVICE_REFUSAL = /^[a-z][a-z0-9_]{0,47}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
-const ID = /^[A-Za-z0-9._-]{1,64}$/;
+const ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 
 export class Backend {
   constructor(setup) {
@@ -566,9 +631,31 @@ export class Backend {
     return this.ok(200, { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
   }
 
-  // ---- enrolment: a Fleet Owner opens it, the person who holds the device and the Reader's direct connection binds it, the device proves it
+  // ---- enrolment: a Fleet Owner opens it, the person who holds the device over the USB cable binds it, the device's own signed answer confirms it
   enrolmentView(en) {
-    return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id };
+    return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, binding_nonce: en.nonce, device_refusal: en.refusal ?? null };
+  }
+  /** What the Deployment hands every device it provisions, the same at each of its peers. Synthetic: the reference derives it from the Deployment id; a Backend reads its own record. The authority set travels as the exact text its signature covers. */
+  deploymentRecord() {
+    const dak = syntheticKey(`dak|${this.id}`);
+    const manager = syntheticKey(`manager|${this.id}`);
+    const authority_set = JSON.stringify({ v: 1, deployment_id: this.id, authority_epoch: 1, authority_revision: 1, issued_at: 1790000000, members: [{ instance_id: 'mgr-1', public_key: manager.public_hex, admitted_revision: 1 }], revoked: [] });
+    return {
+      deployment_name: 'Sample deployment', dak: dak.public_hex, authority_epoch: 1, authority_set,
+      authority_set_sig: edSign(null, Buffer.from(authority_set, 'utf8'), dak.priv).toString('base64'),
+      broker: { profile: 1, role: 'primary', profile_text: '{"host":"broker.example.invalid","port":8883,"tls":true}', ca_anchor_text: `-----BEGIN CERTIFICATE-----\nSYNTHETIC-CA-ANCHOR-${sha(`ca|${this.id}`).slice(0, 32)}\n-----END CERTIFICATE-----\n` },
+    };
+  }
+  /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
+  provisioningFor(en) {
+    const r = this.deploymentRecord();
+    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] };
+    return {
+      expires_at: en.provisioning_expires_at,
+      before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, text: r.broker.profile_text }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, text: r.broker.ca_anchor_text }],
+      deployment,
+      deployment_text: JSON.stringify(deployment),
+    };
   }
   createEnrolment(actor, fleetId, body) {
     const o = this.openFleet(actor, fleetId);
@@ -588,7 +675,8 @@ export class Backend {
     const ttl = body.ttl_s ?? ENROLMENT_TTL_S;
     const job = this.makeJob('device.enrol', actor, { fleet: fleetId }, null, { role, enrolee_id: enrolee }, ttl);
     job.enrolment_id = id;
-    const en = { id, fleet: fleetId, role, enrolee, created_by: actor, job_id: job.id, state: 'open', expires_at: job.expires_at, device_id: null, fingerprint: null };
+    // the nonce is this enrolment's alone and is spent by the one bind that uses it
+    const en = { id, fleet: fleetId, role, enrolee, created_by: actor, job_id: job.id, state: 'open', expires_at: job.expires_at, device_id: null, fingerprint: null, nonce: nonceFor(this.instance, id), refusal: null };
     this.enrolments.set(id, en);
     const audit_id = this.writeAudit(actor, 'enrolment_created', { fleet_id: fleetId, enrolment_id: id, job_id: job.id, target_user_id: enrolee });
     return this.ok(201, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
@@ -603,37 +691,66 @@ export class Backend {
     this.writeAudit(this.instance, 'job_refused', { job_id: job.id, fleet_id: en.fleet, enrolment_id: en.id });
     return this.fail('forbidden');
   }
-  /** The Reader names the enrolment and shows what the device told it over its own direct connection. The connection proves nothing about who may enrol: the enrolment does. */
+  /** Whether a device with this id or this node key is already known to the Deployment. */
+  knownIdentity(uid, nodeKey) {
+    return Object.values(this.devices).some((x) => x.uid === uid || x.node_key === nodeKey)
+      || [...this.enrolments.values()].some((x) => x.state === 'bound' && (x.uid === uid || x.node_key === nodeKey));
+  }
+  /**
+   * The Reader presents the device it holds over a direct connection and what the device said in its `hello`, signed for this
+   * enrolment's nonce. The connection proves nothing about who may enrol: the enrolment does. The signature proves the node key is
+   * held now and binds it to the device id. A first provisioning is accepted over the USB cable only, so a BLE bind is refused.
+   */
   bindEnrolment(actor, enrolmentId, body) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     const en = this.enrolments.get(enrolmentId);
     if (!en || en.enrolee !== actor || !(this.owns(actor, en.fleet) || this.isMember(actor, en.fleet))) return this.fail('not_found');
     this.sweepJobs();
-    if (en.state !== 'open') return this.fail('enrolment_state');
+    const d = body?.device;
+    const shaped = typeof body?.fleet_id === 'string' && typeof body?.binding_nonce === 'string' && NONCE.test(body.binding_nonce) && ['ble', 'usb'].includes(body?.connection?.transport) && d
+      && HEX32.test(d.device_uid ?? '') && HEX64.test(d.node_key ?? '') && SIG64.test(d.device_id_sig_nonce ?? '')
+      && typeof d.hardware === 'string' && ID.test(d.hardware) && ['companion', 'repeater'].includes(d.role)
+      && ['none', 'provisioned', 'corrupt'].includes(d.deployment_state) && VERSION.test(d.firmware_version ?? '') && Array.isArray(d.capabilities) && d.capabilities.every((c) => typeof c === 'string');
+    // the same device presenting the same signed answer again gets the same answer: the provisioning bytes do not change
+    const repeat = en.state === 'bound' && shaped && en.bound_with === canon(body);
+    if (en.state !== 'open' && !repeat) return this.fail('enrolment_state');
     const lost = this.creatorLost(en);
     if (lost) return lost;
-    const d = body?.device;
-    if (typeof body?.fleet_id !== 'string' || !['ble', 'usb'].includes(body?.connection?.transport) || !d || !FP.test(d.identity_fingerprint ?? '') || typeof d.hardware !== 'string' || !ID.test(d.hardware) || !['companion', 'repeater'].includes(d.role)
-      || !['none', 'provisioned', 'corrupt'].includes(d.deployment_state) || !VERSION.test(d.firmware_version ?? '') || !Array.isArray(d.capabilities) || d.capabilities.some((c) => typeof c !== 'string')) return this.fail('invalid_value');
+    if (repeat) return this.ok(200, clone(en.bound_answer));
+    if (!shaped) return this.fail('invalid_value');
     if (body.fleet_id !== en.fleet) return this.fail('wrong_fleet');
-    if (d.deployment_state === 'provisioned' || Object.values(this.devices).some((x) => x.fingerprint === d.identity_fingerprint)) return this.fail('already_enrolled');
+    if (body.binding_nonce !== en.nonce || !verifyDeviceId(d.device_uid, d.node_key, en.nonce, d.device_id_sig_nonce)) return this.fail('binding_invalid');
+    if (d.deployment_state === 'provisioned' || this.knownIdentity(d.device_uid, d.node_key)) return this.fail('already_enrolled');
     if (d.deployment_state === 'corrupt') return this.fail('invalid_value');
+    if (body.connection.transport !== 'usb') return this.fail('cable_required');
     if (d.role !== en.role) return this.fail('role_mismatch');
     if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     if (this.auditDown) return this.fail('unavailable');
     const job = this.jobs.find((j) => j.id === en.job_id);
     en.state = 'bound';
     en.device_id = `dev-${++this.counters.dev + 100}`;
-    en.fingerprint = d.identity_fingerprint;
+    en.uid = d.device_uid;
+    en.node_key = d.node_key;
+    en.fingerprint = fingerprintOf(d.node_key);
+    en.revision = 1;
+    // the provisioning lives as long as a bound enrolment waits for its confirmation
+    en.provisioning_expires_at = this.now + ENROLMENT_TTL_S;
     en.hello = clone(d);
     en.transport = body.connection.transport;
     job.dispatched_at = this.now;
     job.device_id = en.device_id;
     this.move(job, 'dispatched');
     const audit_id = this.writeAudit(actor, 'enrolment_bound', { fleet_id: en.fleet, enrolment_id: en.id, job_id: job.id });
-    return this.ok(200, { ...this.enrolmentView(en), job: this.jobView(job), provisioning: { ref: `prov-${en.id}`, expires_at: this.now + ENROLMENT_TTL_S }, audit_id });
+    const answer = { ...this.enrolmentView(en), job: this.jobView(job), provisioning: this.provisioningFor(en), audit_id };
+    en.bound_with = canon(body);
+    en.bound_answer = clone(answer);
+    return this.ok(200, answer);
   }
-  /** The Reader reports what the device's own `deployment.get` now says. The device is enrolled only when that answer proves the provisioning. */
+  /**
+   * The Reader reports what the device answered to the provisioning: its signed read-back (or the signed `deployment.get` that
+   * follows an unsigned one), the device's refusal, or a record that is not there. The device is enrolled only when the read-back
+   * is signed by the node key bound at the bind, names that device, and carries the Deployment and the revision that were sent.
+   */
   confirmEnrolment(actor, enrolmentId, body) {
     if (!this.session(actor)) return this.fail('unauthenticated');
     const en = this.enrolments.get(enrolmentId);
@@ -642,24 +759,39 @@ export class Backend {
     if (en.state !== 'bound') return this.fail('enrolment_state');
     const lost = this.creatorLost(en);
     if (lost) return lost;
-    if (!body || !['provisioned', 'none', 'corrupt'].includes(body.deployment_state) || typeof body.identity_fingerprint !== 'string') return this.fail('invalid_value');
+    const outcome = body?.outcome;
+    const shaped = (outcome === 'provisioned' && typeof body.read_back === 'string' && Buffer.byteLength(body.read_back, 'utf8') <= READ_BACK_MAX_BYTES)
+      || (outcome === 'refused' && typeof body.code === 'string' && DEVICE_REFUSAL.test(body.code))
+      || (outcome === 'not_provisioned' && ['none', 'corrupt'].includes(body.deployment_state));
+    if (!shaped) return this.fail('invalid_value');
     const job = this.jobs.find((j) => j.id === en.job_id);
-    if (body.deployment_state === 'provisioned') {
-      if (body.identity_fingerprint !== en.fingerprint || body.proof !== proofFor(en.id, en.fingerprint, this.id)) return this.fail('proof_invalid');
+    let rb = null;
+    if (outcome === 'provisioned') {
+      rb = openSignedResult(body.read_back, en.node_key);
+      const fresh = rb && Number.isInteger(rb.usig_boot) && rb.usig_boot >= 0 && Number.isInteger(rb.usig_seq) && rb.usig_seq >= 0;
+      const names = rb && (rb.op === 'deployment.get' || (rb.op === 'deployment.provision' && rb.device_id === en.uid && rb.node_key === en.node_key));
+      if (!fresh || !names || rb.state !== 'provisioned' || rb.deployment_id !== this.id || rb.provision_revision !== en.revision) return this.fail('proof_invalid');
       // the limit is checked once more: another device may have been assigned to the account since the bind
       if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     }
     if (this.auditDown) return this.fail('unavailable');
-    if (body.deployment_state !== 'provisioned') {
+    // a refusal other than `wrong_device` is a write the Reader may make again: the enrolment stays bound, and the refusal is recorded
+    if (outcome === 'refused' && body.code !== 'wrong_device') {
+      en.refusal = body.code;
+      const audit_id = this.writeAudit(actor, 'enrolment_refused', { fleet_id: en.fleet, enrolment_id: en.id, job_id: job.id });
+      return this.ok(200, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
+    }
+    if (outcome !== 'provisioned') {
       en.state = 'failed';
       this.move(job, 'failed', 'device_final');
-      job.outcome.device_status = body.deployment_state;
+      job.outcome.device_status = outcome === 'refused' ? body.code : body.deployment_state;
       const audit_id = this.writeAudit(actor, 'enrolment_failed', { fleet_id: en.fleet, enrolment_id: en.id, job_id: job.id });
       return this.ok(200, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
     }
     const h = en.hello;
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
     en.state = 'completed';
+    en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
     job.outcome.device_status = 'provisioned';
     this.emitAssignment(en.device_id, this.devices[en.device_id].assigned);
@@ -881,6 +1013,7 @@ export class Backend {
     const visible = JSON.stringify([this.audit, this.events, [...this.previews.values()]]);
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
+    for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
     for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment or the request of its job, or names a revocation without being its unassignment`);
     for (const j of this.jobs) {

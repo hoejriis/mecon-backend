@@ -7,6 +7,8 @@
  "expires_at": 1000900,
  "device_id": null,
  "job_id": "job-1",
+ "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+ "device_refusal": null,
  "job": {
   "id": "job-1",
   "operation": "device.enrol",

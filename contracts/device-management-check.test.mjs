@@ -14,11 +14,21 @@ import { join } from 'node:path';
 import { validateDeviceManagement, replayCase, buildContext, allowlistProblems, systemOperationProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
 import { fold, KINDS } from './federation-reference.mjs';
 import {
-  Backend, SYSTEM, SYSTEM_OPERATIONS, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, proofFor, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
+  Backend, SYSTEM, SYSTEM_OPERATIONS, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
   MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
+  syntheticKey, syntheticUid, signDeviceId, verifyDeviceId, signResult, openSignedResult, nonceFor, fingerprintOf, PROVISION_MAX_BYTES, deviceIdMessage, resultMessage,
 } from './device-management-reference.mjs';
 import { WORLD } from './scripts/device-management/world.mjs';
 
+/** A bind of the device `label` over the USB cable, signed by its node key for the nonce of enrolment `enr` at the peer `w`. */
+const signedBind = (w, enr, label = 'new-0001', o = {}, dev = {}) => {
+  const nonce = nonceFor(w.instance, enr);
+  const key = syntheticKey(label);
+  const uid = syntheticUid(label);
+  return { fleet_id: 'fl-a', binding_nonce: nonce, connection: { transport: 'usb' }, device: { device_uid: uid, node_key: key.public_hex, device_id_sig_nonce: signDeviceId(key, uid, nonce), hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'], ...dev }, ...o };
+};
+/** The device `label`'s signed read-back of its first provisioning at the peer `w`, signed by `signer`'s node key. */
+const readBack = (w, label = 'new-0001', o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signResult(syntheticKey(signer), op, { state: 'provisioned', device_id: syntheticUid(label), node_key: syntheticKey(label).public_hex, deployment_id: w.id, provision_revision: 1, ...o }) });
 const quiet = (fn) => {
   const e = console.error;
   const l = console.log;
@@ -48,10 +58,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 91 cases', () => {
+test('the Device Management API contract validates, with 95 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 91);
+  assert.equal(r.cases, 95);
   assert.ok(r.cases >= 40);
 });
 
@@ -175,10 +185,6 @@ test('the helpers: a version comparison, the merge of a world, a stamp and a pro
   assert.ok(compareStamps('3@peer-a:1', '3@peer-b:1') < 0);
   assert.ok(compareStamps('3@peer-b:1', '3@peer-a:1') > 0);
   assert.equal(compareStamps('3@peer-a:1', '3@peer-a:1'), 0);
-  assert.match(proofFor('enr-1', 'fp-x-0001', 'dep-1'), /^pf_[0-9a-f]{24}$/);
-  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-2', 'fp-x-0001', 'dep-1'));
-  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-1', 'fp-x-0002', 'dep-1'));
-  assert.notEqual(proofFor('enr-1', 'fp-x-0001', 'dep-1'), proofFor('enr-1', 'fp-x-0001', 'dep-2'));
   assert.ok(subset({ a: [1, { b: 2 }] }, { a: [1, { b: 2, c: 3 }], d: 4 }));
   assert.ok(!subset({ a: [1] }, { a: [1, 2] }));
   assert.ok(!subset({ a: 1 }, { a: 2 }));
@@ -297,37 +303,155 @@ test('a log read names 1 to 200 lines and no other read names any', () => {
   void w;
 });
 
-test('an enrolment binds the device it was shown and no other: the body, the fleet, the role, the record and the known fingerprint are each checked', () => {
-  const hello = (o = {}) => ({ identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'], ...o });
-  const body = (o = {}, dev = {}) => ({ fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello(dev), ...o });
-  const trial = (b) => { const w = world(); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', b); };
+test('the device identity is real Ed25519: the binding verifies for its nonce, device id and node key only, and a signed result only as received', () => {
+  const k = syntheticKey('new-0001');
+  const uid = syntheticUid('new-0001');
+  const nonce = nonceFor('peer-a', 'enr-1');
+  assert.match(nonce, /^[0-9A-Za-z._-]{1,32}$/);
+  assert.notEqual(nonce, nonceFor('peer-a', 'enr-2'));
+  assert.notEqual(nonce, nonceFor('peer-b', 'enr-1'));
+  assert.match(k.public_hex, /^[0-9a-f]{64}$/);
+  assert.match(uid, /^[0-9a-f]{32}$/);
+  const sig = signDeviceId(k, uid, nonce);
+  assert.match(sig, /^[A-Za-z0-9+/]{86}==$/);
+  assert.equal(verifyDeviceId(uid, k.public_hex, nonce, sig), true);
+  assert.equal(verifyDeviceId(uid, k.public_hex, nonceFor('peer-a', 'enr-2'), sig), false);
+  assert.equal(verifyDeviceId(syntheticUid('new-0002'), k.public_hex, nonce, sig), false);
+  assert.equal(verifyDeviceId(uid, syntheticKey('new-0002').public_hex, nonce, sig), false);
+  assert.equal(verifyDeviceId(uid, 'zz', nonce, sig), false);
+  assert.equal(verifyDeviceId(uid, k.public_hex, nonce, signDeviceId(syntheticKey('new-0002'), uid, nonce)), false);
+  const r = signResult(k, 'deployment.get', { state: 'provisioned', deployment_id: 'dep-1' }, 3, 7);
+  assert.match(r, /^\{"op":"deployment\.get",.*"usig_boot":3,"usig_seq":7,"usig":"[A-Za-z0-9+/]{86}=="\}$/);
+  assert.deepEqual(openSignedResult(r, k.public_hex), { op: 'deployment.get', state: 'provisioned', deployment_id: 'dep-1', usig_boot: 3, usig_seq: 7 });
+  assert.equal(openSignedResult(r, syntheticKey('new-0002').public_hex), null);
+  assert.equal(openSignedResult(r.replace('dep-1', 'dep-2'), k.public_hex), null);
+  assert.equal(openSignedResult(r.replace('{"op"', '{ "op"'), k.public_hex), null);
+  assert.equal(openSignedResult(`${r} `, k.public_hex), null);
+  assert.equal(openSignedResult(r.replace(/,"usig":"[^"]+"\}$/, '}'), k.public_hex), null);
+  // a signature over bytes that are not an object proves nothing usable
+  const notObject = (text) => `${text.slice(0, -1)},"usig":"${signResult(k, 'x', {}).slice(-90, -2)}"}`;
+  assert.equal(openSignedResult(notObject('[1]'), k.public_hex), null);
+  assert.match(fingerprintOf(k.public_hex), /^fp-[0-9a-f]{16}$/);
+  // the signed bytes are the firmware's, built here independently: the domain, 0x00, the raw fields, no other separator
+  assert.equal(deviceIdMessage(uid, k.public_hex, 'n-1').toString('hex'), Buffer.from('MECON-DEVID-v1', 'ascii').toString('hex') + '00' + uid + k.public_hex + Buffer.from('n-1', 'ascii').toString('hex'));
+  assert.equal(resultMessage('{"a":1}').toString('latin1'), 'MECON-UPLINK-v1\u0000result\u0000{"a":1}');
+});
+
+test('an enrolment binds the device it was shown and no other: the body, the signature, the fleet, the cable, the role, the record and the known identity are each checked', () => {
+  const trial = (b) => { const w = world(); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', typeof b === 'function' ? b(w) : b); };
+  const body = (o = {}, dev = {}, label) => (w) => signedBind(w, 'enr-1', label, o, dev);
   assert.equal(trial(body()).status, 200);
-  assert.equal(trial(body({ connection: { transport: 'usb' } })).status, 200);
   for (const [b, code] of [
     [body({ connection: { transport: 'wifi' } }), 'invalid_value'], [body({ connection: undefined }), 'invalid_value'], [body({ device: undefined }), 'invalid_value'], [body({ fleet_id: undefined }), 'invalid_value'],
-    [body({}, { identity_fingerprint: 'nope' }), 'invalid_value'], [body({}, { hardware: 'bad hw' }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
+    [body({ binding_nonce: undefined }), 'invalid_value'], [body({ binding_nonce: 'has space' }), 'invalid_value'], [body({ binding_nonce: 'x'.repeat(33) }), 'invalid_value'],
+    [body({}, { device_uid: 'nope' }), 'invalid_value'], [body({}, { node_key: 'AB'.repeat(32) }), 'invalid_value'], [body({}, { device_id_sig_nonce: 'short' }), 'invalid_value'],
+    [body({}, { hardware: 'bad hw' }), 'invalid_value'], [body({}, { hardware: '..' }), 'invalid_value'], [body({}, { role: 'phone' }), 'invalid_value'], [body({}, { deployment_state: 'weird' }), 'invalid_value'],
     [body({}, { firmware_version: 'v3' }), 'invalid_value'], [body({}, { capabilities: 'x' }), 'invalid_value'], [body({}, { capabilities: [1] }), 'invalid_value'],
-    [body({ fleet_id: 'fl-b' }), 'wrong_fleet'], [body({}, { deployment_state: 'provisioned' }), 'already_enrolled'], [body({}, { identity_fingerprint: 'fp-aaaa-0001' }), 'already_enrolled'],
-    [body({}, { deployment_state: 'corrupt' }), 'invalid_value'], [body({}, { role: 'repeater' }), 'role_mismatch'],
-  ]) assert.equal(trial(b).error?.code, code, JSON.stringify(b));
-  // the order of the refusals: the body is read first, then the fleet, then what the device is, then its role
-  assert.equal(trial(body({ fleet_id: 'fl-b' }, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'wrong_fleet');
-  assert.equal(trial(body({}, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'already_enrolled');
-  assert.equal(trial(body({}, { deployment_state: 'corrupt', role: 'repeater' })).error.code, 'invalid_value');
-  // an enrolment is bound once
+    [body({ fleet_id: 'fl-b' }), 'wrong_fleet'],
+    [body({ binding_nonce: 'another-nonce' }), 'binding_invalid'], [(w) => signedBind(w, 'enr-2'), 'binding_invalid'],
+    [(w) => ({ ...signedBind(w, 'enr-2'), binding_nonce: nonceFor(w.instance, 'enr-1') }), 'binding_invalid'],
+    [body({}, { device_uid: syntheticUid('new-0002') }), 'binding_invalid'], [body({}, { node_key: syntheticKey('new-0002').public_hex }), 'binding_invalid'],
+    [body({}, { deployment_state: 'provisioned' }), 'already_enrolled'], [body({}, {}, 'dev-1'), 'already_enrolled'], [body({}, {}, 'dev-5'), 'already_enrolled'],
+    [body({}, { deployment_state: 'corrupt' }), 'invalid_value'], [body({ connection: { transport: 'ble' } }), 'cable_required'], [body({}, { role: 'repeater' }), 'role_mismatch'],
+  ]) assert.equal(trial(b).error?.code, code, String(b));
+  // a device bound to another enrolment that is not yet confirmed is known too
+  const two = world();
+  two.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  two.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal(two.bindEnrolment('u-owner-a', 'enr-1', signedBind(two, 'enr-1')).status, 200);
+  assert.equal(two.bindEnrolment('u-owner-a', 'enr-2', signedBind(two, 'enr-2')).error.code, 'already_enrolled');
+  // a device known by only one of its two ids is known
+  const known = (set) => { const w = world({ devices: { 'dev-3': set } }); w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }); return w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).error?.code; };
+  assert.equal(known({ uid: syntheticUid('new-0001') }), 'already_enrolled');
+  assert.equal(known({ node_key: syntheticKey('new-0001').public_hex }), 'already_enrolled');
+  // the order of the refusals: the body, the fleet, the binding, what the device is, the cable, then its role
+  assert.equal(trial(body({ fleet_id: 'fl-b', binding_nonce: 'another-nonce' })).error.code, 'wrong_fleet');
+  assert.equal(trial(body({ binding_nonce: 'another-nonce' }, { deployment_state: 'provisioned' })).error.code, 'binding_invalid');
+  assert.equal(trial(body({ connection: { transport: 'ble' } }, { deployment_state: 'provisioned', role: 'repeater' })).error.code, 'already_enrolled');
+  assert.equal(trial(body({ connection: { transport: 'ble' } }, { deployment_state: 'corrupt' })).error.code, 'invalid_value');
+  assert.equal(trial(body({ connection: { transport: 'ble' } }, { role: 'repeater' })).error.code, 'cable_required');
+  // a refused bind leaves the enrolment open and its nonce unspent
+  const o = world();
+  o.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  assert.equal(o.bindEnrolment('u-owner-a', 'enr-1', signedBind(o, 'enr-1', 'new-0001', { connection: { transport: 'ble' } })).error.code, 'cable_required');
+  assert.equal(o.enrolments.get('enr-1').state, 'open');
+  assert.equal(o.bindEnrolment('u-owner-a', 'enr-1', signedBind(o, 'enr-1')).status, 200);
+  // an enrolment is bound once: the same device with the same signed answer gets the same bytes, any other bind is refused
   const w = world();
   w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
-  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', body()).status, 200);
-  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', body()).error.code, 'enrolment_state');
-  // what a device told at the bind is what the Backend records, and the confirmation needs the fingerprint that was bound
-  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0002', proof: proofFor('enr-1', 'fp-new-0002', w.id) }).error.code, 'proof_invalid');
-  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'weird', identity_fingerprint: 'fp-new-0001' }).error.code, 'invalid_value');
-  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', undefined).error.code, 'invalid_value');
-  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', 'another-deployment') }).error.code, 'proof_invalid');
-  const done = w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) });
+  const first = w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1'));
+  assert.equal(first.status, 200);
+  w.now += 60;
+  const again = w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1'));
+  assert.equal(JSON.stringify(again.body), JSON.stringify(first.body));
+  assert.equal(w.audit.length, 2);
+  again.body.provisioning.deployment.dak = 'changed';
+  assert.notEqual(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).body.provisioning.deployment.dak, 'changed');
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1', 'new-0002')).error.code, 'enrolment_state');
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1', 'new-0001', {}, { firmware_version: '0.3.19' })).error.code, 'enrolment_state');
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', { ...signedBind(w, 'enr-1'), fleet_id: undefined }).error.code, 'enrolment_state');
+  // the provisioning is the exact text of the firmware's object, names the node key presented and fits the device
+  const p = first.body.provisioning;
+  assert.equal(p.deployment_text, JSON.stringify(p.deployment));
+  assert.equal(p.deployment.node_public_key, syntheticKey('new-0001').public_hex);
+  assert.equal(p.deployment.deployment_id, w.id);
+  assert.equal(p.deployment.provision_revision, 1);
+  assert.ok(Buffer.byteLength(p.deployment_text) <= PROVISION_MAX_BYTES);
+  assert.deepEqual(p.before.map((x) => [x.step, x.kind, x.profile]), [[1, 'broker_profile', 1], [2, 'ca_anchor', 1]]);
+  assert.deepEqual(p.deployment.broker_roles, [{ profile: 1, role: 'primary' }]);
+  assert.equal(p.expires_at, w.now - 60 + ENROLMENT_TTL_S);
+  // the confirmation is verified against the node key bound at the bind
+  for (const [b, code] of [
+    [readBack(w, 'new-0002'), 'proof_invalid'], [readBack(w, 'new-0001', {}, 'deployment.provision', 'new-0002'), 'proof_invalid'],
+    [readBack(w, 'new-0001', { deployment_id: 'dep-other' }), 'proof_invalid'], [readBack(w, 'new-0001', { provision_revision: 2 }), 'proof_invalid'],
+    [readBack(w, 'new-0001', { provision_revision: '1' }), 'proof_invalid'], [readBack(w, 'new-0001', { state: 'none' }), 'proof_invalid'],
+    [readBack(w, 'new-0001', { node_key: syntheticKey('new-0002').public_hex }), 'proof_invalid'], [readBack(w, 'new-0001', { device_id: syntheticUid('new-0002') }), 'proof_invalid'],
+    [readBack(w, 'new-0001', {}, 'deployment.reset'), 'proof_invalid'], [readBack(w, 'new-0002', { device_id: undefined }, 'deployment.get'), 'proof_invalid'],
+    [{ outcome: 'provisioned', read_back: 'x'.repeat(4097) }, 'invalid_value'], [{ outcome: 'provisioned' }, 'invalid_value'],
+    [{ outcome: 'refused' }, 'invalid_value'], [{ outcome: 'refused', code: 'Bad' }, 'invalid_value'], [{ outcome: 'not_provisioned', deployment_state: 'provisioned' }, 'invalid_value'],
+    [{ outcome: 'weird' }, 'invalid_value'], [undefined, 'invalid_value'],
+  ]) assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', b).error?.code, code, JSON.stringify(b));
+  // a result whose own boot or sequence is not a count is refused, however well it is signed
+  const bad = signResult(syntheticKey('new-0001'), 'deployment.provision', { state: 'provisioned', device_id: syntheticUid('new-0001'), node_key: syntheticKey('new-0001').public_hex, deployment_id: w.id, provision_revision: 1 }, -1, 0);
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: bad }).error.code, 'proof_invalid');
+  const badSeq = signResult(syntheticKey('new-0001'), 'deployment.provision', { state: 'provisioned', device_id: syntheticUid('new-0001'), node_key: syntheticKey('new-0001').public_hex, deployment_id: w.id, provision_revision: 1 }, 0, 'x');
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: badSeq }).error.code, 'proof_invalid');
+  assert.equal(w.jobs[0].state, 'dispatched');
+  // a deployment.get need not name the device: it carries no device id and no node key
+  const { read_back } = readBack(w, 'new-0001', { device_id: undefined, node_key: undefined }, 'deployment.get');
+  const done = w.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back });
   assert.equal(done.status, 200);
   const d = w.devices[done.body.device_id];
-  assert.deepEqual([d.fleet, d.role, d.hardware, d.assigned, d.fingerprint, d.firmware, d.capabilities, d.online], ['fl-a', 'companion', 'hw-a', 'u-owner-a', 'fp-new-0001', '0.3.18', ['health.read'], true]);
+  assert.deepEqual([d.fleet, d.role, d.hardware, d.assigned, d.fingerprint, d.uid, d.node_key, d.provision_revision, d.usig, d.firmware, d.capabilities, d.online],
+    ['fl-a', 'companion', 'hw-a', 'u-owner-a', fingerprintOf(syntheticKey('new-0001').public_hex), syntheticUid('new-0001'), syntheticKey('new-0001').public_hex, 1, { boot: 1, seq: 1 }, '0.3.18', ['health.read'], true]);
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).error.code, 'enrolment_state');
+});
+
+test('a device refusal of the provisioning: wrong_device ends the enrolment, any other code is recorded and leaves it bound', () => {
+  const w = world();
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1'));
+  const r = w.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'refused', code: 'bad_broker_roles' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.body.state, r.body.device_refusal, r.body.job.state], ['bound', 'bad_broker_roles', 'dispatched']);
+  assert.equal(w.audit.at(-1).action, 'enrolment_refused');
+  w.auditDown = true;
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'refused', code: 'unsupported' }).error.code, 'unavailable');
+  assert.equal(w.enrolments.get('enr-1').refusal, 'bad_broker_roles');
+  w.auditDown = false;
+  const ok = w.confirmEnrolment('u-owner-a', 'enr-1', readBack(w));
+  assert.deepEqual([ok.body.state, ok.body.device_refusal], ['completed', null]);
+  const v = world();
+  v.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  v.bindEnrolment('u-owner-a', 'enr-1', signedBind(v, 'enr-1'));
+  const f = v.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'refused', code: 'wrong_device' });
+  assert.deepEqual([f.body.state, f.body.job.state, f.body.job.outcome.device_status], ['failed', 'failed', 'wrong_device']);
+  assert.equal(Object.keys(v.devices).length, Object.keys(world().devices).length);
+  const n = world();
+  n.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  n.bindEnrolment('u-owner-a', 'enr-1', signedBind(n, 'enr-1'));
+  const c = n.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'not_provisioned', deployment_state: 'corrupt' });
+  assert.deepEqual([c.body.state, c.body.job.outcome.device_status], ['failed', 'corrupt']);
 });
 
 test('an update is refused for each reason with its own answer, and the first that applies wins', () => {
@@ -593,9 +717,9 @@ test('a random walk of operations never breaks an invariant, and every job it ma
       else if (roll < 0.94) {
         const en = w.createEnrolment(actor, 'fl-a', { role: pick(['companion', 'repeater']), ...(r() < 0.3 ? { assign_to: pick(['u-user-1', 'u-user-4']) } : {}) });
         if (en.status === 201) {
-          const fp = `fp-new-${String(n++).padStart(4, '0')}`;
-          const b = w.bindEnrolment(r() < 0.8 ? actor : pick(actors), en.body.enrolment_id, { fleet_id: 'fl-a', connection: { transport: 'usb' }, device: { identity_fingerprint: fp, hardware: 'hw-a', role: en.body.role, deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'] } });
-          if (b.status === 200) w.confirmEnrolment(actor, en.body.enrolment_id, { deployment_state: 'provisioned', identity_fingerprint: fp, proof: proofFor(en.body.enrolment_id, fp, w.id) });
+          const label = `new-${String(n++).padStart(4, '0')}`;
+          const b = w.bindEnrolment(r() < 0.8 ? actor : pick(actors), en.body.enrolment_id, signedBind(w, en.body.enrolment_id, label, {}, { role: en.body.role }));
+          if (b.status === 200) w.confirmEnrolment(actor, en.body.enrolment_id, readBack(w, label));
         }
       } else if (roll < 0.97) w.sweepJobs();
       else if (roll < 0.99) w.devices[dev].online = r() < 0.5;
@@ -763,23 +887,22 @@ test('an enrolment asks for an account by its id and for the right fields, and t
   const e = world();
   e.createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' });
   e.fleets['fl-a'].members = [];
-  const hello = { identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: [] };
-  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 404);
+  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', signedBind(e, 'enr-1')).status, 404);
   e.fleets['fl-a'].members = ['u-user-4'];
-  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 200);
+  assert.equal(e.bindEnrolment('u-user-4', 'enr-1', signedBind(e, 'enr-1')).status, 200);
   e.fleets['fl-a'].members = [];
-  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).status, 404);
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', readBack(e)).status, 404);
   e.fleets['fl-a'].members = ['u-user-4'];
-  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0009', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).error.code, 'proof_invalid');
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', readBack(e, 'new-0009')).error.code, 'proof_invalid');
   assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'none' }).error.code, 'invalid_value');
-  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', e.id) }).status, 200);
+  assert.equal(e.confirmEnrolment('u-user-4', 'enr-1', readBack(e)).status, 200);
   // an enrolment cannot be completed by the account that opened it for another
   const f = world();
   f.createEnrolment('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' });
-  assert.equal(f.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello }).status, 404);
-  assert.equal(f.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'none', identity_fingerprint: 'fp-new-0001' }).status, 404);
+  assert.equal(f.bindEnrolment('u-owner-a', 'enr-1', signedBind(f, 'enr-1')).status, 404);
+  assert.equal(f.confirmEnrolment('u-owner-a', 'enr-1', { outcome: 'not_provisioned', deployment_state: 'none' }).status, 404);
   // an enrolment that was not bound cannot be confirmed
-  assert.equal(f.confirmEnrolment('u-user-4', 'enr-1', { deployment_state: 'none', identity_fingerprint: 'fp-new-0001' }).error.code, 'enrolment_state');
+  assert.equal(f.confirmEnrolment('u-user-4', 'enr-1', { outcome: 'not_provisioned', deployment_state: 'none' }).error.code, 'enrolment_state');
 });
 
 test('a device marked as needing recovery says hello and is free, and a hello of a device that is not known records nothing', () => {
@@ -836,6 +959,33 @@ test('the coverage of the cases: each thing the cases must show is named when it
   for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) gap((g) => g.seen.events.delete(k), new RegExp(`device event of the kind ${k}`));
   for (const k of ['events', 'jobs', 'audit', 'previews']) gap((g) => g.seen.peeks.delete(k), new RegExp(`reads the ${k}`));
   gap((g) => { g.planted.length = 0; }, /no literal a device reported is planted/);
+});
+
+test('the replay checks every provisioning a bind hands out, and an answer a case says is repeated byte for byte', () => {
+  const orig = Backend.prototype.provisioningFor;
+  const run = (patch, re) => {
+    Backend.prototype.provisioningFor = function provisioningFor(en) { return patch(orig.call(this, en)); };
+    try {
+      const m = replayCase(findCase(doc('enrol'), 'enr-01'), buildContext());
+      assert.ok(m.some((x) => re.test(x)), JSON.stringify(m.slice(0, 2)));
+    } finally { Backend.prototype.provisioningFor = orig; }
+  };
+  run((p) => ({ ...p, deployment_text: `${p.deployment_text} ` }), /not the exact text/);
+  run((p) => ({ ...p, deployment_text: JSON.stringify({ ...p.deployment, dak: '0'.repeat(64) }) }), /not the exact text/);
+  run((p) => { const deployment = { ...p.deployment, node_public_key: '0'.repeat(64) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /another node key/);
+  run((p) => { const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /larger than 4096 bytes/);
+  // the reference's own invariant refuses a provisioning that would not fit the device
+  Backend.prototype.provisioningFor = function provisioningFor(en) { const p = orig.call(this, en); const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; };
+  try {
+    const w = world();
+    w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+    w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1'));
+    assert.ok(w.invariants([]).some((m) => /larger than the firmware takes/.test(m)));
+  } finally { Backend.prototype.provisioningFor = orig; }
+  const c = clone(findCase(doc('enrol'), 'enr-18'));
+  const step = c.steps.find((x) => x.expect?.same_body_as);
+  step.expect.same_body_as = 2;
+  assert.ok(replayCase(c, buildContext()).some((m) => /not byte for byte the answer of step 2/.test(m)));
 });
 
 test('the replay checks every answer and every audit entry against its schema, and an event against the federation contract', () => {
@@ -902,14 +1052,13 @@ test('survivors of the first mutation run: each edge the first tests left open',
   // a device enrolled here is held by this peer
   const w = world();
   w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
-  const hello = (fp) => ({ identity_fingerprint: fp, hardware: 'hw-a', role: 'companion', deployment_state: 'none', firmware_version: '0.3.18', capabilities: ['health.read'] });
-  w.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello('fp-new-0001') });
-  const done = w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) });
+  w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1'));
+  const done = w.confirmEnrolment('u-owner-a', 'enr-1', readBack(w));
   assert.equal(done.body.device_id, 'dev-101');
   const rj = w.startRead('u-owner-a', 'dev-101', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
   assert.equal(w.deliver(rj).delivered, true);
   w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
-  assert.equal(w.bindEnrolment('u-owner-a', 'enr-2', { fleet_id: 'fl-a', connection: { transport: 'ble' }, device: hello('fp-new-0002') }).body.device_id, 'dev-102');
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-2', signedBind(w, 'enr-2', 'new-0002')).body.device_id, 'dev-102');
   // one key, one read: another device is another read
   const r = world();
   assert.equal(r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).status, 202);
@@ -995,9 +1144,8 @@ test('survivors of the review run: a Repeater is not counted, an open is a repor
   const full = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`dev-o${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-o-000${i}`, assigned: 'u-owner-a' }]));
   const w = world({ devices: full });
   w.createEnrolment('u-owner-a', 'fl-a', { role: 'repeater' });
-  const dev = { identity_fingerprint: 'fp-new-0001', hardware: 'hw-a', role: 'repeater', deployment_state: 'none', firmware_version: '0.3.18', capabilities: [] };
-  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', { fleet_id: 'fl-a', connection: { transport: 'usb' }, device: dev }).status, 200);
-  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-new-0001', proof: proofFor('enr-1', 'fp-new-0001', w.id) }).status, 200);
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1', 'new-0001', {}, { role: 'repeater', capabilities: [] })).status, 200);
+  assert.equal(w.confirmEnrolment('u-owner-a', 'enr-1', readBack(w)).status, 200);
   // an open reported at 3000 seconds keeps the job for another 3600
   const r = world();
   const id = r.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k' }).body.job.id;
@@ -1056,7 +1204,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.3', 'version: 1.0.0-draft.4')), /version 1\.0\.0-draft\.4 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.4', 'version: 1.0.0-draft.5')), /version 1\.0\.0-draft\.5 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1177,10 +1325,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: ninety-one cases, in eight files', () => {
+test('the case files are what the README says: ninety-five cases, in eight files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 91);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 95);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);

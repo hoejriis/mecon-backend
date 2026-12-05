@@ -1,4 +1,6 @@
 // The synthetic world every case starts from (cases/world.json), before a case's own `setup` patch. All ids are made up.
+import { syntheticKey, syntheticUid } from '../../device-management-reference.mjs';
+
 const FULL = ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'update.serial_dfu'];
 export const WORLD = {
   deployment_id: 'dep-sample-1',
@@ -43,3 +45,5 @@ export const WORLD = {
     'rel-9': { version: '0.3.20', state: 'published', hardware: ['hw-a'], roles: ['companion', 'repeater'], methods: ['ota', 'serial_dfu'] },
   },
 };
+// Each enrolled device carries the identity it was bound with: its own device id and node key (synthetic, derived from its name).
+for (const [id, d] of Object.entries(WORLD.devices)) Object.assign(d, { uid: syntheticUid(id), node_key: syntheticKey(id).public_hex });

@@ -3,10 +3,15 @@ import type {
   Capabilities,
   CapabilityState,
   ChannelList,
+  Contact,
   ContactList,
   Conversation,
+  ContactAdd,
+  ContactUpdate,
+  ContactWrite,
   ConversationList,
   DeviceList,
+  DeviceWrite,
   Health,
   IdentityList,
   LoginStarted,
@@ -19,6 +24,12 @@ import type {
   SendAttempt,
   SendRequest,
   Session,
+  PushKey,
+  PushPreferences,
+  PushPreferencesUpdate,
+  PushSubscriptionCreate,
+  PushSubscriptionList,
+  PushSubscriptionRecord,
 } from './types';
 
 export const API_BASE = '/api/reader/v1';
@@ -87,6 +98,13 @@ export interface SendResult {
   created: boolean;
 }
 
+/** The answer to a contact write that the Backend accepted. */
+export interface ContactWriteResult {
+  write: ContactWrite;
+  /** true for 201 (accepted now), false for 200 (idempotent repeat of an accepted write). */
+  created: boolean;
+}
+
 export interface ApiClientOptions {
   fetchImpl?: typeof fetch;
   /** Capabilities to start from (tests); normally learned from GET /session. */
@@ -128,6 +146,23 @@ export interface ApiClient {
    */
   createSendAttempt(req: SendRequest): Promise<SendResult>;
   getSendAttempt(attemptId: string): Promise<SendAttempt>;
+  /**
+   * M5 (draft) contact writes. Each throws CapabilityError, with no request
+   * made, unless `capabilities.contact_channel_writes` is `available`.
+   *
+   * Add a contact to one identity's Companion. `idempotencyKey` is minted by
+   * the caller once per user action; calling again with the same key and the
+   * same request is the safe repeat that learns an ambiguous write's fate.
+   * Throws AmbiguousSendError when the outcome is unknown (network error,
+   * timeout, 5xx, unreadable answer), ApiError on a refusal.
+   */
+  addContact(req: ContactAdd, idempotencyKey: string): Promise<ContactWriteResult>;
+  /** The caller's own label and favourite; nothing goes to a device. A 409 `revision_conflict` is an ApiError. */
+  updateContact(contactId: string, update: ContactUpdate): Promise<Contact>;
+  /** Remove a contact from the Companion of `identityId` only. Same key and error rules as addContact. */
+  removeContact(contactId: string, identityId: string, idempotencyKey: string): Promise<ContactWriteResult>;
+  /** The outcome of a device write: queued, applied or failed. */
+  getDeviceWrite(writeId: string): Promise<DeviceWrite>;
   /** M3 (draft): issue or renew the offline lease. A 404 means this Backend issues none. */
   createLease(): Promise<LeaseIssued>;
   /** M3 (draft): the public keys that verify leases. */
@@ -147,6 +182,19 @@ export interface ApiClient {
   }): Promise<Response>;
   /** Open the SSE stream (raw Response; parse with api/sse). */
   openEvents(opts: { lastEventId?: string | null; signal?: AbortSignal }): Promise<Response>;
+  /**
+   * M6 (draft) Web Push. Each throws CapabilityError, with no request made,
+   * unless `capabilities.web_push` is `available`. The writes carry the CSRF token.
+   */
+  getPushKey(): Promise<PushKey>;
+  listPushSubscriptions(): Promise<PushSubscriptionList>;
+  /** Register this browser's subscription: 201 new, 200 the caller's existing one for this endpoint. */
+  createPushSubscription(body: PushSubscriptionCreate): Promise<PushSubscriptionRecord>;
+  /** A 404 (already gone) is not an error: the subscription is gone either way. */
+  deletePushSubscription(subscriptionId: string): Promise<void>;
+  testPushSubscription(subscriptionId: string): Promise<void>;
+  getPushPreferences(): Promise<PushPreferences>;
+  updatePushPreferences(body: PushPreferencesUpdate): Promise<PushPreferences>;
   /** The CSRF token of the current session, or null before one (shared by the other same-origin APIs). */
   csrfToken(): string | null;
   /** Forget the held CSRF token (signed out). */
@@ -233,7 +281,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     const attempt = () =>
       send(path, {
         ...init,
-        method: 'POST',
+        method: init.method ?? 'POST',
         headers: { ...init.headers, ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}) },
       });
     const first = await attempt();
@@ -242,6 +290,50 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     if (err.code !== 'csrf_failed') return first;
     await getSession();
     return attempt();
+  }
+
+  /**
+   * One device write (POST or DELETE with an Idempotency-Key). The caller's key
+   * is sent as-is and never replaced here; the CSRF retry inside write() reuses
+   * it with the same body. Any answer that does not settle the outcome is an
+   * AmbiguousSendError.
+   */
+  async function deviceWrite(path: string, method: 'POST' | 'DELETE', key: string, body?: unknown): Promise<ContactWriteResult> {
+    need('contact_channel_writes');
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), opts.sendTimeoutMs ?? SEND_TIMEOUT_MS);
+    let res: Response;
+    let text: string;
+    try {
+      res = await write(path, {
+        method,
+        headers: {
+          Accept: 'application/json',
+          'Idempotency-Key': key,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: ctl.signal,
+      });
+      if (!res.ok && res.status < 500) throw await readError(res);
+      text = await res.text();
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new AmbiguousSendError(e);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (res.status >= 500) throw new AmbiguousSendError(new ApiError(res.status, null, 'Server error on a device write'));
+    let parsed: ContactWrite;
+    try {
+      parsed = JSON.parse(text) as ContactWrite;
+    } catch (e) {
+      throw new AmbiguousSendError(e);
+    }
+    if (!parsed || typeof parsed !== 'object' || !parsed.device_write || typeof parsed.device_write.id !== 'string') {
+      throw new AmbiguousSendError(new Error('Answer carries no device write'));
+    }
+    return { write: parsed, created: res.status === 201 };
   }
 
   return {
@@ -296,6 +388,27 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     async listChannels() {
       need('messaging');
       return json<ChannelList>('/channels', { cache: 'no-store' });
+    },
+    addContact(req, key) {
+      return deviceWrite('/contacts', 'POST', key, req);
+    },
+    async updateContact(contactId, update) {
+      need('contact_channel_writes');
+      const res = await write(`/contacts/${encodeURIComponent(contactId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(update),
+      });
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as Contact;
+    },
+    removeContact(contactId, identityId, key) {
+      const q = new URLSearchParams({ identity_id: identityId });
+      return deviceWrite(`/contacts/${encodeURIComponent(contactId)}?${q}`, 'DELETE', key);
+    },
+    async getDeviceWrite(writeId) {
+      need('contact_channel_writes');
+      return json<DeviceWrite>(`/device-writes/${encodeURIComponent(writeId)}`, { cache: 'no-store' });
     },
     async createLease() {
       const res = await write('/leases', { headers: { Accept: 'application/json' } });
@@ -380,6 +493,47 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
         },
         OBSERVATIONS_BASE,
       );
+    },
+    async getPushKey() {
+      need('web_push');
+      return json<PushKey>('/push/key', { cache: 'no-store' });
+    },
+    async listPushSubscriptions() {
+      need('web_push');
+      return json<PushSubscriptionList>('/push/subscriptions', { cache: 'no-store' });
+    },
+    async createPushSubscription(body) {
+      need('web_push');
+      const res = await write('/push/subscriptions', {
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as PushSubscriptionRecord;
+    },
+    async deletePushSubscription(subscriptionId) {
+      need('web_push');
+      const res = await write(`/push/subscriptions/${encodeURIComponent(subscriptionId)}`, { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw await readError(res);
+    },
+    async testPushSubscription(subscriptionId) {
+      need('web_push');
+      const res = await write(`/push/subscriptions/${encodeURIComponent(subscriptionId)}/test`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw await readError(res);
+    },
+    async getPushPreferences() {
+      need('web_push');
+      return json<PushPreferences>('/push/preferences', { cache: 'no-store' });
+    },
+    async updatePushPreferences(body) {
+      need('web_push');
+      const res = await write('/push/preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw await readError(res);
+      return (await res.json()) as PushPreferences;
     },
     async openEvents({ lastEventId, signal }) {
       need('messaging', 'events');

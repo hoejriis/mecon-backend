@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.14
+  version: 1.0.0-draft.15
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -39,6 +39,14 @@ info:
       `capabilities.web_push`. A client that knows none of it keeps working;
       a client uses none of it unless the session advertises it. See the
       "Web Push" section of docs/READER_API_CONTRACT.md.
+    * **M7** (session roles) is a draft and additive: the optional members
+      `capabilities.fleet` and `capabilities.admin` of `Session`. They say
+      whether to show the Fleet workspace and the administration sections, and
+      grant nothing: every operation stays authorized on the server, and a
+      refusal wins over a capability read earlier. A client that knows neither
+      keeps working, and a Backend that sends neither has no Fleet and no
+      administration sections. See the "Session roles" section of
+      docs/READER_API_CONTRACT.md.
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
@@ -1728,6 +1736,32 @@ components:
                 client reads an absent member as `unavailable`. A client calls
                 these operations only when this is `available`; otherwise they
                 answer 404.
+            fleet:
+              allOf:
+                - $ref: '#/components/schemas/CapabilityState'
+              description: |
+                Session roles. `available` when the account owns at least one
+                fleet, an empty one included; `unavailable` otherwise. It is
+                independent of `admin`: an Instance Admin who owns no fleet has
+                `admin` and not `fleet`. Advisory only: it decides whether the
+                Reader shows the Fleet workspace and grants nothing, so every
+                operation on a fleet or its devices is authorized on the server
+                as before, and an account that owns one fleet is still refused
+                on another. It reads no member's conversations, in its own fleet
+                or another: it is for the Fleet workspace's own operations, which
+                are authorized in their own contracts. It is as of this session read; a role that changes
+                shows at the next one, and a refusal wins over it meanwhile. A
+                Backend that does not send it omits it, and a client reads an
+                absent member as `unavailable`.
+            admin:
+              allOf:
+                - $ref: '#/components/schemas/CapabilityState'
+              description: |
+                Session roles. `available` when the account is an enabled
+                Instance Admin; `unavailable` otherwise. It is independent of
+                `fleet` and implies no right over any fleet or its devices.
+                Advisory only, as of this session read, and read as
+                `unavailable` when absent, as `fleet` is.
         contract_version:
           type: string
           pattern: '^1\.[0-9]+$'

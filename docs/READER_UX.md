@@ -6,13 +6,38 @@
 
 ## Navigation
 
-**Device User web Reader:** follow [MeshCore One](https://github.com/Avi0n/MeshCoreOne) as closely as practicable, using original React/TypeScript components and official MECON branding under Apache-2.0. Persistent bottom navigation on all viewports: **Chats / Nodes / Map / Tools / Settings**. Channels live within Chats, following MC1. Responsive desktop/tablet layouts may use split panes while retaining the five-tab organization. Contacts, Companion selection and account functions follow MC1-familiar workflows. Do not copy GPLv3 application source or protected assets.
+> **Revised 29 November 2026** ([decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); Issue #182). This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings navigation and the separate management GUI. It is target UX: the deployed Reader still shows the five-tab shell.
 
-**Fleet Owner and Instance Admin:** management interfaces are deferred, separate **web-only** work. No Fleet tab in the Device User app, regardless of role. Backend-enforced capabilities and private-message isolation remain mandatory.
+**Web Reader:** [MeshCore One](https://github.com/Avi0n/MeshCoreOne) stays the primary GUI inspiration. The Reader uses original React/TypeScript components and official MECON branding under Apache-2.0, and copies no GPLv3 application source or protected assets.
 
-- **Chats:** DMs, channels, unread states, compose/reply, identity and truthful send outcomes.
-- **Nodes:** MC1-familiar node/Companion discovery and details, limited by verified capabilities and assigned devices.
-- **Map:** authorized live packet observations at known receiving-observer locations only; no invented transmitter locations or RF paths.
-- **Tools:** MC1-familiar authorized tools and Companion operations; do not imply unsupported hardware capabilities.
-- **Settings:** account, local connection, preferences and supported device settings; preserve Backend authority and key custody.
+**Bottom bar.** The tabs are **Chats / Map / Fleet / Settings**, in that order, on every viewport. Channels live within Chats.
+
+**Top bar.**
+- It keeps the branding and shows connectivity: the Backend, and the carried device over USB or BLE, with the controls to connect it.
+- It shows a transport that is unavailable, a browser that does not support it, and a device that is not connected as distinct states from the actual connection.
+- Showing a connection never changes a send path.
+
+**Layout.**
+- The layout is compact: less whitespace and padding, and dense single-line rows where they fit, without losing accessibility.
+- On tablet and desktop, a list and its detail scroll independently, under a fixed header and navigation and above a fixed composer.
+- On a phone, the same list and detail use equivalent list-to-detail navigation.
+
+The tabs:
+- **Chats:** DMs, channels, unread states, a compact composer, the sender identity and the actual send path, and truthful send outcomes. The workspace is specified in Issue #183.
+- **Map:**
+  - Authorized live packet observations, at known receiving-observer locations only.
+  - No invented transmitter locations or RF paths.
+  - Its function and appearance are unchanged apart from the shared shell. A redesign is deferred to Issue #184.
+- **Fleet:** Fleet replaces Nodes and shows only to Fleet Owners and Instance Admins.
+  - An owner sees the devices of the fleets they own.
+  - An administrator sees the Deployment's infrastructure, without any right over fleet devices.
+  - An account with both roles sees both.
+  - Fleet Settings is a deep link into Settings.
+  - The workspace is specified in Issues #17 and #18.
+- **Settings:** a role-aware left menu.
+  - User Settings, App Settings, and Device Settings for the connected USB or BLE device and the user's own assigned devices.
+  - Fleet Settings, User Admin (an Instance Admin and a Fleet Owner, each with distinct rights) and System Settings, each only when the account's role allows it.
+  - An ordinary Device User sees only the first three.
+
+Tools is removed without a replacement. Server-side authorization stays authoritative: a tab or a section that shows is never a grant, and private-message isolation from Fleet Owners and Instance Admins is unchanged.
 

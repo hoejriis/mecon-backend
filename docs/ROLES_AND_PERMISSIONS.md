@@ -20,8 +20,10 @@ A fleet has one or more co-owners. Each Companion belongs to exactly one fleet, 
 
 ## GUI
 
-- **Device User:** Chats (with Channels inside), Nodes, Map, Tools, Settings; contacts and Companion selection within those; sees messages, not the raw observation stream.
-- **Fleet Owner** (separate, deferred, web-only GUI; not a Reader tab): Fleet overview, Devices, Assignments, Diagnostics/Map, Sharing, Fleet Settings, plus User features only for assigned identities.
-- **Admin:** Deployment, Accounts, Infrastructure, Public Sources, Health, Security/Audit, plus other features only when separately authorized.
+The web Reader's bottom bar is Chats / Map / Fleet / Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)). A tab or section that shows is never a grant: the Backend authorizes every request.
+
+- **Device User:** Chats (with Channels inside), Map and Settings (User, App and Device Settings); contacts and Companion selection within those; sees messages, not the raw observation stream. No Fleet tab.
+- **Fleet Owner** (the Reader's Fleet tab, web only, and the Fleet Settings and User Admin sections of Settings): Fleet overview, Devices, Assignments, Diagnostics/Map, Sharing, Fleet Settings, plus User features only for assigned identities.
+- **Admin** (the Reader's Fleet tab for the Deployment's infrastructure, without fleet-device rights, and the User Admin and System Settings sections of Settings; web only): Deployment, Accounts, Infrastructure, Public Sources, Health, Security/Audit, plus other features only when separately authorized. An account that is both Admin and Fleet Owner sees both scopes in Fleet; neither role implies the other.
 
 **Security boundary:** no Fleet Owner/Admin private-message bypass, even when they administer the radio or Backend. See [security](SECURITY_AND_PRIVACY.md) and persona documents.

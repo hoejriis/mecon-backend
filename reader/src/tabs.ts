@@ -15,7 +15,7 @@ export interface TabDef {
 }
 
 /**
- * The bottom bar (Issue #182, decided 29 November 2026): Chats, Map, Fleet, Settings. Nodes is
+ * The bottom bar (decided 29 November 2026): Chats, Map, Fleet, Settings. Nodes is
  * replaced by Fleet, and the account's own devices are in Settings; Tools is removed.
  *
  * Fleet is for Fleet Owners and Instance Admins only, and the Reader API session carries no role

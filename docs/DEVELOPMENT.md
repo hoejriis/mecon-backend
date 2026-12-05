@@ -34,7 +34,7 @@ Docker image, built from the repository root:
 
 ## Layout
 
-- `reader/src/tabs.ts`: the bottom bar's tabs (Chats, Map, Settings; Fleet is withheld until the session carries a role signal, Issue #182) and their placeholder copy. `/nodes` redirects to Settings, where the account's devices are, and `/tools` to Chats.
+- `reader/src/tabs.ts`: the bottom bar's tabs (Chats, Map, Settings; Fleet is withheld until the session carries a role signal) and their placeholder copy. `/nodes` redirects to Settings, where the account's devices are, and `/tools` to Chats.
 - `reader/src/api/`: typed API client and the generated schema types.
 - `reader/src/auth/`: auth state, login polling and pending-login storage.
 - `reader/src/staleShell.ts`: stale-shell repair.

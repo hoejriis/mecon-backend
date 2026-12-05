@@ -36,7 +36,7 @@ describe('TabBar', () => {
     renderAt('/chats');
     const nav = screen.getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    // Fleet is withheld until the session says who may see it (Issue #182).
+    // Fleet is withheld until the session says who may see it.
     expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Settings']);
   });
 

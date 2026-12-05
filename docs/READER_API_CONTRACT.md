@@ -456,6 +456,7 @@ The operations also use `invalid` (422: bad keys, a stale `key_id`, a mute list 
 - The allowlist's real hosts, and how a Backend learns a session was renewed, are the Backend's own.
 - How a Backend tells "new" from "learned late" is its own; no case pins it.
 - The Reader side (the service worker handler, the settings toggle) is specified here and built in the Reader separately.
+- **Residual risk of "one endpoint, one owner".** A caller who learns another user's endpoint URL can register it and so take that subscription over. They read nothing, since the keys they send are their own and pushes go to the endpoint encrypted for those keys, which the browser cannot decrypt. But the victim stops receiving pushes until the Reader registers again, so the Reader registers its subscription again on every start.
 
 ## Events and synchronization
 

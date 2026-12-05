@@ -57,6 +57,7 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
   const worldsFile = readJson('worlds.json');
   if (worldsFile.contract !== contract) fail(`cases/worlds.json names ${worldsFile.contract}, the document is ${contract}`);
   const actions = worldsFile.actions;
+  const observables = worldsFile.observables ?? {};
   const covered = new Set();
   const ids = new Set();
   const files = readdirSync(casesDir).filter((f) => f.endsWith('.json') && f !== 'worlds.json' && f !== 'cases.schema.json').sort();
@@ -78,6 +79,23 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
       const use = (v, what) => { for (const n of varsIn(v)) if (!defined.has(n)) fail(`${where}: ${what} uses \${${n}} before it is captured`); };
       c.steps.forEach((s, i) => {
         const at = `${where} step ${i + 1}`;
+        if (s.observe !== undefined) {
+          // An observe step reads what the world's synthetic outside party received: the name must be one the world
+          // offers, and every field it matches on must be a declared field of that observable.
+          const o = observables[s.observe];
+          if (!o) { fail(`${at}: unknown observable ${s.observe}`); return; }
+          const world = worldsFile.worlds[c.world];
+          if (!(world?.observables ?? []).includes(s.observe)) fail(`${at}: world ${c.world} does not offer the observable ${s.observe}`);
+          for (const m of s.expect.match ?? []) {
+            if (m.at !== '') fail(`${at}: an observe match is on the list itself (at "")`);
+            for (const k of Object.keys(m.where)) if (!o.fields.includes(k)) fail(`${at}: ${k} is not a field of the observable ${s.observe}`);
+          }
+          // As in a response: a `count: 0` alone passes on an empty list, so it needs a positive count or match beside it.
+          const ms = s.expect.match ?? [];
+          if (ms.some((m) => m.count === 0) && !(s.expect.count >= 1 || ms.some((m) => m.at_least >= 1 || m.count >= 1))) fail(`${at}: an observe match count 0 has no positive count or match beside it`);
+          use(s.expect, 'expect');
+          return;
+        }
         if (s.action) {
           const a = actions[s.action];
           if (!a) { fail(`${at}: unknown action ${s.action}`); return; }

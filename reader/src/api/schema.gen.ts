@@ -296,11 +296,96 @@ export interface paths {
          */
         get: operations["listContacts"];
         put?: never;
-        post?: never;
+        /**
+         * (M5 draft) Add a contact to one identity's Companion
+         * @description Contact and channel writes. Served only when
+         *     `capabilities.contact_channel_writes` is `available`; otherwise 404
+         *     (`not_found`).
+         *
+         *     Adds the contact named by `source` to the Companion of `identity_id`:
+         *     from a node the caller can already see (`contact`), by full public
+         *     key (`public_key`), or from a contact link or QR payload (`link`,
+         *     `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
+         *     UTF-8, 1 to 32 bytes>[&kind=companion|repeater|room_server]`;
+         *     a QR encodes the same string). A link with another prefix or version,
+         *     a repeated or unknown parameter, or a bad key or name is 422
+         *     `invalid_link`. A contact added by key or link is the caller's own
+         *     record with the name the caller supplied: it never takes the
+         *     advertised name of a contact the caller cannot see.
+         *
+         *     **Per identity.** The write is for one identity's Companion; the
+         *     label and favourite of a contact belong to the user (`PATCH`). The
+         *     same authorization as `GET /contacts` decides what the caller may
+         *     name: a `contact` source the caller cannot see is 404, and nothing
+         *     widens that scope. An identity of another user, and one that does not
+         *     exist, is 404; an identity that may not use its Companion
+         *     (`identity_receive_only`, `identity_device_absent`) is 403.
+         *
+         *     **Accepted, then maybe failed.** Everything the Backend can judge
+         *     before a write exists is a 4xx with nothing recorded. Otherwise the
+         *     answer is 201 with a `device_write`, whatever happens on the
+         *     Companion afterwards: `queued` (the Companion is offline), `applied`,
+         *     or `failed` with a reason (`device_full: <name>`,
+         *     `queue_expired: <name>`). A failed write leaves the contact where it
+         *     was. A client reads the outcome with `GET /device-writes/{write_id}`.
+         *     A 5xx is ambiguous: the same `Idempotency-Key` repeated is safe.
+         */
+        post: operations["addContact"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M5 draft) Remove a contact from one identity's Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Removes the contact from the Companion of `identity_id` by a device
+         *     write (decided by the coder: an explicit removal is an explicit
+         *     removal from the device it names, never a Backend-only hiding that a
+         *     Companion would undo). The contact stays listed while any other
+         *     Companion of the caller's fleet holds it or the fleet's observers
+         *     heard it. A contact the caller cannot
+         *     see, or an identity that is not the caller's, is 404; one the
+         *     identity's Companion does not hold is 409 `not_held`; an identity
+         *     that may not use its Companion is 403. Answered 201 with a
+         *     `device_write` like `POST /contacts`; a failed write leaves the
+         *     contact held.
+         */
+        delete: operations["removeContact"];
+        options?: never;
+        head?: never;
+        /**
+         * (M5 draft) The caller's own label and favourite of a contact
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     **Per user.** The label and the favourite belong to the caller: no
+         *     other user, and no device, sees them, and they never change the
+         *     contact's `display_name` (the name it advertises). Nothing is sent to
+         *     any Companion. A contact the caller cannot see is 404, never 403.
+         *     `label: null` clears the label. At least one of `label` and
+         *     `favourite` is given; a label that is empty after trimming is 422.
+         *
+         *     **Concurrency.** Every change raises the contact's `revision` by one
+         *     for the caller; a request that changes nothing leaves it. With
+         *     `expected_revision` the write is applied only when it equals the
+         *     caller's current `revision`, otherwise 409 `revision_conflict` and
+         *     nothing changes. Without it the write is last-writer-wins.
+         */
+        patch: operations["updateContact"];
         trace?: never;
     };
     "/channels": {
@@ -316,11 +401,338 @@ export interface paths {
          */
         get: operations["listChannels"];
         put?: never;
+        /**
+         * (M5 draft) Put a channel on one identity's Companion
+         * @description Contact and channel writes. Served only when
+         *     `capabilities.contact_channel_writes` is `available`; otherwise 404.
+         *
+         *     Puts a channel on the Companion of `identity_id`: **joins** an
+         *     authorised channel of the caller's catalogue (`catalogue`), **adds a
+         *     private channel by name and key** (`key`), or **redeems an invite**
+         *     (`invite`). A channel that is not in the caller's catalogue is 404,
+         *     never 403 (the catalogue is what the caller may see). An invite that
+         *     is unknown, expired or not the caller's to redeem is 404 too, and
+         *     redeeming one grants that channel and nothing else. A malformed
+         *     invite link is 422 `invalid_link`.
+         *
+         *     **The key is write-only.** It is accepted here, once, and is never
+         *     returned, logged or shown again: not in any answer of this API, not
+         *     in an error, not in `device_write.detail`, not in an invite. What
+         *     other reads show of it is the one-byte `hash`, which reveals nothing
+         *     usable. A key already on that Companion is 409 `already_member`.
+         *
+         *     **Device rules.** A write goes through the Companion's channel slots.
+         *     Slot 0 is the public channel and is never written: the public channel
+         *     is on every Companion, so joining it is 409 `already_member`. A
+         *     Companion with no free slot refuses at dispatch, so the write is
+         *     accepted and ends `failed` with detail `no_free_slot: <channel name>`
+         *     (decided by the coder: the Backend cannot know a Companion's slots
+         *     before it asks). Same identity, authorization, idempotency and
+         *     accepted-then-failed rules as `POST /contacts`.
+         */
+        post: operations["addChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M5 draft) Channels the caller may join
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404. Not paged.
+         *
+         *     The channels the caller is authorised to join, whether or not one of
+         *     their Companions already carries it (`joined`). A channel the caller
+         *     is not authorised for is not listed, and `POST /channels` answers 404
+         *     for it. Never carries a key.
+         */
+        get: operations["listChannelCatalogue"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M5 draft) Take a channel off one identity's Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Frees the slot of the channel on the Companion of `identity_id` by a
+         *     device write. A channel the caller cannot see, or an identity that is
+         *     not the caller's, is 404; one that Companion does not carry is 409
+         *     `not_member`; the public channel (slot 0) is 403
+         *     `public_channel_fixed`; an identity that may not use its Companion is
+         *     403. Answered 201 with a `device_write` like `POST /channels`; a
+         *     failed write leaves the channel where it was. Leaving does not revoke
+         *     invites already given and does not delete the channel's history.
+         */
+        delete: operations["leaveChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{channel_id}/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M5 draft) Share a channel as an invite link or QR
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404.
+         *
+         *     Mints an invite for a channel the caller may share. **Who may share
+         *     is the Backend's grant, not a consequence of reading the channel**
+         *     (decided by the coder): only a caller whom the Backend grants it
+         *     (`Channel.can_share` is `true`, for example the one who added the
+         *     channel by key) gets an invite; another caller who can see the
+         *     channel is 403 `channel_not_shareable`. A channel the caller cannot
+         *     see is 404.
+         *
+         *     The invite is an opaque, short-lived, bearer link
+         *     `mecon-channel:v1?invite=<token>` that a QR encodes as the same
+         *     string. **It carries no key**: the Backend holds the key and puts the
+         *     channel on the redeemer's Companion itself (`POST /channels` with an
+         *     `invite` source), so the key never leaves the Backend after it was
+         *     entered. Each call mints a new invite.
+         *
+         *     **An invite is limited** (owner decision, 2026-12-05). The answer
+         *     carries `expires_at` and `max_uses`, which the Backend chooses: an
+         *     invite lives at most 7 days (`expires_in_s` is at most 604800; the
+         *     Backend may choose less) and the Backend's default `max_uses` is 1
+         *     (single use). A request may ask for a shorter life or fewer uses and
+         *     never gets more than the Backend allows; the answer states what it
+         *     got. Each successful redemption, by a user whose Companion did not
+         *     carry the channel, uses one; a redemption that is refused
+         *     (`already_member`, 403, 422), and a repeat of an accepted one under
+         *     its `Idempotency-Key`, uses nothing. After `expires_at`, or once
+         *     `max_uses` redemptions are made, a redemption is 404, the same as an
+         *     unknown invite. Revoking an invite before then is not specified yet;
+         *     the limits are what bounds a bearer link until it is. A Backend may
+         *     answer 429 `throttled` with `Retry-After` when a session mints too
+         *     many invites; nothing is minted then.
+         */
+        post: operations["createChannelInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/device-writes/{write_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M5 draft) What happened to a contact or channel write on its Companion
+         * @description Served only when `capabilities.contact_channel_writes` is
+         *     `available`; otherwise 404. A write of another user, and an id that
+         *     does not exist, are 404.
+         */
+        get: operations["getDeviceWrite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) The Backend's VAPID public key
+         * @description Web Push. Served only when `capabilities.web_push` is `available`;
+         *     otherwise 404 (`not_found`).
+         *
+         *     The application server key a browser needs to subscribe
+         *     (`PushManager.subscribe({applicationServerKey})`): the Backend's VAPID
+         *     public key (RFC 8292), an uncompressed P-256 point as unpadded
+         *     base64url. The same for every caller of one Backend; it changes only
+         *     when the Backend rotates its VAPID key pair, and a client then
+         *     subscribes again (`key_id` tells it the key it subscribed with is no
+         *     longer current).
+         */
+        get: operations["getPushKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) The caller's push subscriptions
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Not paged.
+         *
+         *     The caller's own subscriptions, one per browser that subscribed and
+         *     whose session still lives. `current` is `true` on the one bound to the
+         *     session that asks. Never carries the subscription's keys, and shows
+         *     only the origin of its endpoint.
+         */
+        get: operations["listPushSubscriptions"];
+        put?: never;
+        /**
+         * (M6 draft) Register this browser's push subscription
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404.
+         *
+         *     Registers the browser's `PushSubscription` (its `endpoint` and
+         *     `keys`) for the caller. **Bound to the session** that registers it:
+         *     it lives while that session lives, follows the session when the
+         *     Backend renews or rotates it (the same sign-in under a new session
+         *     id), and is deleted when the session ends by logout, by revocation, or
+         *     by expiry without renewal. So signing out stops pushes to that
+         *     browser even when the Reader's own `DELETE` never arrives.
+         *
+         *     **One endpoint, one owner.** The same endpoint registered again by the
+         *     same user is the same subscription (200, keys replaced, now bound to
+         *     the asking session). An endpoint another user holds moves to the
+         *     caller and the other user's subscription is deleted, so a browser
+         *     that changed hands never receives the previous user's pushes.
+         *
+         *     **The endpoint must be a push service the Backend allows.** The
+         *     Backend makes outbound HTTPS requests to it, so it MUST check the
+         *     endpoint against a configured allowlist of push service hosts (for
+         *     example the hosts of the major browser vendors' push services; the
+         *     list is the Backend's configuration). An endpoint that is not
+         *     `https`, names a host outside the allowlist, carries user
+         *     information, a port other than 443 or a fragment, or is longer than
+         *     2048 characters is 422 `push_endpoint_rejected` and nothing is
+         *     recorded.
+         */
+        post: operations["createPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * (M6 draft) Unsubscribe a browser
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Deletes one of the caller's subscriptions; nothing is pushed to
+         *     it afterwards. A subscription of another user, and an id that does
+         *     not exist (or no longer exists), is 404. The Reader calls it on
+         *     sign-out before the logout, and after `PushSubscription.unsubscribe()`
+         *     in the browser.
+         */
+        delete: operations["deletePushSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions/{subscription_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M6 draft) Send a test push to one subscription
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Sends one `PushPayload` of kind `test` to one of the caller's
+         *     subscriptions, whatever the preferences, and answers 202 once it is
+         *     handed to the push service (delivery to the browser is not known). A
+         *     subscription of another user is 404. A Backend may answer 429
+         *     `throttled` with `Retry-After`; nothing is sent then.
+         */
+        post: operations["testPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M6 draft) What the caller is pushed
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. Per user: every subscription of the caller follows the same
+         *     preferences. Before any change: direct messages on, channel messages
+         *     off, nothing muted, `revision` 0.
+         */
+        get: operations["getPushPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * (M6 draft) Change what the caller is pushed
+         * @description Served only when `capabilities.web_push` is `available`; otherwise
+         *     404. At least one member is given. `muted_conversation_ids` replaces
+         *     the whole list (at most 500 ids, no repeats); an id that is not a
+         *     conversation the caller can read is 422 and nothing changes. Every
+         *     change raises `revision` by one; a request that changes nothing
+         *     leaves it. With `expected_revision` the change is applied only when
+         *     it equals the current `revision`, otherwise 409 `revision_conflict`
+         *     and nothing changes.
+         */
+        patch: operations["updatePushPreferences"];
         trace?: never;
     };
     "/send-attempts": {
@@ -738,6 +1150,15 @@ export interface components {
              * @example over_budget
              * @example scope_not_available
              * @example path_conflict
+             * @example invalid_link
+             * @example already_held
+             * @example already_member
+             * @example not_held
+             * @example not_member
+             * @example revision_conflict
+             * @example channel_not_shareable
+             * @example public_channel_fixed
+             * @example push_endpoint_rejected
              */
             code: string;
             message: string;
@@ -792,6 +1213,28 @@ export interface components {
                  *     this is `available`.
                  */
                 send_extensions?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Contact and channel writes: `POST /contacts`, `PATCH` and
+                 *     `DELETE /contacts/{contact_id}`, `GET /channel-catalogue`,
+                 *     `POST /channels`, `DELETE /channels/{channel_id}`, `POST
+                 *     /channels/{channel_id}/invites`, `GET /device-writes/{write_id}`
+                 *     and the optional members of `Contact` and `Channel`. A Backend
+                 *     that does not serve them omits this member, and a client reads
+                 *     an absent member as `unavailable`. A client calls these
+                 *     operations only when this is `available`; otherwise they
+                 *     answer 404.
+                 */
+                contact_channel_writes?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Web Push: `GET /push/key`, `GET` and `POST
+                 *     /push/subscriptions`, `DELETE` and `POST .../test` of one
+                 *     subscription, and `GET` and `PATCH /push/preferences`. A
+                 *     Backend that does not serve them omits this member, and a
+                 *     client reads an absent member as `unavailable`. A client calls
+                 *     these operations only when this is `available`; otherwise they
+                 *     answer 404.
+                 */
+                web_push?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };
@@ -996,7 +1439,24 @@ export interface components {
             public_key_prefix: string;
             /** @enum {string} */
             kind?: "companion" | "repeater" | "room_server" | "unknown";
+            /** @description The caller's own favourite. Per user, so another user of the same fleet has their own. */
             favourite?: boolean;
+            /**
+             * @description Contact and channel writes. The caller's own label for the
+             *     contact (at most 64 UTF-8 bytes), `null` when there is none. Never the advertised name:
+             *     `display_name` is what the contact advertises and a label never
+             *     changes it. Per user. Absent on a Backend that does not serve the
+             *     writes.
+             */
+            label?: string | null;
+            /**
+             * @description Contact and channel writes. The caller's revision of this
+             *     contact's label and favourite: 0 before any change, raised by one
+             *     by every change. `expected_revision` of `PATCH /contacts/{contact_id}`
+             *     compares with it. Per user. Absent on a Backend that does not
+             *     serve the writes.
+             */
+            revision?: number;
             /** Format: date-time */
             last_heard_at: string | null;
         };
@@ -1020,9 +1480,263 @@ export interface components {
              *     client then has no hash to compare.
              */
             hash?: string | null;
+            /**
+             * @description Contact and channel writes. `true` when the Backend grants the
+             *     caller sharing this channel (`POST /channels/{channel_id}/invites`).
+             *     Being able to read a channel does not grant it. Absent on a
+             *     Backend that does not serve the writes.
+             */
+            can_share?: boolean;
         };
         ChannelList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["Channel"][];
+        };
+        /**
+         * @description Where an added contact comes from. `contact`: a contact the caller can
+         *     see (`Contact.id`). `public_key`: a full public key and the name to
+         *     show for it until the node advertises its own (at most 32 UTF-8
+         *     bytes; `maxLength` bounds characters, and the limit is bytes). `link`: a contact link
+         *     or the text of a QR code, `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
+         *     UTF-8, 1 to 32 bytes>[&kind=companion|repeater|room_server]`.
+         */
+        ContactSource: {
+            /** @constant */
+            kind: "contact";
+            contact_id: components["schemas"]["OpaqueId"];
+        } | {
+            /** @constant */
+            kind: "public_key";
+            public_key: string;
+            name: string;
+        } | {
+            /** @constant */
+            kind: "link";
+            link: string;
+        };
+        ContactAdd: {
+            /** @description The identity whose Companion holds the contact. */
+            identity_id: components["schemas"]["OpaqueId"];
+            source: components["schemas"]["ContactSource"];
+        };
+        ContactUpdate: {
+            /** @description The caller's own label, at most 64 UTF-8 bytes (`maxLength` bounds characters); `null` clears it. Empty after trimming, or over 64 bytes, is 422. */
+            label?: string | null;
+            favourite?: boolean;
+            /** @description Applied only when it equals the caller's current `revision` of the contact; otherwise 409 `revision_conflict`. */
+            expected_revision?: number;
+        } | unknown | unknown;
+        /** @enum {string} */
+        DeviceWriteKind: "contact_add" | "contact_remove" | "channel_add" | "channel_leave";
+        /**
+         * @description What a contact or channel write did on the identity's Companion. A
+         *     write is accepted before it reaches the Companion (the Backend cannot
+         *     know the Companion's state beforehand), so its outcome is read here:
+         *     `queued` (the Companion is offline; the write waits and is never lost
+         *     silently), `applied`, or `failed`. A `failed` write has left the
+         *     contact or channel as it was. `detail` starts with the reason code
+         *     and a colon (`device_full: <contact name>`, `no_free_slot: <channel
+         *     name>`, `queue_expired: <name>`), and never carries a key. `slot` is
+         *     the channel's slot once a channel write is applied.
+         */
+        DeviceWrite: {
+            id: components["schemas"]["OpaqueId"];
+            kind: components["schemas"]["DeviceWriteKind"];
+            identity_id: components["schemas"]["OpaqueId"];
+            target: components["schemas"]["Target"];
+            /** @enum {string} */
+            status: "queued" | "applied" | "failed";
+            detail: string | null;
+            slot: number | null;
+            created_at: components["schemas"]["Timestamp"];
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        ContactWrite: {
+            /** @description The contact as the caller now sees it, or `null` when a removal left it unlisted. */
+            contact: components["schemas"]["Contact"] | null;
+            device_write: components["schemas"]["DeviceWrite"];
+        };
+        /**
+         * @description Where an added channel comes from. `catalogue`: a channel of the
+         *     caller's catalogue. `key`: a private channel by name (at most 32 UTF-8 bytes) and 16-byte key
+         *     (32 hex digits), write-only. `invite`: an invite link or the text of a
+         *     QR code, `mecon-channel:v1?invite=<token>`.
+         */
+        ChannelSource: {
+            /** @constant */
+            kind: "catalogue";
+            channel_id: components["schemas"]["OpaqueId"];
+        } | {
+            /** @constant */
+            kind: "key";
+            name: string;
+            /** @description Write-only. Never returned, logged or shown again. */
+            key: string;
+        } | {
+            /** @constant */
+            kind: "invite";
+            invite: string;
+        };
+        ChannelAdd: {
+            /** @description The identity whose Companion carries the channel. */
+            identity_id: components["schemas"]["OpaqueId"];
+            source: components["schemas"]["ChannelSource"];
+        };
+        ChannelWrite: {
+            /** @description The channel as the caller now sees it, or `null` when leaving left it unlisted. */
+            channel: components["schemas"]["Channel"] | null;
+            device_write: components["schemas"]["DeviceWrite"];
+        };
+        ChannelCatalogueEntry: {
+            id: components["schemas"]["OpaqueId"];
+            name: string;
+            /** @enum {string} */
+            visibility: "public" | "private";
+            /** @description Whether one of the caller's Companions already carries the channel. */
+            joined: boolean;
+            hash?: string | null;
+        };
+        ChannelCatalogue: components["schemas"]["ListMeta"] & {
+            items: components["schemas"]["ChannelCatalogueEntry"][];
+        };
+        /**
+         * @description A bearer invite to one channel. `invite` is the link
+         *     `mecon-channel:v1?invite=<token>`; a QR code encodes the same string.
+         *     It carries no key. It stops working at `expires_at` and after
+         *     `max_uses` redemptions, whichever comes first, as an unknown invite
+         *     does. Both are the Backend's limits: at most 7 days, and never more
+         *     than the Backend allows whatever the request asked.
+         */
+        ChannelInvite: {
+            channel_id: components["schemas"]["OpaqueId"];
+            invite: string;
+            expires_at: components["schemas"]["Timestamp"];
+            max_uses: number;
+        };
+        /**
+         * @description What a request may ask of an invite: a shorter life (at most 7 days) or
+         *     fewer uses than the Backend would give. Both are optional, and the
+         *     answer states what the Backend gave.
+         */
+        ChannelInviteRequest: {
+            expires_in_s?: number;
+            max_uses?: number;
+        };
+        PushKey: {
+            /** @description The VAPID public key, an uncompressed P-256 point (65 bytes) as unpadded base64url. */
+            public_key: string;
+            /** @description Names this key. A subscription made with another `key_id` is stale after a rotation and is subscribed again. */
+            key_id: components["schemas"]["OpaqueId"];
+        };
+        PushSubscriptionCreate: {
+            /** @description The browser's `PushSubscription.endpoint`, an `https` URL of a push service the Backend allows. */
+            endpoint: string;
+            keys: {
+                /** @description The browser's P-256 public key, unpadded base64url (RFC 8291). */
+                p256dh: string;
+                /** @description The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only. */
+                auth: string;
+            };
+            /** @description `PushSubscription.expirationTime` in milliseconds since the epoch, or null. The Backend stops pushing to it after that time. */
+            expiration_time?: number | null;
+            /** @description The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again. */
+            key_id?: components["schemas"]["OpaqueId"];
+        };
+        /**
+         * @description A registered subscription as its owner sees it. Never carries the
+         *     `keys` or the full endpoint.
+         */
+        PushSubscription: {
+            id: components["schemas"]["OpaqueId"];
+            /** @description The scheme and host of the endpoint, to tell browsers apart. */
+            endpoint_origin: string;
+            /** @description Bound to the session that asks. */
+            current: boolean;
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: date-time
+             * @description When a push was last accepted by the push service for it, or null.
+             */
+            last_delivered_at: string | null;
+        };
+        PushSubscriptionList: components["schemas"]["ListMeta"] & {
+            items: components["schemas"]["PushSubscription"][];
+        };
+        PushTestResult: {
+            subscription_id: components["schemas"]["OpaqueId"];
+            accepted_at: components["schemas"]["Timestamp"];
+        };
+        PushPreferences: {
+            /** @description Push new direct messages. On by default. */
+            direct: boolean;
+            /** @description Push new channel messages. Off by default. */
+            channels: boolean;
+            /** @description Conversations never pushed, whatever `direct` and `channels` say. */
+            muted_conversation_ids: components["schemas"]["OpaqueId"][];
+            /** @description Raised by one by every change. */
+            revision: number;
+        };
+        PushPreferencesUpdate: {
+            direct?: boolean;
+            channels?: boolean;
+            muted_conversation_ids?: components["schemas"]["OpaqueId"][];
+            expected_revision?: number;
+        } | unknown | unknown | unknown;
+        /**
+         * @description What one push carries: the plaintext the Backend encrypts for one
+         *     subscription (`aes128gcm`, RFC 8291) and sends with VAPID (RFC 8292).
+         *     Not an HTTP answer of this API; the Reader's service worker receives
+         *     it as the `push` event's data.
+         *
+         *     **The message text is shown** (decided by the owner, 2026-12-05). A
+         *     push of kind `message` carries the sender label and the text, the
+         *     same values the Reader's conversation view shows for that message,
+         *     and nothing the conversation view would not. The trade-off: the
+         *     browser vendor's push service carries the push. With Web Push
+         *     encryption it cannot read the content, but it sees that a push
+         *     happened, its size and its timing.
+         *
+         *     **Minimal.** Only these members; never a key, a token, an identity or
+         *     device id, an email address or anything of another conversation.
+         *     `text` is cut at a character boundary so the payload is at most 3000
+         *     UTF-8 bytes, and `truncated` says whether it was.
+         *
+         *     **When.** One push to each of the user's live subscriptions for a
+         *     new inbound message (never the user's own) in a conversation the
+         *     user can read, when `direct` (a direct message) or `channels` (a
+         *     channel message) is on and the conversation is not muted. Nothing is
+         *     pushed for history the Backend learns late (a backfill or an import)
+         *     unless it is newer than the subscription.
+         *
+         *     **Headers.** `Urgency: high` for a message, `normal` for a test. A
+         *     `TTL` of at most 86400 seconds. `Topic` (which the push service sees
+         *     in the clear) is an opaque value per user and conversation, for
+         *     example a keyed hash under a Backend secret cut to 32 base64url
+         *     characters: it lets the push service replace an undelivered push of
+         *     the same conversation, and it reveals no conversation, user or
+         *     message id. A push service answer of 404 or 410 deletes the
+         *     subscription.
+         */
+        PushPayload: {
+            /** @constant */
+            v: 1;
+            /** @constant */
+            kind: "message";
+            /** @description The conversation to open on a click. */
+            conversation_id: components["schemas"]["OpaqueId"];
+            /** @enum {string} */
+            conversation_kind: "contact" | "channel";
+            /** @description As the conversation view shows the sender. */
+            sender_label: string;
+            /** @description The message text, maybe cut (`truncated`). */
+            text: string;
+            truncated: boolean;
+            sent_at: components["schemas"]["Timestamp"];
+        } | {
+            /** @constant */
+            v: 1;
+            /** @constant */
+            kind: "test";
+            sent_at: components["schemas"]["Timestamp"];
         };
         SendRequest: {
             client_draft_id: components["schemas"]["OpaqueId"];
@@ -1911,6 +2625,129 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    addContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactAdd"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    removeContact: {
+        parameters: {
+            query: {
+                identity_id: components["schemas"]["OpaqueId"];
+            };
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                contact_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["BadQuery"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                contact_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactUpdate"];
+            };
+        };
+        responses: {
+            /** @description The contact as the caller now sees it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contact"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     listChannels: {
         parameters: {
             query?: never;
@@ -1930,6 +2767,377 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelAdd"];
+            };
+        };
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listChannelCatalogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelCatalogue"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    leaveChannel: {
+        parameters: {
+            query: {
+                identity_id: components["schemas"]["OpaqueId"];
+            };
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per write. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                channel_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Idempotent repeat of an accepted write */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            /** @description Accepted; the device write says what happened on the Companion */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["BadQuery"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createChannelInvite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                channel_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChannelInviteRequest"];
+            };
+        };
+        responses: {
+            /** @description The invite */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelInvite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getDeviceWrite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                write_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device write as it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceWrite"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPushKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKey"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listPushSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's subscriptions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscriptionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createPushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscriptionCreate"];
+            };
+        };
+        responses: {
+            /** @description The caller's existing subscription for this endpoint, now with these keys and this session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deletePushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    testPushSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Handed to the push service */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["Throttled"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPushPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePushPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description The preferences now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPreferences"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
             503: components["responses"]["Unavailable"];
         };
     };

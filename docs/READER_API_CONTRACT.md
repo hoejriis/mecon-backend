@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.12`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.14`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -32,6 +32,11 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /conversations/{id}/messages?cursor=&limit=` | Authorized messages, source provenance and paging |
 | `GET /contacts` | Authorized contacts |
 | `GET /channels` | Authorized public and private channels, favourites where supported |
+| `POST /contacts`, `PATCH` and `DELETE /contacts/{contact_id}` | (M5 draft) Add a contact to one identity's Companion; the caller's own label and favourite; remove a contact from one identity's Companion |
+| `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`, `POST /channels/{channel_id}/invites` | (M5 draft) The channels the caller may join; join, add by name and key, or redeem an invite; leave; share as an invite |
+| `GET /device-writes/{write_id}` | (M5 draft) What a contact or channel write did on its Companion |
+| `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test` | (M6 draft) The VAPID public key; the caller's browser subscriptions, registering and unregistering one, and a test push |
+| `GET` and `PATCH /push/preferences` | (M6 draft) What the caller is pushed: direct messages, channel messages, muted conversations |
 | `POST /send-attempts` | Explicit Backend-path send with idempotency key, selected identity, target and content |
 | `GET /send-attempts/{id}` | Send attempt and evidenced state |
 | `GET /send-options` | (M4 draft) The payload budget in bytes, region scopes and paths for one identity and target |
@@ -90,7 +95,7 @@ For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel 
 
 ## Chat send extensions (M4 draft)
 
-**Draft, additive, target, not built.** Version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 94 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+**Draft, additive, target, not built.** Introduced in version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 94 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
 
 What it adds, for the chat composer (and, when the user's own Companion is offline, a relay through a repeater of their own fleet): which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
 
@@ -247,13 +252,219 @@ The three choices that were open are decided (relayed verbatim at 13:24Z), and s
 - The relay path: what makes a Companion "offline" for the Backend (its own judgement, not specified, and a Companion wrongly believed offline is relayed instead of sending); how a Backend picks among several eligible repeaters when it knows no difference (its own choice; the cases pin it only where one is eligible or one has refused); how long an attempt's lifetime is and how often a Backend sends again while an attempt is held; and that a repeater can carry a packet built with an identity key it does not hold, which is a property of the radio protocol and is not tested here.
 - No implementation, and no run against hardware or a real Backend.
 
+## Contact and channel writes (M5 draft)
+
+**Draft, additive, target, not built.** Version `1.0.0-draft.13` of the OpenAPI document (reader-core `1.0.0-draft.5` mirrors the optional members it adds to `Contact` and `Channel`). No Backend serves any of it. A reference model in `contracts/` executes the 66 new cases (`reader-writes-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: the eight routes answer 404 like a Backend without the extension, and the cases are recorded as strict expected failures.
+
+What it adds, for a Contacts pane and for joining, adding, sharing and leaving channels: adding a contact (from a node the caller can see, by public key, or from a contact link or QR text), the caller's own label and favourite, removing a contact; the catalogue of channels the caller may join, joining one, adding a private channel by name and key, redeeming an invite, sharing a channel as an invite, leaving a channel; and the record of what each of those did on the Companion. No Reader screen is part of this change.
+
+### Compatible with every older client and server
+
+Every addition is optional or new, and nothing is renamed, removed or made required:
+
+- **Older client, newer Backend.** `Contact` gains the optional `label` and `revision`, `Channel` the optional `can_share`, and `Session.capabilities` the optional `contact_channel_writes`; no required member, status or operation changed (`favourite` and `hash` already existed). The eight new operations are never called by a client that does not know them.
+- **Newer client, older Backend.** A client **calls a new operation or reads a new member only when `GET /session` reports `capabilities.contact_channel_writes` as `available`**; an absent member is `unavailable`. An older Backend, or one that switched the writes off, answers 404 `not_found` to every new operation and lists contacts and channels without the new members.
+- **Executed.** The unit tests of the reference model run a Backend that serves no writes and one with them switched off, compare the older members of every list with the older Backend's, and freeze the required members and statuses of the schemas and operations that already existed. reader-core mirrors the two shared schemas exactly.
+
+### Contacts: per user for what the user decides, per identity for what a Companion holds
+
+A contact is a shared record in the caller's fleet (see `GET /contacts`: public sources, contacts a Companion of the fleet holds, contacts the fleet's observers heard, the peers of the caller's conversations). The writes follow that model and say which part is whose:
+
+| What | Belongs to | Written by |
+|---|---|---|
+| The contact on a Companion | One identity's Companion | `POST /contacts`, `DELETE /contacts/{contact_id}?identity_id=` (a **device write**) |
+| `label`, `favourite`, `revision` | The user (another user of the same fleet has their own) | `PATCH /contacts/{contact_id}`; nothing goes to a device |
+| `display_name` | The node, as it advertises itself | Never written: a label never changes it |
+
+**Authorization is that of the reads, widened by nothing.** A contact the caller cannot see is **404** for every write (never 403, and an id that never existed is the same 404); an identity of another user, and one that does not exist, is 404; an identity whose Companion the caller may not use is **403** `identity_receive_only` or `identity_device_absent`, as for a send. Adding a contact does not make a contact visible that was not (a `contact` source the caller cannot see is 404), and a key or link never resolves to a contact the caller cannot see: it makes the caller's own record, with the name the caller gave and none of the advertised name of a contact of another fleet. A key that is a contact the caller can see is that contact.
+
+**Add** (`POST /contacts`, `Idempotency-Key`): `identity_id` and a `source`:
+
+| `source.kind` | Members | Meaning |
+|---|---|---|
+| `contact` | `contact_id` | A contact the caller can see (a heard node, or one another Companion holds), put on this identity's Companion |
+| `public_key` | `public_key` (64 lowercase hex digits), `name` (1 to 32 UTF-8 bytes) | A contact by full key, shown under that name until the node advertises its own |
+| `link` | `link` | A contact link, or the text of a QR code that encodes one |
+
+The contact link is `mecon-contact:v1?key=<64 lowercase hex digits>&name=<percent-encoded UTF-8, 1 to 32 bytes>` with an optional `&kind=companion|repeater|room_server` (decided by the coder: the format is this contract's own and is to be aligned with the firmware's native share format if it has one). Anything else is **422 `invalid_link`**, with nothing recorded: another prefix or version, a missing, repeated or unknown parameter, a key of another form, a name that is empty or over 32 characters, a bad percent escape. A QR code encodes the same string; decoding it is the Reader's.
+
+**Label and favourite** (`PATCH /contacts/{contact_id}`): `label` (a string of 1 to 64 UTF-8 bytes, trimmed by the Backend, or `null` to clear it) and `favourite`, at least one of them, and an optional `expected_revision`. Every change raises the caller's `revision` of the contact by one; a request that changes nothing leaves it. With `expected_revision` the write is applied only when it equals the current `revision`, otherwise **409 `revision_conflict`** and nothing changes; without it the write is last-writer-wins. A label that is empty after trimming is 422 `invalid`.
+
+**Remove** (`DELETE /contacts/{contact_id}?identity_id=`, `Idempotency-Key`): removes the contact from that identity's Companion by a device write. The contact stays listed while another Companion of the fleet holds it or the fleet's observers heard it, with the caller's own label. One that identity's Companion does not hold is **409 `not_held`**; a repeat of a removal that already happened, under a new key, is 404 once the contact is no longer listed.
+
+### Channels
+
+**The catalogue** (`GET /channel-catalogue`, not paged) lists the channels the caller is authorised to join, each with `joined` (a Companion of the caller already carries it), its `visibility` and the one-byte `hash`. A channel outside it is not listed and **404** to join, never 403. It never carries a key.
+
+**Add** (`POST /channels`, `Idempotency-Key`): `identity_id` and a `source`:
+
+| `source.kind` | Members | Meaning |
+|---|---|---|
+| `catalogue` | `channel_id` | Join an authorised channel of the catalogue |
+| `key` | `name` (1 to 32 UTF-8 bytes), `key` (32 lowercase hex digits: the 16-byte channel key) | Add a private channel by name and key. The caller may share it |
+| `invite` | `invite` | Redeem an invite link, or the text of a QR code that encodes one |
+
+**The key is write-only.** It is accepted here, once, and never returned, logged or shown again: not in an answer, an error, a device write or an invite. What other reads show of it is `Channel.hash`, the first byte of the SHA-256 of the 16 key bytes as two lowercase hex digits (the value a device's channel list reports). The replay of every case watches every answer and the Backend's log for any key it was given or holds. A key that is a channel the caller already carries (or made) is that channel, under its own name, and the same key twice on one Companion is **409 `already_member`**; a key of a channel the caller cannot see is never resolved to it.
+
+**Share** (`POST /channels/{channel_id}/invites`) mints an invite for a channel the caller may share, the link `mecon-channel:v1?invite=<token>` (an opaque token of 22 to 128 URL-safe characters, so at least 128 bits when random; a QR code encodes the same string) with `expires_at` and `max_uses`. **The invite carries no key**: it is a bearer reference the Backend resolves when someone redeems it, and the Backend puts the channel on the redeemer's Companion itself, so the key never leaves the Backend after it was entered (decided by the coder: the alternative, an invite that holds the key, would put the key into every chat and screenshot the invite is shared in). **Who may share is the Backend's grant, not a consequence of reading the channel**: `Channel.can_share` is `true` for the one who added the channel by key and for whoever the Backend grants it; another caller who can see the channel is **403 `channel_not_shareable`** (and so is the public channel, which needs no invite); a channel the caller cannot see is 404. A link that is not an invite link is 422 `invalid_link`. Redeeming grants that channel and nothing else, to whoever holds the invite whatever their fleet, and does not make them a sharer.
+
+**An invite is limited** (decided by the owner, 2026-12-05). The answer carries `expires_at` and `max_uses`, which the Backend chooses: an invite lives **at most 7 days** (the Backend may choose less) and the Backend's default `max_uses` is **1**, a single use. A request body (optional) may ask for a shorter life (`expires_in_s`, 1 to 604800) or fewer uses (`max_uses`), and never gets more than the Backend allows; the answer states what it got, and a request for more than 7 days is 422 `invalid`. Each **successful** redemption, by a user whose Companion did not carry the channel, uses one. The same user redeeming again while still a member is **409 `already_member`** and uses nothing, as does any other refused redemption (403, 422) and a repeat of an accepted one under its `Idempotency-Key`. After `expires_at`, or once `max_uses` redemptions have been made, **any further redemption is 404, the same as for an unknown invite** (so a user who is already a member, redeeming an exhausted invite, is told 404, not 409). Revoking an invite before then is **not specified yet**: until it is, these limits are all that bounds a bearer link. A Backend may answer **429 `throttled`** with `Retry-After` when a session mints invites too fast; nothing is minted then.
+
+**Leave** (`DELETE /channels/{channel_id}?identity_id=`, `Idempotency-Key`) takes the channel off that identity's Companion by a device write. The public channel is **403 `public_channel_fixed`**; a channel that Companion does not carry is **409 `not_member`**; a channel the caller cannot see is 404. Leaving does not revoke invites already given and does not delete the channel's history.
+
+### Device writes: accepted, then maybe failed
+
+A contact or channel write changes what a Companion holds, and the Backend cannot know the Companion's state beforehand, so it follows the rule of a send: **everything the Backend can judge before a write exists is a 4xx with nothing recorded; otherwise the answer is 201 with a `device_write`, whatever happens on the Companion afterwards.** A repeat under the same `Idempotency-Key` with the same request is 200 with the same write; with another request, 409 `conflict`. A refused request leaves its key free.
+
+A `DeviceWrite` has `kind` (`contact_add`, `contact_remove`, `channel_add`, `channel_leave`), the `identity_id` and `target`, a `status`, a `detail` and, once a channel write is applied, its `slot` (1 or more):
+
+| `status` | Meaning |
+|---|---|
+| `queued` | The Companion is offline: the write waits and is applied, in the order made, when it is reached. The contact or channel is listed as if it were applied, so the Reader shows what the user asked for |
+| `applied` | The Companion has it |
+| `failed` | The Companion could not. The contact or channel is as it was. `detail` starts with the reason and a colon: `device_full: <contact name>` (no room for another contact), `no_free_slot: <channel name>` (no free channel slot), `queue_expired: <name>` (the write waited past its lifetime; how long that is, is the Backend's own) |
+
+`GET /device-writes/{write_id}` reads one (the caller's own; another user's, and an id that never existed, are 404). **Channel slots:** a write to a Companion goes through its slots; slot 0 is the public channel of every Companion and is never added, replaced or left, so joining the public channel is 409 `already_member`; the first free slot of 1 or more is used, and one freed by a leave is used again. A Companion with no free slot refuses at dispatch, which is the accepted-then-failed `no_free_slot`, never a 4xx (decided by the coder: the Backend cannot know a Companion's slots before it asks). A write to a contact or channel reaches only the Companion of the identity it names, never another Companion of the user.
+
+Direct writes over Bluetooth or USB are the Reader's own, made on its connected device; this contract adds no report of them: a contact or channel changed directly reaches the Backend only the way the Companion's inventory does today. Not established below.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `invalid_link` | 422 | add contact, add channel | A contact link or an invite link that is not one |
+| `already_held` | 409 | add contact | The identity's Companion already holds the contact |
+| `not_held` | 409 | remove contact | It does not |
+| `already_member` | 409 | add channel | The Companion already carries the channel (the public channel included) |
+| `not_member` | 409 | leave channel | It does not |
+| `revision_conflict` | 409 | update contact | `expected_revision` is not the current revision |
+| `channel_not_shareable` | 403 | share | The caller may not share the channel |
+| `public_channel_fixed` | 403 | leave channel | Slot 0 is never left |
+
+`identity_receive_only` and `identity_device_absent` (403), `not_found` (404), `conflict` (409, the key with another request), `invalid` (422), `throttled` (429, with `Retry-After`, `retryable: true`, on the share only), `csrf_failed` and `origin_rejected` (403) are as before. All but `throttled` are `retryable: false`, and a refused request records nothing. Every write operation needs the CSRF token and the Reader's own origin.
+
+### Decided by the coder
+
+- **One capability for both.** `contact_channel_writes` gates all eight operations: contacts and channels are written by the same Reader screens, and a second flag would only let a Backend advertise half a feature.
+- **Label and favourite are per user; the contact on a Companion is per identity.** The existing contact model is a shared, fleet-scoped record, so a user's own annotations cannot be written onto it, and a Companion's contacts cannot be written per user.
+- **The invite carries no key** and the Backend redeems it (above).
+- **A write is accepted, then may fail,** and a queued write is listed as if applied.
+- **A key never resolves to a contact or channel the caller cannot see.**
+- **A label is trimmed by the Backend.** A label is 1 to 64 bytes and a name 1 to 32 bytes **in UTF-8** (the firmware's fields count bytes), so a multibyte name has fewer characters than its limit; the schema's `maxLength` bounds characters only as a necessary condition, and the Backend counts bytes.
+- **The link formats are this contract's own** until the firmware's are known.
+- **`queue_expired`, how long an invite lives within the 7-day maximum and how the Backend learns a Companion is offline are the Backend's own,** and no case pins a duration.
+- **No event kind is added.** A Reader reads the device write it was given.
+
+### Decided by the owner, 2026-12-05
+
+1. **Who may share a channel: the adder and granted sharers.** Sharing is allowed for the user who added the channel by key, plus anyone the Backend grants (`can_share`); reading a channel is not enough.
+2. **Removing a contact removes it only from the Companion of the named identity.** The Backend never hides a contact the Companion would still hold, and removes it from no other Companion.
+3. **Anyone holding an invite may redeem it, for that one channel, and the invite is limited.** The limits are the contract's (above): at most 7 days, `max_uses` defaulting to 1, 404 once spent or expired.
+
+### Open choices
+
+All three are decided by the coder.
+
+1. **Should a write over a directly connected Companion (Bluetooth or USB) be reported to the Backend?** Decided by the coder: not in this draft. Options: (a) not in this draft, (b) a report like a local send report. Recommendation: (b) in a later draft, once the Reader's own flows exist.
+2. **Should a device write raise an event** (a new kind on the event stream) rather than be polled? Decided by the coder: no. Recommendation: add `device_write` to the stream with the Reader.
+3. **One flag or two** (contacts, channels)? Decided by the coder: one. Recommendation: one.
+
+### Not established
+
+- Real numbers: the room a Companion has for contacts and channels, and the lifetime of a queued write, come from the firmware and the Backend; the cases use a synthetic world (two contacts on one Companion, two channel slots on another) and nothing here has been compared with a device.
+- Whether a real Companion applies a contact or channel write the way the reference does: that its slot numbers are as stated, that a repeated write is harmless, and what it answers when it is full. The `detail` reasons are the Backend's reading of it.
+- How a Backend learns that a Companion is offline, and that a contact or channel changed directly on a device (the inventory refresh) reaches the Backend's view, are not specified.
+- The link and invite formats are not compared with any firmware or other client's share format; the QR encoding and its error correction are the Reader's.
+- The rate limits of the writes (the share names 429 but no threshold), and revocation of an invite, are not specified; an invite is bounded only by its lifetime and uses until revocation exists.
+- The lifetime of an invite within its 7-day maximum is the Backend's, so no case pins it; the cases pin the uses (`max_uses`), and the clamping of a request is shown by the unit tests of the reference.
+- `reader-core` carries the two optional members of the shared schemas but has no operation for the writes, so a core cannot supply them through the facade until a later draft adds them.
+- No implementation, no Reader screen, and no run against hardware or a real Backend.
+
+## Web Push (M6 draft)
+
+**Draft, additive, target, not built.** Version `1.0.0-draft.14` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 40 new cases (`reader-push-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.web_push`.
+
+What it adds, so the Reader can notify a user of a new message while it is closed: the Backend's VAPID public key, registering and unregistering a browser's push subscription, listing the user's subscriptions, a test push, the user's preferences (direct messages, channel messages, muted conversations), and what one push carries (`PushPayload`).
+
+### Compatible with every older client and server
+
+Every addition is new or optional, and nothing is renamed, removed or made required:
+
+- **New operations:** `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test`, `GET` and `PATCH /push/preferences`.
+- **New capability:** `capabilities.web_push`. A Backend that does not serve Web Push omits it, a client reads an absent member as `unavailable`, and the operations then answer 404.
+- **New refusal:** 422 `push_endpoint_rejected`.
+- A draft 13 client never calls these operations and is never pushed to.
+
+### Subscriptions: one per browser, bound to the session
+
+- **Registering.** The Reader asks `GET /push/key` for the application server key, subscribes in the browser, and sends the subscription's `endpoint` and `keys` to `POST /push/subscriptions`. The answer is 201, or 200 for an endpoint the same user already registered (the keys are replaced and it is bound to the asking session). A subscription made with a VAPID key that is no longer current (`key_id`) is 422, and the Reader subscribes again.
+- **Bound to the session.** A subscription lives while the session that registered it lives. It follows the session when the Backend renews or rotates it (the same sign-in under a new session id). It is deleted when the session ends: by logout, by revocation, or by expiry without renewal. So signing out stops pushes to that browser even when the Reader's own unsubscribe never arrives. The Reader also calls `DELETE /push/subscriptions/{subscription_id}` before it logs out.
+- **One endpoint, one owner.** An endpoint another user holds moves to the caller, and the other user's subscription is deleted, so a browser that changed hands never receives the previous user's pushes.
+- **Listing.** `GET /push/subscriptions` lists the caller's own subscriptions, each with the origin of its endpoint, `current` for the one bound to the asking session, and when a push was last accepted for it. It never shows the keys or the full endpoint.
+- **Gone.** A push service answer of 404 or 410 deletes the subscription.
+
+### The endpoint allowlist
+
+The Backend sends an HTTPS request to every endpoint it pushes to, and the endpoint comes from the client. So the Backend **must** check each endpoint against a configured allowlist of push service hosts (for example the hosts of the major browser vendors' push services; the list is the Backend's configuration). An endpoint that is not `https`, names a host outside the allowlist, carries user information, a port other than 443 or a fragment, or is longer than 2048 characters is 422 `push_endpoint_rejected`, and nothing is recorded. This is what keeps the push path from reaching internal addresses.
+
+### What a push carries
+
+**The message text is shown** (decided by the owner, 2026-12-05). A push for a message carries the conversation id (to open it on a click), the conversation kind, the sender label and the text: the same values the Reader's conversation view shows for that message, and nothing the conversation view would not. It never carries a key, a token, an identity or device id, an email address or anything of another conversation. The text is cut at a character boundary so the payload is at most 3000 UTF-8 bytes, and `truncated` says whether it was.
+
+**The trade-off.** The browser vendor's push service carries every push. With Web Push encryption (`aes128gcm`, RFC 8291, sent with VAPID, RFC 8292) it cannot read the content, but it sees that a push happened, its size and its timing.
+
+**The Topic.** The `Topic` header travels unencrypted to the push service. It lets the push service replace an undelivered push of the same conversation, so it is per user and conversation. It is opaque: for example a keyed hash under a Backend secret, cut to 32 base64url characters. It reveals no conversation, user or message id, so the push service cannot link pushes to conversations across users.
+
+**Other headers.** `Urgency: high` for a message and `normal` for a test, and a `TTL` of at most 86400 seconds.
+
+### When a push goes out
+
+One push to each of the user's live subscriptions, for a new inbound message (never the user's own) in a conversation the user can read, when:
+
+- it is a direct message and `direct` is on (on by default), or it is a channel message and `channels` is on (off by default);
+- and the conversation is not muted.
+
+Nothing is pushed for history the Backend learns late (a backfill or an import) unless it is newer than the subscription. Preferences are per user: every subscription of the user follows them. `PATCH /push/preferences` replaces the muted list (at most 500 conversations, each one the caller can read), raises `revision` by one on a change, and with `expected_revision` refuses a stale change with 409 `revision_conflict`.
+
+A test push (`POST .../test`) goes to one subscription whatever the preferences. A Backend may throttle it (429 with `Retry-After`; nothing is sent).
+
+### The Reader
+
+The Reader's service worker shows a notification for a `message` push, unless a focused tab already shows that conversation, and opens the conversation on a click. On an iPhone or iPad, Web Push works only for the Reader installed to the home screen (iOS 16.4 and later), not in a browser tab.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `push_endpoint_rejected` | 422 | register a subscription | The endpoint is not one the Backend may send to (scheme, host, port, user information, fragment or length) |
+
+The operations also use `invalid` (422: bad keys, a stale `key_id`, a mute list that names a conversation the caller cannot read), `revision_conflict` (409), `throttled` (429), `not_found` (404: another user's subscription, or the capability is off), and the usual CSRF and origin refusals (403) on every operation that changes something.
+
+### Decided by the owner, 2026-12-05
+
+- **Pushes show the message text** ("Show the text"), with the trade-off above stated in the contract. The payload is otherwise minimal.
+
+### Decided by the coder
+
+- **Subscriptions are bound to the session** and follow a renewed session. Otherwise pushes would outlive a sign-out, or stop on every renewal.
+- **Preferences are per user, not per browser.** A user who mutes a conversation mutes it everywhere.
+- **The cases observe the push service.** A case reads what a synthetic push service accepted with an `observe` step (see the cases README), so a Backend's replay can pin when a push goes out and what it carries.
+
+### Not established
+
+- Delivery to the browser: the Backend learns only that the push service accepted a push.
+- The allowlist's real hosts, and how a Backend learns a session was renewed, are the Backend's own.
+- How a Backend tells "new" from "learned late" is its own; no case pins it.
+- The Reader side (the service worker handler, the settings toggle) is specified here and built in the Reader separately.
+- **Residual risk of "one endpoint, one owner".** A caller who learns another user's endpoint URL can register it and so take that subscription over. They read nothing, since the keys they send are their own and pushes go to the endpoint encrypted for those keys, which the browser cannot decrypt. But the victim stops receiving pushes until the Reader registers again, so the Reader registers its subscription again on every start.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.12`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.14`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

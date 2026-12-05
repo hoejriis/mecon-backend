@@ -81,7 +81,7 @@ test('every case file names the document version, ids are unique and carry their
     assert.equal(f.group, g);
     for (const c of f.cases) { assert.ok(c.id.startsWith(`${g}-`)); assert.ok(!ids.has(c.id)); ids.add(c.id); assert.ok(worlds.worlds[c.world]); }
   }
-  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session'].sort());
+  assert.deepEqual(readdirSync(`${DIR}/cases`).filter((f) => !['worlds.json', 'cases.schema.json', 'README.md'].includes(f)).map((f) => f.replace('.json', '')).sort(), ['compat', 'devices', 'events', 'history', 'identities', 'budget', 'leases', 'messaging', 'paths', 'relay', 'scope', 'send', 'session', 'contacts', 'channels', 'push'].sort());
 });
 
 // ---- bytes, budget, scopes
@@ -690,7 +690,7 @@ test('the existing schemas keep their required members and only gain optional on
   const byOp = {};
   for (const item of Object.values(doc.paths)) for (const op of Object.values(item)) byOp[op.operationId] = Object.keys(op.responses);
   for (const [op, statuses] of Object.entries(older)) for (const st of statuses) assert.ok(byOp[op]?.includes(st), `${op} ${st}`);
-  assert.equal(Object.keys(byOp).length, 20);
+  assert.equal(Object.keys(byOp).length, 35); // 28 through draft 13, and the seven Web Push operations of draft 14
   assert.ok(byOp.getSendOptions && byOp.reportLocalSend);
 });
 
@@ -895,7 +895,7 @@ test('the validator fails when an operation, a new member or the world loses its
 test('the validator fails a request that expects no status, a wrong version and a tampered expectation', () => {
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/budget.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/budget.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.12', 'version: 1.0.0-draft.13')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.14', 'version: 1.0.0-draft.15')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/scope.json'); f.cases.find((c) => c.id === 'scope-06').steps.find((s) => s.expect?.body?.['/used_bytes']).expect.body['/used_bytes'] = 88; wr('cases/scope.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('used_bytes')), tampered.messages.slice(0, 3).join('|'));

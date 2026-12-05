@@ -34,7 +34,7 @@ Docker image, built from the repository root:
 
 ## Layout
 
-- `reader/src/tabs.ts`: the five tabs (Chats, Nodes, Map, Tools, Settings) and their placeholder copy.
+- `reader/src/tabs.ts`: the bottom bar's tabs (Chats, Map, Settings; Fleet is withheld until the session carries a role signal, Issue #182) and their placeholder copy. `/nodes` redirects to Settings, where the account's devices are, and `/tools` to Chats.
 - `reader/src/api/`: typed API client and the generated schema types.
 - `reader/src/auth/`: auth state, login polling and pending-login storage.
 - `reader/src/staleShell.ts`: stale-shell repair.
@@ -257,7 +257,7 @@ Reusable states live in `reader/src/components/States.tsx`: `Empty`,
 (`navigator.onLine`), `ErrorState` (shows `request_id` small) and `Loading`
 (skeleton; the pulse is disabled under `prefers-reduced-motion`). Tab icons are
 original line drawings in `TabIcons.tsx`. Accessibility is checked by
-`reader/e2e/a11y.spec.ts` (axe, all five tabs, phone and desktop and tablet,
+`reader/e2e/a11y.spec.ts` (axe, every tab, phone and desktop and tablet,
 light and dark, zero serious or critical violations); the same run saves
 screenshots to `reader/e2e-artifacts/`.
 

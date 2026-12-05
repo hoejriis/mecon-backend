@@ -32,18 +32,29 @@ function renderAt(path: string) {
 }
 
 describe('TabBar', () => {
-  it('is a labelled nav landmark with exactly five tabs in order', () => {
+  it('is a labelled nav landmark with Chats, Map and Settings in order, and no Nodes, Tools or Fleet', () => {
     renderAt('/chats');
     const nav = screen.getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Nodes', 'Map', 'Tools', 'Settings']);
+    // Fleet is withheld until the session says who may see it (Issue #182).
+    expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Settings']);
+  });
+
+  it('sends the retired Nodes path to Settings, where the account\'s devices are', () => {
+    renderAt('/nodes');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { level: 2, name: 'Your devices' })).toBeInTheDocument();
+  });
+
+  it.each(['/tools', '/fleet'])('sends %s to Chats', (path) => {
+    renderAt(path);
+    expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: /Fleet|Tools|Nodes/ })).not.toBeInTheDocument();
   });
 
   it.each([
     ['/chats', 'Chats'],
-    ['/nodes', 'Nodes'],
     ['/map', 'Map'],
-    ['/tools', 'Tools'],
     ['/settings', 'Settings'],
   ])('marks only %s as aria-current', (path, label) => {
     renderAt(path);
@@ -60,11 +71,11 @@ describe('TabBar', () => {
   it('is keyboard operable', async () => {
     const user = userEvent.setup();
     renderAt('/chats');
-    const nodes = screen.getByRole('link', { name: 'Nodes' });
-    nodes.focus();
+    const settings = screen.getByRole('link', { name: 'Settings' });
+    settings.focus();
     await user.keyboard('{Enter}');
-    expect(nodes).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { level: 1, name: 'Nodes' })).toBeInTheDocument();
+    expect(settings).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
   });
 
   it('shows an honest unavailable state for a capability the Backend lacks', () => {

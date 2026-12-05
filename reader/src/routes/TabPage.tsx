@@ -17,7 +17,7 @@ function batteryText(pct: number | null | undefined): string {
 }
 
 function NodeList({ items }: { items: Device[] }) {
-  if (items.length === 0) return <Empty title="No nodes" body="No devices are assigned to your account." />;
+  if (items.length === 0) return <Empty title="No devices" body="No devices are assigned to your account." />;
   return (
     <ul className="node-list">
       {items.map((d) => (
@@ -32,15 +32,16 @@ function NodeList({ items }: { items: Device[] }) {
   );
 }
 
-function NodesBody({ state }: { state: CapabilityState }) {
+/** The account's own assigned devices, from the Reader API (formerly the Nodes tab). */
+function DevicesBody({ state }: { state: CapabilityState }) {
   const { devices, loadDevices } = useAuth();
   const online = useOnline();
   useEffect(() => {
     if (state === 'available') void loadDevices();
   }, [state, loadDevices]);
   if (state !== 'available') return <CapState state={state} />;
-  if (devices.status === 'error') return online ? <ErrorState title="Could not load nodes" body={devices.message} /> : <Offline />;
-  if (devices.status !== 'ready') return online ? <Loading label="Loading nodes" /> : <Offline />;
+  if (devices.status === 'error') return online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />;
+  if (devices.status !== 'ready') return online ? <Loading label="Loading your devices" /> : <Offline />;
   return <NodeList items={devices.items} />;
 }
 
@@ -61,6 +62,10 @@ function SettingsBody() {
           </li>
         ))}
       </ul>
+      <section aria-labelledby="h-your-devices">
+        <h2 id="h-your-devices">Your devices</h2>
+        <DevicesBody state={session.capabilities.devices ?? 'unavailable'} />
+      </section>
       {signOutError && (
         <p className="notice" role="alert">
           {signOutError}
@@ -91,7 +96,6 @@ export function TabPage({ tab }: { tab: TabDef }) {
   const online = useOnline();
   let body;
   if (tab.id === 'settings') body = <SettingsBody />;
-  else if (tab.id === 'nodes' && state) body = <NodesBody state={state} />;
   else if (state && state !== 'available') body = <CapState state={state} />;
   else if (state === 'available' && !online) body = <Offline />;
   else if (state === 'available') {

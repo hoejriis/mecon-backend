@@ -44,6 +44,9 @@ export function Shell() {
           <Route path="/chats/contacts" element={<ContactsPage />} />
           <Route path="/chats/*" element={<ChatsRoutes />} />
           <Route path="/" element={<Navigate to={TABS[0]!.path} replace />} />
+          {/* Retired tabs (Issue #182): the account's devices moved to Settings; Tools had no function. */}
+          <Route path="/nodes" element={<Navigate to="/settings" replace />} />
+          <Route path="/tools" element={<Navigate to={TABS[0]!.path} replace />} />
           {BleDevPage && (
             <Route
               path="/dev/ble"

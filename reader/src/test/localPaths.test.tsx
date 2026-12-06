@@ -161,6 +161,47 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(screen.getByText(/Sent through the Backend\./)).toBeInTheDocument();
   });
 
+  it('a sender with no name is called "the chosen sender" in the explanation, never left blank', async () => {
+    routes();
+    b.on('GET /identities', json(page([identities[0]!, { ...identities[1]!, display_name: '' }])));
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    await screen.findByRole('radio', { name: 'USB' });
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0002');
+    expect(screen.getByTestId('identity-mismatch-usb')).toHaveTextContent(
+      'the connected device is not the chosen sender’s own device, so it cannot send as the chosen sender.',
+    );
+  });
+
+  it('a device that is not the chosen sender’s own: said so, nothing switched for the user, its own identity offered as a choice', async () => {
+    routes();
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    await screen.findByRole('radio', { name: 'USB' });
+    expect(screen.queryByTestId('identity-mismatch-usb')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0002');
+    const note = screen.getByTestId('identity-mismatch-usb');
+    expect(note).toHaveTextContent('Not offered through USB: the connected device is not Demo Spare’s own device, so it cannot send as Demo Spare.');
+    expect(note).toHaveTextContent('The Backend can send as Demo Spare.');
+    // Nothing changes until the user asks: the sender stays the spare, on the Backend.
+    await tick(1000);
+    expect(screen.getByLabelText('Send as')).toHaveValue('ident_demo_0002');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Demo Spare');
+    await user.click(within(note).getByRole('button', { name: 'Send as Demo Companion instead' }));
+    expect(screen.getByLabelText('Send as')).toHaveValue('ident_demo_0001');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Demo Companion');
+    expect(screen.queryByTestId('identity-mismatch-usb')).not.toBeInTheDocument();
+    expect(pathNames()).toEqual(['Backend', 'USB']);
+    // The device is that sender's own, so its default path is the device.
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('Region the device’s own setting');
+    expect(posted()).toHaveLength(0);
+  });
+
   it('a device whose detected capabilities lack the send operation is not offered (capability, not role)', async () => {
     routes();
     const r = await connectedRig();

@@ -363,6 +363,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{device_id}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one console line to a device, as the firmware's signed cli.run
+         * @description One job, made at once, with no preview and no confirmation: the owner decided that a line runs as soon as it is sent,
+         *     with no confirmation step, and is still audited. The firmware's own privilege table decides whether it runs; the
+         *     Backend refuses no line by what it says. The request makes every check, in this order: the session and the
+         *     `Idempotency-Key`; the caller's right (a Fleet Owner of the device's fleet: a caller with no relation is `not_found`, one
+         *     with a relation and no right `forbidden`); the device's credentials (`device_revoked` unless they are accepted);
+         *     `cli.run` listed by the device (`unsupported` otherwise); the line (1 to 159 bytes of UTF-8, no control character, no
+         *     line or paragraph separator, no format character, not only spaces; `invalid_value` otherwise); a replay (the same key
+         *     and the same line answer 200 with the first job; another line under the same key is `idempotency_conflict`), checked
+         *     before the device is busy because the job a replay names is what makes it busy; one console line, change of settings or
+         *     reboot open on the device (`device_busy`); and the audit (`unavailable`). The job waits at most 600 seconds to be
+         *     delivered and leaves as `cli.run` with the line exactly as typed; the line is kept apart from the job until then. The
+         *     entry `console_requested` names the line's length, never its text. The answer is read with `getJob`.
+         */
+        post: operations["sendConsoleLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devices/{device_id}/log-tails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe to a device's live log
+         * @description A Fleet Owner of the device's fleet subscribes; anyone else is refused as the device rule says. The device must list
+         *     `stream.logs` (`unsupported` otherwise) and be held online by the peer asked (`not_reachable` otherwise). The lease is
+         *     900 seconds from now; the page renews it while it is open and ends it when it is left, and it ends by itself when it is
+         *     not renewed. Two subscriptions at a time per device and four per caller (`subscription_limit`). The subscribe writes a
+         *     `logtail_started` entry; with the audit down it is refused (`unavailable`). On a device whose credentials are revoked
+         *     it is `device_revoked`. Not a job.
+         */
+        post: operations["subscribeLogTail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/log-tails/{subscription_id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew a live log subscription for another lease
+         * @description The caller's own subscription only; any other is `not_found`. The lease then runs 900 seconds from now, never more and
+         *     never added to what was left. One that has ended is `subscription_ended`: a new one is made. A caller who no longer
+         *     holds the right to the device is refused as the device rule says, and the subscription has ended. Writes a
+         *     `logtail_renewed` entry; with the audit down it is refused (`unavailable`).
+         */
+        post: operations["renewLogTail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/log-tails/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a live log subscription (the page was left)
+         * @description The caller's own subscription only; any other is `not_found`. It ends at once and its stream ends with the reason
+         *     `client`, and a `logtail_ended` entry is written. It is never refused for the audit: with the audit down the
+         *     subscription ends all the same and its entry is written when the audit is back. Ending one that has ended answers it
+         *     as it is and writes nothing.
+         */
+        delete: operations["endLogTail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/log-tails/{subscription_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The live log, as a server-sent event stream
+         * @description `text/event-stream`, as the Reader API's `/events`: each `data:` line is one `LogTailEvent` and its `id:` is the
+         *     event's `id`; a reconnect with `Last-Event-ID` resumes after it. While idle the Backend sends a comment line
+         *     (`: heartbeat`) at least every 25 seconds. A `line` event is one line of the device's own log, as the Backend passes
+         *     it: the firmware's named fields only, with any secret it holds removed, and never message text or packet contents. The
+         *     stream ends with one `ended` event naming why (`client`, `expired`, `authority`, `revoked`, `moved`), and nothing comes
+         *     after it. When the subscription's buffer of 200 lines dropped lines after `Last-Event-ID`, a resume starts with one
+         *     `gap` event that says how many (`dropped`), under the id of the last line dropped, so that nothing is skipped silently. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
+         *     device is refused as the device rule says. The cases read the stream as a batch of the events after `Last-Event-ID`
+         *     (`LogTailBatch`); each of its events is what one `data:` line carries.
+         */
+        get: operations["readLogTail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fleets": {
         parameters: {
             query?: never;
@@ -420,7 +550,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "subscription_limit" | "subscription_ended" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
@@ -430,9 +560,9 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
+        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe";
         /** @enum {string} */
-        JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
+        JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "console.run";
         /** @enum {string} */
         JobState: "accepted" | "dispatched" | "running" | "succeeded" | "failed" | "refused" | "cancelled" | "expired" | "unknown";
         /** @enum {string} */
@@ -563,10 +693,11 @@ export interface components {
             update?: components["schemas"]["UpdateView"];
             config?: components["schemas"]["ConfigJobView"];
             reboot?: components["schemas"]["RebootView"];
+            console?: components["schemas"]["ConsoleJobView"];
             enrolment_id?: string;
             result?: components["schemas"]["JobResult"] | null;
             /**
-             * @description The result, and the outcomes of a change of settings or a reboot, are withheld: the creator no longer holds the right to the device.
+             * @description The result, and the outcomes of a change of settings, a reboot or a console line, are withheld: the creator no longer holds the right to the device.
              * @constant
              */
             result_withheld?: true;
@@ -777,7 +908,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -791,6 +922,10 @@ export interface components {
             from_fleet_id?: components["schemas"]["Id"];
             /** @description The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry. */
             config_keys?: components["schemas"]["ConfigKey"][];
+            /** @description The length in bytes of a console line: never its text. Present on `console_requested` and on no other entry. */
+            line_bytes?: number;
+            /** @description The live log subscription of a `logtail_` entry, and of no other. */
+            subscription_id?: string;
             request_id: string;
         };
         AuditPage: {
@@ -950,6 +1085,107 @@ export interface components {
              */
             phase: "requested" | "rebooting" | "confirmed" | "not_confirmed";
         };
+        ConsoleRequest: {
+            /** @description One console line as typed, in UTF-8: no control character, no line or paragraph separator (U+2028, U+2029), no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), not only spaces. `maxLength` counts characters; the bound of 159 bytes (the firmware's line buffer) is the Backend's, which answers a longer line `invalid_value` even when it has fewer than 159 characters. The firmware's privilege table decides whether it runs. */
+            line: string;
+        };
+        ConsoleResult: {
+            audit_id: string;
+            job: components["schemas"]["Job"];
+        };
+        /** @description A console line's job: its length (never its text), its outcome, and, once the device answered, the firmware's class and the console's reply as lines with every secret the Backend holds removed. */
+        ConsoleJobView: {
+            line_bytes: number;
+            /**
+             * @description `pending` until the job ends; `ran` or `unknown_command` (the console did not know the line, which changed nothing) on the device's signed result; `refused` with the firmware's reason (`secret-class`, `not-permitted`, ...), or `not_delivered` when the line never left; `unknown` when it may have reached the device and nothing said.
+             * @enum {string}
+             */
+            outcome: "pending" | "ran" | "unknown_command" | "refused" | "unknown";
+            /**
+             * @description The line's class in the firmware's CLI privilege table, as its signed result names it.
+             * @enum {string}
+             */
+            class?: "read" | "write" | "secret" | "posture" | "destructive" | "reboot" | "private" | "update";
+            /** @description The console's reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`: one of 8 characters or more wherever it occurs, the longest first, and a shorter secret (a PIN) where it is a whole token of letters and digits. */
+            lines?: string[];
+            /** @description The device cut its reply at 512 bytes, or the Backend showed only the first 64 lines. */
+            truncated?: boolean;
+            /** @description The Backend replaced something it holds as secret in the reply. */
+            redacted?: boolean;
+            /** @description The firmware's reason for refusing the line, or `not_delivered`. */
+            refusal?: string;
+        };
+        LogTailSubscription: {
+            subscription_id: string;
+            device_id: components["schemas"]["Id"];
+            fleet_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            state: "active" | "ended";
+            started_at: number;
+            renewed_at: number;
+            /** @description The end of the lease: at most 900 seconds after `renewed_at`. */
+            expires_at: number;
+            /** @constant */
+            lease_s: 900;
+            ended_reason: components["schemas"]["LogTailEndReason"] | null;
+            /** @description The entry the subscribe or the renewal wrote. */
+            audit_id?: string;
+        };
+        /**
+         * @description `client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device's credentials ended, by a revocation, a report of loss or its removal from the fleet; `moved`: the device moved to another fleet.
+         * @enum {string}
+         */
+        LogTailEndReason: "client" | "expired" | "authority" | "revoked" | "moved";
+        /** @description One line of the device's own log (the firmware's `logs` stream), with the firmware's named fields and nothing else: never a message text or packet contents. */
+        LogLine: {
+            /** @description When the device recorded it, by its clock; null when its clock was not set. */
+            ts: number | null;
+            /** @enum {string} */
+            event: "posture" | "refused" | "login-fail" | "reset" | "mode" | "low-mem" | "unlock" | "clock-back" | "cli-run";
+            /** @enum {string} */
+            caller: "cable" | "ble" | "net" | "remote-admin" | "remote-cli" | "button" | "mqtt" | "system";
+            /** @description A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed: not a short name, holding a secret it holds of 8 characters or more anywhere, or a shorter one (a PIN) as a whole token. */
+            what: string | null;
+            count: number;
+            dropped: number;
+            /** @description The Backend removed `what`: it was not a short name, or held a secret it knows. */
+            redacted: boolean;
+        };
+        LogTailEvent: {
+            id: string;
+            /** @constant */
+            kind: "line";
+            /** @description When the Backend passed it, on its clock. */
+            at: number;
+            line: components["schemas"]["LogLine"];
+        } | {
+            id: string;
+            /** @constant */
+            kind: "gap";
+            at: number;
+            dropped: number;
+        } | {
+            id: string;
+            /** @constant */
+            kind: "ended";
+            at: number;
+            reason: components["schemas"]["LogTailEndReason"];
+        };
+        /** @description The stream as the cases read it: the subscription and the events after `Last-Event-ID`, each what one `data:` line carries. */
+        LogTailBatch: {
+            subscription_id: string;
+            device_id: components["schemas"]["Id"];
+            fleet_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            state: "active" | "ended";
+            started_at: number;
+            renewed_at: number;
+            expires_at: number;
+            /** @constant */
+            lease_s: 900;
+            ended_reason: components["schemas"]["LogTailEndReason"] | null;
+            events: components["schemas"]["LogTailEvent"][];
+        };
     };
     responses: {
         /** @description A required header is missing, or the audit was asked for no device and no fleet, or for both (`bad_request`). Not retryable unchanged. */
@@ -1046,6 +1282,7 @@ export interface components {
         FleetId: components["schemas"]["Id"];
         EnrolmentId: string;
         PreviewId: string;
+        SubscriptionId: string;
         JobId: string;
         /** @description The `next_cursor` of the previous page; absent for the first page. Opaque to the caller. */
         Cursor: string;
@@ -1503,6 +1740,169 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    sendConsoleLine: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleRequest"];
+            };
+        };
+        responses: {
+            /** @description The same key and the same line again: the first job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleResult"];
+                };
+            };
+            /** @description The job is accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    subscribeLogTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, with its lease. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    renewLogTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription with its new lease. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    endLogTail: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscription, ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogTailSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    readLogTail: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                subscription_id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["LogTailEvent"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

@@ -57,7 +57,7 @@ const MUTANTS = [
 
   // MessagingContext: Backend send and send-again
   { id: 'msg1', description: 'send-again skips the sendState check on the Backend path', file: 'src/messaging/MessagingContext.tsx', tests: T.send,
-    edits: [["        if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };\n        next = startAttempt(", "        next = startAttempt("]] },
+    edits: [["        if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };\n        // Again in the same region scope", "        // Again in the same region scope"]] },
   { id: 'msg2', description: 'send skips the sendState check on the Backend path', file: 'src/messaging/MessagingContext.tsx', tests: T.send,
     edits: [["        if (sendState !== 'available') return { ok: false, reason: 'Sending through the Backend is not available.' };\n        consume();", "        consume();"]] },
   { id: 'msg3', description: 'send-again re-sends an attempt that was already sent again', file: 'src/messaging/MessagingContext.tsx', tests: T.send,
@@ -460,7 +460,22 @@ const MUTANTS = [
 
   // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
   { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
-    edits: [[" || !!path.blocked || line.over}", " || !!path.blocked}"]] },
+    edits: [[" || line.over || scopeBlocked}", " || scopeBlocked}"]] },
+  // Region scope: never widened or dropped by the Reader
+  { id: 'scp1', description: 'a scope wider than the default is sent without the confirmation', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone)", "(options.scopeRefused || scope.pickGone)"]] },
+  { id: 'scp2', description: 'send again drops the scope of the first send', file: 'src/messaging/MessagingContext.tsx', tests: T.send,
+    edits: [["next = startAttempt(old.draftId, { identity_id, target, content, ...(scope_id ? { scope_id } : {}) });", "next = startAttempt(old.draftId, { identity_id, target, content });"]] },
+  { id: 'scp3', description: 'a chosen scope is dropped instead of refused where the extensions are not served', file: 'src/messaging/MessagingContext.tsx', tests: T.send,
+    edits: [["      if (scopeId && caps?.send_extensions !== 'available') {\n        return { ok: false, reason: 'This Backend cannot send in a chosen region.' };\n      }\n", ""]] },
+  { id: 'scp4', description: 'the chosen scope is not sent', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["{ scopeId: onBackend ? (scope.chosen?.id ?? null) : null }", "{ scopeId: null }"]] },
+  { id: 'scp5', description: 'a scope the Backend refused does not block the send', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone)", "((scope.needsConfirm && !pick?.widerConfirmed) || scope.pickGone)"]] },
+  { id: 'scp6', description: 'a pick that is no longer offered does not block the send', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [[" || options.scopeRefused || scope.pickGone);", " || options.scopeRefused);"]] },
+  { id: 'scp7', description: 'a pick that is no longer offered falls back to the default', file: 'src/messaging/regionScope.ts', tests: T.chats,
+    edits: [["const chosen = scopes.find((s) => s.id === picked) ?? null;", "const chosen = scopes.find((s) => s.id === picked) ?? fallback;"]] },
   { id: 'snd1', description: 'Send is enabled before anyone is chosen to send', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
     edits: [["disabled={!chosen || text.trim() === ''", "disabled={text.trim() === ''"]] },
   { id: 'snd2', description: 'a receive-only identity is offered as a sender', file: 'src/messaging/sender.ts', tests: T.chats,
@@ -470,7 +485,7 @@ const MUTANTS = [
   { id: 'snd4', description: "the device's identity is chosen even when it is not offered", file: 'src/messaging/sender.ts', tests: T.chats,
     edits: [["byId(i.ownedByDevice?.id ?? null)", "i.ownedByDevice"]] },
   { id: 'bud2', description: 'a submit of a text over the budget is not refused', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
-    edits: [["if (!path.route || !chosen || line.over) return;", "if (!path.route || !chosen) return;"]] },
+    edits: [["if (!path.route || !chosen || line.over || scopeBlocked) return;", "if (!path.route || !chosen || scopeBlocked) return;"]] },
   { id: 'bud3', description: 'the budget counts characters, not UTF-8 bytes', file: 'src/messaging/textBudget.ts', tests: T.chats,
     edits: [["return utf8.encode(text).length;", "return text.length;"]] },
   { id: 'bud4', description: 'one byte over the budget is let through', file: 'src/messaging/textBudget.ts', tests: T.chats,

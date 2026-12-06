@@ -68,7 +68,7 @@ function backend(opts: { caps?: DmCapabilities; jobs?: DmJob[] } = {}): Backend 
   return b;
 }
 
-function mount(b: Backend) {
+function mount(b: Backend, path = '/fleet/d/dev-1') {
   const session = sessionWith({ fleet: 'available', admin: 'unavailable' } as never);
   const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
   const value = {
@@ -81,7 +81,7 @@ function mount(b: Backend) {
   } as unknown as AuthValue;
   vi.stubGlobal('fetch', b.fetchMock);
   return render(
-    <MemoryRouter initialEntries={['/fleet/d/dev-1']}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={value}>
         <Shell />
       </AuthContext.Provider>
@@ -240,6 +240,16 @@ describe('device page: reads', () => {
     expect(logGroup().getByText('1 line does not fit the contract and is not shown.')).toBeInTheDocument();
   });
 
+  it('renders a hostile log line as text', async () => {
+    const hostile = '<img src=x onerror=alert(1)>';
+    const b = backend({ jobs: [job('job-8', { operation: 'logs.read', state: 'succeeded', outcome: outcome('device_final'), result: { kind: 'logs', lines: [hostile] } })] });
+    const view = mount(b);
+    await settle();
+    const lines = within(logGroup().getByRole('list', { name: 'Log lines', hidden: true })).getAllByRole('listitem', { hidden: true });
+    expect(lines.map((l) => l.textContent)).toEqual([hostile]);
+    expect(view.container.querySelector('img[src="x"]')).toBeNull();
+  });
+
   it('stops polling when the page goes away', async () => {
     const b = backend();
     route(b, 'POST', '/devices/dev-1/reads', accepted(job('job-1')));
@@ -333,17 +343,136 @@ describe('device page: job history', () => {
     expect(item('job-7').queryByRole('button')).toBeNull();
   });
 
-  it('a refused cancel is shown as refused, and the job is unchanged', async () => {
+  it('a refused cancel reads the job again and shows where it is now, with the refusal', async () => {
     const b = backend({ jobs: HISTORY });
     route(b, 'POST', '/jobs/job-5/cancel', err(409, 'not_cancellable', 'The update is writing', 'req-9'));
+    route(b, 'GET', '/jobs/job-5', json(update('job-5', 'running', 'transferring', { created_at: T0 + 10, updated_at: T0 + 45 })));
     mount(b);
     await settle();
     fireEvent.click(item('job-5').getByRole('button', { name: 'Cancel job-5' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel the job' }));
     await settle();
-    expect(item('job-5').getByText('Cancel refused: The update is writing (request ID req-9)')).toBeInTheDocument();
-    expect(item('job-5').getByText(/Sent, no answer yet/)).toBeInTheDocument();
+    expect(count(b, 'GET /jobs/job-5')).toBe(1);
+    expect(
+      item('job-5').getByText('Cancel refused: The update is writing (request ID req-9). The job now: The device is working on it, no result yet.'),
+    ).toBeInTheDocument();
+    expect(item('job-5').getByText(/· Running$/)).toBeInTheDocument();
+    // Writing: nothing left to cancel, so no Cancel again.
+    expect(item('job-5').queryByRole('button')).toBeNull();
     expect(item('job-5').queryByText(/Cancelled/)).toBeNull();
+  });
+
+  it('a refused cancel offers Cancel again only if the job read again still allows it', async () => {
+    const b = backend({ jobs: HISTORY });
+    route(b, 'POST', '/jobs/job-5/cancel', err(503, 'unavailable', 'Audit down', 'req-4'));
+    route(b, 'GET', '/jobs/job-5', json(update('job-5', 'dispatched', 'offered', { created_at: T0 + 10 })));
+    mount(b);
+    await settle();
+    fireEvent.click(item('job-5').getByRole('button', { name: 'Cancel job-5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the job' }));
+    await settle();
+    expect(item('job-5').getByText(/^Cancel refused: Audit down \(request ID req-4\)\. The job now: Sent to the device/)).toBeInTheDocument();
+    expect(item('job-5').getByRole('button', { name: 'Cancel job-5' })).toBeInTheDocument();
+  });
+
+  it('a cancel answered 404 is "not found", told apart from a refusal, and not offered again', async () => {
+    const b = backend({ jobs: HISTORY });
+    route(b, 'POST', '/jobs/job-5/cancel', err(404, 'not_found', 'No such job', 'req-5'));
+    mount(b);
+    await settle();
+    fireEvent.click(item('job-5').getByRole('button', { name: 'Cancel job-5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the job' }));
+    await settle();
+    expect(item('job-5').getByText('Cancel not found: the Backend knows no such job of yours (No such job, request ID req-5).')).toBeInTheDocument();
+    expect(item('job-5').queryByText(/Cancel refused/)).toBeNull();
+    expect(item('job-5').queryByRole('button')).toBeNull();
+    expect(count(b, 'GET /jobs/job-5')).toBe(0);
+  });
+
+  it('a double press of "Cancel the job" sends one cancel', async () => {
+    const b = backend({ jobs: HISTORY });
+    route(b, 'POST', '/jobs/job-7/cancel', json(job('job-7', { state: 'cancelled', created_at: T0 + 20, outcome: outcome('caller_before_dispatch', T0 + 25) })));
+    mount(b);
+    await settle();
+    fireEvent.click(item('job-7').getByRole('button', { name: 'Cancel job-7' }));
+    const yes = screen.getByRole('button', { name: 'Cancel the job' });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    await settle();
+    expect(count(b, 'POST /jobs/job-7/cancel')).toBe(1);
+  });
+
+  it('a cancel whose outcome is unknown says so, never cancelled, and looks at the job only on request', async () => {
+    const b = backend({ jobs: HISTORY });
+    route(b, 'POST', '/jobs/job-5/cancel', () => new Response('Bad Gateway', { status: 502 }));
+    route(
+      b,
+      'GET',
+      '/jobs/job-5',
+      err(503, 'unavailable', 'Busy'),
+      json(update('job-5', 'dispatched', 'offered', { created_at: T0 + 10, cancel_requested_at: T0 + 40, updated_at: T0 + 40 })),
+    );
+    mount(b);
+    await settle();
+    fireEvent.click(item('job-5').getByRole('button', { name: 'Cancel job-5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the job' }));
+    await settle();
+    expect(item('job-5').getByText(/It is not known whether the cancel reached the Backend\./)).toBeInTheDocument();
+    expect(item('job-5').queryByText(/Cancelled|recorded the cancel/)).toBeNull();
+    expect(count(b, 'POST /jobs/job-5/cancel')).toBe(1);
+    expect(count(b, 'GET /jobs/job-5')).toBe(0);
+    fireEvent.click(item('job-5').getByRole('button', { name: 'Look at the job' }));
+    await settle();
+    expect(item('job-5').getByText(/Could not read the job: Busy\./)).toBeInTheDocument();
+    fireEvent.click(item('job-5').getByRole('button', { name: 'Look at the job' }));
+    await settle();
+    expect(item('job-5').getByText(`Cancel asked at ${t(T0 + 40)}; not cancelled until the device confirms.`)).toBeInTheDocument();
+    expect(item('job-5').queryByRole('button')).toBeNull();
+    expect(count(b, 'POST /jobs/job-5/cancel')).toBe(1);
+  });
+
+  it('offers no cancel on an enrolment another account opened', async () => {
+    const enrol = (id: string, caller_id: string) => job(id, { operation: 'device.enrol', state: 'accepted', caller_id, created_at: T0 + 30, expires_at: T0 + 900 });
+    const b = backend({ jobs: [enrol('job-11', 'u-other'), enrol('job-12', 'u-owner-a')] });
+    mount(b);
+    await settle();
+    expect(jobsList().getAllByRole('button').map((x) => x.textContent)).toEqual(['Cancel job-12']);
+  });
+
+  it('the history follows a read to its end: no cancel on a job the page knows has ended', async () => {
+    const started = job('job-1');
+    const b = backend();
+    route(b, 'GET', '/jobs?device_id=dev-1', json({ jobs: [] }), json({ jobs: [started] }));
+    route(b, 'POST', '/devices/dev-1/reads', accepted(started));
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'succeeded', updated_at: T0 + 30, outcome: outcome('device_final'), result: { kind: 'health' } })));
+    mount(b);
+    await settle();
+    fireEvent.click(region('Health').getByRole('button', { name: 'Read health' }));
+    await settle();
+    // The list read again right after the start holds the job as accepted, cancellable.
+    expect(item('job-1').getByText(/· Accepted, not sent$/)).toBeInTheDocument();
+    expect(item('job-1').getByRole('button', { name: 'Cancel job-1' })).toBeInTheDocument();
+    await settle(JOB_POLL_MS);
+    expect(region('Health').getByText(`Health read job-1: Succeeded at ${t(T0 + 30)}.`)).toBeInTheDocument();
+    expect(item('job-1').getByText(/· Succeeded$/)).toBeInTheDocument();
+    expect(item('job-1').queryByRole('button')).toBeNull();
+    // A later read of the list that still says accepted does not bring the old state back.
+    fireEvent.click(region('Jobs').getByRole('button', { name: 'Read jobs again' }));
+    await settle();
+    expect(item('job-1').getByText(/· Succeeded$/)).toBeInTheDocument();
+    expect(item('job-1').queryByRole('button')).toBeNull();
+  });
+
+  it('the history follows a listed open read that the page picks up', async () => {
+    const b = backend({ jobs: [job('job-1')] });
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'succeeded', updated_at: T0 + 30, outcome: outcome('device_final'), result: { kind: 'health' } })));
+    mount(b);
+    await settle();
+    expect(item('job-1').getByRole('button', { name: 'Cancel job-1' })).toBeInTheDocument();
+    await settle(JOB_POLL_MS);
+    expect(region('Health').getByText(`Health read job-1: Succeeded at ${t(T0 + 30)}.`)).toBeInTheDocument();
+    expect(item('job-1').getByText(/· Succeeded$/)).toBeInTheDocument();
+    expect(item('job-1').queryByRole('button')).toBeNull();
   });
 });
 
@@ -382,6 +511,41 @@ describe('device page: audit and refusals', () => {
     expect(region('Health').getByText('Health read job-1: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
     expect(region('Jobs').getByText('You have asked no job of this device.')).toBeInTheDocument();
     expect(region('Audit').getByText('The Backend refused the audit: Not an owner of this fleet')).toBeInTheDocument();
+  });
+
+  it('on the inventory path, a page opened offline reads the capabilities once it is online, and a failed read can be tried again', async () => {
+    const b = createBackend();
+    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1 };
+    route(b, 'GET', '/fleets', json({ items: [fleet] }));
+    route(b, 'GET', '/fleets/fl-a/devices?limit=200', json({ items: [fleetInventory.items[0]], next_cursor: null }));
+    route(b, 'GET', '/capabilities?device_id=dev-1', err(503, 'unavailable', 'Capabilities busy'), json(capsOf([devCaps()])));
+    route(b, 'GET', '/jobs?device_id=dev-1', json({ jobs: [] }));
+    route(b, 'GET', '/audit?device_id=dev-1', json({ entries: [] }));
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    mount(b, '/fleet');
+    await settle();
+    online.mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Devices' })).getByRole('link', { name: /Synthetic node one/ }));
+    await settle();
+    expect(screen.getByRole('heading', { level: 2, name: 'dev-1' })).toBeInTheDocument();
+    expect(count(b, 'GET /capabilities?device_id=dev-1')).toBe(0);
+    expect(region('Health').getByText('Learning what this device offers…')).toBeInTheDocument();
+    online.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await settle();
+    expect(count(b, 'GET /capabilities?device_id=dev-1')).toBe(1);
+    expect(screen.getByText('Could not learn what this device offers: Capabilities busy')).toBeInTheDocument();
+    expect(region('Health').queryByRole('button')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(count(b, 'GET /capabilities?device_id=dev-1')).toBe(2);
+    expect(region('Health').getByRole('button', { name: 'Read health' })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not learn what this device offers/)).toBeNull();
   });
 
   it('on the inventory path reads the device\'s capabilities once; their refusal leaves the reads unknown and the jobs listed', async () => {

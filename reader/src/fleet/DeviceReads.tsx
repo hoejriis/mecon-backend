@@ -177,6 +177,7 @@ function ReadPanel({
   seed,
   follow,
   onStarted,
+  onJob,
   online,
 }: {
   spec: ReadSpec;
@@ -187,6 +188,8 @@ function ReadPanel({
   seed: DmJob | null;
   follow: Follow;
   onStarted: () => void;
+  /** Every state this panel learns of a job, so that the job history shows it too. */
+  onJob: (job: DmJob) => void;
   online: boolean;
 }) {
   const [read, setRead] = useState<ReadState>({ status: 'idle' });
@@ -202,10 +205,11 @@ function ReadPanel({
     (job: DmJob) => {
       setRead({ status: 'job', job, stale: false });
       void follow(spec.kind, job, (j, stale) => {
+        onJob(j);
         if (alive.current) setRead({ status: 'job', job: j, stale });
       });
     },
-    [follow, spec.kind],
+    [follow, spec.kind, onJob],
   );
 
   // The last read of the history, once, while nothing newer was started here.
@@ -219,16 +223,20 @@ function ReadPanel({
     setRead({ status: 'job', job: seed, stale: false });
     if (!isTerminal(seed)) {
       void follow(spec.kind, seed, (j, stale) => {
+        onJob(j);
         if (alive.current) setRead(same(j, stale));
       });
     } else if (seed.result === undefined && !seed.result_withheld) {
       // A listed job that ended with no result in the list: its result is read with the job.
       dm.getJob(seed.id).then(
-        (j) => alive.current && setRead(same(j, false)),
+        (j) => {
+          onJob(j);
+          if (alive.current) setRead(same(j, false));
+        },
         () => {},
       );
     }
-  }, [seed, idle, offer.kind, dm, follow, spec.kind]);
+  }, [seed, idle, offer.kind, dm, follow, spec.kind, onJob]);
 
   const send = useCallback(
     (key: string) => {
@@ -237,6 +245,7 @@ function ReadPanel({
       dm.startRead(deviceId, spec.operation, key).then(
         ({ result }) => {
           if (!alive.current) return;
+          onJob(result.job);
           track(result.job);
           onStarted();
         },
@@ -253,7 +262,7 @@ function ReadPanel({
         },
       );
     },
-    [dm, deviceId, spec.operation, track, onStarted],
+    [dm, deviceId, spec.operation, track, onStarted, onJob],
   );
 
   if (offer.kind !== 'available') return <OfferText offer={offer} noun={spec.noun} />;
@@ -331,8 +340,11 @@ type CancelState =
   | { phase: 'confirm' }
   | { phase: 'sending' }
   | { phase: 'done'; answer: 'at_once' | 'requested' }
-  | { phase: 'refused'; message: string; requestId: string | null }
-  | { phase: 'ambiguous' };
+  /** A 409 (or other refusal): the job is read again, and its state shown with the refusal. */
+  | { phase: 'refused'; message: string; requestId: string | null; reread: 'pending' | 'done' | { message: string } }
+  /** A 404: the Backend knows no such job of the caller's. Not a 409, and nothing to offer again. */
+  | { phase: 'not_found'; message: string; requestId: string | null }
+  | { phase: 'ambiguous'; lookFailed: string | null };
 
 /** One job of the history, with its cancel while the contract still allows one. */
 function JobItem({
@@ -359,10 +371,25 @@ function JobItem({
     };
   }, []);
 
+  // One POST per confirmation, however often the button is pressed before it goes away.
+  const inFlight = useRef(false);
+  const reread = (onFail: (message: string) => void, onDone: () => void) => {
+    dm.getJob(job.id).then(
+      (j) => {
+        if (!alive.current) return;
+        onJob(j);
+        onDone();
+      },
+      (e: unknown) => alive.current && onFail(errorText(e).message),
+    );
+  };
   const doCancel = () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setCancel({ phase: 'sending' });
     dm.cancelJob(job.id).then(
       ({ answer, job: answered }) => {
+        inFlight.current = false;
         if (!alive.current) return;
         setCancel({ phase: 'done', answer });
         onJob(answered);
@@ -370,20 +397,30 @@ function JobItem({
         if (answer === 'requested') void follow(`cancel:${job.id}`, answered, (j) => alive.current && onJob(j));
       },
       (e: unknown) => {
+        inFlight.current = false;
         if (!alive.current) return;
-        if (e instanceof AmbiguousSendError) setCancel({ phase: 'ambiguous' });
-        else setCancel({ phase: 'refused', ...errorText(e) });
+        if (e instanceof AmbiguousSendError) {
+          setCancel({ phase: 'ambiguous', lookFailed: null });
+          return;
+        }
+        const refusal = refusalOf(e);
+        if (refusal?.reason === 'not_found') {
+          setCancel({ phase: 'not_found', message: refusal.message, requestId: refusal.requestId });
+          return;
+        }
+        // A refused cancel usually means the job moved on: read it again and show where it is.
+        const { message, requestId } = errorText(e);
+        setCancel({ phase: 'refused', message, requestId, reread: 'pending' });
+        const set = (r: 'done' | { message: string }) =>
+          setCancel((c) => (c?.phase === 'refused' ? { ...c, reread: r } : c));
+        reread((m) => set({ message: m }), () => set('done'));
       },
     );
   };
   const lookAgain = () => {
-    dm.getJob(job.id).then(
-      (j) => {
-        if (!alive.current) return;
-        setCancel(null);
-        onJob(j);
-      },
-      () => {},
+    reread(
+      (m) => setCancel({ phase: 'ambiguous', lookFailed: m }),
+      () => setCancel(null),
     );
   };
 
@@ -410,11 +447,21 @@ function JobItem({
         <span className="notice" role="alert">
           Cancel refused: {cancel.message}
           {cancel.requestId ? ` (request ID ${cancel.requestId})` : ''}
+          {cancel.reread === 'pending' && '. Reading the job again…'}
+          {cancel.reread === 'done' && `. The job now: ${stateText(job)}`}
+          {typeof cancel.reread === 'object' && `. Could not read the job again (${cancel.reread.message}); its state above may be old.`}
+        </span>
+      )}
+      {cancel?.phase === 'not_found' && (
+        <span className="notice" role="alert">
+          Cancel not found: the Backend knows no such job of yours ({cancel.message}
+          {cancel.requestId ? `, request ID ${cancel.requestId}` : ''}).
         </span>
       )}
       {cancel?.phase === 'ambiguous' && (
         <span className="notice" role="alert">
           It is not known whether the cancel reached the Backend.{' '}
+          {cancel.lookFailed && `Could not read the job: ${cancel.lookFailed}. `}
           <button type="button" className="btn btn-small btn-secondary" onClick={lookAgain} disabled={!online}>
             Look at the job
           </button>
@@ -432,7 +479,7 @@ function JobItem({
           </button>
         </div>
       )}
-      {offered && (cancel === null || cancel.phase === 'refused') && (
+      {offered && (cancel === null || (cancel.phase === 'refused' && cancel.reread !== 'pending')) && (
         <button type="button" className="btn btn-small btn-secondary" onClick={() => setCancel({ phase: 'confirm' })} disabled={!online}>
           Cancel {job.id}
         </button>
@@ -517,11 +564,17 @@ function Audit({ dm, deviceId, offer, online }: { dm: DeviceManagementClient; de
   const [load, setLoad] = useState<AuditLoad>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
   const offered = offer.kind === 'available';
+  // Read once (and again only on Try again): a reconnect keeps the entries already read.
+  const loaded = useRef(false);
   useEffect(() => {
-    if (!offered || !online) return;
+    if (!offered || !online || loaded.current) return;
     let live = true;
     dm.readAudit({ deviceId }).then(
-      (page) => live && setLoad({ status: 'ready', entries: page.entries, more: 'idle' }),
+      (page) => {
+        if (!live) return;
+        loaded.current = true;
+        setLoad({ status: 'ready', entries: page.entries, more: 'idle' });
+      },
       (e: unknown) => live && setLoad(auditFailure(e)),
     );
     return () => {
@@ -612,6 +665,16 @@ function Audit({ dm, deviceId, offer, online }: { dm: DeviceManagementClient; de
   }
 }
 
+/**
+ * The newer of two states of one job: a terminal state never changes, so it wins; else the one
+ * changed later; on a tie, the one the page learned last.
+ */
+function newer(a: DmJob | undefined, b: DmJob): DmJob {
+  if (!a) return b;
+  if (isTerminal(a) !== isTerminal(b)) return isTerminal(a) ? a : b;
+  return a.updated_at > b.updated_at ? a : b;
+}
+
 function jobsFailure(e: unknown): JobsLoad {
   if (isNotServed(e)) return { status: 'not_served' };
   const refusal = refusalOf(e);
@@ -646,38 +709,53 @@ export function DeviceReads({
   const [fetched, setFetched] = useState<DeviceOffers>({ status: 'loading' });
   const offers = given ?? fetched;
   const needOffers = given === null;
+  const [capsAttempt, setCapsAttempt] = useState(0);
+  // Read once the page is online; after an answer, again only on Try again.
+  const capsAnswered = useRef(false);
   useEffect(() => {
-    if (!needOffers || !online) return;
+    if (!needOffers || !online || capsAnswered.current) return;
     let live = true;
     dm.getCapabilities(deviceId).then(
-      (caps) =>
-        live &&
+      (caps) => {
+        if (!live) return;
+        capsAnswered.current = true;
         setFetched({
           status: 'ready',
           device: caps.devices.find((d) => d.device_id === deviceId) ?? null,
           features: caps.features,
           callerId: caps.caller.user_id,
-        }),
-      (e: unknown) => live && setFetched(offersFailure(e)),
+        });
+      },
+      (e: unknown) => {
+        if (!live) return;
+        capsAnswered.current = true;
+        setFetched(offersFailure(e));
+      },
     );
     return () => {
       live = false;
     };
-    // Once per page: a reconnect after a failure does not read it again on its own.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dm, deviceId, needOffers]);
+  }, [dm, deviceId, needOffers, online, capsAttempt]);
+  const retryCaps = () => {
+    capsAnswered.current = false;
+    setFetched({ status: 'loading' });
+    setCapsAttempt((n) => n + 1);
+  };
 
   const [jobs, setJobs] = useState<JobsLoad>({ status: 'loading' });
   // The seeds are the history as first read; a read started here replaces its own.
   const [firstJobs, setFirstJobs] = useState<DmJob[] | null>(null);
   const [jobsAttempt, setJobsAttempt] = useState(0);
+  /** The newest state the page learned of each job (from a follow, a start or a cancel). */
+  const known = useRef(new Map<string, DmJob>());
   useEffect(() => {
     if (!online) return;
     let live = true;
     dm.listJobs(deviceId).then(
       (list) => {
         if (!live) return;
-        const mine = list.jobs.filter((j) => j.device_id === deviceId);
+        // A list read before a followed job moved on must not put its older state back.
+        const mine = list.jobs.filter((j) => j.device_id === deviceId).map((j) => newer(known.current.get(j.id), j));
         setJobs({ status: 'ready', jobs: mine });
         setFirstJobs((f) => f ?? mine);
       },
@@ -689,8 +767,17 @@ export function DeviceReads({
   }, [dm, deviceId, online, jobsAttempt]);
   const reloadJobs = useCallback(() => setJobsAttempt((n) => n + 1), []);
   const onJob = useCallback(
-    (job: DmJob) => setJobs((l) => (l.status === 'ready' ? { status: 'ready', jobs: l.jobs.map((j) => (j.id === job.id ? job : j)) } : l)),
-    [],
+    (job: DmJob) => {
+      if (job.device_id !== deviceId) return;
+      const best = newer(known.current.get(job.id), job);
+      known.current.set(job.id, best);
+      setJobs((l) => {
+        if (l.status !== 'ready') return l;
+        const listed = l.jobs.some((j) => j.id === job.id);
+        return { status: 'ready', jobs: listed ? l.jobs.map((j) => (j.id === job.id ? newer(j, best) : j)) : [...l.jobs, best] };
+      });
+    },
+    [deviceId],
   );
 
   const seed = (kind: ReadKind) => (firstJobs ? lastOf(firstJobs, deviceId, READS[kind].operation) : null);
@@ -705,6 +792,7 @@ export function DeviceReads({
       seed={seed(kind)}
       follow={follow}
       onStarted={reloadJobs}
+      onJob={onJob}
       online={online}
     />
   );
@@ -712,6 +800,14 @@ export function DeviceReads({
   return (
     <>
       {!online && <p className="notice">You are offline. Reads start again when you reconnect.</p>}
+      {needOffers && (offers.status === 'error' || offers.status === 'refused') && (
+        <div className="notice" role="alert">
+          <p>Could not learn what this device offers: {offers.message}</p>
+          <button type="button" className="btn btn-small btn-secondary" onClick={retryCaps} disabled={!online}>
+            Try again
+          </button>
+        </div>
+      )}
       <Section id="fleet-health" title="Health">
         {panel('health')}
       </Section>

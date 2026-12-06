@@ -6,10 +6,10 @@ const VIEWPORTS = [
   { name: 'tablet', width: 820, height: 1180 },
   { name: 'desktop', width: 1440, height: 900 },
 ];
-const TABS = ['Chats', 'Nodes', 'Map', 'Tools', 'Settings'];
+const TABS = ['Chats', 'Map', 'Settings'];
 
 for (const vp of VIEWPORTS) {
-  test(`five tabs at ${vp.width}x${vp.height}`, async ({ page }) => {
+  test(`three tabs at ${vp.width}x${vp.height}`, async ({ page }) => {
     const violations: string[] = [];
     page.on('console', (m) => {
       if (m.text().includes('Content Security Policy')) violations.push(m.text());

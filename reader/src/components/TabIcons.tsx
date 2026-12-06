@@ -28,17 +28,6 @@ function Chats() {
   );
 }
 
-function Nodes() {
-  return (
-    <svg {...common}>
-      <path d="M12 8v4M12 12l-5 4M12 12l5 4" />
-      <circle className="fillable" cx="12" cy="5.5" r="2.5" />
-      <circle className="fillable" cx="6" cy="18" r="2.5" />
-      <circle className="fillable" cx="18" cy="18" r="2.5" />
-    </svg>
-  );
-}
-
 function MapIcon() {
   return (
     <svg {...common}>
@@ -48,12 +37,13 @@ function MapIcon() {
   );
 }
 
-function Tools() {
+function Fleet() {
   return (
     <svg {...common}>
-      <path d="M4 7h16M4 17h16" />
-      <circle className="fillable" cx="9" cy="7" r="2.75" />
-      <circle className="fillable" cx="15" cy="17" r="2.75" />
+      <rect className="fillable" x="3" y="4" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="14" y="4" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="14" y="14" width="7" height="7" rx="1.5" />
     </svg>
   );
 }
@@ -70,9 +60,8 @@ function Settings() {
 
 const ICONS: Record<TabDef['id'], () => React.JSX.Element> = {
   chats: Chats,
-  nodes: Nodes,
   map: MapIcon,
-  tools: Tools,
+  fleet: Fleet,
   settings: Settings,
 };
 

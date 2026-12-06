@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import type { CapabilityState, Device } from '../api/types';
+import type { CapabilityState } from '../api/types';
 import { BUILD_COMMIT } from '../buildInfo';
 import type { TabDef } from '../tabs';
 import { OfflineSettings } from '../offline/OfflineSettings';
@@ -14,36 +14,34 @@ function CapState({ state }: { state: Exclude<CapabilityState, 'available'> }) {
   return state === 'forbidden' ? <Forbidden /> : <Unavailable />;
 }
 
-function batteryText(pct: number | null | undefined): string {
-  return pct === null || pct === undefined ? 'unknown' : `${pct}%`;
-}
-
-function NodeList({ items }: { items: Device[] }) {
-  if (items.length === 0) return <Empty title="No nodes" body="No devices are assigned to your account." />;
-  return (
-    <ul className="node-list">
-      {items.map((d) => (
-        <li key={d.id} className="node">
-          <p className="node-label">{d.label}</p>
-          <p className="state-body">
-            {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function NodesBody({ state }: { state: CapabilityState }) {
+/**
+ * Device Settings: the account's own devices in one list (formerly the Nodes tab). The Reader API's
+ * assigned devices are the entries; the Device Management API's detail joins them inside ManagedDevices.
+ */
+function DevicesBody({ state }: { state: CapabilityState }) {
   const { devices, loadDevices } = useAuth();
   const online = useOnline();
   useEffect(() => {
     if (state === 'available') void loadDevices();
   }, [state, loadDevices]);
-  if (state !== 'available') return <CapState state={state} />;
-  if (devices.status === 'error') return online ? <ErrorState title="Could not load nodes" body={devices.message} /> : <Offline />;
-  if (devices.status !== 'ready') return online ? <Loading label="Loading nodes" /> : <Offline />;
-  return <NodeList items={devices.items} />;
+  if (state !== 'available') {
+    return (
+      <>
+        <CapState state={state} />
+        <ManagedDevices />
+      </>
+    );
+  }
+  if (devices.status === 'error') {
+    return (
+      <>
+        {online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />}
+        <ManagedDevices />
+      </>
+    );
+  }
+  if (devices.status !== 'ready') return online ? <Loading label="Loading your devices" /> : <Offline />;
+  return <ManagedDevices assigned={devices.items} />;
 }
 
 function SettingsBody() {
@@ -63,7 +61,11 @@ function SettingsBody() {
           </li>
         ))}
       </ul>
-      <ManagedDevices />
+      <section aria-labelledby="h-your-devices">
+        <h2 id="h-your-devices">Your devices</h2>
+        {/* Gated by the session's `devices` capability, which outlived the Nodes tab. */}
+        <DevicesBody state={session.capabilities.devices ?? 'unavailable'} />
+      </section>
       {signOutError && (
         <p className="notice" role="alert">
           {signOutError}
@@ -87,6 +89,20 @@ function SettingsBody() {
   );
 }
 
+/** Nothing of the Fleet workspace is built yet: it says so, and points an owner to what the Reader has. */
+function FleetBody({ owner }: { owner: boolean }) {
+  return (
+    <Empty
+      title="The Fleet workspace is not built yet"
+      body={
+        owner
+          ? 'The devices of the fleets you own are listed in Settings, under Your devices.'
+          : 'The Deployment view for an Instance Admin is not in this Reader yet.'
+      }
+    />
+  );
+}
+
 export function TabPage({ tab }: { tab: TabDef }) {
   const { session } = useAuth();
   const state: CapabilityState | null =
@@ -95,7 +111,7 @@ export function TabPage({ tab }: { tab: TabDef }) {
   const online = useOnline();
   let body;
   if (tab.id === 'settings') body = <SettingsBody />;
-  else if (tab.id === 'nodes' && state) body = <NodesBody state={state} />;
+  else if (tab.id === 'fleet') body = <FleetBody owner={session?.capabilities.fleet === 'available'} />;
   else if (state && state !== 'available') body = <CapState state={state} />;
   else if (state === 'available' && !online) body = <Offline />;
   else if (state === 'available') {

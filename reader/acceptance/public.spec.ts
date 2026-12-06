@@ -88,7 +88,7 @@ test.describe('browser behaviour', () => {
     test.skip(!(await apiRouted(request)), `${NOT_ROUTED}; the shell shows a Backend-unreachable state, not the login screen`);
     await page.goto('/');
     await expect(page.getByLabel('Email address')).toBeVisible();
-    // Access is restricted to existing accounts: the five tabs appear only once signed in
+    // Access is restricted to existing accounts: the tabs appear only once signed in
     // (checked in authenticated.spec.ts).
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   });

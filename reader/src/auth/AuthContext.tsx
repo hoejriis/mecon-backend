@@ -323,7 +323,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDevices({ status: 'ready', items: list.items });
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return; // dropSession already ran
-      setDevices({ status: 'error', message: 'Could not load nodes.' });
+      setDevices({ status: 'error', message: 'Could not load your devices.' });
     }
   }, [api]);
 

@@ -146,8 +146,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('q15', 'a failed enrolment is not audited', R, "const audit_id = this.writeAudit(actor, 'enrolment_failed',", "const audit_id = 'aud-0'; void (actor, 'enrolment_failed',"),
   M('q16', "a failed enrolment ends the job succeeded", R, "this.move(job, 'failed', 'device_final');\n      job.outcome.device_status = outcome === 'refused'", "this.move(job, 'succeeded', 'device_final');\n      job.outcome.device_status = outcome === 'refused'"),
   // preview
-  M('p1', 'a preview is made by a caller who may not', R, "if (!['device.assign', 'device.unassign', 'firmware.update'].includes(op)) return this.fail('invalid_value');\n    if (!this.allowed(op, o.s.held)) return this.fail('forbidden');", "if (!['device.assign', 'device.unassign', 'firmware.update'].includes(op)) return this.fail('invalid_value');"),
-  M('p2', 'an operation outside the three is previewed', R, "if (!['device.assign', 'device.unassign', 'firmware.update'].includes(op)) return this.fail('invalid_value');", ""),
+  M('p1', 'a preview is made by a caller who may not', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');\n    if (!this.allowed(op, o.s.held)) return this.fail('forbidden');", "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');"),
+  M('p2', 'an operation outside those of a change is previewed', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');", ""),
   M('p3', 'an unsupported device is previewed', R, "const av = this.availability(op, dev);\n    if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);", ""),
   M('p4', 'a device that needs a recovery is updated', R, "if (dev.needs_recovery === true) return this.fail('needs_recovery');", ""),
   M('p5', 'two updates are open on one device', R, "if (dev.needs_recovery === true) return this.fail('needs_recovery');\n      if (dev.update) return this.fail('device_busy');", "if (dev.needs_recovery === true) return this.fail('needs_recovery');"),
@@ -207,7 +207,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('ap25', 'an assignment says it is done at once', R, "dev.assigned = p.args.user_id;\n      dev.identity_sync = 'pending';", "dev.assigned = p.args.user_id;\n      dev.identity_sync = 'done';"),
   M('ap26', 'the audit of an assignment names no preview', R, "const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id, preview_id: p.id };", "const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id };"),
   M('ap27', 'the audit of an update names no release', R, "if (p.args.release_id) ids.release_id = p.args.release_id;", ""),
-  M('ap28', 'the audit of an assignment names no account', R, "if (p.operation !== 'firmware.update') ids.target_user_id =", "if (false) ids.target_user_id ="),
+  M('ap28', 'the audit of an assignment names no account', R, "if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id =", "if (false) ids.target_user_id ="),
   M('q17', 'the limit is not checked at the confirmation', R, "return this.fail('proof_invalid');\n      // the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');", "return this.fail('proof_invalid');"),
   M('q18', 'a sixth device is enrolled at the confirmation', R, "// the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER)", "// the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) > MAX_DEVICES_PER_USER)"),
   M('q19', "a Repeater counts against the limit at the confirmation", R, "if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (this.auditDown) return this.fail('unavailable');\n    // a refusal", "if (this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (this.auditDown) return this.fail('unavailable');\n    // a refusal"),
@@ -227,7 +227,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('ab1', 'an abandoned job is counted from its dispatch', R, "(job.last_event_at ?? job.dispatched_at) +", "job.dispatched_at +"),
   M('ab2', 'an enrolment is abandoned after the update window', R, "(job.enrolment_id ? ENROLMENT_TTL_S : ABANDON_S)", "ABANDON_S"),
   M('ab3', 'an update is abandoned after the enrolment window', R, "(job.enrolment_id ? ENROLMENT_TTL_S : ABANDON_S)", "ENROLMENT_TTL_S"),
-  M('ab4', 'an open does not count as a report', R, "job.last_event_at = this.now;\n        if (job.state === 'dispatched') this.move(job, 'running');\n        return", "if (job.state === 'dispatched') this.move(job, 'running');\n        return"),
+  M('ab4', 'an open does not count as a report', R, "job.last_event_at = this.now;\n        if (job.state === 'dispatched') this.move(job, 'running');\n        if (job.reboot)", "if (job.state === 'dispatched') this.move(job, 'running');\n        if (job.reboot)"),
   M('ab5', 'a phase does not count as a report', R, "job.last_event_at = this.now;\n        job.update.phase = ev.phase;", "job.update.phase = ev.phase;"),
   M('ab6', 'an abandoned update does not change the revision', R, "this.devices[job.device_id].update.phase = 'unknown'; this.bump(job.device_id); }", "this.devices[job.device_id].update.phase = 'unknown'; }"),
   M('ab7', 'an abandoned update does not say so on the device', R, "job.update.phase = 'unknown'; this.devices[job.device_id].update.phase = 'unknown';", "job.update.phase = 'unknown';"),
@@ -295,7 +295,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('j24', 'a device held by another peer is delivered to', R, "if (dev.connection_peer !== this.instance || dev.online !== true) return", "if (dev.online !== true) return"),
   M('j25', 'a serial update is delivered with no route', R, "&& dev.hold?.serial_dfu !== true) return { delivered: false, reason: 'no_route' };", "&& false) return { delivered: false, reason: 'no_route' };"),
   M('j26', 'a delivery is not counted', R, "job.deliveries++;", ""),
-  M('j27', 'a dispatch is not timed', R, "job.dispatched_at = this.now;\n    this.move(job, 'dispatched');\n    return { delivered: true };", "this.move(job, 'dispatched');\n    return { delivered: true };"),
+  M('j27', 'a dispatch is not timed', R, "    job.dispatched_at = this.now;\n    // a reboot is proven", "    // a reboot is proven"),
   M('j28', 'a result for an ended job is applied', R, "if (TERMINAL.includes(job.state)) return ignore('terminal');", ""),
   M('j29', 'a result for a job nobody delivered is applied', R, "if (job.state === 'accepted') return ignore('not_dispatched');", ""),
   M('j30', 'a result of the wrong kind is kept', R, "if (ev.data?.kind !== job.operation.split('.')[0]) return ignore('wrong_result'); job.result", "if (false) return ignore('wrong_result'); job.result"),
@@ -337,7 +337,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('j66', 'the device is not marked as needing recovery', R, "dev.update = null;\n        dev.needs_recovery = true;", "dev.update = null;"),
   M('j67', 'a recovery flag is not audited', R, "this.bump(job.device_id);\n        this.writeAudit(this.instance, 'recovery_flagged', { job_id: job.id, device_id: job.device_id, fleet_id: job.fleet_id });", "this.bump(job.device_id);"),
   M('j68', 'a hello does not free a device that needed recovery', R, "if (dev.needs_recovery) { dev.needs_recovery = false; this.writeAudit(", "if (false) { dev.needs_recovery = false; this.writeAudit("),
-  M('j69', 'a hello does not record the version', R, "dev.firmware = version;\n    dev.online = true;", "dev.online = true;"),
+  M('j69', 'a hello does not record the version', R, "    dev.firmware = version;\n    if (Number.isInteger(boot))", "    if (Number.isInteger(boot))"),
   M('j70', 'a hello does not put the device online', R, "dev.online = true;\n    this.bump(deviceId);", "this.bump(deviceId);"),
   M('j71', 'a recovery cleared is not audited', R, "this.writeAudit(this.instance, 'recovery_cleared', { device_id: deviceId, fleet_id: dev.fleet });", ""),
   M('j72', 'an unknown event is applied', R, "default: return ignore('unknown_event');", "default: return { applied: true, state: job.state };"),
@@ -696,13 +696,182 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('pv13', 'the inventory leaks the secret in place of a name', R, "name: this.reportedFact(t, 'name', ['value', 'reported_at']),", "name: dev.secret ? { value: dev.secret, reported_at: 0 } : this.reportedFact(t, 'name', ['value', 'reported_at']),"),
   M('vf1', 'the replay does not check an inventory answer', V, "if (op === 'listFleetDevices' && r.status === 200) for", "if (false) for"),
   M('vf2', 'the replay does not check a list of fleets', V, "if (op === 'listFleets' && r.status === 200) for", "if (false) for"),
-  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'],\n};", "'fleet.inventory': ['fleet_owner', 'assigned_user'],\n};"),
+  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'],\n  'config.read'", "'fleet.inventory': ['fleet_owner', 'assigned_user'],\n  'config.read'"),
   M('vf4', 'the ceiling lets an assigned user list fleets', V, "'fleets.list': ['fleet_owner'], 'fleet.inventory'", "'fleets.list': ['fleet_owner', 'assigned_user'], 'fleet.inventory'"),
   M('vf5', 'a read of a fleet may be of any kind', V, "if (FLEET_OPERATIONS.includes(name) && o.kind !== 'direct') bad.push", "if (false) bad.push"),
   M('vf6', 'the page bounds of the document are not compared', V, "if (lim.minimum !== 1 || lim.maximum !== INVENTORY_LIMIT_MAX || lim.default !== INVENTORY_LIMIT_DEFAULT) fail", "if (false) fail"),
   M('vf7', 'the page default of the document is not compared', V, " || lim.default !== INVENTORY_LIMIT_DEFAULT) fail", ") fail"),
   M('vf8', 'an inventory item need not be the device view', V, "if (!same(item.properties[k], v) || !item.required.includes(k)) fail", "if (false) fail"),
-  M('vf9', 'the profile need not state the page bounds', V, ", inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX })) fail", " })) fail"),
+  M('vf9', 'the profile need not state the page bounds', V, ", inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX })) fail", ", config_changes_max: CONFIG_CHANGES_MAX })) fail"),
+  // the configuration: the allowlist rows
+  M("a14", "the assigned user reads the configuration", R, "'config.read': { allow: ['fleet_owner'],", "'config.read': { allow: ['fleet_owner', 'assigned_user'],"),
+  M("a15", "an Instance Admin reads the configuration", R, "'config.read': { allow: ['fleet_owner'],", "'config.read': { allow: ['fleet_owner', 'instance_admin'],"),
+  M("a16", "the assigned user changes settings", R, "'config.apply': { allow: ['fleet_owner'],", "'config.apply': { allow: ['fleet_owner', 'assigned_user'],"),
+  M("a17", "the assigned user changes regions", R, "'region.set': { allow: ['fleet_owner'],", "'region.set': { allow: ['fleet_owner', 'assigned_user'],"),
+  M("a18", "the assigned user changes power saving", R, "'power.saving': { allow: ['fleet_owner'],", "'power.saving': { allow: ['fleet_owner', 'assigned_user'],"),
+  M("a19", "the assigned user reboots the device", R, "'device.reboot': { allow: ['fleet_owner'],", "'device.reboot': { allow: ['fleet_owner', 'assigned_user'],"),
+  M("a20", "an Instance Admin reboots a device", R, "'device.reboot': { allow: ['fleet_owner'],", "'device.reboot': { allow: ['fleet_owner', 'instance_admin'],"),
+  M("a21", "the configuration is read without the allowlist", R, "    if (!this.allowed('config.read', o.s.held)) return this.fail('forbidden');\n", ""),
+  // the configuration: which kinds a device can take
+  M("c9", "a region or power change applies to a Companion", R, "      if (!CONFIG_KINDS[operation].roles.includes(dev.role)) return { availability: 'unsupported', reason: REASONS.role };\n", ""),
+  M("c10", "a change of settings is available whatever the device advertises", R, "return dev.capabilities.includes(CONFIG_KINDS[operation].capability) ? { availability: 'available' }", "return true ? { availability: 'available' }"),
+  M("c11", "a reboot is available whatever the device advertises", R, "if (operation === 'device.reboot') return dev.capabilities.includes(REBOOT_CAPABILITY) ?", "if (operation === 'device.reboot') return true ?"),
+  // the configuration: the key catalogue
+  M("k1", "a Companion has a latitude key", R, "lat: k('config.apply', 'decimal', REP,", "lat: k('config.apply', 'decimal', BOTH,"),
+  M("k2", "a Companion has a longitude key", R, "lon: k('config.apply', 'decimal', REP,", "lon: k('config.apply', 'decimal', BOTH,"),
+  M("k3", "the console-only key has a remote form", R, "{ remote: false }", "{ remote: true }"),
+  M("k4", "tx takes 31", R, "{ min: -9, max: 30, confirm: true }", "{ min: -9, max: 31, confirm: true }"),
+  M("k5", "tx takes -10", R, "{ min: -9, max: 30, confirm: true }", "{ min: -10, max: 30, confirm: true }"),
+  M("k6", "flood.max takes 65", R, "'0 to 64', { min: 0, max: 64 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max) and", "'0 to 64', { min: 0, max: 65 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max) and"),
+  M("k7", "advert.interval cannot be turned off", R, "{ min: 60, max: 240, off: 0 }", "{ min: 60, max: 240 }"),
+  M("k8", "advert.interval takes 1 to 59", R, "{ min: 60, max: 240, off: 0 }", "{ min: 0, max: 240, off: 0 }"),
+  M("k9", "a preview takes twenty changes", R, "export const CONFIG_CHANGES_MAX = 16;", "export const CONFIG_CHANGES_MAX = 20;"),
+  M("k10", "a Companion has loop detection", R, "'loop.detect': k('config.apply', 'enum', REP,", "'loop.detect': k('config.apply', 'enum', BOTH,"),
+  M("k11", "a Companion takes region changes", R, "'region.set': { capability: 'region.set', roles: ['repeater'],", "'region.set': { capability: 'region.set', roles: ['companion', 'repeater'],"),
+  M("k12", "a Companion takes power saving", R, "'power.saving': { capability: 'power.saving', roles: ['repeater'],", "'power.saving': { capability: 'power.saving', roles: ['companion', 'repeater'],"),
+  // the configuration: a value checked as the firmware checks it
+  M("v1", "an integer key takes a fraction", R, "case 'integer': return Number.isInteger(v) &&", "case 'integer': return typeof v === 'number' &&"),
+  M("v2", "a decimal key takes a string", R, "plainDecimal = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && ", "plainDecimal = (v, min, max) => "),
+  M("v3", "a decimal may be longer than the firmware reads", R, " && String(v).length <= 12 && v >= min", " && v >= min"),
+  M("v4", "a decimal has no lower bound", R, "String(v).length <= 12 && v >= min && v <= max;", "String(v).length <= 12 && v <= max;"),
+  M("v5", "a decimal has no upper bound", R, "String(v).length <= 12 && v >= min && v <= max;", "String(v).length <= 12 && v >= min;"),
+  M("v6", "a string is counted in characters, not bytes", R, "const n = Buffer.byteLength(v, 'utf8');\n      if (n < d.min", "const n = v.length;\n      if (n < d.min"),
+  M("v7", "the radio format is not checked", R, "if (d.format !== 'radio') return true;", "return true;"),
+  M("v8", "the radio parts are not range-checked", R, "Number(x) >= lo[i] && Number(x) <= hi[i]", "true"),
+  M("v9", "an enum takes any string", R, "case 'enum': return d.choices.includes(v);", "case 'enum': return typeof v === 'string';"),
+  M("v10", "a boolean takes anything", R, "case 'boolean': return typeof v === 'boolean';", "case 'boolean': return v !== undefined;"),
+  M("v11", "a region name takes any character", R, "[...v].every((ch) => '-$#0123456789'.includes(ch) || ch.codePointAt(0) >= 65)", "true"),
+  M("v12", "a region name may be 64 bytes", R, "Buffer.byteLength(v, 'utf8') <= 30", "Buffer.byteLength(v, 'utf8') <= 64"),
+  M("v13", "a region flood takes any flood", R, "regionName(v.name, true) && ['allow', 'deny'].includes(v.flood);", "regionName(v.name, true);"),
+  M("v14", "a region default may be the wildcard", R, "case 'region_ref': return v === null || regionName(v, false);", "case 'region_ref': return v === null || regionName(v, true);"),
+  M("v15", "a region default of none is refused", R, "case 'region_ref': return v === null || regionName(v, false);", "case 'region_ref': return regionName(v, false);"),
+  M("v16", "a region put takes other members", R, "Object.keys(v).every((x) => ['name', 'parent', 'flood'].includes(x))", "true"),
+  // the configuration: the preview of changes
+  M("pc1", "an empty list of changes is previewed", R, "changes.length < 1 || changes.length > CONFIG_CHANGES_MAX", "changes.length > CONFIG_CHANGES_MAX"),
+  M("pc2", "one change too many is previewed", R, "changes.length < 1 || changes.length > CONFIG_CHANGES_MAX", "changes.length < 1 || changes.length > CONFIG_CHANGES_MAX + 1"),
+  M("pc3", "a key twice is previewed", R, "      if (keys.has(ch.key)) return { err: this.fail('invalid_value') };\n", ""),
+  M("pc4", "a key of another kind is previewed", R, " || CONFIG_KEYS[ch.key].kind !== op) return", ") return"),
+  M("pc5", "a key that is not in the catalogue is previewed", R, "if (!(ch.key in CONFIG_KEYS) || CONFIG_KEYS[ch.key].kind !== op) return", "if (ch.key in CONFIG_KEYS && CONFIG_KEYS[ch.key].kind !== op) return"),
+  M("pc6", "a change may carry other members", R, " || Object.keys(ch).some((x) => x !== 'key' && x !== 'value')", ""),
+  M("pc7", "a change may have no value", R, " || !('value' in ch)", ""),
+  M("pc8", "a key the role does not have is previewed as any other", R, "if (!d.roles.includes(dev.role)) return { key, desired: null,", "if (false) return { key, desired: null,"),
+  M("pc9", "a key the role does not have shows its stored states", R, "if (!d.roles.includes(dev.role)) return { key, desired: null, acknowledged: null, observed: null, value: clone(value),", "if (!d.roles.includes(dev.role)) return { key, ...this.configStates(dev, key), value: clone(value),"),
+  M("pc10", "the console-only key is previewed as writable", R, "      if (!d.remote) return { key, ...st, value: clone(value), validity: 'unsupported', reason: REASONS.console };\n", ""),
+  M("pc11", "no value is invalid", R, "if (!configValueOk(key, value)) return", "if (false) return"),
+  M("pc12", "an invalid change does not say the range", R, "validity: 'invalid', range: d.range }", "validity: 'invalid' }"),
+  M("pc13", "unchanged is against the desired value", R, "if (st.acknowledged && canon(st.acknowledged.value) === canon(value))", "if (st.desired && canon(st.desired.value) === canon(value))"),
+  M("pc14", "unchanged is against the observed value", R, "if (st.acknowledged && canon(st.acknowledged.value) === canon(value))", "if (st.observed && canon(st.observed.value) === canon(value))"),
+  M("pc15", "nothing is unchanged", R, "if (st.acknowledged && canon(st.acknowledged.value) === canon(value))", "if (false)"),
+  M("pc16", "a preview with an unsupported change is applicable", R, "applicable: out.every((x) => x.validity === 'valid' || x.validity === 'unchanged')", "applicable: out.every((x) => x.validity !== 'invalid')"),
+  M("pc17", "a preview with an invalid change is applicable", R, "applicable: out.every((x) => x.validity === 'valid' || x.validity === 'unchanged')", "applicable: out.every((x) => x.validity !== 'unsupported')"),
+  M("pc18", "a change of settings does not wait for an update", R, "} else if (CONFIG_KINDS[op]) {\n      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');", "} else if (CONFIG_KINDS[op]) {\n      if (this.changeOpen(deviceId)) return this.fail('device_busy');"),
+  M("pc19", "a reboot does not wait for an update", R, "} else if (op === 'device.reboot') {\n      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');", "} else if (op === 'device.reboot') {\n      if (this.changeOpen(deviceId)) return this.fail('device_busy');"),
+  M("pc20", "a reboot preview states no consequence", R, "change = { consequence: 'offline_until_return' };", "change = {};"),
+  // the configuration: the apply
+  M("ap40", "a preview that is not applicable is applied", R, "if (p.change.applicable === false) return", "if (false) return"),
+  M("ap41", "an unsupported change is refused as an invalid value", R, "p.change.changes.some((x) => x.validity === 'unsupported') ? 'unsupported' : 'invalid_value'", "'invalid_value'"),
+  { id: "ap42", description: "a preview that is not applicable is refused only after the confirmation", file: R, edits: [["    if (p.change.applicable === false) return this.fail(p.change.changes.some((x) => x.validity === 'unsupported') ? 'unsupported' : 'invalid_value');\n", ""], ["    if (this.auditDown) return this.fail('unavailable');\n    const dev = o.dev;", "    if (p.change.applicable === false) return this.fail(p.change.changes.some((x) => x.validity === 'unsupported') ? 'unsupported' : 'invalid_value');\n    if (this.auditDown) return this.fail('unavailable');\n    const dev = o.dev;"]] },
+  M("ap43", "an apply sets no desired value", R, "for (const { key, value } of p.args.changes) dev.config[key] =", "for (const { key, value } of []) dev.config[key] ="),
+  M("ap44", "the desired value names the preview, not the job", R, "desired: { value: clone(value), set_at: this.now, job_id: job.id } };", "desired: { value: clone(value), set_at: this.now, job_id: p.id } };"),
+  M("ap45", "an apply acknowledges at once", R, "desired: { value: clone(value), set_at: this.now, job_id: job.id } };", "desired: { value: clone(value), set_at: this.now, job_id: job.id }, acknowledged: { value: clone(value), at: this.now } };"),
+  M("ap46", "a new job shows its changes applied", R, "outcome: 'pending' }))", "outcome: 'applied' }))"),
+  M("ap47", "the audit names no keys", R, "    if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);\n", ""),
+  M("ap48", "the audit carries the values", R, "ids.config_keys = p.args.changes.map((ch) => ch.key);", "ids.config_keys = p.args.changes.map((ch) => `${ch.key}=${JSON.stringify(ch.value)}`);"),
+  M("ap49", "a reboot is audited as a configuration request", R, "action = 'reboot_requested';", "action = 'config_requested';"),
+  M("ap50", "a reboot starts rebooting", R, "job.reboot = { phase: 'requested' };", "job.reboot = { phase: 'rebooting' };"),
+  M("ap51", "a desired value is set for a preview's first key only", R, "for (const { key, value } of p.args.changes) dev.config[key] =", "for (const { key, value } of p.args.changes.slice(0, 1)) dev.config[key] ="),
+  // the configuration: the device's answer and each change's outcome
+  M("ev1", "a result need not be signed by the device", R, "openSignedResult(ev.signed, dev.node_key) : null;", "JSON.parse(ev.signed.replace(/,\"usig\":\"[^\"]*\"/, '')) : null;"),
+  M("ev2", "a result may name another job", R, " || r.job_id !== job.id ||", " ||"),
+  M("ev3", "a result may be of another kind", R, " || r.op !== job.operation ||", " ||"),
+  M("ev4", "a key the result does not name is applied", R, "      } else ch.outcome = 'unknown';\n    }", "      } else ch.outcome = 'applied';\n    }"),
+  M("ev5", "a refused key is acknowledged", R, "        ch.outcome = 'refused';\n        ch.reason", "        ch.outcome = 'refused'; dev.config ??= {}; dev.config[ch.key] = { ...(dev.config[ch.key] ?? {}), acknowledged: { value: clone(ch.value), at: this.now } };\n        ch.reason"),
+  M("ev6", "the device's reason is dropped", R, "ch.reason = typeof word.error === 'string' && CONFIG_REFUSAL.test(word.error) ? word.error : 'refused';", "ch.reason = 'refused';"),
+  M("ev7", "the acknowledgement is dated at the apply", R, "acknowledged: { value: clone(ch.value), at: this.now } };\n      } else if", "acknowledged: { value: clone(ch.value), at: job.created_at } };\n      } else if"),
+  M("ev8", "an acknowledgement is also an observation", R, "acknowledged: { value: clone(ch.value), at: this.now } };\n      } else if", "acknowledged: { value: clone(ch.value), at: this.now }, observed: { value: clone(ch.value), reported_at: this.now } };\n      } else if"),
+  M("ev9", "an acknowledgement changes no revision", R, "    job.outcome.device_status = 'result';\n    this.bump(job.device_id);\n", "    job.outcome.device_status = 'result';\n"),
+  M("ev10", "a failed job shows its changes refused", R, "if (to === 'unknown' || to === 'failed') ch.outcome = 'unknown';", "if (to === 'unknown') ch.outcome = 'unknown';"),
+  M("ev11", "an unknown job shows its changes applied", R, "if (to === 'unknown' || to === 'failed') ch.outcome = 'unknown';", "if (to === 'unknown' || to === 'failed') ch.outcome = 'applied';"),
+  M("ev12", "a change that never left has no reason", R, "else { ch.outcome = 'refused'; ch.reason = 'not_delivered'; }", "else { ch.outcome = 'refused'; }"),
+  M("ev13", "a change that never left is unknown", R, "else { ch.outcome = 'refused'; ch.reason = 'not_delivered'; }", "else ch.outcome = 'unknown';"),
+  M("ev14", "the device's refusal of the request is not its reason", R, "        if (job.config) this.closeConfig(job, 'refused', typeof ev.code === 'string' && CONFIG_REFUSAL.test(ev.code) ? ev.code : 'refused');\n", ""),
+  M("ev15", "a device refuses a job it reported running", R, "        if (job.state === 'running') return ignore('out_of_order');\n        if (job.config)", "        if (job.config)"),
+  M("ev16", "a report is an acknowledgement", R, "observed: { value: clone(value), reported_at: this.now } };", "acknowledged: { value: clone(value), at: this.now } };"),
+  M("ev17", "a report makes a preview stale", R, "    return { recorded: true };\n  }\n\n  // ---- reads", "    this.bump(deviceId);\n    return { recorded: true };\n  }\n\n  // ---- reads"),
+  M("ev18", "a malformed reason of the device is kept", R, "ch.reason = typeof word.error === 'string' && CONFIG_REFUSAL.test(word.error) ? word.error : 'refused';", "ch.reason = typeof word.error === 'string' ? word.error : 'refused';"),
+  // the reboot
+  M("rb1", "a reboot is confirmed by its acknowledgement", R, "if (job.reboot) job.reboot.phase = 'rebooting';", "if (job.reboot) { this.move(job, 'succeeded', 'device_final'); job.reboot.phase = 'confirmed'; }"),
+  M("rb2", "a return does not confirm a reboot", R, "        if (job.operation === 'device.reboot') {", "        if (false) {"),
+  M("rb3", "a return leaves a reboot rebooting", R, "          job.reboot.phase = 'confirmed';", "          job.reboot.phase = 'rebooting';"),
+  M("rb4", "a reboot that ended otherwise is not marked not confirmed", R, "    if (TERMINAL.includes(to) && job.reboot && to !== 'succeeded') job.reboot.phase = 'not_confirmed';\n", ""),
+  M("rb5", "a result confirms a reboot", R, "        if (CONFIG_KINDS[job.operation]) return this.configResult(job, dev, ev);", "        if (CONFIG_KINDS[job.operation]) return this.configResult(job, dev, ev);\n        if (job.reboot) { this.move(job, 'succeeded', 'device_final'); job.reboot.phase = 'confirmed'; return { applied: true, state: job.state }; }"),
+  M("rb6", "an acknowledgement does not show a reboot under way", R, "        if (job.reboot) job.reboot.phase = 'rebooting';\n", ""),
+  // the configuration read
+  M("cr1", "a configuration lists every key of the catalogue", R, "roleKeys(dev) { return Object.keys(CONFIG_KEYS).filter((key) => CONFIG_KEYS[key].roles.includes(dev.role)); }", "roleKeys(dev) { return Object.keys(CONFIG_KEYS); }"),
+  M("cr2", "a configuration lists what the device stores", R, "roleKeys(dev) { return Object.keys(CONFIG_KEYS).filter((key) => CONFIG_KEYS[key].roles.includes(dev.role)); }", "roleKeys(dev) { return [...Object.keys(CONFIG_KEYS).filter((key) => CONFIG_KEYS[key].roles.includes(dev.role)), ...Object.keys(dev.config ?? {}).filter((key) => !(key in CONFIG_KEYS))]; }"),
+  M("cr3", "an observed value passes for an acknowledged one", R, "acknowledged: pick(e?.acknowledged, ['value', 'at'])", "acknowledged: pick(e?.acknowledged ?? (e?.observed ? { value: e.observed.value, at: e.observed.reported_at } : null), ['value', 'at'])"),
+  M("cr4", "an acknowledged value passes for a desired one", R, "desired: pick(e?.desired, ['value', 'set_at', 'job_id'])", "desired: pick(e?.desired ?? (e?.acknowledged ? { value: e.acknowledged.value, set_at: e.acknowledged.at, job_id: 'job-0' } : null), ['value', 'set_at', 'job_id'])"),
+  M("cr5", "an acknowledged value passes for an observed one", R, "observed: pick(e?.observed, ['value', 'reported_at'])", "observed: pick(e?.observed ?? (e?.acknowledged ? { value: e.acknowledged.value, reported_at: e.acknowledged.at } : null), ['value', 'reported_at'])"),
+  M("cr6", "the console-only key is writable", R, "    if (!d.remote) return { writable: 'unsupported', reason: REASONS.console };\n", ""),
+  M("cr7", "a key is writable whatever the device advertises", R, "return dev.capabilities.includes(kind.capability) ? { writable: 'available' }", "return true ? { writable: 'available' }"),
+  M("cr8", "a state carries more than its own members", R, "Object.fromEntries(members.map((m) => [m, v[m] === undefined ? null : clone(v[m])]))", "clone(v)"),
+  // the configuration: the private literals and the invariants
+  M("pl1", "a stored secret is not planted", R, "const secret = !(key in CONFIG_KEYS);", "const secret = false;"),
+  M("pl2", "a Companion's position is not planted", R, "const position = d.role === 'companion' && LOCATION_KEYS.includes(key);", "const position = false;"),
+  M("pl3", "a job is not checked for private literals", R, "for (const s of this.privateLiterals()) if (jobsText.includes(s)) bad.push", "for (const s of this.privateLiterals()) if (false) bad.push"),
+  M("pl4", "keys on an entry that is not a configuration request pass", R, "for (const e of this.audit) if ((e.config_keys !== undefined) !== (e.action === 'config_requested')) bad.push", "for (const e of this.audit) if (false) bad.push"),
+  M("pl5", "a change applied in a job that did not succeed passes", R, "if (ch.outcome === 'applied' && j.state !== 'succeeded') bad.push", "if (false) bad.push"),
+  M("pl6", "a pending change in an ended job passes", R, "if ((ch.outcome === 'pending') !== !TERMINAL.includes(j.state)) bad.push", "if (false) bad.push"),
+  M("pl7", "a reboot confirmed without success passes", R, "if (j.reboot && (j.reboot.phase === 'confirmed') !== (j.state === 'succeeded')) bad.push", "if (false) bad.push"),
+  M("pl8", "a reboot that ended otherwise need not be not confirmed", R, "if (j.reboot && TERMINAL.includes(j.state) && j.state !== 'succeeded' && j.reboot.phase !== 'not_confirmed') bad.push", "if (false) bad.push"),
+  M("pl9", "a short secret is planted too", R, "if (text.length >= (position ? 6 : 8)) out.push(text);", "if (text.length >= (position ? 6 : 1)) out.push(text);"),
+  M("cp1", "a configuration answer is not checked for private literals", R, "for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a configuration answer", "for (const s of this.privateLiterals()) if (false) bad.push('a configuration answer"),
+  M("cp2", "a key outside the catalogue passes", R, "if (!(it.key in CONFIG_KEYS)) bad.push(`the configuration of ${deviceId} holds ${it.key}, which is not a key", "if (false) bad.push(`the configuration of ${deviceId} holds ${it.key}, which is not a key"),
+  M("cp3", "a key of another role passes", R, "else if (!CONFIG_KEYS[it.key].roles.includes(dev?.role)) bad.push", "else if (false) bad.push"),
+  M("cp4", "a Companion's position passes", R, "if (dev?.role === 'companion' && LOCATION_KEYS.includes(it.key)) bad.push", "if (false) bad.push"),
+  M("cp5", "a key twice passes", R, "if (seen.has(it.key)) bad.push(`the configuration of", "if (false) bad.push(`the configuration of"),
+  // the configuration: the validator
+  M("vc1", "the replay does not check a configuration answer", V, "if (op === 'getConfiguration' && r.status === 200) for (const m of d.configurationProblems", "if (false) for (const m of d.configurationProblems"),
+  M("vc2", "the keys of the document are not compared", V, "if (!same(S.ConfigKey?.enum, Object.keys(CONFIG_KEYS))) fail", "if (false) fail"),
+  M("vc3", "the bounds on the changes are not compared", V, "if (S.ConfigChanges?.minItems !== 1 || S.ConfigChanges?.maxItems !== CONFIG_CHANGES_MAX) fail", "if (false) fail"),
+  M("vc4", "the validity of a change is not compared", V, "if (!same(S.ConfigChangePreview?.properties?.validity?.enum, CONFIG_VALIDITY)) fail", "if (false) fail"),
+  M("vc5", "the outcome of a change is not compared", V, "if (!same(S.ConfigJobChange?.properties?.outcome?.enum, CONFIG_OUTCOMES)) fail", "if (false) fail"),
+  M("vc6", "the phases of a reboot are not compared", V, "if (!same(S.RebootView?.properties?.phase?.enum, REBOOT_PHASES)) fail", "if (false) fail"),
+  M("vc7", "the operations a preview shows are not compared", V, "if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot'])) fail", "if (false) fail"),
+  M("vc8", "the keys of the profile are not compared", V, "if (!same(cfg.keys, Object.entries(CONFIG_KEYS).map(([key, d]) => ({ key, ...d })))) fail", "if (false) fail"),
+  M("vc9", "the kinds of the profile are not compared", V, "if (!same(cfg.kinds, Object.entries(CONFIG_KINDS).map(([kind, d]) => ({ kind, ...d })))) fail", "if (false) fail"),
+  M("vc10", "the states of the profile are not compared", V, "if (cfg.reboot_capability !== REBOOT_CAPABILITY || !same(cfg.reboot_phases, REBOOT_PHASES) || !same(cfg.validity, CONFIG_VALIDITY) || !same(cfg.outcomes, CONFIG_OUTCOMES)) fail", "if (false) fail"),
+  M("vc11", "the README need not list each key", V, "for (const key of Object.keys(CONFIG_KEYS)) if (!readme.includes(`| \\`${key}\\` |`)) fail", "for (const key of Object.keys(CONFIG_KEYS)) if (false) fail"),
+  M("vc12", "no case need preview each validity", V, "for (const v of CONFIG_VALIDITY) if (!seen.validity.has(v)) gaps.push", "for (const v of CONFIG_VALIDITY) if (false) gaps.push"),
+  M("vc13", "no case need show each outcome", V, "for (const o of CONFIG_OUTCOMES) if (!seen.outcomes.has(o)) gaps.push", "for (const o of CONFIG_OUTCOMES) if (false) gaps.push"),
+  M("vc14", "no case need show each reboot phase", V, "for (const p of REBOOT_PHASES) if (!seen.reboot.has(p)) gaps.push", "for (const p of REBOOT_PHASES) if (false) gaps.push"),
+  M("vc15", "no case need show an unsigned result ignored", V, "'not_requested', 'not_owner', 'unsigned', 'no_boot_evidence']) if (!seen.ignored.has(r))", "'not_requested', 'not_owner', 'no_boot_evidence']) if (!seen.ignored.has(r))"),
+  M("vc16", "the ceiling lets an assigned user read a configuration", V, "'config.read': ['fleet_owner'], 'config.apply'", "'config.read': ['fleet_owner', 'assigned_user'], 'config.apply'"),
+  M("vc17", "the ceiling lets an assigned user reboot", V, "'device.reboot': ['fleet_owner'],\n};", "'device.reboot': ['fleet_owner', 'assigned_user'],\n};"),
+  M("vc18", "the golden configuration entry is not checked", V, "for (const n of ['audit_entry', 'audit_entry_assignment', 'audit_entry_config']) if", "for (const n of ['audit_entry', 'audit_entry_assignment']) if"),
+  M("vc19", "a report is not replayed", V, "        else if (st.op === 'report') d.deviceReport(st.device, st.config);\n", ""),
+  M("vc20", "the validity a preview shows is not collected", V, "        if (op === 'previewOperation') for (const ch of r.body.change?.changes ?? []) seen.validity.add(ch.validity);\n", ""),
+  // review of draft.6: a reboot is proven by its boot counter, one change at a time, outcomes withheld after the right is lost
+  M("rb7", "a hello before the acknowledgement confirms a reboot", R, "          if (job.reboot.phase !== 'rebooting') return ignore('out_of_order');\n", ""),
+  M("rb8", "any hello after the acknowledgement confirms a reboot", R, "          if (!Number.isInteger(ev.boot) || !Number.isInteger(job.boot_at_dispatch) || ev.boot <= job.boot_at_dispatch) return ignore('no_boot_evidence');\n", ""),
+  M("rb9", "the same boot counter proves a reboot", R, "ev.boot <= job.boot_at_dispatch) return ignore('no_boot_evidence');", "ev.boot < job.boot_at_dispatch) return ignore('no_boot_evidence');"),
+  M("rb10", "a hello with no boot counter proves a reboot", R, "if (!Number.isInteger(ev.boot) || !Number.isInteger(job.boot_at_dispatch) || ev.boot", "if (!Number.isInteger(job.boot_at_dispatch) || ev.boot"),
+  M("rb11", "an unknown counter at dispatch proves nothing is needed", R, "|| !Number.isInteger(job.boot_at_dispatch) || ev.boot", "|| ev.boot"),
+  M("rb12", "the counter at dispatch is not recorded", R, "    if (job.reboot) job.boot_at_dispatch = Number.isInteger(dev.boot) ? dev.boot : null;\n", ""),
+  M("rb13", "the counter compared is the device's latest, not the one at dispatch", R, "|| ev.boot <= job.boot_at_dispatch)", "|| ev.boot <= (dev.boot ?? job.boot_at_dispatch))"),
+  M("rb14", "a confirmed reboot does not record the new counter", R, "          dev.boot = ev.boot;\n", ""),
+  M("rb15", "a hello outside a job does not record the counter", R, "    if (Number.isInteger(boot)) dev.boot = boot;\n", ""),
+  M("vc21", "a hello step of a case carries no boot counter", V, "{ firmware_version: st.version, boot: st.boot }", "{ firmware_version: st.version }"),
+  M("vc22", "no case need show a hello without boot evidence ignored", V, "'unsigned', 'no_boot_evidence']) if (!seen.ignored.has(r))", "'unsigned']) if (!seen.ignored.has(r))"),
+  M("bz1", "a change is previewed while another change or a reboot is open", R, "if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');\n      const r = this.previewConfig", "if (dev.update) return this.fail('device_busy');\n      const r = this.previewConfig"),
+  M("bz2", "a reboot is previewed while a change or a reboot is open", R, "if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');\n      args = {};", "if (dev.update) return this.fail('device_busy');\n      args = {};"),
+  M("bz3", "a change that ended still makes the device busy", R, "(j.config || j.reboot) && !TERMINAL.includes(j.state));", "(j.config || j.reboot));"),
+  M("bz4", "another device's change makes this one busy", R, "changeOpen(deviceId) { return this.jobs.some((j) => j.device_id === deviceId && (j.config", "changeOpen(deviceId) { return this.jobs.some((j) => (j.config"),
+  M("bz5", "a read makes the device busy for a change", R, "&& (j.config || j.reboot) && !TERMINAL", "&& !TERMINAL"),
+  M("wh1", "the outcomes of a change are shown after the right is lost", R, "if (job.config && mayRead) v.config", "if (job.config) v.config"),
+  M("wh2", "the phase of a reboot is shown after the right is lost", R, "if (job.reboot && mayRead) v.reboot", "if (job.reboot) v.reboot"),
+  M("wh3", "withheld outcomes are not said to be withheld", R, "    if ((job.config || job.reboot) && !mayRead) v.result_withheld = true;\n", ""),
+  M("wh4", "the outcomes are withheld from a creator who still holds the right", R, "if (job.config && mayRead) v.config = clone(job.config);", "if (job.config && !mayRead) v.config = clone(job.config);"),
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
@@ -734,6 +903,11 @@ for (const m of MUTANTS) {
 if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
 if (process.env.MUTATION_CHECK_ONLY) { console.log(`${MUTANTS.length} mutants, every pattern occurs once`); process.exit(0); }
 
+// MUTATION_SHARD=i/n runs only every n-th mutant from the i-th (1-based), so a long set can be run in parts.
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
+if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
+const RUN = MUTANTS.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
   const dir = mkdtempSync(join(tmpdir(), `mut-dm-${k}-`));
@@ -754,8 +928,8 @@ console.log('control passed');
 let killed = 0;
 const survivors = [];
 const inconclusive = [];
-const lines = new Array(MUTANTS.length);
-const queue = MUTANTS.map((m, k) => [m, k]);
+const lines = new Array(RUN.length);
+const queue = RUN.map((m, k) => [m, k]);
 const worker = async (dir) => {
   while (queue.length) {
     const [m, k] = queue.shift();
@@ -776,6 +950,8 @@ const worker = async (dir) => {
     else if (r.status === 0) { survivors.push(m.id); line += '  SURVIVED'; }
     else { inconclusive.push(m.id); line += `  inconclusive (exit ${r.status} ${r.signal ?? ''}, no named failing test)`; }
     lines[k] = line;
+    // Printed as it finishes too, so a run stopped by a time limit still leaves its results.
+    console.error(`[${m.id}] ${r.named.length ? 'killed' : r.status === 0 ? 'SURVIVED' : 'inconclusive'}`);
   }
 };
 try {
@@ -785,5 +961,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${MUTANTS.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
-process.exit(killed === MUTANTS.length && after.status === 0 ? 0 : 1);
+console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (shard ${shard[1]}/${shard[2]} of ${MUTANTS.length})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);

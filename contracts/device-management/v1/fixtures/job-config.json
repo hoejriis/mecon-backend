@@ -1,0 +1,44 @@
+{
+ "id": "job-1",
+ "operation": "config.apply",
+ "device_id": "dev-6",
+ "fleet_id": "fl-a",
+ "state": "succeeded",
+ "created_at": 1000000,
+ "updated_at": 1000030,
+ "expires_at": 1604800,
+ "peer_id": "peer-a",
+ "caller_id": "u-owner-a",
+ "outcome": {
+  "reason": "device_final",
+  "device_status": "result",
+  "at": 1000030
+ },
+ "cancel_requested_at": null,
+ "args": {
+  "changes": [
+   {
+    "key": "tx",
+    "value": 22
+   },
+   {
+    "key": "af",
+    "value": 9
+   }
+  ]
+ },
+ "config": {
+  "changes": [
+   {
+    "key": "tx",
+    "value": 22,
+    "outcome": "applied"
+   },
+   {
+    "key": "af",
+    "value": 9,
+    "outcome": "applied"
+   }
+  ]
+ }
+}

@@ -29,7 +29,7 @@
       "type": "object",
       "required": ["do"],
       "properties": {
-        "do": {"enum": ["capabilities", "device", "releases", "enrol", "bind", "confirm", "preview", "apply", "read", "job", "jobs", "cancel", "audit", "fleets", "inventory", "tick", "world", "deliver", "event", "hello", "sweep", "sync", "peek"]},
+        "do": {"enum": ["capabilities", "device", "releases", "enrol", "bind", "confirm", "preview", "apply", "read", "job", "jobs", "cancel", "audit", "fleets", "inventory", "configuration", "tick", "world", "deliver", "event", "hello", "sweep", "sync", "peek"]},
         "peer": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "The peer the step is made at; peer-a when absent. A case names more than one in setup.peers."},
         "actor": {"type": ["string", "null"], "description": "The account the request is made as; null is a request with no session."},
         "schema_invalid": {"const": true, "description": "The request is one the schema refuses; the reference answers it all the same, as a server that does not validate the schema would."},

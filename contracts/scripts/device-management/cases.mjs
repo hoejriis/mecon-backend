@@ -1,7 +1,7 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the Device Management API contract. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor } from '../../device-management-reference.mjs';
+import { CONTRACT_VERSION, CONFIG_KEYS, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor } from '../../device-management-reference.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, group, cases });
@@ -26,7 +26,7 @@ const at = (peer, step) => ({ ...step, peer });
 const sync = (from, to, expect) => ({ do: 'sync', from, to, ...(expect ? { expect } : {}) });
 const deliver = (peer, id, expect) => ({ do: 'deliver', peer, job: id, expect });
 const event = (id, ev, expect, peer) => ({ do: 'event', job: id, ev, expect, ...(peer ? { peer } : {}) });
-const hello = (dev, version) => ({ do: 'hello', device: dev, version });
+const hello = (dev, version, boot) => ({ do: 'hello', device: dev, version, ...(boot === undefined ? {} : { boot }) });
 const sweep = (expect) => ({ do: 'sweep', expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const world = (op, o = {}) => ({ do: 'world', op, ...o });
@@ -35,6 +35,14 @@ const fleets = (actor, expect) => ({ do: 'fleets', actor, expect });
 const inventory = (actor, fleet, expect, o = {}) => ({ do: 'inventory', actor, fleet, ...o, expect });
 const disable = (user, revocation, expect) => world('account-disabled', { user, revocation, expect });
 const ids = (...k) => k;
+const ROLE = 'This operation does not apply to a device of this role.';
+const NO_CAP = 'The device does not advertise that it can do this.';
+const av = (operation) => ({ operation, allowed: true, availability: 'available' });
+const un = (operation, reason) => ({ operation, allowed: true, availability: 'unsupported', reason });
+/** The configuration operations of the allowlist as an owner sees them listed for a Companion that advertises them, a Repeater that advertises all of them, and a device that advertises none. */
+const CONFIG_OPS_COMPANION = [av('config.read'), av('config.apply'), un('region.set', ROLE), un('power.saving', ROLE), av('device.reboot')];
+const CONFIG_OPS_REPEATER = [av('config.read'), av('config.apply'), av('region.set'), av('power.saving'), av('device.reboot')];
+const CONFIG_OPS_BARE = [av('config.read'), un('config.apply', NO_CAP), un('region.set', ROLE), un('power.saving', ROLE), un('device.reboot', NO_CAP)];
 
 const UPDATE = (release_id, method) => ({ operation: 'firmware.update', release_id, ...(method ? { method } : {}) });
 const ASSIGN = (user_id) => ({ operation: 'device.assign', user_id });
@@ -968,6 +976,7 @@ const update = file('update', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
+      ...CONFIG_OPS_BARE,
     ] } } }), 'dev-4'),
     peek('jobs', { count: 0 }),
   ]),
@@ -1228,6 +1237,7 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
+      ...CONFIG_OPS_COMPANION,
     ] } } })),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { principals: ['assigned_user', 'fleet_owner'] } } }), 'dev-4'),
   ]),
@@ -1241,11 +1251,13 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' }, { operation: 'device.unassign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' },
+      ...CONFIG_OPS_REPEATER,
     ] } } }), 'dev-6'),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { operations: [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported', reason: 'The device does not advertise that it can do this.' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
+      ...CONFIG_OPS_BARE,
     ] } } }), 'dev-4'),
   ]),
   c('cap-04', 'An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none; an outsider is told not_found', ['dm-capabilities', 'dm-no-widen', 'dm-hide'], [
@@ -1408,6 +1420,413 @@ const fleetCases = file('fleets', [
   ]),
 ]);
 
+// ---- the configuration of a device: its three states, the preview and apply of changes, the reboot
+const configuration = (actor, dev, expect) => ({ do: 'configuration', actor, device: dev, expect });
+const report = (dev, config) => world('report', { device: dev, config });
+const CFG = (op, changes) => ({ operation: op, changes: changes.map(([key, value]) => ({ key, value })) });
+const APPLYC = (changes) => CFG('config.apply', changes);
+const REBOOT = { operation: 'device.reboot' };
+/** The device's signed answer to a configuration job: its node key signs the job id and a word for each key. */
+const signedConfig = (dev, op, jobId, results, signer = dev) => signResult(syntheticKey(signer), op, { job_id: jobId, results }, 1, 7);
+const ok = { ok: true };
+const no = (error) => ({ ok: false, error });
+const configResult = (j, dev, op, results, expect = { applied: true, state: 'succeeded' }, signer) => event(j, { kind: 'result', signed: signedConfig(dev, op, j, results, signer) }, expect);
+const CONSOLE = 'USB console only: the device takes this setting over its cable console and offers no remote form of it.';
+const NONE3 = { desired: null, acknowledged: null, observed: null };
+const RADIO = '869.618,62.5,8,8';
+const D = (value, set_at, job_id) => ({ value, set_at, job_id });
+const A = (value, at) => ({ value, at });
+const O = (value, reported_at) => ({ value, reported_at });
+/** The entries of a configuration answer for a role, in the catalogue's order: `states` gives the three states of a key that has any, `w` how a key can be written. */
+const keysOf = (role, states, w = () => ({ writable: 'available' })) => Object.keys(CONFIG_KEYS).filter((key) => CONFIG_KEYS[key].roles.includes(role)).map((key) => ({ key, ...(states[key] ?? NONE3), ...(CONFIG_KEYS[key].remote ? w(key) : { writable: 'unsupported', reason: CONSOLE }) }));
+const DEV6_STATES = {
+  radio: { desired: D(RADIO, 990000, 'job-900'), acknowledged: A(RADIO, 990100), observed: O(RADIO, 999000) },
+  tx: { desired: D(20, 995000, 'job-901'), acknowledged: A(17, 990100), observed: O(17, 999000) },
+  af: { desired: null, acknowledged: A(9, 990100), observed: O(9, 999000) },
+  'loop.detect': { desired: null, acknowledged: null, observed: O('moderate', 999000) },
+  'flood.max': { desired: D(32, 990000, 'job-900'), acknowledged: A(32, 990100), observed: null },
+  name: { desired: null, acknowledged: null, observed: O('Synthetic repeater', 999000) },
+  lat: { desired: null, acknowledged: A(10.5, 990100), observed: O(10.5, 999000) },
+  lon: { desired: null, acknowledged: A(20.25, 990100), observed: O(20.25, 999000) },
+  'region.default': { desired: null, acknowledged: A('north', 990100), observed: null },
+  'power.saving.set': { desired: null, acknowledged: A(false, 990100), observed: null },
+};
+const DEV1_STATES = {
+  radio: { desired: null, acknowledged: A(RADIO, 990100), observed: O(RADIO, 999000) },
+  tx: { desired: D(22, 990000, 'job-902'), acknowledged: A(22, 990100), observed: O(21, 999000) },
+  name: { desired: null, acknowledged: A('Synthetic node one', 990100), observed: null },
+};
+const TX6 = DEV6_STATES.tx;
+const entry = (key, more) => ({ key, ...more });
+const pending = (...keys) => keys.map(([key, value]) => ({ key, value, outcome: 'pending' }));
+const SIXTEEN = [['radio', RADIO], ['tx', 20], ['af', 8], ['agc.reset.interval', 0], ['txdelay', 0.5], ['direct.txdelay', 0.2], ['rxdelay', 0], ['path.hash.mode', 0], ['multi.acks', 1], ['loop.detect', 'off'], ['flood.max', 30], ['flood.max.advert', 16], ['flood.max.unscoped', 8], ['advert.interval', 120], ['flood.advert.interval', 12], ['name', 'Hilltop repeater']];
+const NO_POWER = { devices: { 'dev-6': { capabilities: ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'update.serial_dfu', 'config.apply', 'reboot', 'region.set'] } } };
+/** A change of dev-6 by owner-a, from its preview to its apply: the preview is `p<n>`, its key `k-<n>`. */
+const applied = (n, body, dev = 'dev-6', actor = 'u-owner-a') => [preview(actor, dev, body, e(200), `p${n}`), apply(actor, `$p${n}`, `k-${n}`, e(202), `$p${n}`)];
+const configCases = file('config', [
+  c('cfg-01', 'A Fleet Owner reads a Repeater\'s configuration: every key of its role in the catalogue\'s order, each in its three states as the Backend holds them, never merged, and whether it can be written', ['dm-config-read', 'dm-config-states'], [
+    configuration('u-owner-a', 'dev-6', e(200, null, { fixture: 'configuration', body: { device_id: 'dev-6', role: 'repeater', device_rev: 0, keys: keysOf('repeater', DEV6_STATES) } })),
+  ]),
+  c('cfg-02', 'A Companion\'s configuration has the keys of its role and no position, though the Backend holds one; the console-only key is listed as not writable', ['dm-config-read', 'dm-config-location', 'dm-config-states'], [
+    configuration('u-owner-a', 'dev-1', e(200, null, { body: { device_id: 'dev-1', role: 'companion', keys: keysOf('companion', DEV1_STATES) } })),
+    configuration('u-owner-a2', 'dev-1', e(200, null, { body: { role: 'companion', keys: keysOf('companion', DEV1_STATES) } })),
+  ], COOWNERS),
+  c('cfg-03', 'Only a Fleet Owner of the fleet reads a configuration: a Device User, a member and an Instance Admin who does not own the fleet are refused, another fleet\'s owner and an outsider are not told it exists', ['dm-config-read', 'dm-device-user', 'dm-no-widen', 'dm-hide', 'dm-session'], [
+    configuration('u-user-1', 'dev-1', e(403, 'forbidden')),
+    configuration('u-user-2', 'dev-1', e(403, 'forbidden')),
+    configuration('u-admin', 'dev-6', e(403, 'forbidden')),
+    configuration('u-both', 'dev-1', e(403, 'forbidden')),
+    configuration('u-owner-b', 'dev-6', e(404, 'not_found')),
+    configuration('u-outsider', 'dev-6', e(404, 'not_found')),
+    configuration('u-owner-a', 'dev-nobody', e(404, 'not_found')),
+    configuration(null, 'dev-6', e(401, 'unauthenticated')),
+    configuration('u-gone', 'dev-6', e(401, 'unauthenticated')),
+    configuration('u-both', 'dev-9', e(200, null, { body: { device_id: 'dev-9', role: 'companion' } })),
+  ]),
+  c('cfg-04', 'A device that does not advertise a change kind has its configuration read and nothing writable; the kind is unsupported, as are the region and power kinds on a Companion, and no preview is made', ['dm-config-read', 'dm-unsupported', 'dm-config-apply', 'dm-reboot'], [
+    configuration('u-owner-a', 'dev-3', e(200, null, { body: { role: 'companion', keys: keysOf('companion', {}, () => ({ writable: 'unsupported', reason: NO_CAP })) } })),
+    preview('u-owner-a', 'dev-3', APPLYC([['tx', 20]]), e(501, 'unsupported')),
+    preview('u-owner-a', 'dev-3', REBOOT, e(501, 'unsupported')),
+    preview('u-owner-a', 'dev-1', CFG('region.set', [['region.default', 'north']]), e(501, 'unsupported')),
+    preview('u-owner-a', 'dev-1', CFG('power.saving', [['power.saving.set', true]]), e(501, 'unsupported')),
+    peek('previews', { count: 0 }),
+  ]),
+  c('cfg-05', 'A preview of settings shows each change with the key\'s three states, the new value and its validity, a change equal to the acknowledged value as unchanged, and writes nothing', ['dm-config-apply', 'dm-config-states', 'dm-preview'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22], ['af', 9], ['name', 'Hilltop repeater']]), e(200, null, { fixture: 'preview-config', body: { operation: 'config.apply', device_rev: 0, requires_confirmation: true, change: { applicable: true, changes: [
+      entry('tx', { ...TX6, value: 22, validity: 'valid' }),
+      entry('af', { ...DEV6_STATES.af, value: 9, validity: 'unchanged' }),
+      entry('name', { ...DEV6_STATES.name, value: 'Hilltop repeater', validity: 'valid' }),
+    ] } } })),
+    peek('jobs', { count: 0 }),
+    peek('audit', { count: 0 }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { device_rev: 0, keys: keysOf('repeater', DEV6_STATES) } })),
+  ]),
+  c('cfg-06', 'A value of the wrong type or outside the range the firmware checks is invalid, with the range, and the preview is not applicable; the edges of each range are valid', ['dm-config-apply'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 31], ['flood.max', 65], ['radio', '869.5,250,13,5'], ['advert.interval', 30], ['af', 9.5]]), e(200, null, { body: { change: { applicable: false, changes: [
+      entry('tx', { value: 31, validity: 'invalid', range: '-9 to 30 (dBm)' }),
+      entry('flood.max', { value: 65, validity: 'invalid', range: '0 to 64' }),
+      entry('radio', { value: '869.5,250,13,5', validity: 'invalid' }),
+      entry('advert.interval', { value: 30, validity: 'invalid' }),
+      entry('af', { value: 9.5, validity: 'invalid' }),
+    ] } } })),
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 'twenty'], ['name', 12], ['loop.detect', 'sometimes'], ['lat', 90.5], ['multi.acks', true]]), e(200, null, { body: { change: { applicable: false, changes: [
+      entry('tx', { value: 'twenty', validity: 'invalid' }), entry('name', { value: 12, validity: 'invalid', range: '1 to 31 bytes (UTF-8)' }), entry('loop.detect', { value: 'sometimes', validity: 'invalid', range: 'off, minimal, moderate or strict' }),
+      entry('lat', { value: 90.5, validity: 'invalid' }), entry('multi.acks', { value: true, validity: 'invalid' }),
+    ] } } })),
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', -9], ['advert.interval', 0], ['flood.advert.interval', 168], ['lat', -90], ['lon', 180], ['radio', '1000,500,12,8']]), e(200, null, { body: { change: { applicable: true, changes: [
+      entry('tx', { validity: 'valid' }), entry('advert.interval', { validity: 'valid' }), entry('flood.advert.interval', { validity: 'valid' }), entry('lat', { validity: 'valid' }), entry('lon', { validity: 'valid' }), entry('radio', { validity: 'valid' }),
+    ] } } })),
+  ]),
+  c('cfg-07', 'A key the role does not have is unsupported and shows no current value, a Companion\'s stored position included; the console-only key is unsupported on every device', ['dm-config-apply', 'dm-config-location'], [
+    preview('u-owner-a', 'dev-1', APPLYC([['loop.detect', 'strict'], ['lat', 4.5], ['radio.fem.rxgain', true], ['tx', 20]]), e(200, null, { body: { change: { applicable: false, changes: [
+      entry('loop.detect', { ...NONE3, value: 'strict', validity: 'unsupported', reason: ROLE }),
+      entry('lat', { ...NONE3, value: 4.5, validity: 'unsupported', reason: ROLE }),
+      entry('radio.fem.rxgain', { ...NONE3, value: true, validity: 'unsupported', reason: CONSOLE }),
+      entry('tx', { ...DEV1_STATES.tx, value: 20, validity: 'valid' }),
+    ] } } })),
+    preview('u-owner-a', 'dev-6', APPLYC([['radio.fem.rxgain', false]]), e(200, null, { body: { change: { applicable: false, changes: [entry('radio.fem.rxgain', { value: false, validity: 'unsupported', reason: CONSOLE })] } } })),
+  ]),
+  c('cfg-08', 'A list of changes names 1 to 16 keys, each once and each a key of its kind: an empty list, 17 changes, a key twice, a secret, a key of another kind and no list are invalid values, and no preview is made of them', ['dm-config-apply', 'dm-config-no-secret'], [
+    bad(preview('u-owner-a', 'dev-6', APPLYC([]), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', APPLYC([...SIXTEEN, ['lat', 1.5]]), e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 20], ['tx', 21]]), e(422, 'invalid_value')),
+    bad(preview('u-owner-a', 'dev-6', APPLYC([['wifi.profile.1.pwd', 'PLANTED-SET-SECRET-Z1']]), e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-6', APPLYC([['region.default', 'north']]), e(422, 'invalid_value')),
+    preview('u-owner-a', 'dev-6', CFG('region.set', [['tx', 20]]), e(422, 'invalid_value')),
+    bad(preview('u-owner-a', 'dev-6', { operation: 'config.apply' }, e(422, 'invalid_value'))),
+    peek('previews', { count: 0 }),
+    preview('u-owner-a', 'dev-6', APPLYC(SIXTEEN), e(200, null, { body: { change: { applicable: true } } })),
+    peek('previews', { count: 1 }),
+  ]),
+  c('cfg-09', 'Only a Fleet Owner of the fleet previews a change of settings or a reboot: a Device User and an Instance Admin who does not own the fleet are refused, another fleet\'s owner is not told the device exists', ['dm-allowlist', 'dm-device-user', 'dm-no-widen', 'dm-hide', 'dm-config-apply', 'dm-reboot'], [
+    preview('u-user-1', 'dev-1', APPLYC([['tx', 20]]), e(403, 'forbidden')),
+    preview('u-admin', 'dev-6', APPLYC([['tx', 20]]), e(403, 'forbidden')),
+    preview('u-both', 'dev-6', CFG('region.set', [['region.default', 'north']]), e(403, 'forbidden')),
+    preview('u-owner-b', 'dev-6', APPLYC([['tx', 20]]), e(404, 'not_found')),
+    preview('u-user-1', 'dev-1', REBOOT, e(403, 'forbidden')),
+    preview('u-admin', 'dev-6', REBOOT, e(403, 'forbidden')),
+    peek('previews', { count: 0 }),
+  ]),
+  c('cfg-10', 'An apply makes one job and sets the desired values at once; the acknowledged value changes only with the device\'s signed result, key by key, and the observed value stays as reported', ['dm-config-apply', 'dm-config-states', 'dm-config-outcome', 'dm-job-states'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22], ['af', 9]]), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { device_rev: 1, job: { id: 'job-1', operation: 'config.apply', state: 'accepted', args: { changes: [{ key: 'tx', value: 22 }, { key: 'af', value: 9 }] }, config: { changes: pending(['tx', 22], ['af', 9]) } } } }), '$p1'),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { device_rev: 1, keys: keysOf('repeater', { ...DEV6_STATES, tx: { ...TX6, desired: D(22, 1000000, 'job-1') }, af: { ...DEV6_STATES.af, desired: D(9, 1000000, 'job-1') } }) } })),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    tick(30),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok, af: ok }),
+    job('u-owner-a', 'job-1', e(200, null, { fixture: 'job-config', body: { state: 'succeeded', outcome: { reason: 'device_final' }, config: { changes: [{ key: 'tx', value: 22, outcome: 'applied' }, { key: 'af', value: 9, outcome: 'applied' }] } } })),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { device_rev: 2, keys: keysOf('repeater', { ...DEV6_STATES, tx: { desired: D(22, 1000000, 'job-1'), acknowledged: A(22, 1000030), observed: O(17, 999000) }, af: { desired: D(9, 1000000, 'job-1'), acknowledged: A(9, 1000030), observed: O(9, 999000) } }) } })),
+    peek('audit', { count: 1, items: [{ action: 'config_requested', actor_id: 'u-owner-a', device_id: 'dev-6', fleet_id: 'fl-a', job_id: 'job-1', preview_id: 'prv-1', config_keys: ['tx', 'af'] }] }),
+  ]),
+  c('cfg-11', 'The device refuses one key and applies another: each change shows its own outcome, a refusal with the device\'s reason, and only the applied key is acknowledged', ['dm-config-outcome', 'dm-config-states'], [
+    ...applied(1, APPLYC([['tx', 25], ['flood.max', 10]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: no('remote-limited'), 'flood.max': ok }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', config: { changes: [{ key: 'tx', value: 25, outcome: 'refused', reason: 'remote-limited' }, { key: 'flood.max', value: 10, outcome: 'applied' }] } } })),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { ...TX6, desired: D(25, 1000000, 'job-1') }, 'flood.max': { desired: D(10, 1000000, 'job-1'), acknowledged: A(10, 1000000), observed: null } }) } })),
+  ]),
+  c('cfg-12', 'A job that nothing settles ends unknown and each change with it: the desired value stays what was asked, nothing is acknowledged, and a signed result that comes late changes nothing', ['dm-config-outcome', 'dm-config-states', 'dm-job-abandon', 'dm-late-result'], [
+    ...applied(1, APPLYC([['tx', 23]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', outcome: { reason: 'abandon_deadline' }, config: { changes: [{ key: 'tx', value: 23, outcome: 'unknown' }] } } })),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }, { applied: false, reason: 'terminal' }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { ...TX6, desired: D(23, 1000000, 'job-1') } }) } })),
+  ]),
+  c('cfg-13', 'A key the signed result does not name is unknown, not applied; the device\'s own unknown and failure leave every change unknown', ['dm-config-outcome'], [
+    ...applied(1, APPLYC([['tx', 23], ['af', 8]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { af: ok }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', config: { changes: [{ key: 'tx', outcome: 'unknown' }, { key: 'af', outcome: 'applied' }] } } })),
+    ...applied(2, APPLYC([['tx', 24]])),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    event('job-2', { kind: 'unknown' }, { applied: true, state: 'unknown' }),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'unknown', outcome: { reason: 'device_reported_unknown' }, config: { changes: [{ key: 'tx', outcome: 'unknown' }] } } })),
+    ...applied(3, APPLYC([['tx', 21]])),
+    deliver('peer-a', 'job-3', { delivered: true }),
+    event('job-3', { kind: 'failed' }, { applied: true, state: 'failed' }),
+    job('u-owner-a', 'job-3', e(200, null, { body: { state: 'failed', config: { changes: [{ key: 'tx', outcome: 'unknown' }] } } })),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { ...TX6, desired: D(21, 1000000, 'job-3') }, af: { desired: D(8, 1000000, 'job-1'), acknowledged: A(8, 1000000), observed: O(9, 999000) } }) } })),
+  ]),
+  c('cfg-14', 'Only the device\'s own signature on a result naming the job acknowledges a key: a result signed by another key, one naming another job and one without a signature are ignored, and an unsigned report is only observed', ['dm-config-outcome', 'dm-config-states', 'dm-late-result'], [
+    ...applied(1, APPLYC([['tx', 24]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }, { applied: false, reason: 'unsigned' }, 'dev-1'),
+    event('job-1', { kind: 'result', signed: signedConfig('dev-6', 'config.apply', 'job-99', { tx: ok }) }, { applied: false, reason: 'unsigned' }),
+    event('job-1', { kind: 'result', signed: signedConfig('dev-6', 'region.set', 'job-1', { tx: ok }) }, { applied: false, reason: 'unsigned' }),
+    event('job-1', { kind: 'result', data: { kind: 'config', results: { tx: ok } } }, { applied: false, reason: 'unsigned' }),
+    report('dev-6', { tx: 24 }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { desired: D(24, 1000000, 'job-1'), acknowledged: A(17, 990100), observed: O(24, 1000000) } }) } })),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'dispatched', config: { changes: [{ key: 'tx', outcome: 'pending' }] } } })),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { desired: D(24, 1000000, 'job-1'), acknowledged: A(24, 1000000), observed: O(24, 1000000) } }) } })),
+  ]),
+  c('cfg-15', 'A preview with an invalid or unsupported change is never applied: the apply is refused with the code of the worst change and nothing is sent, set or audited', ['dm-config-apply'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 31], ['af', 8]]), e(200, null, { body: { change: { applicable: false } } }), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(422, 'invalid_value'), '$p1'),
+    preview('u-owner-a', 'dev-1', APPLYC([['lat', 4.5], ['tx', 20]]), e(200, null, { body: { change: { applicable: false } } }), 'p2'),
+    apply('u-owner-a', '$p2', 'k-2', e(501, 'unsupported'), '$p2'),
+    preview('u-owner-a', 'dev-1', APPLYC([['tx', 99], ['loop.detect', 'off']]), e(200), 'p3'),
+    apply('u-owner-a', '$p3', 'k-3', e(501, 'unsupported'), '$p3'),
+    peek('jobs', { count: 0 }),
+    peek('audit', { count: 0 }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { device_rev: 0, keys: keysOf('repeater', DEV6_STATES) } })),
+  ]),
+  c('cfg-16', 'A preview is for the device as it was: an apply since makes it stale and a used one is consumed; a signed result moves the revision, an unsigned report does not, and an old preview is expired', ['dm-stale', 'dm-config-apply', 'dm-config-states'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22]]), e(200), 'p1'),
+    preview('u-owner-a', 'dev-6', APPLYC([['af', 8]]), e(200), 'p2'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { device_rev: 1 } }), '$p1'),
+    apply('u-owner-a', '$p2', 'k-2', e(409, 'stale_preview'), '$p2'),
+    apply('u-owner-a', '$p1', 'k-3', e(409, 'preview_consumed'), '$p1'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }),
+    preview('u-owner-a', 'dev-6', APPLYC([['af', 8]]), e(200, null, { body: { device_rev: 2 } }), 'p4'),
+    report('dev-6', { af: 7, tx: 21 }),
+    apply('u-owner-a', '$p4', 'k-4', e(202, null, { body: { device_rev: 3 } }), '$p4'),
+    cancel('u-owner-a', 'job-2', e(200)),
+    preview('u-owner-a', 'dev-6', APPLYC([['name', 'Hilltop repeater']]), e(200, null, { body: { device_rev: 3 } }), 'p6'),
+    tick(300),
+    apply('u-owner-a', '$p6', 'k-6', e(409, 'preview_expired'), '$p6'),
+  ]),
+  c('cfg-17', 'A preview is its maker\'s: another owner of the fleet, a Device User and an Instance Admin cannot apply it, and its maker can', ['dm-config-apply', 'dm-apply', 'dm-co-equal'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22]]), e(200), 'p1'),
+    apply('u-owner-a2', '$p1', 'k-1', e(404, 'preview_not_found'), '$p1'),
+    apply('u-user-1', '$p1', 'k-1', e(404, 'preview_not_found'), '$p1'),
+    apply('u-admin', '$p1', 'k-1', e(404, 'preview_not_found'), '$p1'),
+    peek('jobs', { count: 0 }),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { caller_id: 'u-owner-a' } } }), '$p1'),
+  ], COOWNERS),
+  c('cfg-18', 'An apply of settings needs its token and an Idempotency-Key, answers a replay with the first answer, and with the audit down changes nothing, not even the desired value', ['dm-confirm', 'dm-idempotent', 'dm-audit-fail-closed', 'dm-config-apply'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22]]), e(200), 'p1'),
+    apply('u-owner-a', '$p1', null, e(400, 'bad_request')),
+    apply('u-owner-a', '$p1', 'k-1', e(428, 'confirmation_required')),
+    apply('u-owner-a', '$p1', 'k-1', e(409, 'confirmation_invalid'), BAD_TOKEN),
+    world('audit', { down: true }),
+    apply('u-owner-a', '$p1', 'k-1', e(503, 'unavailable', { retryable: true }), '$p1'),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { device_rev: 0, keys: keysOf('repeater', DEV6_STATES) } })),
+    world('audit', { down: false }),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { id: 'job-1' } } }), '$p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(200, null, { body: { job: { id: 'job-1' } } }), '$p1'),
+    peek('jobs', { count: 1 }),
+  ]),
+  c('cfg-19', 'A job that never reached the device, cancelled, expired or refused on authority, shows each change refused as not delivered; the desired value stays what was asked', ['dm-config-outcome', 'dm-config-states', 'dm-job-expiry', 'dm-authority-recheck'], [
+    ...applied(1, APPLYC([['tx', 22]])),
+    cancel('u-owner-a', 'job-1', e(200, null, { body: { state: 'cancelled', config: { changes: [{ key: 'tx', outcome: 'refused', reason: 'not_delivered' }] } } })),
+    ...applied(2, APPLYC([['af', 8]])),
+    tick(604800),
+    sweep({ expired: 1 }),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'expired', config: { changes: [{ key: 'af', outcome: 'refused', reason: 'not_delivered' }] } } })),
+    ...applied(3, APPLYC([['name', 'Hilltop repeater']])),
+    world('fleet', DEMOTE_A),
+    deliver('peer-a', 'job-3', { delivered: false, reason: 'authority' }),
+    job('u-owner-a', 'job-3', e(200, null, { body: { state: 'refused', result_withheld: true } })),
+    peek('jobs', { count: 3, items: [{ id: 'job-1' }, { id: 'job-2' }, { id: 'job-3', state: 'refused', config: { changes: [{ key: 'name', outcome: 'refused', reason: 'not_delivered' }] } }] }),
+    configuration('u-owner-a2', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, tx: { ...TX6, desired: D(22, 1000000, 'job-1') }, af: { ...DEV6_STATES.af, desired: D(8, 1000000, 'job-2') }, name: { ...DEV6_STATES.name, desired: D('Hilltop repeater', 1604800, 'job-3') } }) } })),
+  ], COOWNERS),
+  c('cfg-20', 'A region change is its own kind: each edit of the tree is a change with its own outcome, and the device\'s refusal of a region it does not have leaves that key unacknowledged', ['dm-config-apply', 'dm-config-outcome'], [
+    preview('u-owner-a', 'dev-6', CFG('region.set', [['region.put', { name: 'south', parent: '*', flood: 'allow' }], ['region.flood', { name: '*', flood: 'deny' }], ['region.default', 'nowhere']]), e(200, null, { body: { operation: 'region.set', change: { applicable: true, changes: [
+      entry('region.put', { ...NONE3, validity: 'valid' }), entry('region.flood', { ...NONE3, validity: 'valid' }), entry('region.default', { ...DEV6_STATES['region.default'], value: 'nowhere', validity: 'valid' }),
+    ] } } }), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { operation: 'region.set' } } }), '$p1'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'region.set', { 'region.put': ok, 'region.flood': ok, 'region.default': no('not-found') }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { operation: 'region.set', state: 'succeeded', config: { changes: [{ key: 'region.put', outcome: 'applied' }, { key: 'region.flood', outcome: 'applied' }, { key: 'region.default', outcome: 'refused', reason: 'not-found' }] } } })),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, 'region.default': { desired: D('nowhere', 1000000, 'job-1'), acknowledged: A('north', 990100), observed: null }, 'region.flood': { desired: D({ name: '*', flood: 'deny' }, 1000000, 'job-1'), acknowledged: A({ name: '*', flood: 'deny' }, 1000000), observed: null }, 'region.put': { desired: D({ name: 'south', parent: '*', flood: 'allow' }, 1000000, 'job-1'), acknowledged: A({ name: 'south', parent: '*', flood: 'allow' }, 1000000), observed: null } }) } })),
+  ]),
+  c('cfg-21', 'A region name is checked as the firmware checks it: too long, a character it does not take and a flood that is neither allow nor deny are invalid; a default of none is valid', ['dm-config-apply'], [
+    preview('u-owner-a', 'dev-6', CFG('region.set', [['region.put', { name: 'a-region-name-longer-than-thirty-bytes' }], ['region.flood', { name: 'south', flood: 'maybe' }], ['region.default', 'bad name']]), e(200, null, { body: { change: { applicable: false, changes: [
+      entry('region.put', { validity: 'invalid' }), entry('region.flood', { validity: 'invalid' }), entry('region.default', { validity: 'invalid' }),
+    ] } } })),
+    preview('u-owner-a', 'dev-6', CFG('region.set', [['region.default', null], ['region.put', { name: 'east' }]]), e(200, null, { body: { change: { applicable: true, changes: [entry('region.default', { value: null, validity: 'valid' }), entry('region.put', { validity: 'valid' })] } } })),
+  ]),
+  c('cfg-22', 'Power saving is its own kind, a Repeater\'s: a boolean, applied on the device\'s signed word; a Repeater that does not advertise it is unsupported', ['dm-config-apply', 'dm-config-outcome', 'dm-unsupported'], [
+    preview('u-owner-a', 'dev-6', CFG('power.saving', [['power.saving.set', 'on']]), e(200, null, { body: { change: { applicable: false, changes: [entry('power.saving.set', { value: 'on', validity: 'invalid' })] } } })),
+    preview('u-owner-a', 'dev-6', CFG('power.saving', [['power.saving.set', false]]), e(200, null, { body: { change: { changes: [entry('power.saving.set', { validity: 'unchanged' })] } } })),
+    ...applied(1, CFG('power.saving', [['power.saving.set', true]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'power.saving', { 'power.saving.set': ok }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { operation: 'power.saving', state: 'succeeded', config: { changes: [{ key: 'power.saving.set', value: true, outcome: 'applied' }] } } })),
+    world('device', { device: 'dev-6', set: { capabilities: NO_POWER.devices['dev-6'].capabilities } }),
+    preview('u-owner-a', 'dev-6', CFG('power.saving', [['power.saving.set', false]]), e(501, 'unsupported')),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, 'power.saving.set': { desired: D(true, 1000000, 'job-1'), acknowledged: A(true, 1000000), observed: null } }, (key) => (CONFIG_KEYS[key].kind === 'power.saving' ? { writable: 'unsupported', reason: NO_CAP } : { writable: 'available' })) } })),
+  ]),
+  c('cfg-23', 'A reboot is previewed with its consequence, applied once, and confirmed only when the device returns: its acknowledgement and a result are not a return', ['dm-reboot', 'dm-job-states', 'dm-preview'], [
+    preview('u-owner-a', 'dev-6', REBOOT, e(200, null, { body: { operation: 'device.reboot', requires_confirmation: true, change: { consequence: 'offline_until_return' } } }), 'p1'),
+    peek('jobs', { count: 0 }),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { id: 'job-1', operation: 'device.reboot', state: 'accepted', reboot: { phase: 'requested' } } } }), '$p1'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'running', reboot: { phase: 'rebooting' } } })),
+    event('job-1', { kind: 'result', data: { kind: 'health' } }, { applied: false, reason: 'wrong_result' }),
+    event('job-1', { kind: 'result', signed: signedConfig('dev-6', 'device.reboot', 'job-1', {}) }, { applied: false, reason: 'wrong_result' }),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20', boot: 5 }, { applied: true, state: 'succeeded' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', outcome: { reason: 'device_final' }, reboot: { phase: 'confirmed' } } })),
+    peek('audit', { count: 1, items: [{ action: 'reboot_requested', device_id: 'dev-6', job_id: 'job-1', preview_id: 'prv-1' }] }),
+  ]),
+  c('cfg-24', 'A reboot that is never seen to return ends unknown, not confirmed, and a hello after that changes nothing; one cancelled before it left is not confirmed either', ['dm-reboot', 'dm-job-abandon', 'dm-late-result'], [
+    ...applied(1, REBOOT),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', reboot: { phase: 'not_confirmed' } } })),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20', boot: 5 }, { applied: false, reason: 'terminal' }),
+    ...applied(2, REBOOT),
+    cancel('u-owner-a', 'job-2', e(200, null, { body: { state: 'cancelled', reboot: { phase: 'not_confirmed' } } })),
+  ]),
+  c('cfg-25', 'A reboot and a change of settings wait for an update: the device that is being rewritten is busy; a device that does not advertise reboot is unsupported', ['dm-reboot', 'dm-config-apply', 'dm-unsupported'], [
+    preview('u-owner-a', 'dev-2', REBOOT, e(501, 'unsupported')),
+    ...startUpdate(1, 'rel-3', undefined, 'dev-6'),
+    preview('u-owner-a', 'dev-6', REBOOT, e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22]]), e(409, 'device_busy')),
+    peek('previews', { count: 1 }),
+  ]),
+  c('cfg-26', 'A Repeater\'s position is read and written like its other keys; a Companion\'s never is, not after it reports one and not by a preview, which shows none of it', ['dm-config-location', 'dm-config-states'], [
+    ...applied(1, APPLYC([['lat', 0.5], ['lon', -0.75]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { lat: ok, lon: ok }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', { ...DEV6_STATES, lat: { desired: D(0.5, 1000000, 'job-1'), acknowledged: A(0.5, 1000000), observed: O(10.5, 999000) }, lon: { desired: D(-0.75, 1000000, 'job-1'), acknowledged: A(-0.75, 1000000), observed: O(20.25, 999000) } }) } })),
+    report('dev-1', { lat: 7.6543219, lon: 8.7654321 }),
+    configuration('u-owner-a', 'dev-1', e(200, null, { body: { keys: keysOf('companion', DEV1_STATES) } })),
+    preview('u-owner-a', 'dev-1', APPLYC([['lon', 4.5]]), e(200, null, { body: { change: { applicable: false, changes: [entry('lon', { ...NONE3, value: 4.5, validity: 'unsupported', reason: ROLE })] } } }), 'p2'),
+    apply('u-owner-a', '$p2', 'k-2', e(501, 'unsupported'), '$p2'),
+  ]),
+  c('cfg-27', 'No secret is a key: one a device reports is held and never shown, and a change that names one is an invalid value', ['dm-config-no-secret'], [
+    report('dev-6', { 'wifi.profile.2.pwd': 'PLANTED-REPORTED-SECRET-H2J' }),
+    configuration('u-owner-a', 'dev-6', e(200, null, { body: { keys: keysOf('repeater', DEV6_STATES) } })),
+    bad(preview('u-owner-a', 'dev-6', APPLYC([['mqtt.profile.1.pwd', 'PLANTED-SET-SECRET-Y7']]), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', CFG('region.set', [['channel.key', 'PLANTED-SET-SECRET-X3']]), e(422, 'invalid_value'))),
+    peek('previews', { count: 0 }),
+  ]),
+  c('cfg-28', 'Each write is one audit entry with its keys and no value: a change of settings, of regions, of power saving and a reboot; a refused apply leaves none', ['dm-audit-write', 'dm-audit-ids-only', 'dm-config-no-secret', 'dm-config-apply', 'dm-reboot'], [
+    ...applied(1, APPLYC([['tx', 22], ['name', 'Hilltop repeater']])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok, name: ok }),
+    ...applied(2, CFG('region.set', [['region.default', 'south']])),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    configResult('job-2', 'dev-6', 'region.set', { 'region.default': ok }),
+    ...applied(3, CFG('power.saving', [['power.saving.set', true]])),
+    deliver('peer-a', 'job-3', { delivered: true }),
+    configResult('job-3', 'dev-6', 'power.saving', { 'power.saving.set': ok }),
+    ...applied(4, REBOOT),
+    deliver('peer-a', 'job-4', { delivered: true }),
+    event('job-4', { kind: 'open' }, { applied: true, state: 'running' }),
+    event('job-4', { kind: 'hello', firmware_version: '0.3.20', boot: 5 }, { applied: true, state: 'succeeded' }),
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 99]]), e(200), 'p5'),
+    apply('u-owner-a', '$p5', 'k-5', e(422, 'invalid_value'), '$p5'),
+    audit('u-owner-a', { device: 'dev-6' }, e(200, null, { body: { entries: [
+      { id: 'aud-1', action: 'config_requested', actor_id: 'u-owner-a', device_id: 'dev-6', fleet_id: 'fl-a', job_id: 'job-1', preview_id: 'prv-1', config_keys: ['tx', 'name'] },
+      { id: 'aud-2', action: 'config_requested', job_id: 'job-2', config_keys: ['region.default'] },
+      { id: 'aud-3', action: 'config_requested', job_id: 'job-3', config_keys: ['power.saving.set'] },
+      { id: 'aud-4', action: 'reboot_requested', job_id: 'job-4', preview_id: 'prv-4' },
+    ] } })),
+    audit('u-user-1', { device: 'dev-1' }, e(403, 'forbidden')),
+  ]),
+  c('cfg-29', 'An owner who was demoted between the preview and the apply cannot apply it: the right is checked as it is now, and nothing is set', ['dm-authority-recheck', 'dm-revoke-now', 'dm-config-apply'], [
+    preview('u-owner-a', 'dev-6', APPLYC([['tx', 22]]), e(200), 'p1'),
+    world('fleet', DEMOTE_A),
+    apply('u-owner-a', '$p1', 'k-1', e(403, 'forbidden'), '$p1'),
+    configuration('u-owner-a', 'dev-6', e(403, 'forbidden')),
+    configuration('u-owner-a2', 'dev-6', e(200, null, { body: { device_rev: 0, keys: keysOf('repeater', DEV6_STATES) } })),
+  ], COOWNERS),
+  c('cfg-30', 'One change of settings or reboot is open on a device at a time: while one has not ended, another change of any kind and a reboot are busy; once it ends, the next is previewed', ['dm-config-apply', 'dm-reboot'], [
+    ...applied(1, APPLYC([['tx', 22]])),
+    preview('u-owner-a', 'dev-6', APPLYC([['af', 8]]), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-6', CFG('region.set', [['region.default', 'south']]), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-6', CFG('power.saving', [['power.saving.set', true]]), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-6', REBOOT, e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-1', APPLYC([['tx', 20]]), e(200)),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }),
+    ...applied(2, REBOOT),
+    preview('u-owner-a', 'dev-6', APPLYC([['af', 8]]), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-6', REBOOT, e(409, 'device_busy')),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    event('job-2', { kind: 'open' }, { applied: true, state: 'running' }),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    preview('u-owner-a', 'dev-6', APPLYC([['af', 8]]), e(200)),
+    read('u-owner-a', 'dev-6', HEALTH, 'k-r', e(202)),
+    preview('u-owner-a', 'dev-6', REBOOT, e(200, null, { body: { change: { consequence: 'offline_until_return' } } })),
+  ]),
+  c('cfg-31', 'The outcome of each change and of a reboot is its creator\'s while they hold the right to the device, and withheld after, as a result is', ['dm-config-outcome', 'dm-revoke-now', 'dm-job-scope'], [
+    ...applied(1, APPLYC([['tx', 22]])),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    configResult('job-1', 'dev-6', 'config.apply', { tx: ok }),
+    ...applied(2, REBOOT),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', config: { changes: [{ key: 'tx', outcome: 'applied' }] } } })),
+    job('u-owner-a', 'job-2', e(200, null, { body: { reboot: { phase: 'requested' } } })),
+    world('fleet', DEMOTE_A),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', result_withheld: true } })),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'accepted', result_withheld: true } })),
+    job('u-owner-a2', 'job-1', e(404, 'not_found')),
+  ], COOWNERS),
+  c('cfg-32', 'A hello is a return only after the device acknowledged the reboot and only with a higher boot counter than at dispatch: before it the job is as it was, without the counter it stays running and ends unknown', ['dm-reboot', 'dm-job-abandon'], [
+    ...applied(1, REBOOT),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20', boot: 5 }, { applied: false, reason: 'out_of_order' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'dispatched', reboot: { phase: 'requested' } } })),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20' }, { applied: false, reason: 'no_boot_evidence' }),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20', boot: 4 }, { applied: false, reason: 'no_boot_evidence' }),
+    event('job-1', { kind: 'hello', firmware_version: '0.3.20', boot: 3 }, { applied: false, reason: 'no_boot_evidence' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'running', reboot: { phase: 'rebooting' } } })),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', outcome: { reason: 'abandon_deadline' }, reboot: { phase: 'not_confirmed' } } })),
+    hello('dev-6', '0.3.20', 6),
+    ...applied(2, REBOOT),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    event('job-2', { kind: 'open' }, { applied: true, state: 'running' }),
+    event('job-2', { kind: 'hello', firmware_version: '0.3.20', boot: 6 }, { applied: false, reason: 'no_boot_evidence' }),
+    event('job-2', { kind: 'hello', firmware_version: '0.3.20', boot: 7 }, { applied: true, state: 'succeeded' }),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'succeeded', reboot: { phase: 'confirmed' } } })),
+  ]),
+]);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

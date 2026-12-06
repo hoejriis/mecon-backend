@@ -190,7 +190,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show an assignment, an unassignment, a firmware update, a change of settings or a reboot before it is done
+         * Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation or a report of loss before it is done
          * @description Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
          *     current and the target version with the method and the route, or each change of settings, or the consequence of a
          *     reboot), names the device revision and an expiry (300 seconds), and carries a confirmation token. Every one of these
@@ -203,6 +203,16 @@ export interface paths {
          *     `applicable`: false when any change is `invalid` or `unsupported`, and such a preview is never applied. A key the
          *     device's role does not have shows no current value. A reboot's preview states that the device is offline until it
          *     returns.
+         *
+         *     A move (`device.move`, with `fleet_id`) names a fleet of the same Deployment that the caller also owns: one they have
+         *     no relation to, or that does not exist, is `not_found`, and one they are a member of or an Instance Admin of without
+         *     owning it is `forbidden`, as for any fleet. The same fleet is `invalid_value`. A device with an update open, or with a
+         *     job that has not ended other than the device-side step of an assignment, is `device_busy`. The preview names the two
+         *     fleets and whether the assignee stays (only an enabled owner or member of the destination does) or loses the device.
+         *     A removal (`device.remove`), a revocation (`device.revoke`) and a report of loss (`device.report_lost`) name the
+         *     lifecycle state before and after and the assignee whose authorization ends; a removal also names the fleet it leaves.
+         *     On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
+         *     that would act on it is `device_revoked`.
          */
         post: operations["previewOperation"];
         delete?: never;
@@ -231,6 +241,12 @@ export interface paths {
          *     `applicable` is refused after the preview checks and before the confirmation: `unsupported` when a change is
          *     unsupported, else `invalid_value`. A change of settings sets each key's `desired` value at the apply; its
          *     `acknowledged` value changes only with the device's signed answer, key by key.
+         *
+         *     A move, a removal, a revocation and a report of loss make no job: `job` is null, except for a move that ends an
+         *     assignment, whose `job` is the identity job of that unassignment. A move checks again that the caller owns the
+         *     destination, that an assignee the preview kept is still in it (`user_not_in_fleet` otherwise) and that no job has
+         *     opened since (`device_busy`). A replay of a removal, a revocation or a report of loss is answered with the first answer
+         *     before the device is looked at, because the act itself ended what would be looked at.
          */
         post: operations["applyPreview"];
         delete?: never;
@@ -333,7 +349,10 @@ export interface paths {
          * The audit of device operations of one device or one fleet
          * @description A Fleet Owner of the fleet reads it. An entry names its actor (an account, a peer, or `system` for an unassignment made by an account disable, which also names the revocation), its action and the ids involved, never a version, a
          *     name, a log line or any content a device reported. A refused attempt is not an entry. Entries are read after a cursor.
-         *     Exactly one of `device_id` and `fleet_id` is named.
+         *     Exactly one of `device_id` and `fleet_id` is named. A move (`device_moved`) names the fleet it left in `from_fleet_id`
+         *     and is in the audit of both fleets; what was written before it stays in the audit of the fleet it left, so the audit of
+         *     the device, read now, holds only what was written in the fleet it is in. A removed device is in no fleet: its entries
+         *     are read with the fleet it left.
          */
         get: operations["readAudit"];
         put?: never;
@@ -356,8 +375,10 @@ export interface paths {
          * @description Any signed-in account may ask; the answer lists only the fleets the caller is a Fleet Owner of. Being a member of a
          *     fleet, or an Instance Admin, adds no fleet: an account that owns none gets an empty list, not a refusal, because the
          *     question is which fleets the caller owns. Each fleet is its id, its display name (the settings contract's
-         *     `fleet.name`), the number of devices enrolled in it and the number of its owners, and nothing else: no member, no
-         *     assigned user, no device id. Ordered by name, then by id. Not paged: an account owns few fleets.
+         *     `fleet.name`), the number of devices enrolled in it and the number of its owners (the accounts the Backend records as
+         *     owners: 1 where a fleet has a single owner), and nothing else: no member, no assigned user, no device id. A member is
+         *     an account the Backend records as one; where a Backend keeps no membership apart from assignment, a member is an
+         *     account assigned a device of the fleet, and nobody else. Ordered by name, then by id. Not paged: an account owns few fleets.
          */
         get: operations["listFleets"];
         put?: never;
@@ -399,7 +420,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
@@ -409,7 +430,7 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
+        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
         /** @enum {string} */
         JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
         /** @enum {string} */
@@ -464,9 +485,15 @@ export interface components {
             /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
             reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;
-            firmware_version: components["schemas"]["Version"];
+            /** @description The version the device last reported; null when it never reported one, never a placeholder such as 0.0.0. A version that was not reported is not in `reported`, and no update is offered for such a device. */
+            firmware_version: components["schemas"]["Version"] | null;
             online: boolean;
             needs_recovery: boolean;
+            /**
+             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
+             * @enum {string}
+             */
+            lifecycle: "active" | "revoked" | "lost";
             /**
              * @description The device-side step of the last assignment or unassignment. The Backend's assignment is in force whatever it is.
              * @enum {string}
@@ -477,7 +504,8 @@ export interface components {
         };
         ReleaseList: {
             device_id: components["schemas"]["Id"];
-            current_version: components["schemas"]["Version"];
+            /** @description The version the device last reported; null when it never reported one. */
+            current_version: components["schemas"]["Version"] | null;
             releases: {
                 release_id: components["schemas"]["Id"];
                 version: components["schemas"]["Version"];
@@ -671,12 +699,20 @@ export interface components {
         } | {
             /** @constant */
             operation: "device.reboot";
+        } | {
+            /** @constant */
+            operation: "device.move";
+            /** @description The fleet the device is to join: one of the same Deployment that the caller owns. */
+            fleet_id: components["schemas"]["Id"];
+        } | {
+            /** @enum {string} */
+            operation: "device.remove" | "device.revoke" | "device.report_lost";
         };
         Preview: {
             preview_id: string;
             device_id: components["schemas"]["Id"];
             /** @enum {string} */
-            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
+            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
             device_rev: number;
             expires_at: number;
             /** @constant */
@@ -704,6 +740,17 @@ export interface components {
                  * @constant
                  */
                 consequence?: "offline_until_return";
+                /** @description A move or a removal: the fleet the device is in now. */
+                fleet_before?: components["schemas"]["Id"];
+                /** @description A move: the fleet it joins. A removal: null, it is in no fleet afterwards. */
+                fleet_after?: string | null;
+                /** @enum {string} */
+                lifecycle_before?: "active" | "revoked" | "lost";
+                /**
+                 * @description A removal, a revocation or a report of loss: the state of its credentials afterwards; never `active`.
+                 * @enum {string}
+                 */
+                lifecycle_after?: "active" | "revoked" | "lost";
             };
         };
         ApplyRequest: {
@@ -713,7 +760,8 @@ export interface components {
             preview_id: string;
             device_rev: number;
             audit_id: string;
-            job: components["schemas"]["Job"];
+            /** @description The job the apply made; null for a move, a removal, a revocation and a report of loss, which are done at the apply, except a move that ends an assignment, which makes the identity job of that unassignment. */
+            job: components["schemas"]["Job"] | null;
         };
         StartReadRequest: {
             /** @enum {string} */
@@ -729,7 +777,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -739,6 +787,8 @@ export interface components {
             target_user_id?: components["schemas"]["Id"];
             /** @description The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other. */
             revocation_id?: string;
+            /** @description The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets. */
+            from_fleet_id?: components["schemas"]["Id"];
             /** @description The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry. */
             config_keys?: components["schemas"]["ConfigKey"][];
             request_id: string;
@@ -752,6 +802,7 @@ export interface components {
             name: string;
             /** @description The devices enrolled in the fleet; 0 for an empty fleet. */
             device_count: number;
+            /** @description The accounts the Backend records as owners of the fleet: 1 where a fleet has a single owner. */
             owner_count: number;
         };
         /** @description The fleets the caller owns, by name and then id. Not paged. No member, assigned user or device id. */
@@ -789,9 +840,15 @@ export interface components {
             /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
             reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;
-            firmware_version: components["schemas"]["Version"];
+            /** @description The version the device last reported; null when it never reported one, never a placeholder such as 0.0.0. A version that was not reported is not in `reported`, and no update is offered for such a device. */
+            firmware_version: components["schemas"]["Version"] | null;
             online: boolean;
             needs_recovery: boolean;
+            /**
+             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
+             * @enum {string}
+             */
+            lifecycle: "active" | "revoked" | "lost";
             /**
              * @description The device-side step of the last assignment or unassignment. The Backend's assignment is in force whatever it is.
              * @enum {string}
@@ -934,7 +991,7 @@ export interface components {
         /**
          * @description The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
          *     `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
-         *     `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
          */
         Conflict: {
             headers: {

@@ -278,7 +278,7 @@ export function cellText(row: FleetRow, col: ColumnId): string {
       if (!view) return detailGap(detail);
       const stale = detail.kind === 'stale' ? ' (stale)' : '';
       if (col === 'online') return `${view.online ? 'Online' : 'Offline'} when last known${stale}`;
-      if (col === 'firmware') return `${view.firmware_version}${stale}`;
+      if (col === 'firmware') return `${view.firmware_version ?? 'Not reported'}${stale}`;
       return `${view.update ? `In progress: ${view.update.phase}` : 'None open'}${stale}`;
     }
   }

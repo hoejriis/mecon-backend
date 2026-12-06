@@ -447,6 +447,8 @@ const MUTANTS = [
     edits: [["  if (direct) return direct;\n", ""]] },
   { id: 'dpf3', description: 'a device default that goes away is silently replaced by the Backend', file: 'src/routes/SendPathControls.tsx', tests: T.send,
     edits: [["const wanted = picked ?? heldPath ?? defaultPath(", "const wanted = picked ?? defaultPath("]] },
+  { id: 'dpf4', description: "a device hold follows the user to another sender", file: 'src/routes/SendPathControls.tsx', tests: T.send,
+    edits: [["const heldPath = held && held.sender === senderId ? held.path : null;", "const heldPath = held ? held.path : null;"]] },
 
   // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
   { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,

@@ -110,6 +110,22 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(posted()).toHaveLength(0);
   });
 
+  it('a new sender starts from the default again: the device hold of the first sender does not follow the user to the next', async () => {
+    routes();
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    // USB is held for Demo Companion, whose device it is.
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    // Demo Spare's device is not connected: its default is the Backend, and nothing is reported gone.
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0002');
+    expect(await screen.findByText(/Sent through the Backend\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('path-gone')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'as the spare');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
   it('the device default holds: unplugged before sending, the send waits for the user and nothing goes to the Backend', async () => {
     routes();
     const r = await connectedRig();

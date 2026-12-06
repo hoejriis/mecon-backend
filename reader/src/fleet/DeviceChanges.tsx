@@ -42,7 +42,9 @@ type Flow =
   /** The apply's outcome is not known: the same key again is the first answer, never a second change. */
   | { s: 'apply_unknown'; preview: DmPreview; key: string }
   | { s: 'failed'; step: 'preview' | 'apply'; failure: ChangeFailure }
-  | { s: 'job'; job: DmJob; stale: boolean; replayed: boolean };
+  | { s: 'job'; job: DmJob; stale: boolean; replayed: boolean }
+  /** Applied with no job: the contract's answer for a change done at the apply itself. */
+  | { s: 'applied'; replayed: boolean };
 
 interface ChangeSpec {
   /** The follow key, and the base of the controls' names. */
@@ -134,9 +136,11 @@ function ChangeFlow({
     dm.applyPreview(p.preview_id, p.confirm_token, key).then(
       ({ replayed, result }) => {
         inFlight.current = false;
-        onJob(result.job);
         onApplied(result);
-        if (alive.current) track(result.job, replayed);
+        if (result.job) {
+          onJob(result.job);
+          if (alive.current) track(result.job, replayed);
+        } else if (alive.current) setFlow({ s: 'applied', replayed });
       },
       (e: unknown) => {
         inFlight.current = false;
@@ -252,6 +256,18 @@ function ChangeFlow({
         </>
       );
     }
+    case 'applied':
+      return (
+        <>
+          <div className="fleet-read">
+            {flow.replayed && <p className="state-body">The Backend had applied this already; this is its first answer.</p>}
+            <p className="state-body" role="status">
+              Applied. The Backend made this change when it was applied; there is no job to follow.
+            </p>
+          </div>
+          {start}
+        </>
+      );
   }
 }
 
@@ -384,7 +400,7 @@ function updateJob(job: DmJob): ReactNode {
 type Releases =
   | { s: 'idle' }
   | { s: 'loading' }
-  | { s: 'ready'; current: string; offered: DmRelease[]; notOffered: number }
+  | { s: 'ready'; current: string | null; offered: DmRelease[]; notOffered: number }
   | { s: 'failed'; failure: ChangeFailure };
 
 /** The releases to choose from: asked for on request, the downgrades left out. */
@@ -456,8 +472,12 @@ function ReleasePicker({
     case 'ready':
       return (
         <div className="fleet-releases">
-          <p className="state-body">The device runs {rel.current}. Only a published release newer than that is offered.</p>
-          {rel.offered.length === 0 ? (
+          {rel.current === null ? (
+            <p className="state-body">The device never reported the version it runs, so no release can be shown to be newer, and none is offered.</p>
+          ) : (
+            <p className="state-body">The device runs {rel.current}. Only a published release newer than that is offered.</p>
+          )}
+          {rel.current === null ? null : rel.offered.length === 0 ? (
             <p className="state-body">No newer published release is built for this device.</p>
           ) : (
             <fieldset>
@@ -479,7 +499,7 @@ function ReleasePicker({
               ))}
             </fieldset>
           )}
-          {rel.notOffered > 0 && (
+          {rel.current !== null && rel.notOffered > 0 && (
             <p className="state-body">
               {rel.notOffered} {rel.notOffered === 1 ? 'release is' : 'releases are'} not offered: the one the device runs, or an older one.
               {downgradeReason ? ` ${downgradeReason}` : ' Installing an older release is not enabled.'}

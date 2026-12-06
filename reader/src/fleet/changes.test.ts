@@ -28,6 +28,12 @@ describe('fleet changes: releases', () => {
     expect(bad.offered).toHaveLength(0);
   });
 
+  it('offers no release to a device that never reported its version, and counts them all as not offered', () => {
+    const r = offeredReleases({ ...(releases as DmReleaseList), current_version: null });
+    expect(r.offered).toHaveLength(0);
+    expect(r.notOffered).toBe((releases as DmReleaseList).releases.length);
+  });
+
   it('checks an account id as the contract does', () => {
     expect(isAccountId('u-user-1')).toBe(true);
     expect(isAccountId('..')).toBe(false);

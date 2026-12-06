@@ -35,7 +35,10 @@ export function compareVersions(a: string, b: string): number | null {
  * runs has nothing to install. Both are left out and counted.
  */
 export function offeredReleases(list: DmReleaseList): { offered: DmRelease[]; notOffered: number } {
-  const offered = list.releases.filter((r) => (compareVersions(r.version, list.current_version) ?? 0) > 0);
+  // A device that never reported its version: no release can be shown to be newer (dm-version-reported).
+  const current = list.current_version;
+  if (current === null) return { offered: [], notOffered: list.releases.length };
+  const offered = list.releases.filter((r) => (compareVersions(r.version, current) ?? 0) > 0);
   offered.sort((a, b) => (compareVersions(b.version, a.version) ?? 0) || a.release_id.localeCompare(b.release_id));
   return { offered, notOffered: list.releases.length - offered.length };
 }

@@ -213,6 +213,21 @@ describe('device page: assignment', () => {
     expect(count(b, APPLY)).toBe(1);
   });
 
+  it('an apply answered with no job says it was applied and follows nothing', async () => {
+    const b = backend({ device: view({ assigned_user_id: 'u-user-1' }) });
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview({ assigned_user_before: 'u-user-1', assigned_user_after: null, authorization_revoked_for: ['u-user-1'] }, 0)));
+    route(b, 'POST', '/previews/prv-1/apply', json({ preview_id: 'prv-1', device_rev: 1, audit_id: 'aud-1', job: null }, 200));
+    mount(b);
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the unassignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the unassignment' }));
+    await settle(JOB_POLL_MS * 2);
+    expect(count(b, APPLY)).toBe(1);
+    expect(region('Assignment').getByText('Applied. The Backend made this change when it was applied; there is no job to follow.')).toBeInTheDocument();
+    expect(b.count('GET ' + DM_BASE + '/jobs/null')).toBe(0);
+  });
+
   it('unassigns the same way, naming whose access it revokes', async () => {
     const b = backend({ device: view({ assigned_user_id: 'u-user-1' }) });
     route(b, 'POST', '/devices/dev-1/previews', json(assignPreview({ assigned_user_before: 'u-user-1', assigned_user_after: null, authorization_revoked_for: ['u-user-1'] }, 0)));
@@ -664,6 +679,21 @@ describe('device page: refusals and offers', () => {
     expect(region('Assignment').getByText('The Backend refused the assignment (device_busy): An update is open (request ID req-51). Nothing was changed.')).toBeInTheDocument();
     await settle(JOB_POLL_MS * 3);
     expect(count(b, APPLY)).toBe(1);
+  });
+
+  it('a device that never reported its version is offered no release, and says why', async () => {
+    const b = backend();
+    route(b, 'GET', '/devices/dev-1/releases', json({ ...releases, current_version: null }));
+    mount(b);
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Show the releases' }));
+    await settle();
+    expect(
+      region('Firmware update').getByText('The device never reported the version it runs, so no release can be shown to be newer, and none is offered.'),
+    ).toBeInTheDocument();
+    expect(region('Firmware update').queryAllByRole('radio')).toHaveLength(0);
+    expect(region('Firmware update').queryByText(/The device runs/)).toBeNull();
+    expect(region('Firmware update').queryByText(/not offered: the one the device runs/)).toBeNull();
   });
 
   it('a refused release list is the update section\'s alone', async () => {

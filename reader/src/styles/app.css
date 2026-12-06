@@ -208,6 +208,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 @supports not (field-sizing: content) { .composer-text textarea { min-height: 5.5em; } }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
 .composer-summary { margin: 0; font-size: var(--text-sm); }
+.composer-confirm { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-sm); }
+.composer-confirm input { min-width: 1.25rem; min-height: 1.25rem; margin: 0.15rem 0 0; }
 .composer-summary-label { color: var(--text-muted); font-weight: var(--weight-medium); }
 .composer .budget-over { color: var(--danger); font-weight: var(--weight-medium); }
 
@@ -282,3 +284,11 @@ th[aria-sort='descending'] .fleet-sort::after { content: '\2193'; }
 .not-reported { color: var(--text-muted); font-style: italic; }
 .fleet-later { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .fleet-later summary { cursor: pointer; font-weight: 600; min-height: var(--tap-min); display: flex; align-items: center; }
+.fleet-section { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.fleet-section h3 { margin: 0 0 var(--space-2); font-size: var(--text-md, 1rem); }
+.fleet-section .btn + .btn { margin-left: var(--space-2); }
+.fleet-log { margin: 0 0 var(--space-2); padding: var(--space-2); list-style: none; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.fleet-log li { white-space: pre; }
+.fleet-jobs, .fleet-audit { list-style: none; margin: 0 0 var(--space-2); padding: 0; }
+.fleet-jobs > li, .fleet-audit > li { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-1); }
+.fleet-meta { color: var(--text-muted); font-size: var(--text-sm); }

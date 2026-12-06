@@ -156,7 +156,7 @@ describe('SIMULATED: a UI bypass is refused by the guard inside the send call', 
 });
 
 describe('SIMULATED: a local attempt is persisted with its path, and comes back after a reload without sending anything', () => {
-  it('path usb and the device facts survive; nothing is written to the device or the Backend on the way back', { timeout: 20_000 }, async () => {
+  it('path usb and the device facts survive; nothing is written to the device or the Backend on the way back', { timeout: 40_000 }, async () => {
     const store = await freshStore();
     const keys = await setupWithPasskey(store, USER, { webauthn: fakePasskey() });
     const opened = await OfflineCache.open(store, keys);
@@ -180,7 +180,11 @@ describe('SIMULATED: a local attempt is persisted with its path, and comes back 
       expect(saved.every((a) => a.path === 'usb')).toBe(true);
       expect(saved.find((a) => a.request.content.text === 'first')).toMatchObject({ phase: 'local', local: { deviceAccepted: true, dmAck: true, rfTransmitted: false } });
       expect(saved.find((a) => a.request.content.text === 'second')).toMatchObject({ phase: 'ambiguous', local: { unknown: true } });
-    }, { timeout: 5000 }); // cache writes are serialised; on a loaded runner they can take over 1 s
+    }, { timeout: 20_000 });
+    // The write-through is serialised and rewrites every draft and attempt of every open target on each change,
+    // each one sealed, so on a loaded runner the record that says "unknown" can land well after the screen does:
+    // one hosted run took more than 5 s. Only that write-through writes attempts and eviction never touches them,
+    // so a later write cannot replace it with an older state; the wait is long, but the expectation is unchanged.
     const savedRaw = JSON.stringify(await store.keys(''));
     expect(savedRaw).not.toContain('first'); // sealed: no plaintext keys
     const writes = rig.mock.writes.length;

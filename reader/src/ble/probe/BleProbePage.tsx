@@ -134,7 +134,7 @@ export default function BleProbePage() {
             <li>If the Companion shows a PIN, enter it when the phone asks.</li>
           </ul>
           <p>
-            <Link to="/settings">Back to Settings</Link>
+            <Link to="/settings/app">Back to Settings</Link>
           </p>
         </section>
       </main>

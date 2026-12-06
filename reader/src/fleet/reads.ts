@@ -164,6 +164,10 @@ export const OPERATION_LABEL: Record<DmJob['operation'], string> = {
   'health.read': 'Health read',
   'diagnostics.read': 'Diagnostics read',
   'logs.read': 'Log read',
+  'config.apply': 'Change of settings',
+  'region.set': 'Change of regions',
+  'power.saving': 'Change of power saving',
+  'device.reboot': 'Reboot',
 };
 
 /** The update phases in which the device has not begun to write: an update may still be cancelled (dm-update-cancel). */
@@ -235,6 +239,8 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   job_refused: 'Job refused',
   recovery_flagged: 'Recovery flagged',
   recovery_cleared: 'Recovery cleared',
+  config_requested: 'Settings change requested',
+  reboot_requested: 'Reboot requested',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */

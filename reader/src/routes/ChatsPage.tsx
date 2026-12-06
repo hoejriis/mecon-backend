@@ -4,13 +4,14 @@ import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
 import type { CapabilityState, Conversation, Message, Target } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
-import { describeAttempt, pathOf, type LocalAttempt } from '../messaging/attemptStatus';
+import { PATH_LABEL, describeAttempt, pathOf, type LocalAttempt } from '../messaging/attemptStatus';
 import { useMessaging } from '../messaging/MessagingContext';
 import { useDevices } from '../device/DeviceContext';
 import { directoryOf } from '../messaging/directory';
 import { ownsIdentity } from '../messaging/localPath';
 import { isAtBottom, scrollAction, type ThreadShape } from '../messaging/threadScroll';
 import { budgetFor, budgetLine, utf8Bytes, type SendOptionsBudget } from '../messaging/textBudget';
+import { chooseSender, offeredSenders } from '../messaging/sender';
 import { SendPathControls, useSendPath, viaLabel } from './SendPathControls';
 
 /*
@@ -502,18 +503,14 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
   const backendSend = m.sendState === 'available';
   // `can_send` is the Backend's permission. With Backend sending off it says nothing about a local path, where the
   // connected device's own identity sends; the device-ownership check (ownsIdentity) is what gates that path.
-  const sendable = backendSend ? m.identities.items.filter((i) => i.can_send) : m.identities.items;
+  // A receive-only identity is never offered (messaging/sender.ts).
+  const sendable = offeredSenders(m.identities.items, backendSend);
   const ownedByDevice = backendSend
     ? undefined
     : sendable.find((i) =>
         Object.values(devices.handles).some((h) => ownsIdentity({ ownKey: h.getSnapshot().companion?.selfInfo?.publicKey ?? null }, i)),
       );
-  const chosen =
-    sendable.find((i) => i.id === picked) ??
-    ownedByDevice ??
-    sendable.find((i) => i.id === defaultIdentityId) ??
-    sendable[0] ??
-    null;
+  const chosen = chooseSender({ offered: sendable, all: m.identities.items, picked, ownedByDevice, conversationIdentityId: defaultIdentityId });
   const text = m.draftText(target);
   const path = useSendPath({ identity: chosen, target, online, sendState: m.sendState, directory: directoryOf(m), initial: undefined });
   const options = useSendOptionsBudget(chosen?.id ?? null, target);
@@ -532,9 +529,15 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
   if (!backendSend && !canConnect) return <Unavailable title="Sending is not available" body="This Backend does not provide sending yet." />;
   if (m.identities.status === 'error') return <ErrorState title="Could not load your identities" body="Sending needs them." />;
   if (m.identities.status !== 'ready') return <Loading label="Loading identities" />;
-  if (!chosen && backendSend) {
+  if (sendable.length === 0 && backendSend) {
     return <Unavailable title="No identity can send" body="None of your messaging identities is allowed to send." />;
   }
+  const deviceName = path.handle?.getSnapshot().companion?.selfInfo?.name;
+  const via = !path.route
+    ? 'no path chosen yet'
+    : path.route.path === 'backend'
+      ? 'the Backend'
+      : `${PATH_LABEL[path.route.path]}${deviceName ? `, through ${deviceName}` : ''}`;
   return (
     <form
       className="composer"
@@ -546,10 +549,15 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
         setRefusal(r.ok ? null : r.reason);
       }}
     >
-      {sendable.length > 1 && chosen ? (
+      {sendable.length > 1 || (!chosen && sendable.length > 0) ? (
         <label className="composer-field">
           Send as
-          <select value={chosen.id} onChange={(e) => setPicked(e.target.value)}>
+          <select value={chosen?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
+            {!chosen && (
+              <option value="" disabled>
+                Choose who sends
+              </option>
+            )}
             {sendable.map((i) => (
               <option key={i.id} value={i.id}>
                 {i.display_name} ({i.public_key_prefix})
@@ -557,10 +565,17 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             ))}
           </select>
         </label>
-      ) : (
-        <p className="state-meta">{chosen ? `Sending as ${chosen.display_name}` : 'No messaging identity is known yet.'}</p>
+      ) : chosen ? null : (
+        <p className="state-meta">No messaging identity is known yet.</p>
       )}
       <SendPathControls s={path} target={target} idPrefix="compose" />
+      {/* Who sends and how it travels, before anything is sent: the identity is not the transport. */}
+      <p className="composer-summary" data-testid="composer-summary">
+        <span className="composer-summary-label">From</span>{' '}
+        {chosen ? `${chosen.display_name} (${chosen.public_key_prefix})` : 'nobody chosen yet'}
+        <span aria-hidden="true"> · </span>
+        <span className="composer-summary-label">Via</span> {via}
+      </p>
       <div className="composer-row">
         <label className="composer-field composer-text">
           Message
@@ -573,7 +588,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             onFocus={options.retry}
           />
         </label>
-        <button type="submit" className="btn" disabled={text.trim() === '' || !path.route || !!path.blocked || line.over}>
+        <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over}>
           Send
         </button>
       </div>

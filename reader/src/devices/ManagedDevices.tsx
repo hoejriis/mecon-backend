@@ -238,7 +238,7 @@ function ManagedFacts({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
       {readable && view.status === 'ready' && (
         <>
           <p className="state-body">
-            Firmware {view.device.firmware_version} · {view.device.online ? 'online' : 'offline'} (as the Backend last knew it)
+            Firmware {view.device.firmware_version ?? 'not reported'} · {view.device.online ? 'online' : 'offline'} (as the Backend last knew it)
           </p>
           {view.device.identity_sync === 'pending' && <p className="state-body">Its identity change has not reached the device yet.</p>}
           {view.device.identity_sync === 'failed' && <p className="state-body">Its identity change failed on the device.</p>}

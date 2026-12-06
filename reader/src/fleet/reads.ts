@@ -241,6 +241,10 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   recovery_cleared: 'Recovery cleared',
   config_requested: 'Settings change requested',
   reboot_requested: 'Reboot requested',
+  device_moved: 'Device moved to another fleet',
+  device_removed: 'Device removed',
+  credentials_revoked: 'Credentials revoked',
+  device_reported_lost: 'Device reported lost',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */

@@ -7,7 +7,9 @@
 // lifecycle, is delivered once and only by its owner, lives at most seven days; one update is open on a device and a succeeded
 // update left the device on its version; nobody has more than five devices; nothing a device reported is in the audit, an event
 // or a preview). Every rule, every error code, every operation, every declared status, every job state, every update phase,
-// every outcome reason and every audit action must be asserted by a case. Called from validate.mjs.
+// every outcome reason, every audit action, every lifecycle state and every lifecycle operation must be asserted by a case;
+// after every step a device that is not removed is in exactly one fleet, and one whose credentials are revoked is never acted on
+// as live. Called from validate.mjs.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -17,6 +19,7 @@ import {
   Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
   INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS, CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
+  LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS,
 } from './device-management-reference.mjs';
 
 const DIR = 'device-management/v1';
@@ -171,6 +174,10 @@ export function replayCase(c, ctx) {
         if (op === 'readAudit') for (const x of r.body.entries) { if (!check.AuditStandalone(x)) errors.push(`${where}: audit entry does not match schemas/audit-entry.schema.json`); seen.actions.add(x.action); }
         for (const job of [r.body.job, r.body.state && r.body.operation ? r.body : null, ...(r.body.jobs ?? [])]) noteJob(job);
         if (op === 'previewOperation') for (const ch of r.body.change?.changes ?? []) seen.validity.add(ch.validity);
+        for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) seen.lifecycle.add(v.lifecycle);
+        // a version that was not reported is null and is not said to be reported
+        for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) { if (v.firmware_version === null && v.reported.includes('firmware_version')) errors.push(`${where}: ${v.device_id} reports no version and lists firmware_version as reported`); if (v.firmware_version === null) seen.noVersion = true; }
+        if (op === 'applyPreview' && LIFECYCLE_OPERATIONS.includes(d.previews.get(r.body.preview_id)?.operation)) seen.lifecycleApplied.add(d.previews.get(r.body.preview_id).operation);
       }
       if (e.fixture) ctx.fixtures[e.fixture] = r.error ?? r.body;
       bodies[i] = r.body;
@@ -214,6 +221,7 @@ export const CEILING = {
   'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
   'health.read': ['assigned_user', 'fleet_owner'], 'diagnostics.read': ['fleet_owner'], 'logs.read': ['fleet_owner'], 'firmware.update': ['fleet_owner'], 'device.assign': ['fleet_owner'], 'device.unassign': ['fleet_owner'],
   'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'],
+  'device.move': ['fleet_owner'], 'device.remove': ['fleet_owner'], 'device.revoke': ['fleet_owner'], 'device.report_lost': ['fleet_owner'],
   'config.read': ['fleet_owner'], 'config.apply': ['fleet_owner'], 'region.set': ['fleet_owner'], 'power.saving': ['fleet_owner'], 'device.reboot': ['fleet_owner'],
 };
 /** Rules about the allowlist that keep a permission from widening, checked on the data and not through the cases. */
@@ -271,6 +279,10 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const s of ['available', 'unsupported']) if (!seen.availability.has(s)) gaps.push(`no case shows an operation as ${s}`);
   for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) if (!seen.deliveries.has(r)) gaps.push(`no case asserts the delivery refusal ${r}`);
   for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned', 'no_boot_evidence']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
+  if (!seen.ignored.has('revoked')) gaps.push('no case asserts the ignored answer revoked');
+  if (!seen.noVersion) gaps.push('no case shows a device that never reported its version');
+  for (const s of LIFECYCLE_STATES) if (!seen.lifecycle.has(s)) gaps.push(`no case shows a device ${s}`);
+  for (const o of LIFECYCLE_OPERATIONS) if (!seen.lifecycleApplied.has(o)) gaps.push(`no case applies ${o}`);
   for (const v of CONFIG_VALIDITY) if (!seen.validity.has(v)) gaps.push(`no case previews a change that is ${v}`);
   for (const o of CONFIG_OUTCOMES) if (!seen.outcomes.has(o)) gaps.push(`no case shows a change ${o}`);
   for (const p of REBOOT_PHASES) if (!seen.reboot.has(p)) gaps.push(`no case shows a reboot ${p}`);
@@ -304,7 +316,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'event') for (const line of st.ev?.data?.lines ?? []) if (typeof line === 'string' && line.includes('PLANTED')) planted.push(line);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set() };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
@@ -356,7 +368,10 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.ConfigChangePreview?.properties?.validity?.enum, CONFIG_VALIDITY)) fail('openapi.yaml: the validity of a change differs from the reference');
   if (!same(S.ConfigJobChange?.properties?.outcome?.enum, CONFIG_OUTCOMES)) fail('openapi.yaml: the outcome of a change differs from the reference');
   if (!same(S.RebootView?.properties?.phase?.enum, REBOOT_PHASES)) fail('openapi.yaml: the phases of a reboot differ from the reference');
-  if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot'])) fail('openapi.yaml: the operations a preview shows differ from the reference');
+  if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS])) fail('openapi.yaml: the operations a preview shows differ from the reference');
+  // the lifecycle: the states a device view shows and a preview names, and the operations that change it
+  if (!same(S.DeviceView.properties.lifecycle?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states of a device differ from the reference');
+  if (!same(S.Preview.properties.change.properties.lifecycle_after?.enum, LIFECYCLE_STATES) || !same(S.Preview.properties.change.properties.lifecycle_before?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states a preview names differ from the reference');
   if (!same(S.StartReadRequest.properties.operation.enum, Object.entries(OPERATIONS).filter(([, o]) => o.kind === 'read').map(([n]) => n))) fail('openapi.yaml reads differ from the reference');
   for (const [name, o] of Object.entries(ops)) if (!o.op.responses['401'] && name !== 'x') fail(`${name}: no 401 declared`);
   ok(`openapi.yaml (${Object.keys(ops).length} operations; error codes, job states, operations, principals, phases, reasons, audit actions and features equal the reference's)`);
@@ -371,6 +386,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const cfg = profile.configuration ?? {};
   if (!same(cfg.keys, Object.entries(CONFIG_KEYS).map(([key, d]) => ({ key, ...d })))) fail('profile.json configuration keys differ from the reference');
   if (!same(cfg.kinds, Object.entries(CONFIG_KINDS).map(([kind, d]) => ({ kind, ...d })))) fail('profile.json configuration kinds differ from the reference');
+  if (!same(profile.lifecycle, { states: LIFECYCLE_STATES, operations: LIFECYCLE_OPERATIONS, audit_actions: LIFECYCLE_ACTIONS })) fail('profile.json lifecycle differs from the reference');
   if (cfg.reboot_capability !== REBOOT_CAPABILITY || !same(cfg.reboot_phases, REBOOT_PHASES) || !same(cfg.validity, CONFIG_VALIDITY) || !same(cfg.outcomes, CONFIG_OUTCOMES)) fail('profile.json configuration states differ from the reference');
   if (!same(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })))) fail('profile.json system_operations differ from the reference');
   for (const m of systemOperationProblems(SYSTEM_OPERATIONS, OPERATIONS, doc)) fail(m);
@@ -390,6 +406,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   // the standalone schema and its examples
   const ex = readJson('fixtures/examples.json');
   for (const n of ['audit_entry', 'audit_entry_assignment', 'audit_entry_config']) if (!check.AuditStandalone(ex[n]) || !check.AuditEntry(ex[n])) fail(`${n} does not match both audit schemas`);
+  if (!check.AuditStandalone(ex.audit_entry_move) || !check.AuditEntry(ex.audit_entry_move)) fail('audit_entry_move does not match both audit schemas');
   for (const [name, bad] of Object.entries(ex.invalid)) {
     if (check.AuditStandalone(bad)) fail(`the schema must refuse ${name}`);
     if (check.AuditEntry(bad)) fail(`the document's AuditEntry must refuse ${name}`);

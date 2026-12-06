@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.6",
+ "version": "1.0.0-draft.7",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -145,6 +145,34 @@
   },
   {
    "operation": "device.reboot",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.move",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.remove",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.revoke",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.report_lost",
    "allow": [
     "fleet_owner"
    ],
@@ -306,7 +334,11 @@
   "recovery_flagged",
   "recovery_cleared",
   "config_requested",
-  "reboot_requested"
+  "reboot_requested",
+  "device_moved",
+  "device_removed",
+  "credentials_revoked",
+  "device_reported_lost"
  ],
  "errors": {
   "bad_request": 400,
@@ -324,6 +356,7 @@
   "needs_recovery": 409,
   "not_reachable": 409,
   "not_cancellable": 409,
+  "device_revoked": 409,
   "stale_preview": 409,
   "preview_expired": 409,
   "preview_consumed": 409,
@@ -363,15 +396,15 @@
   },
   {
    "id": "dm-hide",
-   "text": "A caller with no relation to a device, a fleet, an enrolment or a job is told `not_found`, the answer for one that does not exist. A caller with a relation and no permission is told `forbidden`. The relation to a device is: its assigned user, the owners and the members of its fleet, and an Instance Admin; to a fleet: its owners, its members and an Instance Admin; to an enrolment: the account it names; to a job: the caller who made it. The answer to a direct URL is the same as the answer to a button."
+   "text": "A caller with no relation to a device, a fleet, an enrolment or a job is told `not_found`, the answer for one that does not exist. A caller with a relation and no permission is told `forbidden`. The relation to a device is: its assigned user, the owners and the members of its fleet, and an Instance Admin (a removed device is in no fleet and nobody has one); to a fleet: its owners, its members and an Instance Admin; to an enrolment: the account it names; to a job: the caller who made it. The answer to a direct URL is the same as the answer to a button."
   },
   {
    "id": "dm-allowlist",
-   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment, the audit and the inventory of a fleet are the Fleet Owner's; the list of fleets holds only the fleets where the caller is a Fleet Owner; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
+   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment, the audit, the inventory of a fleet, a move, a removal, a revocation of credentials and a report of loss are the Fleet Owner's; the list of fleets holds only the fleets where the caller is a Fleet Owner; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
   },
   {
    "id": "dm-no-widen",
-   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
+   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, not a move, a removal, a revocation or a report of loss, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
   },
   {
    "id": "dm-co-equal",
@@ -451,11 +484,11 @@
   },
   {
    "id": "dm-stale",
-   "text": "The state of a device (its revision) changes with every assignment and unassignment, every update that opens or ends, every version the device confirms, every recovery flagged or cleared, and every assignment received from another peer. A preview records the revision it was made against."
+   "text": "The state of a device (its revision) changes with every assignment and unassignment, every update that opens or ends, every version the device confirms, every recovery flagged or cleared, every move, removal, revocation and report of loss, and every assignment received from another peer. A preview records the revision it was made against."
   },
   {
    "id": "dm-confirm",
-   "text": "Every assignment, unassignment and update needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
+   "text": "Every assignment, unassignment, update, move, removal, revocation and report of loss needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
   },
   {
    "id": "dm-idempotent",
@@ -463,7 +496,7 @@
   },
   {
    "id": "dm-order",
-   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a withdrawn release, a method the device or the release no longer has, a hold that no longer declares serial DFU), for an assignment that the account is still in the fleet and holds fewer than five devices, the confirmation, and the audit. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
+   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a withdrawn release, a method the device or the release no longer has, a hold that no longer declares serial DFU), for an assignment that the account is still in the fleet and holds fewer than five devices, for a move that the caller still owns the destination, that an assignee the preview kept is still in it and that no job has opened since, the confirmation, and the audit. A device whose credentials are revoked is `device_revoked` right after the caller's right. A replay of a removal, a revocation or a report of loss, and any key already used, given again for a preview of a removed device, is answered right after the preview is found to be the caller's and before the right is checked again, because the act ended what the later checks look at: the same preview gets the first answer, which holds only the caller's own ids, and another preview is `idempotency_conflict`. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
   },
   {
    "id": "dm-release-published",
@@ -551,7 +584,7 @@
   },
   {
    "id": "dm-audit-write",
-   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority and recovery flag is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
+   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority, recovery flag, move, removal, revocation and report of loss is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
   },
   {
    "id": "dm-audit-fail-closed",
@@ -559,11 +592,11 @@
   },
   {
    "id": "dm-audit-ids-only",
-   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported; the entry of a system unassignment adds the id of the revocation that caused it. The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
+   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported; the entry of a system unassignment adds the id of the revocation that caused it, and the entry of a move the fleet it left (`from_fleet_id`). The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
   },
   {
    "id": "dm-audit-read",
-   "text": "A Fleet Owner of the fleet reads the audit of a device or of the fleet; nobody else does. A device or fleet the caller has no relation to is `not_found`, one with a relation and no right is `forbidden`. Exactly one of the two is named (`bad_request` otherwise). Entries are read after a cursor, in order."
+   "text": "A Fleet Owner of the fleet reads the audit of a device or of the fleet; nobody else does. A device or fleet the caller has no relation to is `not_found`, one with a relation and no right is `forbidden`. Exactly one of the two is named (`bad_request` otherwise). Entries are read after a cursor, in order. A move is in the audit of the fleet it left and of the one it joined; what was written before it stays with the fleet it left, so the audit of a device holds what was written in the fleet it is in now. A removed device's entries are read with the fleet it left."
   },
   {
    "id": "dm-federate",
@@ -571,11 +604,19 @@
   },
   {
    "id": "dm-peer-receive",
-   "text": "An assignment received from another peer changes the state of its device on the receiving peer exactly as a local change does: the revision rises, so a preview made there before it is stale, and the assignee reads the device there from then. A put received again changes nothing, and one for a device the peer does not know changes nothing."
+   "text": "An assignment received from another peer changes the state of its device on the receiving peer exactly as a local change does: the revision rises, so a preview made there before it is stale, and the assignee reads the device there from then. A put received again changes nothing, and one for a device the peer does not know changes nothing. On a device whose credentials are revoked here the put's stamp is kept, so that the peers converge, and its assignee is not: the device keeps no assignee and nobody holds `assigned_user` toward it (`dm-revoked`)."
   },
   {
    "id": "dm-fleets-list",
-   "text": "Any signed-in account may ask for the list of its fleets; the answer holds only the fleets the caller is a Fleet Owner of, each once. Being a member of a fleet, or an Instance Admin, adds no fleet, and an account that owns none gets an empty list (`items: []`), never a refusal: the question is which fleets the caller owns. Each fleet is its id, its display name (the value of the settings contract's `fleet.name`), the number of devices enrolled in it (0 for an empty fleet) and the number of its owners, and nothing else: no member, no assigned user, no device id. The list is ordered by name, then by id, and is not paged. It is answered with `Cache-Control: no-store`."
+   "text": "Any signed-in account may ask for the list of its fleets; the answer holds only the fleets the caller is a Fleet Owner of, each once. Being a member of a fleet, or an Instance Admin, adds no fleet, and an account that owns none gets an empty list (`items: []`), never a refusal: the question is which fleets the caller owns. Each fleet is its id, its display name (the value of the settings contract's `fleet.name`), the number of devices enrolled in it (0 for an empty fleet) and the number of its owners (the accounts the Backend records as owners of it: 1 where a fleet has a single owner), and nothing else: no member, no assigned user, no device id. The list is ordered by name, then by id, and is not paged. It is answered with `Cache-Control: no-store`."
+  },
+  {
+   "id": "dm-members",
+   "text": "An owner of a fleet is an account the Backend records as one, and a member is an account the Backend records as one. A Backend that keeps no membership apart from assignment counts as a member exactly the accounts assigned a device of the fleet, and nobody else: membership is never inferred from anything wider (an account of the Deployment, a session, an Instance Admin). A Backend with one owner per fleet answers `owner_count: 1`."
+  },
+  {
+   "id": "dm-version-reported",
+   "text": "A device's `firmware_version` is the version it last reported, and null when it never reported one: never a placeholder such as 0.0.0. A version that was not reported is not in `reported`, the releases answer `current_version: null`, and no update is offered: `firmware.update` is `unsupported` with that reason, because no release can be shown to be newer than an unknown version, until the device says hello with one."
   },
   {
    "id": "dm-inventory",
@@ -612,6 +653,34 @@
   {
    "id": "dm-config-no-secret",
    "text": "No secret is a key of the catalogue: a Wi-Fi password, broker credentials and channel keys stay in the settings contract's write-only secrets. A change that names one is `invalid_value`, and no configuration answer, preview, job, audit entry or event carries one. An audit entry names the keys of a request (`config_keys`) and never a value. The validator plants secrets among a device's stored settings and fails when one is in any of them."
+  },
+  {
+   "id": "dm-lifecycle-owners",
+   "text": "A move, a removal, a revocation and a report of loss are each a Fleet Owner's of the device's fleet, any co-owner equally (the owner decided this on 2026-12-06), previewed, confirmed with the token of their preview, applied once under an `Idempotency-Key` and audited with ids only. A Device User and a member of the fleet are `forbidden`, the owner of another fleet is `not_found`, and an Instance Admin who does not own the fleet is `forbidden` (`dm-no-widen`): an Instance Admin's path is the Admin API's account disable, which unassigns the account's devices (`dm-system-unassign`) and revokes no device. None of them makes a job of its own: the apply answers `job: null`, except a move that ends an assignment. Each raises the device's revision, so a preview made before it is stale."
+  },
+  {
+   "id": "dm-move",
+   "text": "A Fleet Owner moves a device to another fleet of the same Deployment that they also own (`device.move` with `fleet_id`). The source is looked up as every device is; the destination as every fleet is: one the caller has no relation to, or that does not exist, is `not_found`, so that a move tells nobody of a fleet they cannot know, and one the caller is a member of, or an Instance Admin of, without owning it is `forbidden`. The `device_moved` entry is in the audit of both fleets, so each side's owners see the other fleet's id: ids only, and only of fleets the mover owns. The same fleet is `invalid_value`. A device with an update open, or with a job that has not ended other than the device-side step of an assignment, is `device_busy`, so that no job of the fleet it leaves is delivered or answered after it left. The assignee stays only when they are an enabled owner or member of the destination; anyone else loses the device at the apply by the same unassignment as an owner's (`dm-assign-immediate`): its put, its identity job, which the apply answers with, and its debt. The preview names which. The apply checks the destination, the assignee kept and the jobs again as they are now: an assignee no longer in the destination is `user_not_in_fleet`, a job opened since is `device_busy`. A move keeps the device's credentials, its configuration and its ended jobs, and writes one `device_moved` entry that names both fleets (`fleet_id`, `from_fleet_id`)."
+  },
+  {
+   "id": "dm-remove",
+   "text": "A Fleet Owner removes a device from its fleet (`device.remove`). It is not a factory reset: nothing is sent to the device, which keeps its Deployment record and its identity until it is reset by hand. A removal revokes its credentials (`dm-revoke`) and ends its assignment, and the device is then in no fleet: no caller, an Instance Admin and the owner who removed it included, is told it exists, and no list of fleets or inventory counts or holds it. The Backend keeps the record of its node key, so that the key stays known (`dm-revoked`), and its audit: the entries written before, and one `device_removed` entry, stay in the audit of the fleet it left. A removal proceeds with an update or any job open, and it is one of the two changes a device whose credentials are revoked still takes."
+  },
+  {
+   "id": "dm-revoke",
+   "text": "A Fleet Owner revokes a device's credentials (`device.revoke`): from the apply the Backend accepts nothing the device's node key signs and sends it nothing (`dm-revoked`). Every job of the device that still waits is refused (`nothing_ran`, `job_refused`, an update closed), a job already sent ends `unknown` at its abandon deadline, and its assignee loses it at once by one federated `assignment` put with no user and no identity job, since the device is sent nothing; its `identity_sync` is `none`. A revocation proceeds with an update or any job open, because it is what an owner does with a device that cannot be trusted. The device stays in its fleet and its inventory with `lifecycle: revoked`, and comes back only by a new enrolment with a new node key. It writes one `credentials_revoked` entry."
+  },
+  {
+   "id": "dm-lost",
+   "text": "A Fleet Owner reports a device lost (`device.report_lost`). A loss is a revocation (`dm-revoke`) and a mark: the device stays listed in its fleet and its inventory with `lifecycle: lost`. A device whose credentials are already revoked can be reported lost, which only marks it; one that is already lost is `device_revoked`. Nothing finds a lost device again: it comes back only as a new device, after a factory reset by cable (a new node key) and a new enrolment, and the lost record stays. It writes one `device_reported_lost` entry."
+  },
+  {
+   "id": "dm-reenrol",
+   "text": "A device that was removed, revoked or reported lost comes back only as a new device, as the owner decided on 2026-12-06: factory-reset by cable, which gives it a new node key and device id and wipes its settings, then enrolled as new. An unenrol alone (`deployment.reset`) is not enough, and neither is an app-only reflash: both keep the node key, and a bind that presents a revoked node key is `already_enrolled`. A key exported and written back to an unenrolled device (`set prv.key`) is refused the same way, so a stolen or copied key never comes back. The device record of the old key, its audit and its revocation stay."
+  },
+  {
+   "id": "dm-revoked",
+   "text": "On a device whose credentials are revoked (revoked, lost or removed) the Backend refuses everything that would treat it as live: an answer, a phase, a hello or an agent's report for any of its jobs is ignored and counted (`revoked`); a hello outside a job and an unsigned report of its settings are not recorded; no job is made for it and none is delivered; a bind that presents its node key is `already_enrolled`, because a revoked node key is never accepted again; and a preview, an apply or a request of anything that would send to it or change it (a health, diagnostics or log read, an update, an assignment or an unassignment, a change of settings, a reboot, a move, a second revocation) is 409 `device_revoked`, which the capabilities list as `unsupported` with that reason, as the configuration lists each of its keys. What the Backend holds of it (its version, its settings, the boot and sequence of its last signed result) does not change afterwards. A Fleet Owner of its fleet still reads it, its releases, its configuration and its audit, removes it, and reports a revoked device lost. A removed device is told to nobody. A federated `assignment` put that wins on such a device keeps its stamp and gives it no assignee, so a sync never brings one back: nobody holds `assigned_user` toward it, and it counts toward nobody's five. A cancel of one of its jobs is `device_revoked` (nothing is sent to it, a cancel included), a connection to it is not taken (it is not shown online), and a job of it is never delivered."
   },
   {
    "id": "dm-reboot",
@@ -914,6 +983,19 @@
    ]
   },
   {
+   "id": "dc-lifecycle-by-co-owners",
+   "by": "the owner, 2026-12-06, and the coder for the readings the answer left open",
+   "decision": "Moving, removing, revoking and reporting a device lost are each a co-owner's, previewed, confirmed and audited, and an Instance Admin acts only through the Admin API's account disable, as the owner decided. Where the answer and the documents are silent the coder took the narrower reading: a move needs the device idle and keeps an assignee only in the destination; a removal, a revocation and a report of loss each end the credentials and the assignment and proceed whatever is open; a revoked node key is never accepted again; and none of the four makes a job, because each is the Backend's own record and nothing is sent to a device that can no longer be trusted.",
+   "rules": [
+    "dm-lifecycle-owners",
+    "dm-move",
+    "dm-remove",
+    "dm-revoke",
+    "dm-lost",
+    "dm-revoked"
+   ]
+  },
+  {
    "id": "dc-reboot-by-return",
    "by": "decided by the coder, following the job lifecycle (\"failed is only ever the device's word\") and the update's confirmation by hello",
    "decision": "A reboot is confirmed only by the device coming back with proof that it started again: a hello, after its acknowledgement, whose boot counter is higher than at dispatch, as an update is confirmed only by a hello in its rebooting phases that names the target version. A hello without that evidence may be a reconnect after a network blip, and an acknowledgement says nothing of whether the device returned. A reboot that is never seen to return ends `unknown`, never `succeeded`.",
@@ -945,7 +1027,7 @@
   },
   {
    "contract": "federation/v1",
-   "need": "The `assignment` entity carries an assignment and nothing else. A device record (its fleet, role, fingerprint and hardware) is not an entity, so a peer that did not enrol a device does not know it; this contract asks for a `device` kind and, until it exists, a received assignment for an unknown device changes nothing."
+   "need": "The `assignment` entity carries an assignment and nothing else. A device record (its fleet, role, fingerprint and hardware) is not an entity, so a peer that did not enrol a device does not know it; this contract asks for a `device` kind and, until it exists, a received assignment for an unknown device changes nothing. That kind must also carry the device's fleet, so that a move reaches every peer, and its lifecycle, with a revocation final as a revoked credential is (sticky), so that every peer refuses a revoked node key; until it exists, a move, a removal, a revocation and a report of loss are the record of the peer that accepted them, and only the end of the assignment travels, as an `assignment` put."
   },
   {
    "contract": "endpoint discovery and the Reader API",
@@ -969,7 +1051,15 @@
   },
   {
    "contract": "admin-api/v1",
-   "need": "The disable of an account, with its preview, confirmation and federated revocation, is that contract's. This contract makes the system unassignment (`dm-system-unassign`) when the accepting peer reports a disable and the revocation it made. The removal of a device from the Deployment (retiring its identity) and fleet creation are not specified here."
+   "need": "The disable of an account, with its preview, confirmation and federated revocation, is that contract's. This contract makes the system unassignment (`dm-system-unassign`) when the accepting peer reports a disable and the revocation it made. An account disable is an Instance Admin's only path to the devices of a fleet they do not own: it revokes no device, and this contract adds no admin operation for a move, a removal, a revocation or a loss. Fleet creation is that contract's."
+  },
+  {
+   "contract": "broker/v1, connector-hold/v1 and the Connector",
+   "need": "A device whose credentials are revoked here must be refused by the broker and the hold as well, and its uplink not taken as the device's word. This contract states what the Backend refuses (`dm-revoked`); how the broker and the hold learn of a revocation, and how fast, is theirs."
+  },
+  {
+   "contract": "the firmware",
+   "need": "The way back for a device that was removed, revoked or reported lost is a factory reset by cable, which makes a new node key and device id and wipes its settings, then a new enrolment. The firmware's maintainers state: a cable factory reset (an erase, `CMD_FACTORY_RESET`, or `device.reset` with the scope `factory`) makes a new node key and device id; `deployment.reset` (an unenrol) keeps the node key; an app-only reflash keeps it, and only a full chip erase gives a new one; `identity.rotate` (signed, and needing a readable record) gives a new key and keeps the device id; and an exported key can be written back with `set prv.key` on an unenrolled device, which is why the Backend's refusal of a revoked node key is the guard. None of this has been checked against a device here."
   }
  ],
  "residual_risks": [
@@ -998,6 +1088,10 @@
   "An observed value is an unsigned claim, shown as one. Nothing is authorized or acknowledged on it.",
   "A Companion's stored position is withheld by this contract and still held by the Backend; the consent rules that govern it are elsewhere.",
   "The ranges are the public firmware's as read on 2026-12-06. A device on other firmware may take a value the preview calls `invalid` or refuse one it calls `valid`; the device's own refusal then shows per key.",
+  "A lost device keeps what it held: the identity and the delegated receive keys of the account it was assigned to, its Deployment record and its broker profile. A revocation stops the Backend accepting it and sending to it; it cannot erase anything from the device or stop it decrypting what it receives over the radio. The assignee's Backend access ends at once.",
+  "A move, a removal, a revocation and a report of loss are the record of the peer that accepted them until the federation contract carries a `device` kind: another peer that holds the device's connection keeps accepting it until then. The end of the assignment does travel, as an `assignment` put, so the assignee's access ends at every peer that receives it, and a peer that holds the device may then send it the retirement of that identity.",
+  "A moved device keeps its configuration record (desired, acknowledged and observed values), which the owners of the destination read, and its node key. What was audited before the move stays with the fleet it left and is not shown to the destination's owners.",
+  "A job of a revoked device that was already sent cannot be recalled: the device may still act on it, and the job ends `unknown` at its abandon deadline because nothing the device says about it is accepted.",
   "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data."
  ],
  "not_established": [
@@ -1008,7 +1102,8 @@
   "The private enrolment design of the first Backend is not in this repository. This contract is written from the public decision register, access model, connector and hold contracts only; a difference between it and that design would show when an implementation replays the cases.",
   "How a release is published and withdrawn, who may do so, and where its artifact is (Release source); and how a device record is carried to a peer that did not enrol it.",
   "How the accepting peer's disable reaches this rule in a real Backend (a call, an event or a queue), and that exactly one of the two contracts makes the federated `assignment` put of the unassignment: the reference of the Admin API makes its own, and a Backend that makes both sends the same put twice, which the later stamp wins harmlessly. Whether a disable and its unassignment are one transaction is not stated.",
-  "Removing a device from a fleet, moving it to another fleet, a factory reset and the retirement of its identity other than by an unassignment (Admin API and a later version).",
+  "A factory reset, and the retirement of a device's identity on the device itself after a removal, a revocation or a loss: nothing is sent to it. The firmware facts the re-enrolment steps rely on (which resets make a new node key) are the firmware maintainers' statement and have not been checked against a device.",
+  "How a revocation reaches the broker, the hold and the Connector, and how a move, a removal, a revocation and a loss reach the other peers of a Deployment (`device` kind of the federation contract, not yet written).",
   "Applying a fleet's defaults to its devices (the settings and fleet scopes contract), and how those defaults and a device's desired values here meet.",
   "The shape of the firmware's signed answer to `config.apply`, the region operations and `power.saving.set`, and how one is correlated to a job: the reference signs a synthetic object (`op`, `job_id`, `results` with `ok` and `error` per key) with the device's node key, as the enrolment's read-back is signed. The device dispatch contract defines the real one.",
   "The commit-or-revert of the keys the firmware marks `confirm`: the device applies them tentatively and reverts them unless the caller confirms in time. When the Backend confirms, and how a revert reaches a job, are the device dispatch contract's; here a key is `applied` only on the device's signed word.",
@@ -1066,7 +1161,7 @@
    "date": "2026-12-06",
    "question": "Who may revoke a device's credentials, report it lost, or remove it from its fleet?",
    "answer": "Co-owners, previewed",
-   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any co-owner of the device's fleet, each act previewed, confirmed and audited. An Instance Admin acts only through disabling an account in the Admin API.\". Coder's note: the operations are in a later draft; no role widens to them."
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any co-owner of the device's fleet, each act previewed, confirmed and audited. An Instance Admin acts only through disabling an account in the Admin API.\". Coder's note: these are `device.revoke`, `device.report_lost` and `device.remove` here, each a change of any Fleet Owner of the device's fleet; an Instance Admin who does not own the fleet is `forbidden`, no admin operation is added, and the move is the coder's reading (`dm-lifecycle-owners`)."
   },
   {
    "by": "owner",
@@ -1173,15 +1268,106 @@
    "effect": "Decided by the owner, 2026-12-06, the option worded \"No. Position keys are a Repeater's only; a Companion's stored position never leaves the Backend through device management. Position stays under the existing consent rules, and the firmware's Companion settings table has no position key either.\". Coder's note: the keys are absent from a Companion's configuration and never written there (`dm-config-location`)."
   },
   {
+   "by": "owner",
+   "id": "dd-revoked-key-new-only",
+   "date": "2026-12-06",
+   "question": "After a device is revoked, removed or reported lost, may it be enrolled again with its old node key?",
+   "answer": "New key only",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"No. A revoked key is never accepted again. To bring the device back, factory-reset it by cable (new key; its settings are wiped), then enrol it as new. A stolen or copied key can never come back.\". Coder's note: a bind that presents a revoked node key is `already_enrolled`; an unenrol (`deployment.reset`) or an app-only reflash keeps the node key and is not enough (`dm-revoked`, `dm-reenrol`)."
+  },
+  {
    "by": "coder",
    "id": "dd-reboot-confirmed-by-return",
    "date": "2026-12-06",
    "question": "When is a reboot job confirmed?",
    "answer": "Only on a hello after its acknowledgement with a higher boot counter than at dispatch",
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner, after review: a hello alone may be a reconnect after a blip. Its acknowledgement before it reboots moves the job to `running`; a hello before that changes nothing, a hello after it without a higher boot counter is ignored, and a reboot never seen to return ends `unknown` at the abandon deadline (`dm-reboot`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-version-null",
+   "date": "2026-12-06",
+   "question": "What does a device view show for a version the device never reported?",
+   "answer": "Null, never a placeholder",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, from a Backend implementing draft.5. `firmware_version` is null, in the device view and in each inventory item, and is not listed in `reported`; a placeholder such as 0.0.0 would pass for a version. No update is offered for such a device, since no release can be shown to be newer and a downgrade is not enabled (`dm-version-reported`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-members-recorded",
+   "date": "2026-12-06",
+   "question": "Who counts as an owner and a member of a fleet for a Backend with one owner per fleet and no separate membership?",
+   "answer": "The accounts it records as owners; as members, only the accounts assigned a device of the fleet",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading, from a Backend implementing draft.5. `owner_count` counts the accounts the Backend records as owners (1 where a fleet has a single owner). A member is an account the Backend records as one; where it keeps no membership apart from assignment, a member is an account assigned a device of the fleet, and nothing wider makes one (`dm-members`, `dm-fleets-list`). Coder's note: in that mode an account holds no device yet and so is no member, so a Fleet Owner can neither open an enrolment for it nor assign it a device; until the Backend records it as a member some other way, it cannot be given a first device. No case runs that mode."
+  },
+  {
+   "by": "coder",
+   "id": "dd-move-owner-of-both",
+   "date": "2026-12-06",
+   "question": "Who may move a device to another fleet, and how is a destination the caller does not own refused?",
+   "answer": "A Fleet Owner of both fleets; the destination is refused as any fleet is",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, following the owner's answer for the other three acts. The caller must own the device's fleet and the destination, in the same Deployment. A destination the caller has no relation to, or that does not exist, is `not_found`, so that a move tells nobody that a fleet exists; one they are a member or an Instance Admin of without owning it is `forbidden`, as for the audit or the inventory of a fleet (`dm-move`, `dm-hide`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-move-idle-and-assignee",
+   "date": "2026-12-06",
+   "question": "What happens on a move to the assignment, to an update and to the jobs of the device?",
+   "answer": "An open update or job is device_busy; the assignee stays only if they are in the destination",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading; the documents do not settle it. A device with an update open, or a job that has not ended other than the device-side step of an assignment, is `device_busy`, so that no job of the fleet it left is delivered or answered after it left. The assignee stays only when they are an enabled owner or member of the destination; anyone else loses the device by the same unassignment as an owner's, with its identity job, and the preview says which (`dm-move`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-remove-revokes",
+   "date": "2026-12-06",
+   "question": "What does removing a device from its fleet do to its credentials and its record?",
+   "answer": "It revokes them; the record of its node key and its audit stay",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading. A removal revokes the credentials and ends the assignment, so that a device that left its fleet cannot keep speaking for it; the device is then in no fleet and told to nobody. The Backend keeps the record of its node key, so that the key stays known, and the audit stays with the fleet it left. It is not a factory reset: nothing is sent to the device (`dm-remove`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-revoke-refusals",
+   "date": "2026-12-06",
+   "question": "What does the Backend refuse after a device's credentials are revoked?",
+   "answer": "Everything that would treat it as live",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Nothing its node key signs and nothing it reports is accepted, it is sent nothing, a waiting job is refused and a sent one ends `unknown`, its assignee loses it at once with no identity job, a bind with its node key is `already_enrolled`, and any request that would act on it is `device_revoked`. A revocation proceeds with an update or a job open, since it is what an owner does with a device that cannot be trusted (`dm-revoke`, `dm-revoked`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-lost-is-revoked",
+   "date": "2026-12-06",
+   "question": "Does reporting a device lost revoke its credentials?",
+   "answer": "Yes: lost is a revocation and a mark, and the device stays listed as lost",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading. A device that is lost may be in anyone's hands, so its credentials stop being accepted; it stays in its fleet and its inventory with `lifecycle: lost`, so that the owner sees it. A revoked device can be reported lost, which only marks it (`dm-lost`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-lifecycle-no-job",
+   "date": "2026-12-06",
+   "question": "Is a move, a removal, a revocation or a report of loss a job?",
+   "answer": "No: each is done at the apply, which answers job null",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Each is the Backend's own record and waits for no device, and a job that is never delivered would only expire; a job in force at once has no move of the job lifecycle to take. A move that ends an assignment answers with the identity job of that unassignment, which is a job of its own (`dm-lifecycle-owners`)."
   }
  ],
  "open_choices": [],
+ "lifecycle": {
+  "states": [
+   "active",
+   "revoked",
+   "lost"
+  ],
+  "operations": [
+   "device.move",
+   "device.remove",
+   "device.revoke",
+   "device.report_lost"
+  ],
+  "audit_actions": {
+   "device.move": "device_moved",
+   "device.remove": "device_removed",
+   "device.revoke": "credentials_revoked",
+   "device.report_lost": "device_reported_lost"
+  }
+ },
  "configuration": {
   "kinds": [
    {

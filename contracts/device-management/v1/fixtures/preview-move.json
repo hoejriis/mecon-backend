@@ -1,0 +1,16 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-3",
+ "operation": "device.move",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_ab439f09574c32d4651db78fa1448294",
+ "change": {
+  "fleet_before": "fl-a",
+  "fleet_after": "fl-e",
+  "assigned_user_before": null,
+  "assigned_user_after": null,
+  "authorization_revoked_for": []
+ }
+}

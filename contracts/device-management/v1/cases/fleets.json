@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.6",
+ "contract": "mecon-device-management/1.0.0-draft.7",
  "synthetic": true,
  "group": "fleets",
  "cases": [
@@ -7,7 +7,8 @@
    "id": "flt-01",
    "title": "A Fleet Owner lists exactly the fleets they own, each with its name, its number of devices and of owners, an empty fleet with 0",
    "rules": [
-    "dm-fleets-list"
+    "dm-fleets-list",
+    "dm-members"
    ],
    "steps": [
     {
@@ -58,7 +59,8 @@
    "title": "Every owner of a fleet lists it alike, and the number of owners counts them all",
    "rules": [
     "dm-fleets-list",
-    "dm-co-equal"
+    "dm-co-equal",
+    "dm-members"
    ],
    "setup": {
     "fleets": {

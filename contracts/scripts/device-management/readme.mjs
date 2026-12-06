@@ -34,7 +34,7 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | File | What it is |
 | --- | --- |
 | \`README.md\` | This contract. |
-| \`openapi.yaml\` | The ${13} operations, their requests and answers, and the error codes. |
+| \`openapi.yaml\` | The ${15} operations, their requests and answers, and the error codes. |
 | \`profile.json\` | The contract as data: the allowlist, the job states and moves, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established and the open choices. |
 | \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
 | \`schemas/audit-entry.schema.json\` | An audit entry: ids only, never a version, a name or anything a device reported. |
@@ -50,6 +50,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/jobs.json\` | ${counts['jobs.json']} cases: a caller's own jobs, the peer that owns a job, authority checked again before delivery, the abandon deadline, connection and route, an audit that is down and the job lifetime. |
 | \`cases/discovery.json\` | ${counts['discovery.json']} cases: capability discovery and the unsupported state. |
 | \`cases/audit.json\` | ${counts['audit.json']} cases: what an entry holds, who reads it, refusals that leave no entry. |
+| \`cases/fleets.json\` | ${counts['fleets.json']} cases: the fleets a caller owns, an empty list for one who owns none, the order, the inventory of a fleet with what each device reported, its pages, its refusals and what it never carries. |
 
 ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`device-management-reference.mjs\`. \`node scripts/gen-device-management.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-device-management.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
@@ -69,7 +70,7 @@ The table is \`operations\` of \`profile.json\`, and it is the whole allowlist: 
 | --- | --- | --- | --- |
 ${matrix}
 
-An Instance Admin who does not own the fleet is in none of the rows (\`dm-no-widen\`). A Device User reads the device assigned to them and asks for its health, and nothing else (\`dm-device-user\`); on a device of their fleet that is not theirs they are told \`forbidden\`. The owner decided on 2026-12-03 that no row is widened: only the Fleet Owner starts an update, a Device User's health is the only read of their device, and nothing widens without a new version (see Decided).
+An Instance Admin who does not own the fleet is in none of the rows (\`dm-no-widen\`). A Device User reads the device assigned to them and asks for its health, and nothing else (\`dm-device-user\`); on a device of their fleet that is not theirs they are told \`forbidden\`. The owner decided on 2026-12-03 that no row is widened: only the Fleet Owner starts an update, a Device User's health is the only read of their device, and nothing widens without a new version (see Decided). The two reads of a fleet, \`fleets.list\` and \`fleet.inventory\`, are rows of the table like any other, and are not about one device, so the capabilities of a device do not list them.
 
 ## Enrolment and the first Companion
 
@@ -131,6 +132,21 @@ The peer that accepted a request owns the job, and only it delivers it, while it
 
 Every enrolment step, assignment, update, read request, cancellation, expiry, refusal on authority and recovery flag writes one entry with the change, and a change that cannot be audited is not made (\`dm-audit-write\`, \`dm-audit-fail-closed\`). An entry has ids and nothing else (\`dm-audit-ids-only\`, \`schemas/audit-entry.schema.json\`). A Fleet Owner of the fleet reads it (\`dm-audit-read\`).
 
+## Fleets and their inventory
+
+\`listFleets\` (\`GET /fleets\`, \`fleets.list\`) answers which fleets the caller owns, for choosing one in the Fleet workspace (\`dm-fleets-list\`).
+
+- **Who:** any signed-in account may ask. The answer holds only the fleets the caller is a Fleet Owner of; being a member of a fleet, or an Instance Admin, adds none (\`dm-no-widen\`). A Device User and an Instance Admin who own no fleet get \`items: []\`, not a refusal. Without a session the answer is 401.
+- **What:** each fleet is \`fleet_id\`, \`name\` (the settings contract's \`fleet.name\`), \`device_count\` (0 for an empty fleet) and \`owner_count\`. No member list, no assigned user and no device id.
+- **Order and size:** by \`name\`, then \`fleet_id\`. Not paged: an account owns few fleets. The answer is \`Cache-Control: no-store\`.
+
+\`listFleetDevices\` (\`GET /fleets/{fleet_id}/devices\`, \`fleet.inventory\`) is the inventory of one fleet, for its owners (\`dm-inventory\`).
+
+- **Who:** a Fleet Owner of the fleet. A fleet that does not exist, or one the caller has no relation to, is \`not_found\`; a member of the fleet, or an Instance Admin who does not own it, is \`forbidden\` (\`dm-hide\`), as for the audit of a fleet.
+- **What:** each item is the device view, member for member, and what the device last reported: \`name\` (\`{value, reported_at}\`), \`last_heard_at\` (the last time any peer of the Deployment heard anything from the device, which is never proof that it is reachable now), \`battery\` (\`{percent, millivolts, reported_at}\`), \`uptime\` (\`{seconds, reported_at}\`) and \`packets\` (\`{last_24h, last_7d, total, counted_at}\`, counts of the packets the Deployment observed from it). Times are seconds of the Backend's clock, as every time of this contract. Null always means not reported: the Backend never estimates.
+- **Pages:** in the order of the device ids, \`limit\` 1 to 200 (50 by default), \`cursor\` the \`next_cursor\` of the page before, \`next_cursor\` null on the last; walking the pages gives every device once (\`dm-inventory-page\`). A \`limit\` out of bounds or a malformed \`cursor\` is \`invalid_value\`, told only to an owner of the fleet. The answer is \`Cache-Control: no-store\`.
+- **Never in it:** message content, a key or a secret, a location (a position is consent-controlled elsewhere), or a device of another fleet. The validator plants a secret, a location and a message text in the world and fails when any of them is in an answer, and checks that every item is of the fleet asked for (\`dm-inventory-private\`).
+
 ## Federation
 
 The assignment of a device, and nothing else of it, is federated: one \`assignment\` put, keyed by the device (\`dm-federate\`). A peer that receives one changes the device's state as a local change does (\`dm-peer-receive\`). A job is not federated: it is known to the peer that accepted it and to no other.
@@ -169,7 +185,7 @@ ${P.open_choices.length ? `${P.open_choices.length} questions have not been answ
 
 ## Decided
 
-${P.decided.length ? `The owner's answers, quoted, and what each does here.\n\n| Question | Answer | By | Effect |\n| --- | --- | --- | --- |\n${decidedRows}` : 'Nothing is recorded here as an answer of the owner. The decisions above are the coder\'s technical choices, marked as such, or the decision register\'s.'}
+${P.decided.length ? `The owner's answers, quoted, and what each does here; and the readings the coder took where the owner was not asked, marked "the coder, not the owner", each with its reason.\n\n| Question | Answer | By | Effect |\n| --- | --- | --- | --- |\n${decidedRows}` : 'Nothing is recorded here as an answer of the owner. The decisions above are the coder\'s technical choices, marked as such, or the decision register\'s.'}
 
 ## How an implementation replays the cases
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -285,6 +285,14 @@ components:
             send: { $ref: '#/components/schemas/Capability' }
             events: { $ref: '#/components/schemas/Capability' }
             observations: { $ref: '#/components/schemas/Capability' }
+            fleet:
+              allOf:
+                - $ref: '#/components/schemas/Capability'
+              description: 'Optional (draft 4). The Reader API''s `capabilities.fleet`: `available` when the account owns at least one fleet. A core that does not send it is valid, and the facade then omits it from `GET /session`. Advisory: it authorizes nothing in the core.'
+            admin:
+              allOf:
+                - $ref: '#/components/schemas/Capability'
+              description: 'Optional (draft 4). The Reader API''s `capabilities.admin`: `available` when the account is an enabled Instance Admin. As `fleet`, advisory and relayed as is.'
         expires_at:
           type: string
           format: date-time

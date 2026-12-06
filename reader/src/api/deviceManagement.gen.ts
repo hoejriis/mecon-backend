@@ -42,6 +42,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{device_id}/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The settings of one device, for a Fleet Owner of its fleet
+         * @description One entry for each key of the catalogue (`README.md`, Configuration) that the device's role has, in the catalogue's
+         *     order. Each carries three states that are never merged: `desired`, the value the Backend last asked for, with when and
+         *     the job that asked; `acknowledged`, the value the device last confirmed in a signed answer, with when; and `observed`,
+         *     the value the device last reported unsigned, with when. Each is null when there is none. `writable` says whether the key
+         *     can be changed now (`unsupported` with the reason: the device does not advertise the change kind that writes it, or
+         *     the firmware sets it over the USB console only; a key the role does not have is not listed, and a preview calls it
+         *     `unsupported` for that reason). Times are Unix epoch seconds on the Backend's clock. A
+         *     secret (a Wi-Fi password, broker credentials, a channel key) is never a key here, and a Companion's position (`lat`,
+         *     `lon`) is not one of its keys: it is its user's, consent-controlled elsewhere. A Device User is `forbidden` (health is
+         *     their only read), and so is an Instance Admin who does not own the fleet.
+         */
+        get: operations["getConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{device_id}/releases": {
         parameters: {
             query?: never;
@@ -161,10 +190,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show an assignment, an unassignment or a firmware update before it is done
+         * Show an assignment, an unassignment, a firmware update, a change of settings or a reboot before it is done
          * @description Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
-         *     current and the target version with the method and the route), names the device revision and an expiry (300
-         *     seconds), and carries a confirmation token. Every one of these operations needs the token at the apply.
+         *     current and the target version with the method and the route, or each change of settings, or the consequence of a
+         *     reboot), names the device revision and an expiry (300 seconds), and carries a confirmation token. Every one of these
+         *     operations needs the token at the apply.
+         *
+         *     A change of settings (`config.apply`, `region.set`, `power.saving`) names 1 to 16 changes, each key once and each a key
+         *     the kind writes; anything else is `invalid_value`. The answer lists each change with the key's current `desired`,
+         *     `acknowledged` and `observed` values, the new value, and whether it is `valid`, `unchanged` (equal to the acknowledged
+         *     value), `invalid` (of the wrong type or out of range, with the range) or `unsupported` (with the reason), and
+         *     `applicable`: false when any change is `invalid` or `unsupported`, and such a preview is never applied. A key the
+         *     device's role does not have shows no current value. A reboot's preview states that the device is offline until it
+         *     returns.
          */
         post: operations["previewOperation"];
         delete?: never;
@@ -189,7 +227,10 @@ export interface paths {
          *     key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (for an
          *     assignment, that the account is still in the fleet and holds fewer than five devices), the confirmation, and the audit.
          *     It answers 202 with the job, which the caller's peer now owns. An assignment or unassignment is in force at once in
-         *     the Backend; its job is the device-side step. Only one update is open on a device.
+         *     the Backend; its job is the device-side step. Only one update is open on a device. A preview of settings that is not
+         *     `applicable` is refused after the preview checks and before the confirmation: `unsupported` when a change is
+         *     unsupported, else `invalid_value`. A change of settings sets each key's `desired` value at the apply; its
+         *     `acknowledged` value changes only with the device's signed answer, key by key.
          */
         post: operations["applyPreview"];
         delete?: never;
@@ -339,7 +380,7 @@ export interface paths {
          * @description A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
          *     a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. A page of the fleet's devices in the
          *     order of their ids, after `cursor`: each is the device view and what the device last reported, each fact with the time
-         *     it was reported (seconds of the Backend's clock, as every other time of this contract), or null when it was never
+         *     it was reported (Unix epoch seconds on the Backend's clock, as every other time of this contract), or null when it was never
          *     reported: the Backend never estimates. An item never carries the content of a message, a key or a secret, a location,
          *     or a device of another fleet.
          */
@@ -368,9 +409,9 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory";
+        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
         /** @enum {string} */
-        JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read";
+        JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
         /** @enum {string} */
         JobState: "accepted" | "dispatched" | "running" | "succeeded" | "failed" | "refused" | "cancelled" | "expired" | "unknown";
         /** @enum {string} */
@@ -492,9 +533,14 @@ export interface components {
                 percent: number | null;
             };
             update?: components["schemas"]["UpdateView"];
+            config?: components["schemas"]["ConfigJobView"];
+            reboot?: components["schemas"]["RebootView"];
             enrolment_id?: string;
             result?: components["schemas"]["JobResult"] | null;
-            /** @constant */
+            /**
+             * @description The result, and the outcomes of a change of settings or a reboot, are withheld: the creator no longer holds the right to the device.
+             * @constant
+             */
             result_withheld?: true;
         };
         JobList: {
@@ -618,12 +664,19 @@ export interface components {
         } | {
             /** @constant */
             operation: "device.unassign";
+        } | {
+            /** @enum {string} */
+            operation: "config.apply" | "region.set" | "power.saving";
+            changes: components["schemas"]["ConfigChanges"];
+        } | {
+            /** @constant */
+            operation: "device.reboot";
         };
         Preview: {
             preview_id: string;
             device_id: components["schemas"]["Id"];
             /** @enum {string} */
-            operation: "firmware.update" | "device.assign" | "device.unassign";
+            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot";
             device_rev: number;
             expires_at: number;
             /** @constant */
@@ -643,6 +696,14 @@ export interface components {
                 authorization_revoked_for?: components["schemas"]["Id"][];
                 /** @constant */
                 identity_job?: true;
+                changes?: components["schemas"]["ConfigChangePreview"][];
+                /** @description False when any change is `invalid` or `unsupported`: the apply of this preview is refused. */
+                applicable?: boolean;
+                /**
+                 * @description A reboot: the device is offline until it returns and says hello.
+                 * @constant
+                 */
+                consequence?: "offline_until_return";
             };
         };
         ApplyRequest: {
@@ -668,7 +729,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -678,6 +739,8 @@ export interface components {
             target_user_id?: components["schemas"]["Id"];
             /** @description The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other. */
             revocation_id?: string;
+            /** @description The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry. */
+            config_keys?: components["schemas"]["ConfigKey"][];
             request_id: string;
         };
         AuditPage: {
@@ -749,6 +812,87 @@ export interface components {
             /** @description Pass it back as `cursor` for the next page; null on the last. */
             next_cursor: string | null;
         };
+        /**
+         * @description A key of the catalogue (`README.md`, Configuration). A secret is never one.
+         * @enum {string}
+         */
+        ConfigKey: "radio" | "tx" | "af" | "agc.reset.interval" | "txdelay" | "direct.txdelay" | "rxdelay" | "path.hash.mode" | "multi.acks" | "loop.detect" | "flood.max" | "flood.max.advert" | "flood.max.unscoped" | "advert.interval" | "flood.advert.interval" | "name" | "lat" | "lon" | "region.default" | "region.flood" | "region.put" | "power.saving.set" | "radio.fem.rxgain";
+        /** @description A value of a key, of the type the catalogue gives it: a string, a number, a boolean, null (`region.default` for none), or the object of a region edit. Whether it is of the right type and range is the preview's `validity`, not this schema. */
+        ConfigValue: string | number | boolean | null | {
+            name: string;
+            parent?: string;
+            flood?: string;
+        };
+        ConfigDesired: {
+            value: components["schemas"]["ConfigValue"];
+            set_at: number;
+            job_id: string;
+        };
+        ConfigAcknowledged: {
+            value: components["schemas"]["ConfigValue"];
+            at: number;
+        };
+        ConfigObserved: {
+            value: components["schemas"]["ConfigValue"];
+            reported_at: number;
+        };
+        ConfigEntry: {
+            key: components["schemas"]["ConfigKey"];
+            /** @description The value the Backend last asked for, set at the apply of a change; null when it never asked. */
+            desired: components["schemas"]["ConfigDesired"] | null;
+            /** @description The value the device last confirmed in a signed answer; null when it never did. */
+            acknowledged: components["schemas"]["ConfigAcknowledged"] | null;
+            /** @description The value the device last reported unsigned; null when it never did. Never an acknowledgement. */
+            observed: components["schemas"]["ConfigObserved"] | null;
+            /** @enum {string} */
+            writable: "available" | "unsupported";
+            reason?: string;
+        };
+        Configuration: {
+            device_id: components["schemas"]["Id"];
+            role: components["schemas"]["Role"];
+            device_rev: number;
+            keys: components["schemas"]["ConfigEntry"][];
+        };
+        ConfigChange: {
+            key: components["schemas"]["ConfigKey"];
+            value: components["schemas"]["ConfigValue"];
+        };
+        /** @description The changes of one preview: 1 to 16 (the most keys the firmware takes in one request), each key once and each a key of the kind. */
+        ConfigChanges: components["schemas"]["ConfigChange"][];
+        ConfigChangePreview: {
+            key: components["schemas"]["ConfigKey"];
+            desired: components["schemas"]["ConfigDesired"] | null;
+            acknowledged: components["schemas"]["ConfigAcknowledged"] | null;
+            observed: components["schemas"]["ConfigObserved"] | null;
+            value: components["schemas"]["ConfigValue"];
+            /** @enum {string} */
+            validity: "valid" | "unchanged" | "invalid" | "unsupported";
+            /** @description Why a change is unsupported. */
+            reason?: string;
+            /** @description The type and range of the key, for a change that is invalid. */
+            range?: string;
+        };
+        ConfigJobChange: {
+            key: components["schemas"]["ConfigKey"];
+            value: components["schemas"]["ConfigValue"];
+            /**
+             * @description `pending` until the job ends; `applied` only on the device's signed word for this key; `refused` with the reason (the device's, or `not_delivered` when the job never left); `unknown` when the job may have reached the device and nothing said which. Never applied when unknown.
+             * @enum {string}
+             */
+            outcome: "pending" | "applied" | "refused" | "unknown";
+            reason?: string;
+        };
+        ConfigJobView: {
+            changes: components["schemas"]["ConfigJobChange"][];
+        };
+        RebootView: {
+            /**
+             * @description `confirmed` only when the device returned: a hello after its acknowledgement whose boot counter is higher than at dispatch, never a reconnect; `not_confirmed` when the job ended any other way.
+             * @enum {string}
+             */
+            phase: "requested" | "rebooting" | "confirmed" | "not_confirmed";
+        };
     };
     responses: {
         /** @description A required header is missing, or the audit was asked for no device and no fleet, or for both (`bad_request`). Not retryable unchanged. */
@@ -800,7 +944,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, or a malformed `cursor`), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`. */
+        /** @description The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, a malformed `cursor`, a list of changes that is empty, longer than 16, names a key twice or a key the kind does not write, and the apply of a preview with an invalid change), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`. */
         Unprocessable: {
             headers: {
                 [name: string]: unknown;
@@ -818,7 +962,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The device does not advertise what the operation needs, or the operation does not apply to its role (`unsupported`), or installing an older release is not enabled in this version (`not_enabled`). Nothing was done. */
+        /** @description The device does not advertise what the operation needs, or the operation does not apply to its role, or a preview of settings with an unsupported change is applied (`unsupported`), or installing an older release is not enabled in this version (`not_enabled`). Nothing was done. */
         NotImplemented: {
             headers: {
                 [name: string]: unknown;
@@ -901,6 +1045,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configuration of the device. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuration"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

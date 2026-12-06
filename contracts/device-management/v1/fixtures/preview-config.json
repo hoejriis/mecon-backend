@@ -1,0 +1,57 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-6",
+ "operation": "config.apply",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_109a84586583207018ac271f26931b11",
+ "change": {
+  "changes": [
+   {
+    "key": "tx",
+    "desired": {
+     "value": 20,
+     "set_at": 995000,
+     "job_id": "job-901"
+    },
+    "acknowledged": {
+     "value": 17,
+     "at": 990100
+    },
+    "observed": {
+     "value": 17,
+     "reported_at": 999000
+    },
+    "value": 22,
+    "validity": "valid"
+   },
+   {
+    "key": "af",
+    "desired": null,
+    "acknowledged": {
+     "value": 9,
+     "at": 990100
+    },
+    "observed": {
+     "value": 9,
+     "reported_at": 999000
+    },
+    "value": 9,
+    "validity": "unchanged"
+   },
+   {
+    "key": "name",
+    "desired": null,
+    "acknowledged": null,
+    "observed": {
+     "value": "Synthetic repeater",
+     "reported_at": 999000
+    },
+    "value": "Hilltop repeater",
+    "validity": "valid"
+   }
+  ],
+  "applicable": true
+ }
+}

@@ -1,0 +1,226 @@
+{
+ "device_id": "dev-6",
+ "role": "repeater",
+ "device_rev": 0,
+ "keys": [
+  {
+   "key": "radio",
+   "desired": {
+    "value": "869.618,62.5,8,8",
+    "set_at": 990000,
+    "job_id": "job-900"
+   },
+   "acknowledged": {
+    "value": "869.618,62.5,8,8",
+    "at": 990100
+   },
+   "observed": {
+    "value": "869.618,62.5,8,8",
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "tx",
+   "desired": {
+    "value": 20,
+    "set_at": 995000,
+    "job_id": "job-901"
+   },
+   "acknowledged": {
+    "value": 17,
+    "at": 990100
+   },
+   "observed": {
+    "value": 17,
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "af",
+   "desired": null,
+   "acknowledged": {
+    "value": 9,
+    "at": 990100
+   },
+   "observed": {
+    "value": 9,
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "agc.reset.interval",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "txdelay",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "direct.txdelay",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "rxdelay",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "path.hash.mode",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "multi.acks",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "loop.detect",
+   "desired": null,
+   "acknowledged": null,
+   "observed": {
+    "value": "moderate",
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "flood.max",
+   "desired": {
+    "value": 32,
+    "set_at": 990000,
+    "job_id": "job-900"
+   },
+   "acknowledged": {
+    "value": 32,
+    "at": 990100
+   },
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "flood.max.advert",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "flood.max.unscoped",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "advert.interval",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "flood.advert.interval",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "name",
+   "desired": null,
+   "acknowledged": null,
+   "observed": {
+    "value": "Synthetic repeater",
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "lat",
+   "desired": null,
+   "acknowledged": {
+    "value": 10.5,
+    "at": 990100
+   },
+   "observed": {
+    "value": 10.5,
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "lon",
+   "desired": null,
+   "acknowledged": {
+    "value": 20.25,
+    "at": 990100
+   },
+   "observed": {
+    "value": 20.25,
+    "reported_at": 999000
+   },
+   "writable": "available"
+  },
+  {
+   "key": "region.default",
+   "desired": null,
+   "acknowledged": {
+    "value": "north",
+    "at": 990100
+   },
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "region.flood",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "region.put",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "power.saving.set",
+   "desired": null,
+   "acknowledged": {
+    "value": false,
+    "at": 990100
+   },
+   "observed": null,
+   "writable": "available"
+  },
+  {
+   "key": "radio.fem.rxgain",
+   "desired": null,
+   "acknowledged": null,
+   "observed": null,
+   "writable": "unsupported",
+   "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+  }
+ ]
+}

@@ -160,7 +160,7 @@ export function inventoryRow(item: DmInventoryItem, fleet: DmFleetSummary, stale
   };
 }
 
-/** A time of the contract (whole seconds of the Backend's clock), as the Reader shows times. */
+/** A time of the contract (Unix epoch seconds on the Backend's clock), as the Reader shows times. */
 export function formatBackendTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 }

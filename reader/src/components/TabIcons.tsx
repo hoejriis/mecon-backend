@@ -37,6 +37,17 @@ function MapIcon() {
   );
 }
 
+function Fleet() {
+  return (
+    <svg {...common}>
+      <rect className="fillable" x="3" y="4" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="14" y="4" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect className="fillable" x="14" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
 function Settings() {
   return (
     <svg {...common}>
@@ -50,6 +61,7 @@ function Settings() {
 const ICONS: Record<TabDef['id'], () => React.JSX.Element> = {
   chats: Chats,
   map: MapIcon,
+  fleet: Fleet,
   settings: Settings,
 };
 

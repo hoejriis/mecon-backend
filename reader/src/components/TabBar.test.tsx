@@ -21,10 +21,15 @@ const signedIn: AuthValue = {
   loadDevices: async () => {},
 };
 
-function renderAt(path: string) {
+function withCaps(caps: Record<string, string>): AuthValue {
+  const session = signedIn.session!;
+  return { ...signedIn, session: { ...session, capabilities: { ...session.capabilities, ...caps } } as AuthValue['session'] };
+}
+
+function renderAt(path: string, auth: AuthValue = signedIn) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthContext.Provider value={signedIn}>
+      <AuthContext.Provider value={auth}>
         <Shell />
       </AuthContext.Provider>
     </MemoryRouter>,
@@ -36,8 +41,29 @@ describe('TabBar', () => {
     renderAt('/chats');
     const nav = screen.getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    // Fleet is withheld until the session says who may see it.
+    // The session fixture names no fleet or admin role, so Fleet is not shown.
     expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Settings']);
+  });
+
+  it.each([
+    ['a Fleet Owner', { fleet: 'available', admin: 'unavailable' }, 'The devices of the fleets you own are listed in Settings, under Your devices.'],
+    ['an Instance Admin who owns no fleet', { fleet: 'unavailable', admin: 'available' }, 'The Deployment view for an Instance Admin is not in this Reader yet.'],
+  ])('shows Fleet, third, to %s, and says what is not built', async (_who, caps, body) => {
+    renderAt('/fleet', withCaps(caps));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Fleet', 'Settings']);
+    expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('The Fleet workspace is not built yet')).toBeInTheDocument();
+    expect(screen.getByText(body)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['both roles unavailable', { fleet: 'unavailable', admin: 'unavailable' }],
+    ['both roles forbidden', { fleet: 'forbidden', admin: 'forbidden' }],
+  ])('hides Fleet, and sends /fleet to Chats, with %s', (_why, caps) => {
+    renderAt('/fleet', withCaps(caps));
+    expect(screen.queryByRole('link', { name: 'Fleet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('sends the retired Nodes path to Settings, where the account\'s devices are', () => {

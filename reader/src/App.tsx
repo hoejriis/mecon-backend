@@ -22,7 +22,7 @@ import { collectBlockers } from './update/guards';
 import { startUpdates } from './update/register';
 import { UpdateBanner } from './update/UpdateBanner';
 import type { UpdateController } from './update/updateController';
-import { TABS } from './tabs';
+import { TABS, visibleTabs } from './tabs';
 
 // Dev-only BLE harness. `import.meta.env.DEV` is a build-time constant, so a
 // production build drops this import and the whole BLE module graph with it.
@@ -36,6 +36,7 @@ const BleDevPage = import.meta.env.DEV ? lazy(() => import('./ble/BleDevPage')) 
 const BleSessionDevPage = import.meta.env.DEV ? lazy(() => import('./ble/BleSessionDevPage')) : null;
 
 export function Shell() {
+  const { session } = useAuth();
   return (
     <div className="shell">
       <SkipLink />
@@ -83,7 +84,8 @@ export function Shell() {
               }
             />
           )}
-          {TABS.filter((t) => t.id !== 'chats').map((tab) => (
+          {/* A tab the session does not show has no route either: its path falls to the default. */}
+          {visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats').map((tab) => (
             <Route key={tab.id} path={tab.path} element={<TabPage tab={tab} />} />
           ))}
           <Route path="*" element={<Navigate to={TABS[0]!.path} replace />} />

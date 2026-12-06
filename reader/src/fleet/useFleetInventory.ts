@@ -4,6 +4,7 @@ import {
   DmNotServedError,
   type DeviceManagementClient,
   type DmCapabilities,
+  type DmDevice,
   type DmFleetList,
   type DmFleetSummary,
   type DmInventoryItem,
@@ -55,7 +56,10 @@ export type Inventory =
  * The session's `fleet` and `admin` capabilities only show the tab: every read here is still the
  * Backend's to authorize, and its refusal is shown as a refusal.
  */
-export function useFleetInventory(dm: DeviceManagementClient, online: boolean): { inventory: Inventory; reload: () => void } {
+export function useFleetInventory(
+  dm: DeviceManagementClient,
+  online: boolean,
+): { inventory: Inventory; reload: () => void; landDevice: (view: DmDevice) => void } {
   const [inventory, setInventory] = useState<Inventory>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // The device details of the last capabilities load, for a reload whose device read fails.
@@ -164,5 +168,27 @@ export function useFleetInventory(dm: DeviceManagementClient, online: boolean): 
   }, [dm, online, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { inventory: !online && inventory.status !== 'ready' ? { status: 'offline' } : inventory, reload };
+
+  /**
+   * A device read again (after a change on its page): its row takes the new view, unless the row
+   * already holds a newer revision. The list, the overview and the device page all show it.
+   */
+  const landDevice = useCallback((view: DmDevice) => {
+    const older = (rev: number) => view.device_rev >= rev;
+    const patchItems = (items: DmInventoryItem[]) =>
+      items.map((it) => (it.device_id === view.device_id && older(it.device_rev) ? { ...it, ...view } : it));
+    lastItems.current = Object.fromEntries(Object.entries(lastItems.current).map(([id, items]) => [id, patchItems(items)]));
+    const before = last.current[view.device_id];
+    const keep = before && (before.kind === 'ready' || before.kind === 'stale') && !older(before.view.device_rev);
+    if (before && !keep) last.current = { ...last.current, [view.device_id]: { kind: 'ready', view } };
+    setInventory((cur) => {
+      if (cur.status !== 'ready') return cur;
+      if (cur.source === 'inventory') return { ...cur, fleets: cur.fleets.map((l) => ({ ...l, items: patchItems(l.items) })) };
+      const d = cur.details[view.device_id];
+      if (!d) return cur;
+      if ((d.kind === 'ready' || d.kind === 'stale') && !older(d.view.device_rev)) return cur;
+      return { ...cur, details: { ...cur.details, [view.device_id]: { kind: 'ready', view } } };
+    });
+  }, []);
+  return { inventory: !online && inventory.status !== 'ready' ? { status: 'offline' } : inventory, reload, landDevice };
 }

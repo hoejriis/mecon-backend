@@ -17,6 +17,10 @@ const SCHEMES = ['light', 'dark'] as const;
 const ops = [
   { operation: 'device.read', allowed: true, availability: 'available' },
   { operation: 'health.read', allowed: true, availability: 'available' },
+  { operation: 'releases.list', allowed: true, availability: 'available' },
+  { operation: 'firmware.update', allowed: true, availability: 'available' },
+  { operation: 'device.assign', allowed: true, availability: 'available' },
+  { operation: 'device.unassign', allowed: true, availability: 'available' },
 ];
 const devCaps = (device_id: string, fleet_id: string, role = 'companion') => ({
   device_id,
@@ -69,6 +73,13 @@ async function fleetOwner(page: Page) {
       return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ audit_id: 'aud-1', job: readJob('accepted') }) });
     }
     if (path === '/jobs/job-1') return j(readJob('succeeded'));
+    // The device page's changes: an update chosen from the releases, previewed, applied and followed.
+    if (path === '/devices/dev-1/releases') return j(dmFixture('releases'));
+    if (path === '/devices/dev-1/previews' && route.request().method() === 'POST') return j(dmFixture('preview-update'));
+    if (path === '/previews/prv-1/apply' && route.request().method() === 'POST') {
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ ...dmFixture('apply-result'), job: updateJob('accepted', 'queued') }) });
+    }
+    if (path === '/jobs/job-2') return j(updateJob('succeeded', 'confirmed'));
     const m = /^\/devices\/(dev-[0-9])$/.exec(path);
     const d = m ? caps.devices.find((x: { device_id: string }) => x.device_id === m[1]) : undefined;
     if (d) return j({ ...device, device_id: d.device_id, fleet_id: d.fleet_id, role: d.role });
@@ -81,6 +92,40 @@ const readJob = (state: string) => ({
   caller_id: 'u-owner-a',
   state,
   ...(state === 'succeeded' ? { outcome: { reason: 'device_final', device_status: 'result', at: 1000030 }, result: { kind: 'health' } } : {}),
+});
+
+const updateJob = (state: string, phase: string) => ({
+  ...dmFixture('job-update-running'),
+  id: 'job-2',
+  state,
+  progress: { phase, percent: null },
+  update: { ...dmFixture('job-update-running').update, phase, percent: null },
+  outcome: state === 'succeeded' ? { reason: 'device_final', device_status: null, at: 1000030 } : null,
+});
+
+test('device page: an update is chosen from the newer releases, previewed, confirmed, applied once and followed to the hello', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fleetOwner(page);
+  let applies = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/previews/prv-1/apply')) applies++;
+  });
+  await page.goto('/fleet/d/dev-1');
+  const fw = page.getByRole('region', { name: 'Firmware update' });
+  await fw.getByRole('button', { name: 'Show the releases' }).click();
+  await expect(fw.getByRole('radio')).toHaveCount(2);
+  await fw.getByRole('radio', { name: /^0\.3\.21/ }).check();
+  await fw.getByRole('button', { name: 'Preview the update' }).click();
+  await expect(fw.getByRole('list', { name: 'What changes' })).toContainText('0.3.21');
+  expect(applies).toBe(0);
+  await fw.getByRole('button', { name: 'Apply the update' }).click();
+  await expect(fw.getByText("Updated: the device's hello names 0.3.21.")).toBeVisible({ timeout: 10_000 });
+  expect(applies).toBe(1);
+  await expect(page.getByRole('region', { name: 'Jobs' }).getByText('Firmware update job-2')).toBeVisible();
+  // The device is assigned: an unassignment is offered, an assignment is not.
+  const assignment = page.getByRole('region', { name: 'Assignment' });
+  await expect(assignment.getByRole('button', { name: 'Preview the unassignment' })).toBeVisible();
+  await expect(assignment.getByRole('button', { name: 'Preview the assignment' })).toHaveCount(0);
 });
 
 test('device page: a health read is followed to its result', async ({ page }) => {

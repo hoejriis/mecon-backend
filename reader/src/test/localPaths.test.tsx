@@ -175,6 +175,21 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     );
   });
 
+  it('the device’s own identity with no name is still named on the button, by its key prefix', async () => {
+    routes();
+    b.on('GET /identities', json(page(identities.map((i) => (i.id === 'ident_demo_0001' ? { ...i, display_name: '  ' } : i)))));
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    await screen.findByRole('radio', { name: 'USB' });
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0002');
+    const note = screen.getByTestId('identity-mismatch-usb');
+    await user.click(within(note).getByRole('button', { name: 'Send as the device’s own identity (111111) instead' }));
+    expect(screen.getByLabelText('Send as')).toHaveValue('ident_demo_0001');
+    expect(posted()).toHaveLength(0);
+  });
+
   it('a device that is not the chosen sender’s own: said so, nothing switched for the user, its own identity offered as a choice', async () => {
     routes();
     const r = await connectedRig();
@@ -191,7 +206,7 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     await tick(1000);
     expect(screen.getByLabelText('Send as')).toHaveValue('ident_demo_0002');
     expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Demo Spare');
-    await user.click(within(note).getByRole('button', { name: 'Send as Demo Companion instead' }));
+    await user.click(within(note).getByRole('button', { name: 'Send as Demo Companion (111111) instead' }));
     expect(screen.getByLabelText('Send as')).toHaveValue('ident_demo_0001');
     expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Demo Companion');
     expect(screen.queryByTestId('identity-mismatch-usb')).not.toBeInTheDocument();

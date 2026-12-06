@@ -183,7 +183,7 @@ export function SendPathControls({
             </p>
             {x.deviceIdentity && onChooseSender && (
               <button type="button" className="btn btn-small btn-secondary" onClick={() => onChooseSender(x.deviceIdentity!.id)}>
-                Send as {x.deviceIdentity.display_name} instead
+                Send as {x.deviceIdentity.display_name.trim() || 'the device’s own identity'} ({x.deviceIdentity.public_key_prefix}) instead
               </button>
             )}
           </div>

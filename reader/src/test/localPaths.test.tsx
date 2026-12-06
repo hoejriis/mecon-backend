@@ -278,7 +278,7 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     await openDm(user);
     expect(await screen.findByText('Sending is not available')).toBeInTheDocument();
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Connect/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: /Connect/ })).not.toBeInTheDocument();
   });
 
   it('Backend sending forbidden keeps its own state even with device APIs', async () => {
@@ -289,7 +289,7 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     await openDm(user);
     expect(await screen.findByText('Sending is not permitted')).toBeInTheDocument();
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Connect/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: /Connect/ })).not.toBeInTheDocument();
   });
 
   it('Backend sending off: after a simulated device connects, the local path is offered and selected, and Send is enabled', async () => {

@@ -183,7 +183,7 @@
    "allow": [
     "fleet_owner"
    ],
-   "kind": "change"
+   "kind": "run"
   },
   {
    "operation": "logtail.subscribe",
@@ -519,11 +519,11 @@
   },
   {
    "id": "dm-confirm",
-   "text": "Every assignment, unassignment, update, move, removal, revocation, report of loss and console line needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
+   "text": "Every assignment, unassignment, update, move, removal, revocation and report of loss needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
   },
   {
    "id": "dm-idempotent",
-   "text": "An apply and a read need an `Idempotency-Key` (400 `bad_request` without). The same key with the same preview or the same read returns the first answer and does nothing again; the same key with another preview or another read is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`. A key is one caller's own."
+   "text": "An apply, a read and a console line need an `Idempotency-Key` (400 `bad_request` without). The same key with the same preview, the same read or the same line returns the first answer and does nothing again; the same key with another preview or another read is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`. A key is one caller's own."
   },
   {
    "id": "dm-order",
@@ -719,19 +719,19 @@
   },
   {
    "id": "dm-console",
-   "text": "A Fleet Owner of the device's fleet sends one console line to it (`console.run`), by a preview and an apply with the token of the preview under an `Idempotency-Key`, as every change; a Device User, a member of the fleet and an Instance Admin who does not own it are `forbidden`, and a caller with no relation `not_found`. The apply makes one job, which leaves as the firmware's signed `cli.run` with the line exactly as typed and is decided on the device by the firmware's own CLI privilege table for the signed principal: the Backend allows or refuses no line by what it says. The job lives 600 seconds if it is never delivered, the caller's right is checked again before it leaves, and one console line, change of settings or reboot is open on a device at a time (`device_busy`), as is none while an update is open. The preview names the line's length and the consequence `runs_as_typed`: the firmware runs it at once with no revert window. It writes one `console_requested` entry, with the length of the line and never its text."
+   "text": "A Fleet Owner of the device's fleet sends one console line to it (`console.run`, `sendConsoleLine`) as one job, made at once under an `Idempotency-Key`, with no preview and no confirmation: the owner decided on 2026-12-06 that a line runs as soon as it is sent and is still audited. A preview of `console.run` is `invalid_value`. The job leaves as the firmware's signed `cli.run` with the line exactly as typed and is decided on the device by the firmware's own CLI privilege table for the signed principal: the Backend allows or refuses no line by what it says. With no preview, the request makes every check a preview would, in this order: the session and the key (`bad_request` without one); the right, a Fleet Owner of the device's fleet (a caller with no relation `not_found`; a Device User, a member of the fleet and an Instance Admin who does not own it `forbidden`); the lifecycle (`device_revoked` unless the device's credentials are accepted); `cli.run` listed (`unsupported`); the line's bounds (`invalid_value`); a replay (the same key and the same line answer 200 with the first job, another line under the same key is `idempotency_conflict`), before the device is found busy, because the job a replay names is what makes it busy; one console line, change of settings or reboot open on the device, or an update (`device_busy`); and the audit (`unavailable`). The job lives 600 seconds if it is never delivered and the caller's right is checked again before it leaves. One open console line per device is, by choice, the Console's only rate bound of its own: the firmware adds the bounds of every signed write. It writes one `console_requested` entry, with the length of the line and never its text."
   },
   {
    "id": "dm-console-bounds",
-   "text": "A console line is a string of 1 to 159 bytes of UTF-8 (the firmware's console line buffer), one line, with no control character (U+0000 to U+001F, U+007F to U+009F) and not only spaces; anything else is `invalid_value` and no preview is made. These are the only bounds the Backend puts on a line."
+   "text": "A console line is a string of 1 to 159 bytes of UTF-8 (the firmware's console line buffer), one line, with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029) and no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), so that a line is one line and shows as what is sent, and not only spaces; anything else is `invalid_value` and no preview is made. These are the only bounds the Backend puts on a line."
   },
   {
    "id": "dm-console-unsupported",
-   "text": "A device that does not list `cli.run` among its capabilities is `unsupported` for the Console, with that reason, in the capabilities and at the preview and the apply (501), and no job is made: the Console needs the firmware's signed `cli.run`, which a device lists only when its firmware has it."
+   "text": "A device that does not list `cli.run` among its capabilities is `unsupported` for the Console, with that reason, in the capabilities and when a line is sent (501), and no job is made: the Console needs the firmware's signed `cli.run`, which a device lists only when its firmware has it."
   },
   {
    "id": "dm-console-line-kept",
-   "text": "The Backend keeps the line of a console preview and of its job apart from both, only until the job leaves (or ends without leaving), and then not at all: no preview, job, answer, event or audit entry holds it, and the token of the preview is bound to it. The delivery sends it exactly as typed."
+   "text": "The Backend keeps the line of a console job apart from it, only until the job leaves (or ends without leaving), and then not at all: no job, answer, event or audit entry holds it, and a replay is told by a hash of the line kept with its key. The delivery sends it exactly as typed."
   },
   {
    "id": "dm-console-result",
@@ -739,7 +739,7 @@
   },
   {
    "id": "dm-console-secrets",
-   "text": "The reply is shown to the Fleet Owner as at most 64 lines with no control character, and the Backend removes from it every secret, key, message text, packet and position it holds, each replaced by `***`, and says so (`redacted`). The firmware already masks the secret arguments of a line in its reply and refuses the secret class; the Backend's removal is the same as the live log's and does not rely on it. The validator plants secrets, message texts and packets in the world and fails when one is in a job, an apply or a console answer."
+   "text": "The reply is shown to the Fleet Owner as at most 64 lines with no control character, and the Backend removes from it every secret, key, message text, packet and position it holds, each replaced by `***`, and says so (`redacted`): one of 8 characters or more wherever it occurs, the longest first so that no part of a longer one is left showing, and a stored secret shorter than 8 characters (a PIN) where it is a whole token, a maximal run of letters and digits equal to it, so that `ble.pin = 123456` loses the PIN and the number `1234567` stays. The firmware already masks the secret arguments of a line in its reply and refuses the secret class; the Backend's removal is the same as the live log's and does not rely on it. The validator plants secrets, message texts and packets in the world and fails when one is in a job, an apply or a console answer."
   },
   {
    "id": "dm-logtail",
@@ -747,19 +747,19 @@
   },
   {
    "id": "dm-logtail-lease",
-   "text": "A subscription has a lease of 900 seconds from its making or its last renewal, never longer and never added to what is left; the page renews it while it is open. It ends when its caller ends it (the page is left, `client`), when its lease runs out unrenewed (`expired`), when its caller no longer holds the right to the device (`authority`), when the device's credentials end (`revoked`) and when the device moves to another fleet (`moved`). After its end nothing is passed to it and it is not renewed (`subscription_ended`); a new one is made. A caller who lost the right is answered what the device rule tells them now."
+   "text": "A subscription has a lease of 900 seconds from its making or its last renewal, never longer and never added to what is left; the page renews it while it is open. It ends when its caller ends it (the page is left, `client`), when its lease runs out unrenewed (`expired`), when its caller no longer holds the right to the device (`authority`), when the device's credentials end by a revocation, a report of loss or a removal (`revoked`) and when the device moves to another fleet (`moved`). After its end nothing is passed to it and it is not renewed (`subscription_ended`); a new one is made. A caller who lost the right is answered what the device rule tells them now."
   },
   {
    "id": "dm-logtail-content",
-   "text": "The Backend passes to a subscription only lines of the device's own log, the firmware's `logs` stream, and of each only the firmware's named fields: `ts`, `event` and `caller` (each of the firmware's names, else the line is withheld), `what`, `count` and `dropped`. Nothing else the device sent is copied, so no message text and no packet contents can pass, and an event of any other stream (packets, telemetry) is never passed. `what` passes only as a short name (1 to 32 of `a-z`, `0-9`, `.`, `_`, `-`) holding none of the secrets, keys, message texts, packets or positions the Backend holds; otherwise the Backend removes it (null) and says so (`redacted`). A device whose credentials are revoked passes nothing. The validator plants secrets, message texts and packets and fails when one is in a live log."
+   "text": "The Backend passes to a subscription only lines of the device's own log, the firmware's `logs` stream, and of each only the firmware's named fields: `ts`, `event` and `caller` (each of the firmware's names, else the line is withheld), `what`, `count` and `dropped`. Nothing else the device sent is copied, so no message text and no packet contents can pass, and an event of any other stream (packets, telemetry) is never passed. `what` passes only as a short name (1 to 32 of `a-z`, `0-9`, `.`, `_`, `-`) holding none of the secrets, keys, message texts, packets or positions the Backend holds (one of 8 characters or more anywhere in it, a shorter stored secret such as a PIN as a whole token); otherwise the Backend removes it (null) and says so (`redacted`). A device whose credentials are revoked passes nothing. The validator plants secrets, message texts and packets and fails when one is in a live log."
   },
   {
    "id": "dm-logtail-bound",
-   "text": "At most two subscriptions are open on one device and four by one caller at once (`subscription_limit`), and a subscription keeps at most 200 lines for its reader, dropping the oldest."
+   "text": "At most two subscriptions are open on one device and four by one caller at once (`subscription_limit`), and a subscription keeps at most 200 lines for its reader, dropping the oldest. A resume after lines were dropped starts with one `gap` event that says how many were dropped after the reader's last event, under the id of the last of them, so that the client can show that some lines were not delivered."
   },
   {
    "id": "dm-logtail-audit",
-   "text": "Every subscribe (`logtail_started`), renewal (`logtail_renewed`) and end (`logtail_ended`, by its caller or by the peer; `logtail_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and never a line. A subscribe and a renewal are refused with the audit down (`unavailable`); an end is never refused for the audit: the subscription ends at once and its entry is written when the audit is back."
+   "text": "Every subscribe (`logtail_started`), renewal (`logtail_renewed`) and end (`logtail_ended`, by its caller or by the peer; `logtail_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and never a line. A subscribe and a renewal are refused with the audit down (`unavailable`); an end is never refused for the audit: the subscription ends at once and its entry, stamped with the time it ended, is written when the audit is back."
   }
  ],
  "decisions": [
@@ -1081,7 +1081,7 @@
   {
    "id": "dc-console-signed-cli-run",
    "by": "the owner, 2026-12-06, and the coder for the readings the answer left open",
-   "decision": "Any console line, sent as the firmware's signed `cli.run` under the firmware's own privilege table, as the owner decided. The Backend therefore filters no line by what it says: only the firmware knows a line's class, and a second, different table in the Backend would refuse what the firmware allows or allow what it refuses. The Backend bounds only what makes a line one line the firmware can take. Every line is previewed and confirmed, the narrower reading of \"destructive actions: explicit confirmation\", because the Backend cannot tell a line that writes from one that reads (an open question). A line waits at most 600 seconds, because one typed now and run days later is not what was typed for. The Console is unsupported until the device lists `cli.run`, which is on the firmware's main branch and in no public release.",
+   "decision": "The owner's answer: \"Any console line, sent as the firmware's signed cli.run once that ships, under the firmware's own privilege table.\" The coder's readings: the Backend filters no line by what it says, because only the firmware knows a line's class and a second, different table in the Backend would refuse what the firmware allows or allow what it refuses; it bounds only what makes a line one line the firmware can take. A line waits at most 600 seconds, because one typed now and run days later is not what was typed for. The Console is unsupported until the device lists `cli.run`, which is on the firmware's main branch and in no public release. The owner also decided, on 2026-12-06, that a line runs as soon as it is sent, with no confirmation step, and is still audited; so the request itself makes every check a preview would, in a stated order, and a replay is told by the key and a hash of the line.",
    "rules": [
     "dm-console",
     "dm-console-bounds",
@@ -1092,7 +1092,7 @@
   {
    "id": "dc-console-line-not-kept",
    "by": "decided by the coder",
-   "decision": "A console line is the caller's own text and may carry a secret (a password set by hand). The audit names its length and never its text or a hash: an unkeyed hash of a short line can be reversed by trying likely lines. The line is kept apart from the preview and the job and only until it is sent. The output has secrets removed as the live log's lines are, whatever the firmware already masks.",
+   "decision": "A console line is the caller's own text and may carry a secret (a password set by hand). The audit names its length and never its text or a hash: an unkeyed hash of a short line can be reversed by trying likely lines. The line is kept apart from the job and only until it is sent; a replay under the same key is told by a hash of the line kept with the key, in memory, never in an answer or the audit. The output has secrets removed as the live log's lines are, whatever the firmware already masks.",
    "rules": [
     "dm-console-line-kept",
     "dm-console-secrets",
@@ -1102,7 +1102,7 @@
   {
    "id": "dc-logtail-lease",
    "by": "the owner, 2026-12-06, and the coder for the readings the answer left open",
-   "decision": "The Fleet Owner only, the device's own log lines with secrets removed and no message text or packet contents, a subscription of at most 15 minutes, renewable, ended when the page is left and audited, as the owner decided. The coder chose the shape: a subscription with a lease, renewed by the page and ended by it, read as the Reader API's server-sent event stream with its heartbeat and resume, so that a page that vanishes without saying so costs at most one lease. What passes is an allowlist of the firmware's named fields and names, not a filter of free text, so that nothing the device adds can pass by accident; `what` is removed rather than the line withheld, so that the owner still sees that something happened. The bounds per device and per caller keep one owner from flooding a device's stream or a peer. An end is never refused for the audit, since refusing it would keep a stream open that the owner closed.",
+   "decision": "The owner's answer: \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\" The coder's readings: the shape is a subscription with a lease, renewed by the page and ended by it, read as the Reader API's server-sent event stream with its heartbeat and resume, so that a page that vanishes without saying so costs at most one lease. What passes is an allowlist of the firmware's named fields and names, not a filter of free text, so that nothing the device adds can pass by accident; `what` is removed rather than the line withheld, so that the owner still sees that something happened. A secret too short to search for is removed where it is a whole token. Lines the buffer dropped are said on a resume, not skipped silently. The bounds per device and per caller keep one owner from flooding a device's stream or a peer. An end is never refused for the audit, since refusing it would keep a stream open that the owner closed.",
    "rules": [
     "dm-logtail",
     "dm-logtail-lease",
@@ -1208,7 +1208,7 @@
   "A move, a removal, a revocation and a report of loss are the record of the peer that accepted them until the federation contract carries a `device` kind: another peer that holds the device's connection keeps accepting it until then. The end of the assignment does travel, as an `assignment` put, so the assignee's access ends at every peer that receives it, and a peer that holds the device may then send it the retirement of that identity.",
   "A moved device keeps its configuration record (desired, acknowledged and observed values), which the owners of the destination read, and its node key. What was audited before the move stays with the fleet it left and is not shown to the destination's owners.",
   "A job of a revoked device that was already sent cannot be recalled: the device may still act on it, and the job ends `unknown` at its abandon deadline because nothing the device says about it is accepted.",
-  "A console line runs as typed, at once, with no revert window: a line that changes the radio, the power or a link can cut the manager's path to the device, and nothing here puts it back. A change of settings with its confirmation is the safe path for those keys; the Console's preview says only that the line runs as typed.",
+  "A console line runs as typed, at once, with no revert window: a line that changes the radio, the power or a link can cut the manager's path to the device, and nothing here puts it back. A change of settings with its confirmation is the safe path for those keys; the Console sends a line as soon as it is sent, with no step that says so, as the owner decided.",
   "The Backend removes from a console reply and a log line only the secrets it holds. A secret it does not hold (one typed on the device's own console, or a setting it never received) is removed only by the firmware, which masks secret arguments in its reply, refuses the secret class and keeps no argument in its log ring.",
   "A signed console request is not encrypted: a line that sets a password crosses every link the request crosses. The firmware says to send one only over a link that may carry it; the Backend does not know which links a request will take.",
   "A subscription to the live log lasts up to its lease after a page vanishes without ending it: at most 900 seconds of lines go to a stream nobody reads, and the caller who made it can read them when they return.",
@@ -1300,6 +1300,14 @@
    "question": "What may a live log tail of a device show, and to whom?",
    "answer": "Fleet Owner only",
    "effect": "Decided by the owner, 2026-12-06, the option worded \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\". Coder's note: this draft implements it as `logtail.subscribe` (`subscribeLogTail`, `renewLogTail`, `endLogTail` and the stream `readLogTail`): a lease of 900 seconds, renewed by the page and ended when it is left, the firmware's named fields of a `logs` event only, secrets removed, each subscribe, renewal and end audited (`dm-logtail`, `dm-logtail-lease`, `dm-logtail-content`, `dm-logtail-audit`)."
+  },
+  {
+   "by": "owner",
+   "id": "dd-console-runs-when-sent",
+   "date": "2026-12-06",
+   "question": "In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent?",
+   "answer": "Runs when sent",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"A line runs as soon as it is sent, with no confirmation step, and is still audited.\". Coder's note: `console.run` is a direct job (`sendConsoleLine`, `POST /devices/{device_id}/console`, under an `Idempotency-Key`, answering 202 with the job), not a preview and an apply; the request makes every check a preview would, a replay is the same job and another line under the same key is `idempotency_conflict`, and each line is audited by its length (`dm-console`)."
   },
   {
    "by": "coder",
@@ -1471,14 +1479,6 @@
   },
   {
    "by": "coder",
-   "id": "dd-console-confirm-every-line",
-   "date": "2026-12-06",
-   "question": "Does a console line need a preview and a confirmation?",
-   "answer": "Yes, every line",
-   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading of \"destructive actions: explicit confirmation\"; the owner's answer says nothing of it, so it is also an open choice. The Backend cannot tell a line that writes from one that reads: only the firmware classes a line, and only when it runs it. So every line is previewed (its length, and that it runs as typed with no revert window) and applied once with the token (`dm-console`, `dm-confirm`)."
-  },
-  {
-   "by": "coder",
    "id": "dd-console-audit-length",
    "date": "2026-12-06",
    "question": "What does the audit record of a console line?",
@@ -1534,18 +1534,7 @@
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Refusing the end would keep a stream open that its owner closed, which is the opposite of what the audit is for; a subscribe and a renewal, which widen access, are refused while it is down (`dm-logtail-audit`, `dm-audit-fail-closed`)."
   }
  ],
- "open_choices": [
-  {
-   "id": "oc-console-confirm",
-   "question": "Does every console line need a preview and a confirmation, or does a line typed in the Console run as soon as it is sent?",
-   "options": [
-    "Every line is previewed and confirmed, as drafted: the Backend cannot tell a line that writes from one that reads",
-    "A line runs when it is sent, as one job with no preview, and is still audited",
-    "Only a line the firmware classes above read is confirmed, which needs a firmware dry run of a line that does not exist"
-   ],
-   "recommendation": "Every line is previewed and confirmed, as drafted, until the firmware can class a line without running it."
-  }
- ],
+ "open_choices": [],
  "console": {
   "capability": "cli.run",
   "classes": [

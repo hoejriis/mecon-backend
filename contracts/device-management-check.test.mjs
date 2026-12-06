@@ -63,10 +63,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 190 cases', () => {
+test('the Device Management API contract validates, with 194 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 190);
+  assert.equal(r.cases, 194);
   assert.ok(r.cases >= 40);
 });
 
@@ -122,7 +122,7 @@ test('for every account and every device, what the reference lets be asked is wh
         'device.remove': w.previewOperation(actor, deviceId, { operation: 'device.remove' }),
         'device.revoke': w.previewOperation(actor, deviceId, { operation: 'device.revoke' }),
         'device.report_lost': w.previewOperation(actor, deviceId, { operation: 'device.report_lost' }),
-        'console.run': w.previewOperation(actor, deviceId, { operation: 'console.run', line: 'get name' }),
+        'console.run': new Backend(base).runConsole(actor, deviceId, { line: 'get name' }, { idempotency_key: 'k' }),
         'logtail.subscribe': new Backend(base).subscribeLogTail(actor, deviceId),
       };
       if (w.users[actor].disabled) { for (const a of Object.values(answers)) assert.equal(a.status, 401, label); assert.equal(caps.status, 401, label); continue; }
@@ -1353,23 +1353,27 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
 });
 
-test('one choice is open (the Console\'s confirmation); ten questions are decided by the owner (five on 3 December, five on 6 December: the lifecycle\'s two, a Companion\'s position, the Console and the live log), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
+test('no choice is open; eleven questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
-  assert.deepEqual(profile.open_choices.map((o) => o.id), ['oc-console-confirm']);
+  assert.equal(profile.open_choices.length, 0);
   assert.equal(profile.decided.length, 37);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 10);
-  assert.equal(coder.length, 27);
+  assert.equal(owner.length, 11);
+  assert.equal(coder.length, 26);
+  // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
+  assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
+  assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
   for (const d of owner) { assert.match(d.date, /^2026-12-0[36]$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
-  assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-config-location-narrow', 'Repeater only'], ['dd-revoked-key-new-only', 'New key only']]);
+  assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-console-runs-when-sent', 'Runs when sent'], ['dd-config-location-narrow', 'Repeater only'], ['dd-revoked-key-new-only', 'New key only']]);
   // Each carries exactly the option's text as it was shown, and nothing of the coder's in the owner's sentence: a coder's reading follows, marked as such.
   const shown = {
     'dd-lifecycle-co-owners': 'Any co-owner of the device\'s fleet, each act previewed, confirmed and audited. An Instance Admin acts only through disabling an account in the Admin API.',
     'dd-console-cli-run': 'Any console line, sent as the firmware\'s signed cli.run once that ships, under the firmware\'s own privilege table.',
     'dd-live-log-owner-only': 'The Fleet Owner only. It shows the device\'s own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.',
+    'dd-console-runs-when-sent': 'A line runs as soon as it is sent, with no confirmation step, and is still audited.',
     'dd-revoked-key-new-only': 'No. A revoked key is never accepted again. To bring the device back, factory-reset it by cable (new key; its settings are wiped), then enrol it as new. A stolen or copied key can never come back.',
     'dd-config-location-narrow': 'No. Position keys are a Repeater\'s only; a Companion\'s stored position never leaves the Backend through device management. Position stays under the existing consent rules, and the firmware\'s Companion settings table has no position key either.',
   };
@@ -1380,12 +1384,13 @@ test('one choice is open (the Console\'s confirmation); ten questions are decide
   assert.match(later[1].effect, /Coder's note: this draft implements it as `console\.run`.*`cli\.run`/);
   assert.match(later[2].effect, /Coder's note: this draft implements it as `logtail\.subscribe`.*900 seconds/);
   assert.match(later[0].effect, /Coder's note: these are `device\.revoke`, `device\.report_lost` and `device\.remove` here/);
-  assert.match(later[4].effect, /Coder's note: .*`already_enrolled`.*not enough/);
+  assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
+  assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-confirm-every-line', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-logtail-end-audit-down']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-logtail-end-audit-down']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
-  assert.match(readme, /## Open choices for the owner\n\nOne question has not been answered\./);
-  assert.match(readme, /Does every console line need a preview and a confirmation/);
+  assert.match(readme, /## Open choices for the owner\n\nNone\./);
+  assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
   // the way back for a revoked device is a factory reset by cable, and an unenrol alone is not enough
   assert.match(readme, /factory reset by cable/);
   assert.match(readme, /An unenrol alone is not enough/);
@@ -1409,12 +1414,12 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: a hundred and ninety cases, in thirteen files', () => {
+test('the case files are what the README says: a hundred and ninety-four cases, in thirteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 13);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 190);
-  assert.equal(ctx.files['console.json'].cases.length, 15);
-  assert.equal(ctx.files['logtail.json'].cases.length, 11);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 194);
+  assert.equal(ctx.files['console.json'].cases.length, 17);
+  assert.equal(ctx.files['logtail.json'].cases.length, 13);
   assert.equal(ctx.files['config.json'].cases.length, 32);
   assert.equal(ctx.files['lifecycle.json'].cases.length, 18);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
@@ -2598,7 +2603,7 @@ test('the validator refuses a key catalogue, a bound, a validity, an outcome or 
   refuses(yaml((t) => t.replace('validity: { type: string, enum: [valid, unchanged, invalid, unsupported] }', 'validity: { type: string, enum: [valid, invalid, unsupported] }')), /validity of a change differs/, 'a validity');
   refuses(yaml((t) => t.replace('outcome: { type: string, enum: [pending, applied, refused, unknown]', 'outcome: { type: string, enum: [pending, applied, refused]')), /outcome of a change differs/, 'an outcome');
   refuses(yaml((t) => t.replace('phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed]', 'phase: { type: string, enum: [requested, rebooting, confirmed]')), /phases of a reboot differ/, 'a phase');
-  refuses(yaml((t) => t.replace('operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run] }', 'operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply] }')), /operations a preview shows differ/, 'a preview operation');
+  refuses(yaml((t) => t.replace('operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost] }', 'operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply] }')), /operations a preview shows differ/, 'a preview operation');
   const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
   refuses(prof((p) => { p.configuration.keys.find((k) => k.key === 'lat').roles.push('companion'); }), /configuration keys differ/, 'a Companion position in the profile');
   refuses(prof((p) => { p.configuration.keys.find((k) => k.key === 'tx').max = 31; }), /configuration keys differ/, 'a range in the profile');
@@ -2895,7 +2900,7 @@ test('the capabilities and the requests agree on a device whose credentials are 
       'config.apply': () => w.previewOperation('u-owner-a', dev, { operation: 'config.apply', changes: [{ key: 'tx', value: 20 }] }), 'region.set': () => w.previewOperation('u-owner-a', dev, { operation: 'region.set', changes: [{ key: 'region.default', value: 'north' }] }), 'power.saving': () => w.previewOperation('u-owner-a', dev, { operation: 'power.saving', changes: [{ key: 'power.saving.set', value: true }] }),
       'device.reboot': () => w.previewOperation('u-owner-a', dev, { operation: 'device.reboot' }), 'device.move': () => w.previewOperation('u-owner-a', dev, { operation: 'device.move', fleet_id: 'fl-e' }),
       'device.remove': () => w.previewOperation('u-owner-a', dev, { operation: 'device.remove' }), 'device.revoke': () => w.previewOperation('u-owner-a', dev, { operation: 'device.revoke' }), 'device.report_lost': () => w.previewOperation('u-owner-a', dev, { operation: 'device.report_lost' }),
-      'console.run': () => w.previewOperation('u-owner-a', dev, { operation: 'console.run', line: 'get name' }), 'logtail.subscribe': () => w.subscribeLogTail('u-owner-a', dev),
+      'console.run': () => w.runConsole('u-owner-a', dev, { line: 'get name' }, { idempotency_key: 'c' }), 'logtail.subscribe': () => w.subscribeLogTail('u-owner-a', dev),
     };
     const lost = op === 'device.report_lost';
     for (const x of listed) {
@@ -3285,8 +3290,8 @@ test('review of draft.7: a revoked device is not cancelled, connected or deliver
 // ---- draft.8: the Console as the firmware's signed cli.run, and the live log tail
 const COOWNERS_A = { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } };
 const withCaps = (more, devs = ['dev-1', 'dev-6'], patch = {}) => world(mergeWorld({ devices: Object.fromEntries(devs.map((d) => [d, { capabilities: [...WORLD.devices[d].capabilities, ...more] }])) }, patch));
-const conPreview = (w, dev, line, actor = 'u-owner-a') => w.previewOperation(actor, dev, { operation: 'console.run', line });
-const conApply = (w, dev, line, actor = 'u-owner-a', k = `k-${line}`) => { const p = conPreview(w, dev, line, actor); assert.equal(p.status, 200, JSON.stringify(p)); return w.applyPreview(actor, p.body.preview_id, { idempotency_key: k, confirm_token: p.body.confirm_token }); };
+const conSend = (w, dev, line, actor = 'u-owner-a', k = `k-${line}`) => w.runConsole(actor, dev, { line }, { idempotency_key: k });
+const conApply = (w, dev, line, actor = 'u-owner-a', k = `k-${line}`) => { const r = conSend(w, dev, line, actor, k); assert.equal(r.status, 202, JSON.stringify(r)); return r; };
 const conSigned = (dev, jobId, members, signer = dev) => signResult(syntheticKey(signer), 'cli.run', { job_id: jobId, ...members }, 1, 9);
 const ran = (reply, o = {}) => ({ class: 'write', status: 'ran', reply, truncated: false, ...o });
 const PLANTED_ALL = ['PLANTED-SECRET-DEV1-K9Q', 'PLANTED-MESSAGE-TEXT-M7X', 'PLANTED-PACKET-RAW-P6N', 'PLANTED-CHANNEL-KEY-C5V', 'PLANTED-WIFI-PASSWORD-W4K', 'PLANTED-BROKER-PASSWORD-Q8M', 'PLANTED-SECRET-DEV5-R2T', 'PLANTED-MESSAGE-TEXT-B3Z', 'PLANTED-PACKET-RAW-Q1W'];
@@ -3294,19 +3299,19 @@ const PLANTED_ALL = ['PLANTED-SECRET-DEV1-K9Q', 'PLANTED-MESSAGE-TEXT-M7X', 'PLA
 test('a console line is bounded only to be one line the firmware takes: both edges of its length in bytes, every control character, spaces only and any other type', () => {
   assert.equal(CONSOLE_LINE_MAX_BYTES, 159);
   for (const ok of ['x', 'x'.repeat(159), `set name ${'ø'.repeat(75)}`, 'erase', 'get prv.key', 'a b', ' get name ', 'region load']) assert.equal(consoleLineOk(ok), true, JSON.stringify(ok));
-  for (const no of ['', 'x'.repeat(160), `set name ${'ø'.repeat(76)}`, 'a\u0000b', 'a\u001fb', 'a\u007fb', 'a\u0080b', 'a\u009fb', 'a\nb', 'a\rb', 'a\tb', ' ', '   ', 42, null, undefined, ['get'], { line: 'get' }]) assert.equal(consoleLineOk(no), false, JSON.stringify(no));
+  for (const no of ['', 'x'.repeat(160), 'a\u2028b', 'a\u2029b', 'a\u200bb', 'a\u200db', 'a\u202eb', 'a\u2066b', '\ufeffa', 'a\u00adb', '\u00f8'.repeat(80), `set name ${'ø'.repeat(76)}`, 'a\u0000b', 'a\u001fb', 'a\u007fb', 'a\u0080b', 'a\u009fb', 'a\nb', 'a\rb', 'a\tb', ' ', '   ', 42, null, undefined, ['get'], { line: 'get' }]) assert.equal(consoleLineOk(no), false, JSON.stringify(no));
   // the Backend refuses no line by what it says: the firmware's privilege table decides
   const w = withCaps(['cli.run']);
-  for (const line of ['erase', 'get prv.key', 'reboot', 'set posture normal confirm', 'region load', 'xx|get name']) { const r = conPreview(w, 'dev-6', line); assert.equal(r.status, 200, line); assert.deepEqual(r.body.change, { line_bytes: Buffer.byteLength(line), consequence: 'runs_as_typed' }); }
+  for (const line of ['erase', 'get prv.key', 'reboot', 'set posture normal confirm', 'region load', 'xx|get name']) { const x = withCaps(['cli.run']); const r = conSend(x, 'dev-6', line); assert.equal(r.status, 202, line); assert.deepEqual(r.body.job.args, { line_bytes: Buffer.byteLength(line) }); }
+  void w;
 });
 
-test('a console line is kept apart and only until it leaves: no preview, job, answer, event or audit entry holds it, the token is bound to it, and it leaves exactly as typed', () => {
+test('a console line is kept apart and only until it leaves: no job, answer, event or audit entry holds it, a replay is told by a hash, and it leaves exactly as typed', () => {
   const w = withCaps(['cli.run']);
   const line = 'set name KEPT-APART-LINE-Z8';
-  const p = conPreview(w, 'dev-6', line);
-  assert.equal(w.consoleLines.get(p.body.preview_id), line);
-  const a = w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k', confirm_token: p.body.confirm_token });
+  const a = conSend(w, 'dev-6', line, 'u-owner-a', 'k');
   assert.equal(a.status, 202);
+  const p = { body: null };
   const id = a.body.job.id;
   assert.deepEqual([...w.consoleLines.entries()], [[id, line]]);
   const seen = () => JSON.stringify([w.audit, w.events, [...w.previews.values()], w.jobs, p.body, a.body, w.getJob('u-owner-a', id).body]);
@@ -3315,9 +3320,22 @@ test('a console line is kept apart and only until it leaves: no preview, job, an
   assert.deepEqual(w.deliver(id), { delivered: true, request: { op: 'cli.run', line } });
   assert.equal(w.consoleLines.size, 0);
   assert.deepEqual(w.invariants([]), []);
-  // two lines of the same length in the same preview slot have different tokens: the token is bound to the line
-  const t = (l) => { const x = withCaps(['cli.run']); return conPreview(x, 'dev-6', l).body.confirm_token; };
-  assert.notEqual(t('get aaaa'), t('get bbbb'));
+  // the idempotency record holds a hash of the line, never the line
+  assert.ok(!JSON.stringify([...w.idem.values()]).includes('KEPT-APART'));
+  // the same key with the same line is the same job; with another line of the same length, a conflict
+  const t = withCaps(['cli.run']);
+  const first = conSend(t, 'dev-6', 'get aaaa', 'u-owner-a', 'k');
+  assert.deepEqual(conSend(t, 'dev-6', 'get aaaa', 'u-owner-a', 'k'), { status: 200, body: first.body });
+  assert.equal(conSend(t, 'dev-6', 'get bbbb', 'u-owner-a', 'k').error.code, 'idempotency_conflict');
+  assert.equal(conSend(t, 'dev-1', 'get aaaa', 'u-owner-a', 'k').error.code, 'idempotency_conflict');
+  assert.equal(t.jobs.length, 1);
+  // a key is its caller's own: another owner's same key is a new job
+  const co = world(mergeWorld({ devices: { 'dev-6': { capabilities: [...WORLD.devices['dev-6'].capabilities, 'cli.run'] }, 'dev-1': { capabilities: [...WORLD.devices['dev-1'].capabilities, 'cli.run'] } } }, COOWNERS_A));
+  assert.equal(conSend(co, 'dev-6', 'get a', 'u-owner-a', 'k').status, 202);
+  assert.equal(conSend(co, 'dev-1', 'get a', 'u-owner-a2', 'k').status, 202);
+  // a console line is not previewed
+  assert.equal(t.previewOperation('u-owner-a', 'dev-6', { operation: 'console.run', line: 'get name' }).error.code, 'invalid_value');
+  assert.equal(t.previews.size, 0);
   // a line that never leaves is dropped when its job ends: cancelled, expired, refused at delivery or by a revocation
   const ends = {
     cancel: (x, j) => x.cancelJob('u-owner-a', j),
@@ -3336,35 +3354,50 @@ test('a console line is kept apart and only until it leaves: no preview, job, an
   }
 });
 
-test('a console job is a Fleet Owner\'s change: unsupported until the device lists cli.run, previewed and confirmed, at most 600 seconds in the queue, one at a time, and device_revoked on a revoked device', () => {
+test('a console line is a Fleet Owner\'s direct job, with every check at the request in its order: the right, the lifecycle, cli.run, the bounds, a replay, a busy device, the audit', () => {
   const bare = world();
   for (const id of Object.keys(bare.devices)) {
     const x = bare.capabilities('u-owner-a', { device_id: id });
     if (x.status !== 200 || !x.body.devices[0].principals.includes('fleet_owner')) continue;
     assert.deepEqual(x.body.devices[0].operations.find((o) => o.operation === 'console.run'), { operation: 'console.run', allowed: true, availability: 'unsupported', reason: 'The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run.' }, id);
-    assert.equal(conPreview(bare, id, 'get name').error?.code, 'unsupported', id);
+    assert.equal(conSend(bare, id, 'get name').error?.code, 'unsupported', id);
   }
   const w = withCaps(['cli.run']);
   assert.equal(w.capabilities('u-owner-a', { device_id: 'dev-6' }).body.devices[0].operations.find((o) => o.operation === 'console.run').availability, 'available');
-  const p = conPreview(w, 'dev-6', 'get name');
-  assert.equal(p.body.requires_confirmation, true);
-  assert.equal(w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k' }).error.code, 'confirmation_required');
-  const a = w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k', confirm_token: p.body.confirm_token });
+  assert.equal(w.runConsole('u-owner-a', 'dev-6', { line: 'get name' }, {}).error.code, 'bad_request');
+  const a = conSend(w, 'dev-6', 'get name');
+  assert.equal(a.status, 202);
   assert.equal(a.body.job.expires_at - a.body.job.created_at, CONSOLE_TTL_S);
-  assert.equal(conPreview(w, 'dev-6', 'get name').error.code, 'device_busy');
+  assert.equal(conSend(w, 'dev-6', 'get radio').error.code, 'device_busy');
   assert.equal(w.previewOperation('u-owner-a', 'dev-6', { operation: 'device.reboot' }).error.code, 'device_busy');
   assert.equal(w.previewOperation('u-owner-a', 'dev-6', { operation: 'config.apply', changes: [{ key: 'tx', value: 20 }] }).error.code, 'device_busy');
   // who: only a Fleet Owner of the fleet
   const who = withCaps(['cli.run']);
-  for (const [actor, code] of [['u-user-1', 'forbidden'], ['u-user-2', 'forbidden'], ['u-admin', 'forbidden'], ['u-owner-b', 'not_found'], ['u-outsider', 'not_found'], ['u-gone', 'unauthenticated']]) assert.equal(conPreview(who, 'dev-1', 'get name', actor).error?.code, code, actor);
+  for (const [actor, code] of [['u-user-1', 'forbidden'], ['u-user-2', 'forbidden'], ['u-admin', 'forbidden'], ['u-owner-b', 'not_found'], ['u-outsider', 'not_found'], ['u-gone', 'unauthenticated']]) assert.equal(conSend(who, 'dev-1', 'get name', actor).error?.code, code, actor);
+  // the order: each refusal is the earliest that applies, whatever else is wrong
+  const ord = withCaps(['cli.run']);
+  assert.equal(conSend(ord, 'dev-1', '', 'u-user-1').error.code, 'forbidden');
+  assert.equal(conSend(ord, 'dev-1', '', 'u-owner-b').error.code, 'not_found');
+  assert.equal(conSend(ord, 'dev-4', '').error.code, 'unsupported');
+  assert.equal(conSend(ord, 'dev-6', '', 'u-owner-a', 'k-e').error.code, 'invalid_value');
+  assert.equal(conSend(ord, 'dev-6', 'get name', 'u-owner-a', 'k-1').status, 202);
+  assert.equal(conSend(ord, 'dev-6', 'get name', 'u-owner-a', 'k-1').status, 200);
+  assert.equal(conSend(ord, 'dev-6', 'get radio', 'u-owner-a', 'k-1').error.code, 'idempotency_conflict');
+  ord.auditDown = true;
+  assert.equal(conSend(ord, 'dev-6', 'get radio', 'u-owner-a', 'k-2').error.code, 'device_busy');
+  assert.equal(conSend(ord, 'dev-1', 'get radio', 'u-owner-a', 'k-3').error.code, 'unavailable');
+  ord.auditDown = false;
+  lifecycleChange(ord, 'dev-1', { operation: 'device.report_lost' });
+  assert.equal(conSend(ord, 'dev-1', '', 'u-owner-a', 'k-4').error.code, 'device_revoked');
+  assert.equal(conSend(ord, 'dev-1', '', 'u-user-2', 'k-4').error.code, 'forbidden');
   // revoked
   const r = withCaps(['cli.run']);
   lifecycleChange(r, 'dev-6', { operation: 'device.revoke' });
-  assert.equal(conPreview(r, 'dev-6', 'get name').error.code, 'device_revoked');
+  assert.equal(conSend(r, 'dev-6', 'get name').error.code, 'device_revoked');
   // an update open
   const u = withCaps(['cli.run']);
   assert.equal(upd(u, 'u-owner-a', 'dev-6').status, 202);
-  assert.equal(conPreview(u, 'dev-6', 'get name').error.code, 'device_busy');
+  assert.equal(conSend(u, 'dev-6', 'get name').error.code, 'device_busy');
 });
 
 test('a console job ends only on the device\'s signed result: ran, unknown_command or refused with the firmware\'s reason; anything else is ignored and counted, and a job nothing settles is unknown', () => {
@@ -3509,7 +3542,12 @@ test('the lease of a live log is 900 seconds from its making or its last renewal
   // the buffer keeps the last LOGTAIL_BUFFER lines
   for (let i = 0; i < LOGTAIL_BUFFER; i++) y.deviceLog('dev-6', { event: 'mode', caller: 'ble', what: 'wifi' });
   const kept = y.tails.get('tail-1').events.filter((e) => e.kind === 'line');
-  assert.deepEqual([kept.length, y.tails.get('tail-1').overflow, kept[0].id], [LOGTAIL_BUFFER, 3, 'ev-4']);
+  assert.deepEqual([kept.length, y.tails.get('tail-1').dropped, kept[0].id], [LOGTAIL_BUFFER, [1, 2, 3], 'ev-4']);
+  // a resume from before the dropped lines starts with one gap event, under the id of the last dropped, and counts only those after it
+  assert.deepEqual(y.readLogTail('u-owner-a', 'tail-1').body.events[0], { id: 'ev-3', kind: 'gap', at: y.now, dropped: 3 });
+  assert.deepEqual(y.readLogTail('u-owner-a', 'tail-1', { after: 'ev-1' }).body.events[0], { id: 'ev-3', kind: 'gap', at: y.now, dropped: 2 });
+  assert.deepEqual(y.readLogTail('u-owner-a', 'tail-1', { after: 'ev-3' }).body.events[0].id, 'ev-4');
+  assert.equal(y.readLogTail('u-owner-a', 'tail-1', { after: 'ev-3' }).body.events.length, LOGTAIL_BUFFER);
   assert.deepEqual(y.invariants([]), []);
 });
 
@@ -3600,9 +3638,9 @@ test('a random walk of console lines, live logs, device answers, lost rights, re
   const actors = ['u-owner-a', 'u-owner-a2', 'u-user-1', 'u-user-2', 'u-admin', 'u-owner-b', 'u-outsider'];
   const devs = ['dev-1', 'dev-2', 'dev-6'];
   const reached = new Set();
-  for (let walk = 0; walk < 12; walk++) {
+  for (let walk = 0; walk < 20; walk++) {
     const w = withCaps(['cli.run', 'stream.logs'], devs, COOWNERS_A);
-    for (let step = 0; step < 90; step++) {
+    for (let step = 0; step < 120; step++) {
       const actor = actors[Math.floor(r() * actors.length)];
       const dev = devs[Math.floor(r() * devs.length)];
       const pick = (a) => a[Math.floor(r() * a.length)];
@@ -3610,10 +3648,10 @@ test('a random walk of console lines, live logs, device answers, lost rights, re
       const jobs = w.jobs.map((j) => j.id);
       const x = r();
       let ans = null;
-      if (x < 0.12) ans = (() => { const p = conPreview(w, dev, pick(['get name', 'erase', 'set wifi.pwd PLANTED-WIFI-PASSWORD-W4K', 'x'.repeat(160), 'a\nb']), actor); if (p.status !== 200) return p; return w.applyPreview(actor, p.body.preview_id, { idempotency_key: `k${walk}-${step}`, confirm_token: p.body.confirm_token }); })();
+      if (x < 0.12) ans = conSend(w, dev, pick(['get name', 'erase', 'set wifi.pwd PLANTED-WIFI-PASSWORD-W4K', 'x'.repeat(160), 'a\nb']), actor, pick([`k${walk}-${step}`, 'k-shared']));
       else if (x < 0.22) { const s = w.subscribeLogTail(actor, dev); ans = s; if (s.status === 201) { reached.add('subscribed'); assert.ok(w.standing(actor, dev).held.has('fleet_owner'), `${actor} subscribed to ${dev}`); } }
       else if (x < 0.30 && tails.length) ans = w.renewLogTail(actor, pick(tails));
-      else if (x < 0.36 && tails.length) ans = w.endLogTail(actor, pick(tails));
+      else if (x < 0.36 && tails.length) { const t = pick(tails); ans = w.endLogTail(pick([actor, w.tails.get(t).actor]), t); }
       else if (x < 0.46 && tails.length) { ans = w.readLogTail(pick([actor, w.tails.get(tails[0]).actor]), pick(tails)); if (ans.status === 200) for (const e of ans.body.events) if (e.kind === 'ended') reached.add(e.reason); }
       else if (x < 0.60) w.deviceLog(dev, { event: pick(LOG_EVENTS), caller: pick(LOG_CALLERS), what: pick(['write', 'PLANTED-SECRET-DEV1-K9Q', 'PLANTED-MESSAGE-TEXT-M7X']), text: pick(PLANTED_ALL), raw: pick(PLANTED_ALL) }, pick(['logs', 'logs', 'packets']));
       else if (x < 0.66 && jobs.length) w.deliver(pick(jobs));
@@ -3635,7 +3673,7 @@ test('a random walk of console lines, live logs, device answers, lost rights, re
 });
 
 test('the Console and the live log are rows of the allowlist that are the Fleet Owner\'s alone; the profile, the document and the README carry their numbers and names', () => {
-  assert.deepEqual(OPERATIONS['console.run'], { allow: ['fleet_owner'], kind: 'change' });
+  assert.deepEqual(OPERATIONS['console.run'], { allow: ['fleet_owner'], kind: 'run' });
   assert.deepEqual(OPERATIONS['logtail.subscribe'], { allow: ['fleet_owner'], kind: 'stream', capability: 'stream.logs' });
   assert.deepEqual([CEILING['console.run'], CEILING['logtail.subscribe']], [['fleet_owner'], ['fleet_owner']]);
   assert.ok(JOB_OPERATIONS.includes('console.run') && !JOB_OPERATIONS.includes('logtail.subscribe'));
@@ -3694,7 +3732,7 @@ test('the replay checks every console answer and live log, and the coverage requ
   const calls = new Set();
   Backend.prototype.answerProblems = function (name, body) { calls.add(name); return orig.call(this, name, body); };
   try { for (const id of ['con-01', 'lt-01']) replayCase([...ctx.files['console.json'].cases, ...ctx.files['logtail.json'].cases].find((c) => c.id === id), ctx); } finally { Backend.prototype.answerProblems = orig; }
-  for (const op of ['getJob', 'applyPreview', 'previewOperation', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail']) assert.ok(calls.has(op), op);
+  for (const op of ['getJob', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail']) assert.ok(calls.has(op), op);
   // a stream event of another shape, and a live log that carries a secret, are each named by the replay
   const lt01 = ctx.files['logtail.json'].cases.find((c) => c.id === 'lt-01');
   const read = Backend.prototype.readLogTail;
@@ -3704,4 +3742,49 @@ test('the replay checks every console answer and live log, and the coverage requ
     Backend.prototype.readLogTail = function (...a) { const r = read.apply(this, a); if (r.body) r.body.note = 'PLANTED-SECRET-DEV5-R2T'; return r; };
     assert.ok(replayCase(lt01, ctx).some((m) => /readLogTail carries a key, a secret/.test(m)));
   } finally { Backend.prototype.readLogTail = read; }
+});
+
+test('review of draft.8: a short secret such as a PIN is removed as a whole token, the longest secret first, and an owed audit entry keeps the time of the end', () => {
+  const w = withCaps(['cli.run', 'stream.logs']);
+  assert.deepEqual(w.shortSecrets(), ['123456']);
+  assert.ok(!w.privateLiterals().includes('123456'));
+  for (const [text, out, red] of [
+    ['ble.pin = 123456', 'ble.pin = ***', true], ['pin:123456;', 'pin:***;', true], ['123456', '***', true], ['a-123456-b', 'a-***-b', true],
+    ['uptime 1234567', 'uptime 1234567', false], ['x123456', 'x123456', false], ['1234560', '1234560', false], ['12345', '12345', false],
+  ]) assert.deepEqual(w.redactText(text), { text: out, redacted: red }, text);
+  assert.equal(w.leaksIn('pin-123456'), true);
+  assert.equal(w.leaksIn('x1234567'), false);
+  // a secret of any length counts: a one-character device secret too, never a longer number that holds it
+  const z = world({ devices: { 'dev-2': { secret: '7' } } });
+  assert.deepEqual(z.redactText('code 7, count 17'), { text: 'code ***, count 17', redacted: true });
+  // the longest first: a shorter secret inside a longer one leaves nothing of the longer one showing
+  const l = world({ devices: { 'dev-2': { secret: 'zzshort-secret-zz' }, 'dev-3': { secret: 'short-secret' } } });
+  assert.deepEqual(l.redactText('a zzshort-secret-zz b short-secret'), { text: 'a *** b ***', redacted: true });
+  // a log line and a console reply lose the PIN; the answers and the invariants name a leak of it
+  w.subscribeLogTail('u-owner-a', 'dev-1');
+  assert.deepEqual(w.deviceLog('dev-1', { event: 'refused', caller: 'mqtt', what: '123456' }), { passed: 1, redacted: true });
+  assert.equal(w.tails.get('tail-1').events[0].line.what, null);
+  const id = conApply(w, 'dev-1', 'get ble.pin').body.job.id;
+  w.deliver(id);
+  w.deviceEvent(id, { kind: 'result', signed: conSigned('dev-1', id, ran('ble.pin = 123456')) });
+  assert.deepEqual(w.getJob('u-owner-a', id).body.console.lines, ['ble.pin = ***']);
+  assert.deepEqual(w.invariants([]), []);
+  assert.deepEqual(w.answerProblems('x', { console: { lines: ['pin 123456'] } }), ['x carries a short secret in device text']);
+  assert.deepEqual(w.answerProblems('x', { events: [{ line: { what: '123456' } }] }), ['x carries a short secret in device text']);
+  assert.deepEqual(w.answerProblems('x', { ts: 123456, console: { lines: ['uptime 1234567'] } }), []);
+  w.tails.get('tail-1').events[0].line.what = '123456';
+  assert.ok(w.invariants([]).some((m) => /was passed a secret the Backend holds/.test(m)));
+  w.tails.get('tail-1').events[0].line.what = null;
+  w.jobs.find((j) => j.id === id).console.lines = ['pin 123456'];
+  assert.ok(w.invariants([]).some((m) => /shows a secret the Backend holds in its console output/.test(m)));
+  // an owed entry keeps the time the subscription ended, not the time it was written
+  const a = withCaps(['stream.logs']);
+  a.subscribeLogTail('u-owner-a', 'dev-6');
+  a.auditDown = true;
+  a.endLogTail('u-owner-a', 'tail-1');
+  const endedAt = a.now;
+  a.now += 45;
+  a.auditDown = false;
+  a.sweepJobs();
+  assert.deepEqual([a.audit.at(-1).action, a.audit.at(-1).at], ['logtail_ended', endedAt]);
 });

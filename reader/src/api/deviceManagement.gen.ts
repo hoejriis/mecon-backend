@@ -190,7 +190,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation, a report of loss or a console line before it is done
+         * Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation or a report of loss before it is done
          * @description Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
          *     current and the target version with the method and the route, or each change of settings, or the consequence of a
          *     reboot), names the device revision and an expiry (300 seconds), and carries a confirmation token. Every one of these
@@ -213,12 +213,6 @@ export interface paths {
          *     lifecycle state before and after and the assignee whose authorization ends; a removal also names the fleet it leaves.
          *     On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
          *     that would act on it is `device_revoked`.
-         *
-         *     A console line (`console.run`, with `line`) is 1 to 159 bytes of UTF-8, one line, with no control character and not
-         *     only spaces; anything else is `invalid_value`. The Backend filters nothing more: the firmware's privilege table decides
-         *     whether the line runs. A device that does not list `cli.run` is `unsupported`; one with an update, a change of settings,
-         *     a reboot or another console line open is `device_busy`. The preview names the line's length and that it runs as typed,
-         *     with no revert window, and holds no copy of the line; the token binds the line.
          */
         post: operations["previewOperation"];
         delete?: never;
@@ -369,6 +363,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{device_id}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one console line to a device, as the firmware's signed cli.run
+         * @description One job, made at once, with no preview and no confirmation: the owner decided that a line runs as soon as it is sent,
+         *     with no confirmation step, and is still audited. The firmware's own privilege table decides whether it runs; the
+         *     Backend refuses no line by what it says. The request makes every check, in this order: the session and the
+         *     `Idempotency-Key`; the caller's right (a Fleet Owner of the device's fleet: a caller with no relation is `not_found`, one
+         *     with a relation and no right `forbidden`); the device's credentials (`device_revoked` unless they are accepted);
+         *     `cli.run` listed by the device (`unsupported` otherwise); the line (1 to 159 bytes of UTF-8, no control character, no
+         *     line or paragraph separator, no format character, not only spaces; `invalid_value` otherwise); a replay (the same key
+         *     and the same line answer 200 with the first job; another line under the same key is `idempotency_conflict`), checked
+         *     before the device is busy because the job a replay names is what makes it busy; one console line, change of settings or
+         *     reboot open on the device (`device_busy`); and the audit (`unavailable`). The job waits at most 600 seconds to be
+         *     delivered and leaves as `cli.run` with the line exactly as typed; the line is kept apart from the job until then. The
+         *     entry `console_requested` names the line's length, never its text. The answer is read with `getJob`.
+         */
+        post: operations["sendConsoleLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/devices/{device_id}/log-tails": {
         parameters: {
             query?: never;
@@ -454,7 +479,8 @@ export interface paths {
          *     (`: heartbeat`) at least every 25 seconds. A `line` event is one line of the device's own log, as the Backend passes
          *     it: the firmware's named fields only, with any secret it holds removed, and never message text or packet contents. The
          *     stream ends with one `ended` event naming why (`client`, `expired`, `authority`, `revoked`, `moved`), and nothing comes
-         *     after it. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
+         *     after it. When the subscription's buffer of 200 lines dropped lines after `Last-Event-ID`, a resume starts with one
+         *     `gap` event that says how many (`dropped`), under the id of the last line dropped, so that nothing is skipped silently. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
          *     device is refused as the device rule says. The cases read the stream as a batch of the events after `Last-Event-ID`
          *     (`LogTailBatch`); each of its events is what one `data:` line carries.
          */
@@ -812,17 +838,12 @@ export interface components {
         } | {
             /** @enum {string} */
             operation: "device.remove" | "device.revoke" | "device.report_lost";
-        } | {
-            /** @constant */
-            operation: "console.run";
-            /** @description One console line as typed: 1 to 159 bytes of UTF-8 (the firmware's line buffer), no control character, not only spaces. The firmware's privilege table decides whether it runs. */
-            line: string;
         };
         Preview: {
             preview_id: string;
             device_id: components["schemas"]["Id"];
             /** @enum {string} */
-            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run";
+            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
             device_rev: number;
             expires_at: number;
             /** @constant */
@@ -846,12 +867,10 @@ export interface components {
                 /** @description False when any change is `invalid` or `unsupported`: the apply of this preview is refused. */
                 applicable?: boolean;
                 /**
-                 * @description A reboot: `offline_until_return`, the device is offline until it returns and says hello. A console line: `runs_as_typed`, at once, with no revert window.
-                 * @enum {string}
+                 * @description A reboot: the device is offline until it returns and says hello.
+                 * @constant
                  */
-                consequence?: "offline_until_return" | "runs_as_typed";
-                /** @description A console line: its length in bytes. The preview holds no copy of the line. */
-                line_bytes?: number;
+                consequence?: "offline_until_return";
                 /** @description A move or a removal: the fleet the device is in now. */
                 fleet_before?: components["schemas"]["Id"];
                 /** @description A move: the fleet it joins. A removal: null, it is in no fleet afterwards. */
@@ -1066,6 +1085,14 @@ export interface components {
              */
             phase: "requested" | "rebooting" | "confirmed" | "not_confirmed";
         };
+        ConsoleRequest: {
+            /** @description One console line as typed, in UTF-8: no control character, no line or paragraph separator (U+2028, U+2029), no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), not only spaces. `maxLength` counts characters; the bound of 159 bytes (the firmware's line buffer) is the Backend's, which answers a longer line `invalid_value` even when it has fewer than 159 characters. The firmware's privilege table decides whether it runs. */
+            line: string;
+        };
+        ConsoleResult: {
+            audit_id: string;
+            job: components["schemas"]["Job"];
+        };
         /** @description A console line's job: its length (never its text), its outcome, and, once the device answered, the firmware's class and the console's reply as lines with every secret the Backend holds removed. */
         ConsoleJobView: {
             line_bytes: number;
@@ -1079,7 +1106,7 @@ export interface components {
              * @enum {string}
              */
             class?: "read" | "write" | "secret" | "posture" | "destructive" | "reboot" | "private" | "update";
-            /** @description The console's reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`. */
+            /** @description The console's reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`: one of 8 characters or more wherever it occurs, the longest first, and a shorter secret (a PIN) where it is a whole token of letters and digits. */
             lines?: string[];
             /** @description The device cut its reply at 512 bytes, or the Backend showed only the first 64 lines. */
             truncated?: boolean;
@@ -1105,7 +1132,7 @@ export interface components {
             audit_id?: string;
         };
         /**
-         * @description `client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device's credentials ended; `moved`: the device moved to another fleet.
+         * @description `client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device's credentials ended, by a revocation, a report of loss or its removal from the fleet; `moved`: the device moved to another fleet.
          * @enum {string}
          */
         LogTailEndReason: "client" | "expired" | "authority" | "revoked" | "moved";
@@ -1117,7 +1144,7 @@ export interface components {
             event: "posture" | "refused" | "login-fail" | "reset" | "mode" | "low-mem" | "unlock" | "clock-back" | "cli-run";
             /** @enum {string} */
             caller: "cable" | "ble" | "net" | "remote-admin" | "remote-cli" | "button" | "mqtt" | "system";
-            /** @description A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed. */
+            /** @description A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed: not a short name, holding a secret it holds of 8 characters or more anywhere, or a shorter one (a PIN) as a whole token. */
             what: string | null;
             count: number;
             dropped: number;
@@ -1131,6 +1158,12 @@ export interface components {
             /** @description When the Backend passed it, on its clock. */
             at: number;
             line: components["schemas"]["LogLine"];
+        } | {
+            id: string;
+            /** @constant */
+            kind: "gap";
+            at: number;
+            dropped: number;
         } | {
             id: string;
             /** @constant */
@@ -1710,6 +1743,53 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    sendConsoleLine: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Reader API's CSRF token, on every state-changing request. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleRequest"];
+            };
+        };
+        responses: {
+            /** @description The same key and the same line again: the first job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleResult"];
+                };
+            };
+            /** @description The job is accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            501: components["responses"]["NotImplemented"];
+            503: components["responses"]["Unavailable"];
         };
     };
     subscribeLogTail: {

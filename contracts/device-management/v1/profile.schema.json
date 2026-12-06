@@ -145,7 +145,8 @@
               "direct",
               "read",
               "change",
-              "stream"
+              "stream",
+              "run"
             ]
           },
           "capability": {

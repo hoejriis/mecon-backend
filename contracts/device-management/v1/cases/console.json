@@ -5,12 +5,11 @@
  "cases": [
   {
    "id": "con-01",
-   "title": "A Fleet Owner sends one console line: the preview names its length and that it runs as typed, the apply makes one job and one entry with the length, the line leaves exactly as typed as the signed cli.run, and the device's signed result is shown as lines",
+   "title": "A Fleet Owner sends one console line: it is one job at once, with no preview, and one entry with the length; the line leaves exactly as typed as the signed cli.run, and the device's signed result is shown as lines",
    "rules": [
     "dm-console",
     "dm-console-result",
     "dm-console-line-kept",
-    "dm-preview",
     "dm-audit-ids-only",
     "dm-job-states"
    ],
@@ -46,55 +45,16 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "set flood.max 8"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200,
-      "fixture": "preview-console",
-      "body": {
-       "device_id": "dev-6",
-       "operation": "console.run",
-       "requires_confirmation": true,
-       "change": {
-        "line_bytes": 15,
-        "consequence": "runs_as_typed"
-       }
-      }
-     }
-    },
-    {
-     "do": "peek",
-     "what": "previews",
-     "expect": {
-      "count": 1,
-      "items": [
-       {
-        "operation": "console.run",
-        "args": {
-         "line_bytes": 15
-        },
-        "change": {
-         "line_bytes": 15,
-         "consequence": "runs_as_typed"
-        }
-       }
-      ]
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202,
+      "fixture": "console-accepted",
       "body": {
        "job": {
         "id": "job-1",
@@ -114,6 +74,13 @@
     },
     {
      "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
      "what": "audit",
      "expect": {
       "count": 1,
@@ -124,7 +91,6 @@
         "device_id": "dev-6",
         "fleet_id": "fl-a",
         "job_id": "job-1",
-        "preview_id": "prv-1",
         "line_bytes": 15
        }
       ]
@@ -207,12 +173,26 @@
       "delivered": false,
       "reason": "terminal"
      }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
     }
    ]
   },
   {
    "id": "con-02",
-   "title": "The Console is unsupported until the device lists cli.run: the capabilities say so with the reason, a preview and an apply are refused, and no job is made; once it lists it, a line is previewed",
+   "title": "The Console is unsupported until the device lists cli.run: the capabilities say so with the reason, a line sent is refused and no job is made; once it lists it, a line is sent",
    "rules": [
     "dm-console-unsupported",
     "dm-unsupported",
@@ -338,13 +318,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 501,
       "code": "unsupported"
@@ -352,7 +332,14 @@
     },
     {
      "do": "peek",
-     "what": "previews",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
      "expect": {
       "count": 0
      }
@@ -494,59 +481,22 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "world",
-     "op": "device",
-     "device": "dev-6",
-     "set": {
-      "capabilities": [
-       "health.read",
-       "diagnostics.read",
-       "logs.read",
-       "update.ota",
-       "update.serial_dfu",
-       "config.apply",
-       "reboot",
-       "region.set",
-       "power.saving"
-      ]
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
-      "status": 501,
-      "code": "unsupported"
-     }
-    },
-    {
-     "do": "peek",
-     "what": "jobs",
-     "expect": {
-      "count": 0
+      "status": 202
      }
     }
    ]
   },
   {
    "id": "con-03",
-   "title": "Only a Fleet Owner of the device's fleet sends a console line, any co-owner equally: the assigned Device User, a member and an Instance Admin are refused, another fleet's owner and an outsider are not told it exists, and a preview is its maker's",
+   "title": "Only a Fleet Owner of the device's fleet sends a console line, any co-owner equally: the assigned Device User, a member and an Instance Admin are refused, another fleet's owner and an outsider are not told it exists, and a key is its caller's own",
    "rules": [
     "dm-console",
     "dm-allowlist",
@@ -554,7 +504,8 @@
     "dm-no-widen",
     "dm-hide",
     "dm-co-equal",
-    "dm-session"
+    "dm-session",
+    "dm-idempotent"
    ],
    "setup": {
     "devices": {
@@ -596,81 +547,101 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-user-1",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 403,
       "code": "forbidden"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-user-2",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 403,
       "code": "forbidden"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-admin",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 403,
       "code": "forbidden"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-b",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 404,
       "code": "not_found"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-outsider",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 404,
       "code": "not_found"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-404",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "console",
      "actor": null,
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
      }
     },
     {
@@ -701,39 +672,18 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a2",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
-     "expect": {
-      "status": 404,
-      "code": "preview_not_found"
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a2",
-     "preview": "$p1",
-     "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202,
       "body": {
        "job": {
+        "id": "job-1",
         "operation": "console.run",
         "caller_id": "u-owner-a2"
        }
@@ -748,12 +698,30 @@
       "status": 404,
       "code": "not_found"
      }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-2",
+        "caller_id": "u-owner-a"
+       }
+      }
+     }
     }
    ]
   },
   {
    "id": "con-04",
-   "title": "A console line is bounded only to be one line the firmware takes: 1 to 159 bytes of UTF-8, no control character, not only spaces; anything else is an invalid value and no preview is made",
+   "title": "A console line is bounded only to be one line the firmware takes: 1 to 159 bytes of UTF-8 (the Backend counts bytes, so 80 two-byte letters are refused though the schema counts 80 characters), no control character, no line or paragraph separator, no format character, not only spaces; anything else is an invalid value and no job is made",
    "rules": [
     "dm-console-bounds",
     "dm-console"
@@ -790,13 +758,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": ""
      },
+     "idem": "k-1",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -804,13 +772,13 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
      },
+     "idem": "k-2",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -818,26 +786,39 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "set name øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"
      },
+     "idem": "k-3",
      "expect": {
       "status": 422,
       "code": "invalid_value"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
+      "line": "øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"
+     },
+     "idem": "k-4",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
       "line": "get name\nreboot"
      },
+     "idem": "k-5",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -845,13 +826,13 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get\tname"
      },
+     "idem": "k-6",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -859,13 +840,13 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-7",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -873,26 +854,26 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "   "
      },
+     "idem": "k-8",
      "expect": {
       "status": 422,
       "code": "invalid_value"
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
-      "line": 42
+      "line": "get name reboot"
      },
+     "idem": "k-9",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -900,12 +881,96 @@
      "schema_invalid": true
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run"
+      "line": "get name "
      },
+     "idem": "k-10",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "set name a​b"
+     },
+     "idem": "k-11",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "set name ‮abc"
+     },
+     "idem": "k-12",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "﻿get name"
+     },
+     "idem": "k-13",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": 42
+     },
+     "idem": "k-14",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {},
+     "idem": "k-15",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get name",
+      "confirm": true
+     },
+     "idem": "k-16",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -914,59 +979,26 @@
     },
     {
      "do": "peek",
-     "what": "previews",
+     "what": "jobs",
      "expect": {
       "count": 0
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "set name øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"
      },
+     "idem": "k-17",
      "expect": {
-      "status": 200,
+      "status": 202,
       "body": {
-       "change": {
-        "line_bytes": 159
-       }
-      }
-     }
-    },
-    {
-     "do": "preview",
-     "actor": "u-owner-a",
-     "device": "dev-6",
-     "body": {
-      "operation": "console.run",
-      "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-     },
-     "expect": {
-      "status": 200,
-      "body": {
-       "change": {
-        "line_bytes": 159
-       }
-      }
-     }
-    },
-    {
-     "do": "preview",
-     "actor": "u-owner-a",
-     "device": "dev-6",
-     "body": {
-      "operation": "console.run",
-      "line": "erase"
-     },
-     "expect": {
-      "status": 200,
-      "body": {
-       "change": {
-        "line_bytes": 5,
-        "consequence": "runs_as_typed"
+       "job": {
+        "args": {
+         "line_bytes": 159
+        }
        }
       }
      }
@@ -1013,24 +1045,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get prv.key"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -1080,24 +1101,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "erase"
      },
-     "as": "p2",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p2",
      "idem": "k-2",
-     "confirm": "$p2",
      "expect": {
       "status": 202
      }
@@ -1181,24 +1191,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "frobnicate"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -1288,24 +1287,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get wifi.profile.1.pwd"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -1353,24 +1341,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "neighbors"
      },
-     "as": "p2",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p2",
      "idem": "k-2",
-     "confirm": "$p2",
      "expect": {
       "status": 202
      }
@@ -1412,24 +1389,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "neighbors"
      },
-     "as": "p3",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p3",
      "idem": "k-3",
-     "confirm": "$p3",
      "expect": {
       "status": 202
      }
@@ -1513,24 +1479,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -1695,13 +1650,10 @@
   },
   {
    "id": "con-09",
-   "title": "A console line needs the token of its preview and an Idempotency-Key, is applied once, and is one at a time: a second is busy until the first ends; a preview made before a change of the device is stale",
+   "title": "A console line needs an Idempotency-Key: the same key and the same line are the same one job, another line under the key is a conflict, and a second line is busy until the first ends",
    "rules": [
     "dm-console",
-    "dm-confirm",
-    "dm-idempotent",
-    "dm-stale",
-    "dm-apply"
+    "dm-idempotent"
    ],
    "setup": {
     "devices": {
@@ -1735,89 +1687,88 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "idem": "k-1",
-     "expect": {
-      "status": 428,
-      "code": "confirmation_required"
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "idem": "k-1",
-     "confirm": "ct_00000000000000000000000000000000",
-     "expect": {
-      "status": 409,
-      "code": "confirmation_invalid"
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "confirm": "$p1",
      "expect": {
       "status": 400,
       "code": "bad_request"
      }
     },
     {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "idem": "k-1",
-     "confirm": "$p1",
-     "expect": {
-      "status": 202
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "idem": "k-1",
-     "confirm": "$p1",
-     "expect": {
-      "status": 200,
-      "same_body_as": 5
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
-     "idem": "k-2",
-     "confirm": "$p1",
-     "expect": {
-      "status": 409,
-      "code": "preview_consumed"
-     }
-    },
-    {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "same_body_as": 2
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get radio"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get radio"
+     },
+     "idem": "k-2",
      "expect": {
       "status": 409,
       "code": "device_busy"
@@ -1848,35 +1799,59 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p2",
+     "idem": "k-1",
      "expect": {
-      "status": 200
+      "status": 200,
+      "body": {
+       "job": {
+        "id": "job-1",
+        "state": "accepted"
+       }
+      }
      }
     },
     {
-     "do": "world",
-     "op": "device",
-     "device": "dev-6",
-     "set": {
-      "online": true
-     }
-    },
-    {
-     "do": "apply",
+     "do": "console",
      "actor": "u-owner-a",
-     "preview": "$p2",
-     "idem": "k-3",
-     "confirm": "$p2",
+     "device": "dev-6",
+     "body": {
+      "line": "get radio"
+     },
+     "idem": "k-2",
      "expect": {
-      "status": 409,
-      "code": "stale_preview"
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-2"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "console_requested",
+        "job_id": "job-1"
+       },
+       {
+        "action": "job_cancelled",
+        "job_id": "job-1"
+       },
+       {
+        "action": "console_requested",
+        "job_id": "job-2"
+       }
+      ]
      }
     }
    ]
@@ -1929,24 +1904,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -2086,13 +2050,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-c1",
      "expect": {
       "status": 409,
       "code": "device_busy"
@@ -2127,13 +2091,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-c2",
      "expect": {
       "status": 409,
       "code": "device_busy"
@@ -2148,24 +2112,13 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-1",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p3",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p3",
      "idem": "k-3",
-     "confirm": "$p3",
      "expect": {
       "status": 202
      }
@@ -2199,12 +2152,19 @@
       "status": 409,
       "code": "device_busy"
      }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 3
+     }
     }
    ]
   },
   {
    "id": "con-12",
-   "title": "A device whose credentials are revoked is sent no console line: a line that waits is refused at once as not delivered, and a new one is device_revoked",
+   "title": "A device whose credentials are revoked is sent no console line: a line that waits is refused at once as not delivered, and a new one is device_revoked, before its line is even looked at",
    "rules": [
     "dm-revoked",
     "dm-revoke",
@@ -2243,24 +2203,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -2318,17 +2267,31 @@
      }
     },
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
+     "idem": "k-9",
      "expect": {
       "status": 409,
       "code": "device_revoked"
      }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": ""
+     },
+     "idem": "k-10",
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     },
+     "schema_invalid": true
     }
    ]
   },
@@ -2380,24 +2343,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "get name"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202
      }
@@ -2457,7 +2409,7 @@
   },
   {
    "id": "con-14",
-   "title": "With the audit down a console line is not sent: the apply is refused, retryable, with no job, and accepted when the audit is back",
+   "title": "With the audit down a console line is not sent: the request is refused, retryable, with no job, and accepted when the audit is back",
    "rules": [
     "dm-audit-fail-closed",
     "dm-audit-write",
@@ -2495,29 +2447,18 @@
    },
    "steps": [
     {
-     "do": "preview",
-     "actor": "u-owner-a",
-     "device": "dev-6",
-     "body": {
-      "operation": "console.run",
-      "line": "get name"
-     },
-     "as": "p1",
-     "expect": {
-      "status": 200
-     }
-    },
-    {
      "do": "world",
      "op": "audit",
      "down": true
     },
     {
-     "do": "apply",
+     "do": "console",
      "actor": "u-owner-a",
-     "preview": "$p1",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 503,
       "code": "unavailable",
@@ -2537,11 +2478,13 @@
      "down": false
     },
     {
-     "do": "apply",
+     "do": "console",
      "actor": "u-owner-a",
-     "preview": "$p1",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202,
       "body": {
@@ -2555,7 +2498,7 @@
   },
   {
    "id": "con-15",
-   "title": "A line that carries a secret leaves exactly as typed and is held nowhere else: not in the preview, the job, an answer or the audit, which names only its length",
+   "title": "A line that carries a secret leaves exactly as typed and is held nowhere else: not in the job, an answer or the audit, which names only its length",
    "rules": [
     "dm-console-line-kept",
     "dm-console-secrets",
@@ -2593,29 +2536,13 @@
    },
    "steps": [
     {
-     "do": "preview",
+     "do": "console",
      "actor": "u-owner-a",
      "device": "dev-6",
      "body": {
-      "operation": "console.run",
       "line": "set wifi.pwd PLANTED-WIFI-PASSWORD-W4K"
      },
-     "as": "p1",
-     "expect": {
-      "status": 200,
-      "body": {
-       "change": {
-        "line_bytes": 38
-       }
-      }
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p1",
      "idem": "k-1",
-     "confirm": "$p1",
      "expect": {
       "status": 202,
       "body": {
@@ -2683,6 +2610,355 @@
         "redacted": false
        }
       }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-16",
+   "title": "A secret too short to search for, such as a six-digit PIN, is removed from a reply where it is a whole token, and an ordinary number that merely contains it stays; a longer secret is removed whole, the longest first",
+   "rules": [
+    "dm-console-secrets"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ],
+      "config": {
+       "probe.secret": {
+        "desired": null,
+        "acknowledged": null,
+        "observed": {
+         "value": "PLANTED-CHANNEL-KEY-C5V-AND-MORE",
+         "reported_at": 999000
+        }
+       }
+      }
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "line": "get ble.pin"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"read\",\"status\":\"ran\",\"reply\":\"ble.pin = 123456\\npin:123456; uptime 1234567, id x123456\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"4rXuicfLbvXY8tdDWAS26AvdoSJd9q0jmalVjTbEoyTZ6PkYVXNnKdJpIeElJ8pI8pRJAqJEx9QXXVOrc5r7Bw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "lines": [
+         "ble.pin = ***",
+         "pin:***; uptime 1234567, id x123456"
+        ],
+        "redacted": true
+       }
+      }
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "line": "get channel.key"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-2\",\"class\":\"read\",\"status\":\"ran\",\"reply\":\"key PLANTED-CHANNEL-KEY-C5V-AND-MORE\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"V54qMzJEBpZmwARYT0pjki+eJ6uAbeo5rAuPMyF5/fqCm7YvXXD9AtMY1PMzeMKA8pL2apScW3YSX8HuLa3aAw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "console": {
+        "lines": [
+         "key ***"
+        ],
+        "redacted": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-17",
+   "title": "With no preview the request makes every check in its order: the right before the lifecycle, the lifecycle before cli.run, cli.run before the line, the line before a replay, a replay before the busy device",
+   "rules": [
+    "dm-console",
+    "dm-order"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "console",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "line": ""
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "line": ""
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": ""
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get radio"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "line": "get radio"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "operation": "device.report_lost"
+     },
+     "as": "p9",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p9",
+     "idem": "k-9",
+     "confirm": "$p9",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "line": ""
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "console",
+     "actor": "u-owner-b",
+     "device": "dev-4",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "console",
+     "actor": "u-user-1",
+     "device": "dev-4",
+     "body": {
+      "line": "get name"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
      }
     }
    ]

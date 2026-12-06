@@ -109,7 +109,7 @@ export const OPERATIONS = {
   'device.remove': { allow: ['fleet_owner'], kind: 'change' },
   'device.revoke': { allow: ['fleet_owner'], kind: 'change' },
   'device.report_lost': { allow: ['fleet_owner'], kind: 'change' },
-  'console.run': { allow: ['fleet_owner'], kind: 'change' },
+  'console.run': { allow: ['fleet_owner'], kind: 'run' },
   'logtail.subscribe': { allow: ['fleet_owner'], kind: 'stream', capability: 'stream.logs' },
 };
 
@@ -138,11 +138,11 @@ export const CONSOLE_CLASSES = ['read', 'write', 'secret', 'posture', 'destructi
 export const CONSOLE_STATUSES = ['ran', 'unknown-command'];
 /** What a console job shows: `pending` until it ends; `ran` or `unknown_command` on the device's signed result; `refused` with the firmware's reason (or `not_delivered` when it never left); `unknown` when it may have reached the device and nothing said. */
 export const CONSOLE_OUTCOMES = ['pending', 'ran', 'unknown_command', 'refused', 'unknown'];
-/** A console line as the Backend bounds it, and no further: a string of 1 to 159 bytes, one line, no control character, not only spaces (which also refuses an empty one). Which lines may run is the firmware's privilege table. */
+/** A console line as the Backend bounds it, and no further: a string of 1 to 159 bytes of UTF-8, one line, no control character, no line or paragraph separator (U+2028, U+2029) and no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), not only spaces (which also refuses an empty one). Which lines may run is the firmware's privilege table. */
 export function consoleLineOk(v) {
   if (typeof v !== 'string') return false;
   const n = Buffer.byteLength(v, 'utf8');
-  return n <= CONSOLE_LINE_MAX_BYTES && !/[\u0000-\u001f\u007f-\u009f]/.test(v) && /\S/.test(v);
+  return n <= CONSOLE_LINE_MAX_BYTES && !/[\u0000-\u001f\u007f-\u009f]/.test(v) && !/[\u2028\u2029\p{Cf}]/u.test(v) && /\S/.test(v);
 }
 
 // ---- the live log tail: the device's own log lines, to a Fleet Owner, for a lease of at most 15 minutes at a time
@@ -160,7 +160,7 @@ export const LOG_EVENTS = ['posture', 'refused', 'login-fail', 'reset', 'mode', 
 export const LOG_CALLERS = ['cable', 'ble', 'net', 'remote-admin', 'remote-cli', 'button', 'mqtt', 'system'];
 /** The `what` of a log line the Backend passes: a short name (a command class, a posture, a mode), never free text. */
 export const LOG_WHAT = /^[a-z0-9._-]{1,32}$/;
-/** Why a subscription ended: its caller ended it (left the page), its lease ran out, the caller lost the right, the device's credentials were revoked, or the device moved to another fleet. */
+/** Why a subscription ended: its caller ended it (left the page), its lease ran out, the caller lost the right, the device's credentials ended (a revocation, a report of loss or a removal), or the device moved to another fleet. */
 export const LOGTAIL_END_REASONS = ['client', 'expired', 'authority', 'revoked', 'moved'];
 
 // ---- device configuration: the key catalogue, read from the public firmware's own tables and handlers
@@ -183,7 +183,7 @@ export const CONFIG_OUTCOMES = ['pending', 'applied', 'refused', 'unknown'];
 /** The keys that hold a position: never in an answer about a Companion, whose position is its user's and consent-controlled elsewhere. */
 export const LOCATION_KEYS = ['lat', 'lon'];
 /** The operations a preview shows and an apply does. */
-export const PREVIEW_OPERATIONS = ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS, 'console.run'];
+export const PREVIEW_OPERATIONS = ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS];
 const BOTH = ['companion', 'repeater'];
 const REP = ['repeater'];
 const FW = 'the public firmware, ';
@@ -371,7 +371,7 @@ export class Backend {
     this.events = [];
     this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0 };
     this.auditDown = false;
-    /** The line of each console preview and job, kept apart from both and only until it is sent: it is the caller's own text. */
+    /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
     this.consoleLines = new Map();
     /** The live log subscriptions this peer serves. */
     this.tails = new Map();
@@ -473,8 +473,8 @@ export class Backend {
     if (operation === 'logtail.subscribe') return dev.capabilities.includes(LOGTAIL_CAPABILITY) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_log_stream };
     return { availability: 'available' };
   }
-  writeAudit(actor, action, ids = {}) {
-    const entry = { id: `aud-${++this.counters.aud}`, at: this.now, actor_id: actor, action, ...Object.fromEntries(Object.entries(ids).filter(([, v]) => v !== undefined && v !== null)), request_id: `req-${++this.counters.req}` };
+  writeAudit(actor, action, ids = {}, at = this.now) {
+    const entry = { id: `aud-${++this.counters.aud}`, at, actor_id: actor, action, ...Object.fromEntries(Object.entries(ids).filter(([, v]) => v !== undefined && v !== null)), request_id: `req-${++this.counters.req}` };
     this.audit.push(entry);
     return entry.id;
   }
@@ -918,9 +918,7 @@ export class Backend {
   }
   /** A reply as the Fleet Owner is shown it: every secret, key, message text, packet and position the Backend holds replaced by `***`, then split into lines with no control character, at most CONSOLE_OUTPUT_LINES_MAX of them. */
   consoleOutput(reply) {
-    let text = reply;
-    let redacted = false;
-    for (const s of this.privateLiterals()) if (text.includes(s)) { text = text.split(s).join('***'); redacted = true; }
+    const { text, redacted } = this.redactText(reply);
     let lines = text.split('\n').map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, ''));
     let truncated = false;
     if (lines.length > CONSOLE_OUTPUT_LINES_MAX) { lines = lines.slice(0, CONSOLE_OUTPUT_LINES_MAX); truncated = true; }
@@ -1122,6 +1120,52 @@ export class Backend {
         }
       }
     }
+    return out;
+  }
+  /**
+   * The secrets the Backend holds that are too short to be told apart from other text by a search for them (a PIN of six digits):
+   * every stored secret, of a device or among its settings, shorter than 8 characters. They are matched as a whole token, a maximal
+   * run of letters and digits equal to the secret, so a PIN `123456` is caught in `ble.pin = 123456` or `pin-123456` and the number
+   * `1234567` is left alone.
+   */
+  shortSecrets() {
+    const out = new Set();
+    const add = (v) => { if (v === undefined || v === null) return; const text = typeof v === 'string' ? v : JSON.stringify(v); if (text.length >= 1 && text.length < 8) out.add(text); };
+    for (const d of Object.values(this.devices)) {
+      add(d.secret);
+      for (const [key, entry] of Object.entries(d.config ?? {})) if (!(key in CONFIG_KEYS)) for (const st of ['desired', 'acknowledged', 'observed']) add(entry?.[st]?.value);
+    }
+    return [...out];
+  }
+  /**
+   * Device text as the Backend shows it: every secret, key, message text, packet and position it holds replaced by `***`, the
+   * longest first so that no part of a longer one is left showing, then each short secret where it is a whole token.
+   */
+  redactText(text) {
+    let out = text;
+    let redacted = false;
+    for (const s of [...this.privateLiterals()].sort((a, b) => b.length - a.length)) if (out.includes(s)) { out = out.split(s).join('***'); redacted = true; }
+    const shorts = this.shortSecrets();
+    if (shorts.length) out = out.replace(/[A-Za-z0-9]+/g, (tok) => (shorts.includes(tok) ? ((redacted = true), '***') : tok));
+    return { text: out, redacted };
+  }
+  /** Whether device text holds a secret the Backend holds: a long one anywhere, a short one as a whole token. */
+  leaksIn(text) {
+    if (this.privateLiterals().some((s) => text.includes(s))) return true;
+    const shorts = this.shortSecrets();
+    return (text.match(/[A-Za-z0-9]+/g) ?? []).some((tok) => shorts.includes(tok));
+  }
+  /** The device text an answer carries: the lines of a console reply and the `what` of each log line. */
+  deviceTextOf(body) {
+    const out = [];
+    const walk = (v) => {
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      if (v === null || typeof v !== 'object') return;
+      if (Array.isArray(v.lines)) for (const l of v.lines) if (typeof l === 'string') out.push(l);
+      if (typeof v.what === 'string') out.push(v.what);
+      Object.values(v).forEach(walk);
+    };
+    walk(body);
     return out;
   }
   /** What must hold of every answer of an inventory: no private literal, every item of the fleet asked for and in it, and no device twice. */
@@ -1359,7 +1403,6 @@ export class Backend {
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     let args;
     let change;
-    let line;
     if (op === 'firmware.update') {
       if (dev.needs_recovery === true) return this.fail('needs_recovery');
       if (dev.update) return this.fail('device_busy');
@@ -1378,14 +1421,6 @@ export class Backend {
       if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
       args = {};
       change = { consequence: 'offline_until_return' };
-    } else if (op === 'console.run') {
-      // one line at a time, and none while the device is rewritten or a change of settings or a reboot is open
-      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
-      if (!consoleLineOk(body.line)) return this.fail('invalid_value');
-      line = body.line;
-      // the preview, the job and the audit hold the line's length; the line itself is kept apart until it is sent
-      args = { line_bytes: Buffer.byteLength(line, 'utf8') };
-      change = { line_bytes: args.line_bytes, consequence: 'runs_as_typed' };
     } else if (op === 'device.move') {
       const to = body.fleet_id;
       if (typeof to !== 'string' || !ID.test(to) || to === dev.fleet) return this.fail('invalid_value');
@@ -1421,8 +1456,7 @@ export class Backend {
     }
     const id = this.next('prv');
     const p = { id, actor, device: deviceId, operation: op, args, rev: this.revOf(deviceId), expires_at: this.now + PREVIEW_TTL_S, change, consumed: false };
-    p.confirm_token = `ct_${sha(`${id}|${actor}|${op}|${canon(args)}${line === undefined ? '' : `|${sha(line)}`}`).slice(0, 32)}`;
-    if (line !== undefined) this.consoleLines.set(id, line);
+    p.confirm_token = `ct_${sha(`${id}|${actor}|${op}|${canon(args)}`).slice(0, 32)}`;
     this.previews.set(id, p);
     return this.ok(200, { preview_id: id, device_id: deviceId, operation: op, device_rev: p.rev, expires_at: p.expires_at, requires_confirmation: true, confirm_token: p.confirm_token, change });
   }
@@ -1488,13 +1522,6 @@ export class Backend {
       job = this.makeJob('device.reboot', actor, dev, p.device, {}, JOB_TTL_S);
       job.reboot = { phase: 'requested' };
       action = 'reboot_requested';
-    } else if (p.operation === 'console.run') {
-      // the line moves from the preview to the job, still apart from both, until it is sent
-      job = this.makeJob('console.run', actor, dev, p.device, clone(p.args), CONSOLE_TTL_S);
-      job.console = { line_bytes: p.args.line_bytes, outcome: 'pending' };
-      this.consoleLines.set(job.id, this.consoleLines.get(p.id));
-      this.consoleLines.delete(p.id);
-      action = 'console_requested';
     } else if (p.operation === 'device.assign') {
       dev.assigned = p.args.user_id;
       dev.identity_sync = 'pending';
@@ -1538,7 +1565,6 @@ export class Backend {
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
-    if (p.operation === 'console.run') ids.line_bytes = p.args.line_bytes;
     const audit_id = this.writeAudit(actor, action, ids);
     // a subscription to the live log of a device that moved, or whose credentials ended, ends with it
     if (LIFECYCLE_OPERATIONS.includes(p.operation)) this.sweepTails();
@@ -1600,6 +1626,42 @@ export class Backend {
     return this.ok(202, out);
   }
 
+  /**
+   * A console line, sent at once as one job with no preview and no confirmation, as the owner decided: the line runs when it is
+   * sent and is still audited. The request makes every check a preview would, in this order: the session and the
+   * `Idempotency-Key`; the caller's right (a Fleet Owner of the device's fleet: no relation is `not_found`, a relation without the
+   * right `forbidden`); the device's lifecycle (`device_revoked` unless it is live); `cli.run` listed (`unsupported`); the line's
+   * bounds (`invalid_value`); a replay (the same key and line answer the first job, another line under the key is
+   * `idempotency_conflict`), before the device is found busy, because the job a replay names is what makes it busy; one console
+   * line, change of settings or reboot open (`device_busy`); the audit (`unavailable`).
+   */
+  runConsole(actor, deviceId, body, { idempotency_key: idem } = {}) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');
+    const o = this.open(actor, deviceId);
+    if (o.err) return o.err;
+    if (!this.allowed('console.run', o.s.held)) return this.fail('forbidden');
+    if (!this.stillAllowed('console.run', o.dev)) return this.fail('device_revoked');
+    const av = this.availability('console.run', o.dev);
+    if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
+    const line = body?.line;
+    if (!consoleLineOk(line) || Object.keys(body).some((k) => k !== 'line')) return this.fail('invalid_value');
+    // the replay is told by a hash of the line, kept with the key: the line itself is not kept
+    const fingerprint = canon({ deviceId, op: 'console.run', line: sha(line) });
+    const seen = this.idem.get(`${actor}|${idem}`);
+    if (seen) return seen.fingerprint === fingerprint ? this.ok(200, seen.body) : this.fail('idempotency_conflict');
+    this.sweepJobs();
+    if (o.dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
+    if (this.auditDown) return this.fail('unavailable');
+    const job = this.makeJob('console.run', actor, o.dev, deviceId, { line_bytes: Buffer.byteLength(line, 'utf8') }, CONSOLE_TTL_S);
+    job.console = { line_bytes: job.args.line_bytes, outcome: 'pending' };
+    this.consoleLines.set(job.id, line);
+    const audit_id = this.writeAudit(actor, 'console_requested', { device_id: deviceId, fleet_id: o.dev.fleet, job_id: job.id, line_bytes: job.args.line_bytes });
+    const out = { audit_id, job: this.jobView(job) };
+    this.idem.set(`${actor}|${idem}`, { fingerprint, body: out });
+    return this.ok(202, out);
+  }
+
   // ---- the live log tail: a subscription with a lease, read as a stream, its creator's alone
   tailView(t) {
     return { subscription_id: t.id, device_id: t.device, fleet_id: t.fleet, state: t.state, started_at: t.started_at, renewed_at: t.renewed_at, expires_at: t.expires_at, lease_s: LOGTAIL_LEASE_S, ended_reason: t.ended_reason };
@@ -1608,7 +1670,7 @@ export class Backend {
   /** An audit entry of a subscription; one owed by an end made while the audit was down is written when it is back. */
   tailAudit(actor, action, t) {
     const ids = { device_id: t.device, fleet_id: t.fleet, subscription_id: t.id };
-    if (this.auditDown) { this.owedAudit.push([actor, action, ids]); return null; }
+    if (this.auditDown) { this.owedAudit.push([actor, action, ids, this.now]); return null; }
     return this.writeAudit(actor, action, ids);
   }
   /** A subscription ends: nothing is passed to it afterwards, its stream ends with the reason, and the end is audited (by its caller when they ended it, by this peer otherwise). */
@@ -1651,7 +1713,7 @@ export class Backend {
     const open = this.activeTails();
     if (open.filter((t) => t.device === deviceId).length >= LOGTAIL_MAX_PER_DEVICE || open.filter((t) => t.actor === actor).length >= LOGTAIL_MAX_PER_CALLER) return this.fail('subscription_limit');
     if (this.auditDown) return this.fail('unavailable');
-    const t = { id: `tail-${++this.counters.tail}`, actor, device: deviceId, fleet: o.dev.fleet, state: 'active', started_at: this.now, renewed_at: this.now, expires_at: this.now + LOGTAIL_LEASE_S, ended_reason: null, events: [], overflow: 0, trail: [], owner_at_start: this.standing(actor, deviceId).held.has('fleet_owner') };
+    const t = { id: `tail-${++this.counters.tail}`, actor, device: deviceId, fleet: o.dev.fleet, state: 'active', started_at: this.now, renewed_at: this.now, expires_at: this.now + LOGTAIL_LEASE_S, ended_reason: null, events: [], dropped: [], trail: [], owner_at_start: this.standing(actor, deviceId).held.has('fleet_owner') };
     this.tails.set(t.id, t);
     const audit_id = this.writeAudit(actor, 'logtail_started', { device_id: deviceId, fleet_id: t.fleet, subscription_id: t.id });
     return this.ok(201, { ...this.tailView(t), audit_id });
@@ -1700,7 +1762,11 @@ export class Backend {
     const lost = this.lostRight(t);
     if (lost) return lost;
     const from = typeof after === 'string' && /^ev-[0-9]+$/.test(after) ? Number(after.slice(3)) : 0;
-    return this.ok(200, { ...this.tailView(t), events: t.events.filter((e) => Number(e.id.slice(3)) > from).map((e) => clone(e)) });
+    const events = t.events.filter((e) => Number(e.id.slice(3)) > from).map((e) => clone(e));
+    // lines the buffer dropped after the reader's last event are not silently skipped: one gap event says how many, under the id of the last of them
+    const missed = t.dropped.filter((n) => n > from);
+    if (missed.length) events.unshift({ id: `ev-${Math.max(...missed)}`, kind: 'gap', at: this.now, dropped: missed.length });
+    return this.ok(200, { ...this.tailView(t), events });
   }
   /**
    * A line of a device's log, as the Backend passes it: only from the firmware's `logs` stream, only the firmware's named fields,
@@ -1713,7 +1779,7 @@ export class Backend {
     if (!LOG_EVENTS.includes(ev.event) || !LOG_CALLERS.includes(ev.caller)) return null;
     let what = typeof ev.what === 'string' ? ev.what : null;
     let redacted = false;
-    if (what !== null && (!LOG_WHAT.test(what) || this.privateLiterals().some((s) => what.includes(s)))) { what = null; redacted = true; }
+    if (what !== null && (!LOG_WHAT.test(what) || this.leaksIn(what))) { what = null; redacted = true; }
     return {
       ts: Number.isInteger(ev.ts) && ev.ts >= 0 ? ev.ts : null, event: ev.event, caller: ev.caller, what,
       count: Number.isInteger(ev.count) && ev.count >= 1 && ev.count <= 255 ? ev.count : 1, dropped: Number.isInteger(ev.dropped) && ev.dropped >= 0 ? ev.dropped : 0, redacted,
@@ -1732,7 +1798,7 @@ export class Backend {
       t.events.push({ id: `ev-${++this.counters.tev}`, kind: 'line', at: this.now, line: clone(line) });
       t.trail.push({ at: this.now, lease_until: t.expires_at, renewed_at: t.renewed_at, owner: this.standing(t.actor, deviceId).held.has('fleet_owner'), live: this.live(dev), fleet: dev.fleet === t.fleet });
       const lines = t.events.filter((e) => e.kind === 'line');
-      if (lines.length > LOGTAIL_BUFFER) { t.events.splice(t.events.indexOf(lines[0]), 1); t.overflow++; }
+      if (lines.length > LOGTAIL_BUFFER) { t.events.splice(t.events.indexOf(lines[0]), 1); t.dropped.push(Number(lines[0].id.slice(3))); }
       passed++;
     }
     return { passed, redacted: line.redacted };
@@ -1740,7 +1806,9 @@ export class Backend {
   /** What must hold of every answer of the Console and the live log: none of the secrets, keys, message texts, packets or positions the Backend holds. */
   answerProblems(name, body) {
     const text = JSON.stringify(body);
-    return this.privateLiterals().filter((s) => text.includes(s)).map(() => `${name} carries a key, a secret, a location, a packet or a message text`);
+    const bad = this.privateLiterals().filter((s) => text.includes(s)).map(() => `${name} carries a key, a secret, a location, a packet or a message text`);
+    if (this.deviceTextOf(body).some((t) => this.leaksIn(t))) bad.push(`${name} carries a short secret in device text`);
+    return bad;
   }
 
   // ---- jobs: a caller reads and cancels only the jobs it made
@@ -1847,8 +1915,8 @@ export class Backend {
   }
   /**
    * What must hold of every console line: its job's outcome is pending exactly while it has not ended, `ran` or `unknown_command`
-   * only in a job that succeeded; its output has no secret and is bounded; the line itself is kept only for an unused preview or a
-   * job that has not been sent, and the audit names its length on the request and nowhere else.
+   * only in a job that succeeded; its output has no secret and is bounded; the line itself is kept only for a job that has not been
+   * sent, and the audit names its length on the request and nowhere else.
    */
   consoleProblems() {
     const bad = [];
@@ -1862,9 +1930,9 @@ export class Backend {
     }
     for (const id of this.consoleLines.keys()) {
       const j = this.jobs.find((x) => x.id === id);
-      const p = this.previews.get(id);
-      if (!(j && j.state === 'accepted') && !(p && !p.consumed)) bad.push(`the line of ${id} is kept after it was sent, or for nothing`);
+      if (!(j && j.state === 'accepted')) bad.push(`the line of ${id} is kept after it was sent, or for nothing`);
     }
+    for (const j of this.jobs) if ((j.console?.lines ?? []).some((l) => this.leaksIn(l))) bad.push(`job ${j.id} shows a secret the Backend holds in its console output`);
     for (const e of this.audit) if ((e.line_bytes !== undefined) !== (e.action === 'console_requested')) bad.push(`audit entry ${e.id} names a line's length without being a console request, or is one that names none`);
     return bad;
   }
@@ -1892,6 +1960,7 @@ export class Backend {
     }
     const text = JSON.stringify(tails.map((t) => t.events));
     for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a key, a secret, a location, a packet or a message text of a device is in a live log');
+    for (const t of tails) for (const e of t.events) if (typeof e.line?.what === 'string' && this.leaksIn(e.line.what)) bad.push(`subscription ${t.id} was passed a secret the Backend holds`);
     for (const e of this.audit) if ((e.subscription_id !== undefined) !== e.action.startsWith('logtail_')) bad.push(`audit entry ${e.id} names a subscription without being one's, or is one's that names none`);
     return bad;
   }

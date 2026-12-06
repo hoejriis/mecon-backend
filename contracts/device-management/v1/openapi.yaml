@@ -36,9 +36,10 @@ info:
     would treat it as live is `device_revoked`. An Instance Admin acts on none of them: their path is the Admin API's
     account disable.
 
-    The Console sends one console line to a device as the firmware's signed `cli.run`, by a preview and an apply like any
-    other change, and the firmware's own privilege table decides whether it runs: the Backend bounds the line (1 to 159 bytes,
-    one line, no control character) and filters nothing else. A device that does not list `cli.run` is `unsupported`. The
+    The Console sends one console line to a device as the firmware's signed `cli.run`, at once as one job, with no preview and
+    no confirmation (the owner decided that a line runs when it is sent and is still audited), and the firmware's own privilege
+    table decides whether it runs: the Backend bounds the line (1 to 159 bytes, one line, no control, separator or format
+    character) and filters nothing else. A device that does not list `cli.run` is `unsupported`. The
     answer is the device's signed result, shown as lines with every secret the Backend holds removed. The audit names the
     line's length, never its text.
 
@@ -68,7 +69,7 @@ tags:
   - name: fleets
     description: The fleets the caller owns, and the inventory of one of them.
   - name: console
-    description: One console line to a device, as the firmware's signed cli.run, by a preview and an apply.
+    description: One console line to a device, as the firmware's signed cli.run, sent at once as a job.
   - name: logtail
     description: A live tail of a device's own log lines, for a Fleet Owner, by a subscription with a lease read as a server-sent event stream.
   - name: configuration
@@ -308,7 +309,7 @@ paths:
     post:
       tags: [changes]
       operationId: previewOperation
-      summary: Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation, a report of loss or a console line before it is done
+      summary: Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation or a report of loss before it is done
       description: |
         Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
         current and the target version with the method and the route, or each change of settings, or the consequence of a
@@ -333,11 +334,6 @@ paths:
         On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
         that would act on it is `device_revoked`.
 
-        A console line (`console.run`, with `line`) is 1 to 159 bytes of UTF-8, one line, with no control character and not
-        only spaces; anything else is `invalid_value`. The Backend filters nothing more: the firmware's privilege table decides
-        whether the line runs. A device that does not list `cli.run` is `unsupported`; one with an update, a change of settings,
-        a reboot or another console line open is `device_busy`. The preview names the line's length and that it runs as typed,
-        with no revert window, and holds no copy of the line; the token binds the line.
       security:
         - sessionCookie: []
       parameters:
@@ -359,7 +355,6 @@ paths:
                 assign: { externalValue: fixtures/preview-assign.json }
                 config: { externalValue: fixtures/preview-config.json }
                 move: { externalValue: fixtures/preview-move.json }
-                console: { externalValue: fixtures/preview-console.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -571,6 +566,57 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /devices/{device_id}/console:
+    post:
+      tags: [console]
+      operationId: sendConsoleLine
+      summary: Send one console line to a device, as the firmware's signed cli.run
+      description: |
+        One job, made at once, with no preview and no confirmation: the owner decided that a line runs as soon as it is sent,
+        with no confirmation step, and is still audited. The firmware's own privilege table decides whether it runs; the
+        Backend refuses no line by what it says. The request makes every check, in this order: the session and the
+        `Idempotency-Key`; the caller's right (a Fleet Owner of the device's fleet: a caller with no relation is `not_found`, one
+        with a relation and no right `forbidden`); the device's credentials (`device_revoked` unless they are accepted);
+        `cli.run` listed by the device (`unsupported` otherwise); the line (1 to 159 bytes of UTF-8, no control character, no
+        line or paragraph separator, no format character, not only spaces; `invalid_value` otherwise); a replay (the same key
+        and the same line answer 200 with the first job; another line under the same key is `idempotency_conflict`), checked
+        before the device is busy because the job a replay names is what makes it busy; one console line, change of settings or
+        reboot open on the device (`device_busy`); and the audit (`unavailable`). The job waits at most 600 seconds to be
+        delivered and leaves as `cli.run` with the line exactly as typed; the line is kept apart from the job until then. The
+        entry `console_requested` names the line's length, never its text. The answer is read with `getJob`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/DeviceId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsoleRequest' }
+      responses:
+        '200':
+          description: 'The same key and the same line again: the first job.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsoleResult' }
+        '202':
+          description: 'The job is accepted.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsoleResult' }
+              examples:
+                accepted: { externalValue: fixtures/console-accepted.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /devices/{device_id}/log-tails:
     post:
       tags: [logtail]
@@ -665,7 +711,8 @@ paths:
         (`: heartbeat`) at least every 25 seconds. A `line` event is one line of the device's own log, as the Backend passes
         it: the firmware's named fields only, with any secret it holds removed, and never message text or packet contents. The
         stream ends with one `ended` event naming why (`client`, `expired`, `authority`, `revoked`, `moved`), and nothing comes
-        after it. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
+        after it. When the subscription's buffer of 200 lines dropped lines after `Last-Event-ID`, a resume starts with one
+        `gap` event that says how many (`dropped`), under the id of the last line dropped, so that nothing is skipped silently. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
         device is refused as the device rule says. The cases read the stream as a batch of the events after `Last-Event-ID`
         (`LogTailBatch`); each of its events is what one `data:` line carries.
       security:
@@ -1237,12 +1284,6 @@ components:
           additionalProperties: false
           properties:
             operation: { type: string, enum: [device.remove, device.revoke, device.report_lost] }
-        - type: object
-          required: [operation, line]
-          additionalProperties: false
-          properties:
-            operation: { const: console.run }
-            line: { type: string, minLength: 1, maxLength: 159, pattern: '^[^\x00-\x1f\x7f-\x9f]+$', description: 'One console line as typed: 1 to 159 bytes of UTF-8 (the firmware''s line buffer), no control character, not only spaces. The firmware''s privilege table decides whether it runs.' }
 
     Preview:
       type: object
@@ -1251,7 +1292,7 @@ components:
       properties:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         device_id: { $ref: '#/components/schemas/Id' }
-        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run] }
+        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost] }
         device_rev: { type: integer, minimum: 0 }
         expires_at: { type: integer, minimum: 0 }
         requires_confirmation: { const: true }
@@ -1272,8 +1313,7 @@ components:
             identity_job: { const: true }
             changes: { type: array, minItems: 1, maxItems: 16, items: { $ref: '#/components/schemas/ConfigChangePreview' } }
             applicable: { type: boolean, description: 'False when any change is `invalid` or `unsupported`: the apply of this preview is refused.' }
-            consequence: { type: string, enum: [offline_until_return, runs_as_typed], description: 'A reboot: `offline_until_return`, the device is offline until it returns and says hello. A console line: `runs_as_typed`, at once, with no revert window.' }
-            line_bytes: { type: integer, minimum: 1, maximum: 159, description: 'A console line: its length in bytes. The preview holds no copy of the line.' }
+            consequence: { const: offline_until_return, description: 'A reboot: the device is offline until it returns and says hello.' }
             fleet_before: { $ref: '#/components/schemas/Id', description: 'A move or a removal: the fleet the device is in now.' }
             fleet_after: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'A move: the fleet it joins. A removal: null, it is in no fleet afterwards.' }
             lifecycle_before: { type: string, enum: [active, revoked, lost] }
@@ -1555,6 +1595,21 @@ components:
       properties:
         phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed], description: '`confirmed` only when the device returned: a hello after its acknowledgement whose boot counter is higher than at dispatch, never a reconnect; `not_confirmed` when the job ended any other way.' }
 
+    ConsoleRequest:
+      type: object
+      required: [line]
+      additionalProperties: false
+      properties:
+        line: { type: string, minLength: 1, maxLength: 159, pattern: '^[^\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]+$', description: 'One console line as typed, in UTF-8: no control character, no line or paragraph separator (U+2028, U+2029), no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), not only spaces. `maxLength` counts characters; the bound of 159 bytes (the firmware''s line buffer) is the Backend''s, which answers a longer line `invalid_value` even when it has fewer than 159 characters. The firmware''s privilege table decides whether it runs.' }
+
+    ConsoleResult:
+      type: object
+      required: [audit_id, job]
+      additionalProperties: false
+      properties:
+        audit_id: { type: string, pattern: '^aud-[0-9]+$' }
+        job: { $ref: '#/components/schemas/Job' }
+
     ConsoleJobView:
       type: object
       required: [line_bytes, outcome]
@@ -1564,7 +1619,7 @@ components:
         line_bytes: { type: integer, minimum: 1, maximum: 159 }
         outcome: { type: string, enum: [pending, ran, unknown_command, refused, unknown], description: '`pending` until the job ends; `ran` or `unknown_command` (the console did not know the line, which changed nothing) on the device''s signed result; `refused` with the firmware''s reason (`secret-class`, `not-permitted`, ...), or `not_delivered` when the line never left; `unknown` when it may have reached the device and nothing said.' }
         class: { type: string, enum: [read, write, secret, posture, destructive, reboot, private, update], description: 'The line''s class in the firmware''s CLI privilege table, as its signed result names it.' }
-        lines: { type: array, maxItems: 64, items: { type: string, maxLength: 512, pattern: '^[^\x00-\x1f\x7f-\x9f]*$' }, description: 'The console''s reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`.' }
+        lines: { type: array, maxItems: 64, items: { type: string, maxLength: 512, pattern: '^[^\x00-\x1f\x7f-\x9f]*$' }, description: 'The console''s reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`: one of 8 characters or more wherever it occurs, the longest first, and a shorter secret (a PIN) where it is a whole token of letters and digits.' }
         truncated: { type: boolean, description: 'The device cut its reply at 512 bytes, or the Backend showed only the first 64 lines.' }
         redacted: { type: boolean, description: 'The Backend replaced something it holds as secret in the reply.' }
         refusal: { type: string, pattern: '^[a-z][a-z0-9_-]{0,47}$', description: 'The firmware''s reason for refusing the line, or `not_delivered`.' }
@@ -1588,7 +1643,7 @@ components:
     LogTailEndReason:
       type: string
       enum: [client, expired, authority, revoked, moved]
-      description: '`client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device''s credentials ended; `moved`: the device moved to another fleet.'
+      description: '`client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device''s credentials ended, by a revocation, a report of loss or its removal from the fleet; `moved`: the device moved to another fleet.'
 
     LogLine:
       type: object
@@ -1599,7 +1654,7 @@ components:
         ts: { type: [integer, 'null'], minimum: 0, description: 'When the device recorded it, by its clock; null when its clock was not set.' }
         event: { type: string, enum: [posture, refused, login-fail, reset, mode, low-mem, unlock, clock-back, cli-run] }
         caller: { type: string, enum: [cable, ble, net, remote-admin, remote-cli, button, mqtt, system] }
-        what: { type: [string, 'null'], pattern: '^[a-z0-9._-]{1,32}$', description: 'A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed.' }
+        what: { type: [string, 'null'], pattern: '^[a-z0-9._-]{1,32}$', description: 'A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed: not a short name, holding a secret it holds of 8 characters or more anywhere, or a shorter one (a PIN) as a whole token.' }
         count: { type: integer, minimum: 1, maximum: 255 }
         dropped: { type: integer, minimum: 0 }
         redacted: { type: boolean, description: 'The Backend removed `what`: it was not a short name, or held a secret it knows.' }
@@ -1614,6 +1669,15 @@ components:
             kind: { const: line }
             at: { type: integer, minimum: 0, description: 'When the Backend passed it, on its clock.' }
             line: { $ref: '#/components/schemas/LogLine' }
+        - type: object
+          required: [id, kind, at, dropped]
+          additionalProperties: false
+          description: 'Lines the buffer dropped after the reader''s last event: how many, under the id of the last of them.'
+          properties:
+            id: { type: string, pattern: '^ev-[0-9]+$' }
+            kind: { const: gap }
+            at: { type: integer, minimum: 0 }
+            dropped: { type: integer, minimum: 1 }
         - type: object
           required: [id, kind, at, reason]
           additionalProperties: false

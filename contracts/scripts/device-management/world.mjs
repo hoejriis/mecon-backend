@@ -90,4 +90,5 @@ Object.assign(WORLD.devices['dev-1'], { config: {
   lat: s3(null, { value: 1.2345678, at: 990100 }, { value: 1.2345678, reported_at: 999000 }),
   lon: s3(null, { value: 2.3456789, at: 990100 }, { value: 2.3456789, reported_at: 999000 }),
   'channel.key': s3(null, null, { value: 'PLANTED-CHANNEL-KEY-C5V', reported_at: 999000 }),
+  'ble.pin': s3(null, null, { value: '123456', reported_at: 999000 }),
 } });

@@ -188,6 +188,14 @@
        "value": "PLANTED-CHANNEL-KEY-C5V",
        "reported_at": 999000
       }
+     },
+     "ble.pin": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "123456",
+       "reported_at": 999000
+      }
      }
     }
    },

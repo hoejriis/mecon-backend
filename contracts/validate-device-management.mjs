@@ -33,9 +33,9 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch' };
-const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult' };
+const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
 const HOST_OK = /(^|\.)(example\.org|example|test|invalid)$/;
@@ -97,6 +97,7 @@ export function replayCase(c, ctx) {
       case 'audit': op = 'readAudit'; r = d.readAudit(st.actor, { device_id: st.device, fleet_id: st.fleet, after: st.after }); break;
       case 'fleets': op = 'listFleets'; r = d.listFleets(st.actor); break;
       case 'configuration': op = 'getConfiguration'; r = d.getConfiguration(st.actor, st.device); break;
+      case 'console': op = 'sendConsoleLine'; r = d.runConsole(st.actor, st.device, st.body, { idempotency_key: st.idem }); break;
       case 'subscribe': op = 'subscribeLogTail'; r = d.subscribeLogTail(st.actor, st.device); break;
       case 'renew': op = 'renewLogTail'; r = d.renewLogTail(st.actor, st.subscription); break;
       case 'unsubscribe': op = 'endLogTail'; r = d.endLogTail(st.actor, st.subscription); break;
@@ -213,10 +214,10 @@ export function replayCase(c, ctx) {
       // No configuration answer carries a secret or a Companion's position, a key of another role or one twice.
       if (op === 'getConfiguration' && r.status === 200) for (const m of d.configurationProblems(st.device, r.body)) errors.push(`${where}: ${m}`);
       // No job, apply, console answer or live log carries a secret, a key, a message text, a packet or a position the Backend holds.
-      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
+      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
-      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
+      const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, console: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
       if (bodyOf !== undefined && REQUEST_SCHEMA[op]) {
         const valid = check[REQUEST_SCHEMA[op]](bodyOf);
         if (st.schema_invalid && valid) errors.push(`${where}: marked schema_invalid, and the schema accepts it`);
@@ -254,14 +255,14 @@ export function allowlistProblems(ops = OPERATIONS) {
       if (p === 'instance_admin') bad.push(`${name}: an Instance Admin who does not own the fleet operates no device`);
       if (!(CEILING[name] ?? []).includes(p)) bad.push(`${name}: ${p} is wider than the documents allow`);
       if (p === 'enrolee' && name !== 'enrolment.complete') bad.push(`${name}: the enrolee completes an enrolment and does nothing else`);
-      if (p === 'assigned_user' && ['change', 'enrol'].includes(o.kind)) bad.push(`${name}: an assigned user changes nothing of the device`);
+      if (p === 'assigned_user' && ['change', 'enrol', 'run'].includes(o.kind)) bad.push(`${name}: an assigned user changes nothing of the device`);
     }
     if (o.allow.length === 0) bad.push(`${name}: nobody may ask for it`);
     if (new Set(o.allow).size !== o.allow.length) bad.push(`${name}: a principal is listed twice`);
     if (['read', 'stream'].includes(o.kind) && !o.capability) bad.push(`${name}: a read or a stream names the capability the device must advertise`);
     if (!['read', 'stream'].includes(o.kind) && o.capability) bad.push(`${name}: only a read or a stream names a capability here`);
-    if (['change', 'stream'].includes(o.kind) && o.allow.some((p) => p !== 'fleet_owner')) bad.push(`${name}: a change or a live stream is the Fleet Owner's alone`);
-    if (!['enrol', 'direct', 'read', 'change', 'stream'].includes(o.kind)) bad.push(`${name}: kind ${o.kind}`);
+    if (['change', 'stream', 'run'].includes(o.kind) && o.allow.some((p) => p !== 'fleet_owner')) bad.push(`${name}: a change, a console line or a live stream is the Fleet Owner's alone`);
+    if (!['enrol', 'direct', 'read', 'change', 'stream', 'run'].includes(o.kind)) bad.push(`${name}: kind ${o.kind}`);
     if (FLEET_OPERATIONS.includes(name) && o.kind !== 'direct') bad.push(`${name}: a read of a fleet is a direct read of the Backend's records`);
   }
   for (const name of Object.keys(CEILING)) if (!(name in ops)) bad.push(`${name}: missing from the table`);
@@ -394,7 +395,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.RebootView?.properties?.phase?.enum, REBOOT_PHASES)) fail('openapi.yaml: the phases of a reboot differ from the reference');
   if (!same(S.Preview.properties.operation.enum, PREVIEW_OPERATIONS)) fail('openapi.yaml: the operations a preview shows differ from the reference');
   // the Console and the live log: their bounds, outcomes and names are the reference's (and the firmware's)
-  const consoleReq = (S.PreviewRequest?.oneOf ?? []).find((x) => x.properties?.operation?.const === 'console.run');
+  const consoleReq = S.ConsoleRequest;
   if (consoleReq?.properties?.line?.maxLength !== CONSOLE_LINE_MAX_BYTES) fail('openapi.yaml: the bound on a console line differs from the reference');
   if (!same(S.ConsoleJobView?.properties?.outcome?.enum, CONSOLE_OUTCOMES) || !same(S.ConsoleJobView?.properties?.class?.enum, CONSOLE_CLASSES) || S.ConsoleJobView?.properties?.lines?.maxItems !== CONSOLE_OUTPUT_LINES_MAX) fail('openapi.yaml: a console job differs from the reference');
   if (!same(S.LogLine?.properties?.event?.enum, LOG_EVENTS) || !same(S.LogLine?.properties?.caller?.enum, LOG_CALLERS)) fail('openapi.yaml: a log line differs from the reference');

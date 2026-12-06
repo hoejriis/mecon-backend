@@ -121,13 +121,23 @@ describe('send paths: a connected device that is not the sender’s own', () => 
 });
 
 describe('send paths: the default is a starting point for the user, nothing more', () => {
-  it('Backend when online and offered; the first local path when offline', () => {
-    expect(defaultPath(['backend', 'ble', 'usb'], true)).toBe('backend');
+  it('a ready device path first, before the Backend', () => {
+    expect(defaultPath(['backend', 'ble', 'usb'], true, ['usb'])).toBe('usb');
+    expect(defaultPath(['backend', 'ble', 'usb'], true, ['ble', 'usb'])).toBe('ble');
+    expect(defaultPath(['backend', 'usb'], false, ['usb'])).toBe('usb');
+  });
+  it('a device path that is offered but not ready (a contact to pick) is not chosen over the Backend', () => {
+    expect(defaultPath(['backend', 'usb'], true, [])).toBe('backend');
+    expect(defaultPath(['backend', 'usb'], true)).toBe('backend');
+  });
+  it('a ready device that is not offered (not the sender’s own, say) is never chosen', () => {
+    expect(defaultPath(['backend'], true, ['usb'])).toBe('backend');
+    expect(defaultPath([], true, ['usb'])).toBeNull();
+  });
+  it('else Backend when online and offered; the first local path when offline', () => {
     expect(defaultPath(['ble', 'usb'], false)).toBe('ble');
     expect(defaultPath(['usb'], false)).toBe('usb');
     expect(defaultPath([], true)).toBeNull();
-  });
-  it('online with the Backend not offered: the first local path', () => {
     expect(defaultPath(['usb'], true)).toBe('usb');
   });
 });

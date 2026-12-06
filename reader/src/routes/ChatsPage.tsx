@@ -613,6 +613,13 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             <span className="composer-summary-label">Region</span> {scope.chosen ? scope.chosen.label : 'not chosen'}
           </>
         )}
+        {path.route && path.route.path !== 'backend' && (
+          // A device send carries no region scope: the firmware floods in the device's own region settings.
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="composer-summary-label">Region</span> the device’s own setting
+          </>
+        )}
       </p>
       {onBackend && chosen && (scope.pickGone ? options.scopes.length > 0 : options.scopes.length > 1 && scope.chosen) && (
         <label className="composer-field">

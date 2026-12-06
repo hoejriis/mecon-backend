@@ -4,7 +4,7 @@ import { useDevices } from '../device/DeviceContext';
 import type { BackendDest, MapOutcome } from '../device/destinations';
 import { PATH_LABEL, pathOf, type LocalAttempt, type LocalTarget, type SendPath } from '../messaging/attemptStatus';
 import { destFor, type Directory } from '../messaging/directory';
-import { availablePaths, defaultPath, deviceView, identityMismatch, localUnavailable, type LocalDeviceHandle } from '../messaging/localPath';
+import { availablePaths, defaultPath, deviceView, identityMismatch, localUnavailable, type IdentityMismatch, type LocalDeviceHandle } from '../messaging/localPath';
 import { preflightLocal } from '../messaging/localSend';
 import type { SendRoute } from '../messaging/MessagingContext';
 
@@ -31,8 +31,8 @@ export interface SendPathState {
   /** Why a local send cannot start now (the guard's or the device's truthful reason), or null. */
   blocked: string | null;
   /** Connected devices that are not the sending identity's own, so cannot send as it; see identityMismatch. */
-  mismatch: Array<{ path: 'ble' | 'usb'; deviceIdentity: Identity | null }>;
-  /** The sending identity's name, for the mismatch explanation; null with no sender. */
+  mismatch: IdentityMismatch[];
+  /** The sending identity's name for the mismatch explanation ("the chosen sender" when it has none); null with no sender. */
   senderName: string | null;
 }
 
@@ -85,7 +85,7 @@ export function useSendPath(i: {
     route,
     blocked,
     mismatch: identityMismatch(input, i.offered ?? []),
-    senderName: i.identity?.display_name ?? null,
+    senderName: i.identity ? i.identity.display_name.trim() || 'the chosen sender' : null,
   };
 }
 
@@ -157,20 +157,27 @@ export function SendPathControls({
           Not offered through {PATH_LABEL[u.path]}: {u.reason}
         </p>
       ))}
-      {s.mismatch.map((x) => (
-        <div key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
-          <p>
-            Not offered through {PATH_LABEL[x.path]}: the connected device is not {s.senderName}’s own device, so it cannot send as{' '}
-            {s.senderName}. Nothing is sent as another identity for you.
-            {s.avail.includes('backend') ? ` The Backend can send as ${s.senderName}.` : ''}
+      {s.mismatch.map((x) =>
+        x.unidentified ? (
+          <p key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
+            Not offered through {PATH_LABEL[x.path]}: the connected device has not identified itself yet, so the Reader cannot tell
+            whether it is {s.senderName}’s own device.
           </p>
-          {x.deviceIdentity && onChooseSender && (
-            <button type="button" className="btn btn-small btn-secondary" onClick={() => onChooseSender(x.deviceIdentity!.id)}>
-              Send as {x.deviceIdentity.display_name} instead
-            </button>
-          )}
-        </div>
-      ))}
+        ) : (
+          <div key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
+            <p>
+              Not offered through {PATH_LABEL[x.path]}: the connected device is not {s.senderName}’s own device, so it cannot send as{' '}
+              {s.senderName}. Nothing is sent as another identity for you.
+              {s.avail.includes('backend') ? ` The Backend can send as ${s.senderName}.` : ''}
+            </p>
+            {x.deviceIdentity && onChooseSender && (
+              <button type="button" className="btn btn-small btn-secondary" onClick={() => onChooseSender(x.deviceIdentity!.id)}>
+                Send as {x.deviceIdentity.display_name} instead
+              </button>
+            )}
+          </div>
+        ),
+      )}
       {local && s.blocked && (
         <p className="state-meta" role="alert" data-testid="local-blocked">
           Not allowed: {s.blocked}

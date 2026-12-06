@@ -121,6 +121,20 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(screen.getByText(/Sent through the Backend\./)).toBeInTheDocument();
   });
 
+  it('a sender with no name is called "the chosen sender" in the explanation, never left blank', async () => {
+    routes();
+    b.on('GET /identities', json(page([identities[0]!, { ...identities[1]!, display_name: '' }])));
+    const r = await connectedRig();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount(r.session);
+    await openDm(user);
+    await screen.findByRole('radio', { name: 'USB' });
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0002');
+    expect(screen.getByTestId('identity-mismatch-usb')).toHaveTextContent(
+      'the connected device is not the chosen sender’s own device, so it cannot send as the chosen sender.',
+    );
+  });
+
   it('a device that is not the chosen sender’s own: said so, nothing switched for the user, its own identity offered as a choice', async () => {
     routes();
     const r = await connectedRig();

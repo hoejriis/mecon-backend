@@ -472,7 +472,7 @@ const MUTANTS = [
   { id: 'bud5', description: "a device path uses the Backend's budget instead of the firmware's", file: 'src/messaging/textBudget.ts', tests: T.chats,
     edits: [["if (i.path === 'backend') {", "if (i.path !== null) {"]] },
   { id: 'mis1', description: "the sender's own device is reported as not its own", file: 'src/messaging/localPath.ts', tests: T.paths,
-    edits: [["!d.capabilities.includes(need) || ownsIdentity(d, chosen)) continue;", "!d.capabilities.includes(need)) continue;"]] },
+    edits: [["    if (ownsIdentity(d, chosen)) continue;\n", ""]] },
   { id: 'mis2', description: "a device's identity is named although two offered identities share its prefix", file: 'src/messaging/localPath.ts', tests: T.paths,
     edits: [["deviceIdentity: owners.length === 1 ? owners[0]! : null", "deviceIdentity: owners[0] ?? null"]] },
   { id: 'mis3', description: "the composer does not offer the device's own identity as a choice", file: 'src/routes/ChatsPage.tsx', tests: T.paths,

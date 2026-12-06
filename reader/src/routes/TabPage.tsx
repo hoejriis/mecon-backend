@@ -89,20 +89,6 @@ function SettingsBody() {
   );
 }
 
-/** Nothing of the Fleet workspace is built yet: it says so, and points an owner to what the Reader has. */
-function FleetBody({ owner }: { owner: boolean }) {
-  return (
-    <Empty
-      title="The Fleet workspace is not built yet"
-      body={
-        owner
-          ? 'The devices of the fleets you own are listed in Settings, under Your devices.'
-          : 'The Deployment view for an Instance Admin is not in this Reader yet.'
-      }
-    />
-  );
-}
-
 export function TabPage({ tab }: { tab: TabDef }) {
   const { session } = useAuth();
   const state: CapabilityState | null =
@@ -111,7 +97,6 @@ export function TabPage({ tab }: { tab: TabDef }) {
   const online = useOnline();
   let body;
   if (tab.id === 'settings') body = <SettingsBody />;
-  else if (tab.id === 'fleet') body = <FleetBody owner={session?.capabilities.fleet === 'available'} />;
   else if (state && state !== 'available') body = <CapState state={state} />;
   else if (state === 'available' && !online) body = <Offline />;
   else if (state === 'available') {

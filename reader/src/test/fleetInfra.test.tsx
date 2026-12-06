@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { createApiClient } from '../api/client';
 import { ADMIN_BASE } from '../api/adminApi';
+import { ACTION_POLL_LIMIT_MS, ACTION_POLL_MS } from '../fleet/nodeActionRules';
 import { DM_BASE, type DmCapabilities, type DmDevice, type DmDeviceCapabilities } from '../api/deviceManagement';
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { Shell } from '../App';
@@ -156,15 +157,18 @@ describe('infrastructure: never mixed with the device fleet', () => {
     expect(b.calls.filter((c) => c.path.startsWith(ADMIN_BASE) && c.method !== 'GET')).toEqual([]);
   });
 
-  it('nodes are not offered a device bulk action: the infrastructure pages have no control that acts on them', async () => {
+  it('the node page has no device bulk action: its controls act on this node alone', async () => {
     const b = createBackend();
     devices(b);
     serving(b);
     mount(b, '/fleet/infra/node-3', BOTH);
     await screen.findByRole('heading', { name: 'Broker primary' });
     const section = screen.getByRole('heading', { name: 'Actions' }).closest('section')!;
-    expect(within(section).queryAllByRole('button')).toEqual([]);
-    expect(screen.queryByRole('button', { name: /Upgrade All|Health Ping|Confirm|Apply|Drain|Restart|Remove|Rotate/ })).toBeNull();
+    await within(section).findByRole('list', { name: 'Node actions' });
+    expect(screen.queryByRole('button', { name: /Upgrade All|Health Ping/ })).toBeNull();
+    // Every control names this node and none is sent anywhere before it is confirmed.
+    for (const btn of within(section).getAllByRole('button')) expect(btn).toHaveAccessibleName(/Broker primary/);
+    expect(b.calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 });
 
@@ -219,20 +223,6 @@ describe('infrastructure: the node page', () => {
     document.body.innerHTML = '';
     mount(b2, '/fleet/infra/node-3', BOTH);
     expect(await screen.findByText('This broker is not reported in the broker status.')).toBeInTheDocument();
-  });
-
-  it('lists the Backend\'s node actions as "not offered here yet", with no control', async () => {
-    const b = createBackend();
-    devices(b);
-    serving(b);
-    mount(b, '/fleet/infra/node-3', BOTH);
-    const list = await screen.findByRole('list', { name: 'Actions not offered here yet' });
-    const names = within(list).getAllByRole('listitem').map((li) => li.textContent);
-    expect(names.some((t) => t!.startsWith('node.restart') && t!.includes('Needs a preview and a confirmation'))).toBe(true);
-    expect(names.some((t) => t!.startsWith('node.drain') && !t!.includes('Needs a preview'))).toBe(true);
-    expect(names.every((t) => t!.includes('not offered here yet') || t!.includes('Not offered here yet'))).toBe(true);
-    expect(within(list).queryAllByRole('button')).toEqual([]);
-    expect(b.calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 
   it('a node the Backend does not have is a refusal with its code and request id, not "not served"', async () => {
@@ -439,5 +429,360 @@ describe('infrastructure: bounded reads that stop with the page', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(started).toHaveLength(2);
     expect(b.count(`GET ${ADMIN_BASE}/status/proxy`)).toBe(0);
+  });
+});
+
+describe('infrastructure: node actions', () => {
+  const PREVIEW = {
+    preview_id: 'prv-1',
+    action: 'node.restart',
+    target_id: 'node-3',
+    admin_rev: 0,
+    expires_at: 1000300,
+    confirm_token: `ct_${'a'.repeat(32)}`,
+    effects: { interrupts: true },
+  };
+  const RESULT = { action: 'node.restart', target_id: 'node-3', result: 'requested', audit_id: 'aud-4', admin_rev: 1 };
+  const DRAINED = { action: 'node.drain', target_id: 'node-3', result: 'applied', audit_id: 'aud-3', admin_rev: 1 };
+  const apiError = (code: string, status: number, request_id = 'req-31', message = `${code} message`) => json({ code, message, request_id, retryable: false }, status);
+  const node3 = nodes.nodes.find((n) => n.id === 'node-3')!;
+  const withAction = (last_action: unknown) => ({ ...node3, last_action });
+
+  const settle = async (ms = 0) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  const press = async (name: string | RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await settle();
+  };
+  const posts = (b: Backend, path: string) => b.callsTo(`POST ${ADMIN_BASE}${path}`);
+  const nodeGets = (b: Backend) => b.callsTo(`GET ${ADMIN_BASE}/nodes/node-3`).length;
+  const deviceCalls = (b: Backend) => b.calls.filter((c) => c.path.startsWith(DM_BASE)).length;
+  const actionSection = () => screen.getByRole('heading', { name: 'Actions' }).closest('section')!;
+
+  async function open(b: Backend, id = 'node-3', node?: unknown) {
+    devices(b);
+    serving(b);
+    if (node) adm(b, `/nodes/${id}`, json(node));
+    mount(b, `/fleet/infra/${id}`, BOTH);
+    await settle();
+    await settle();
+    within(actionSection()).getByRole('list', { name: 'Node actions' });
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('offers an action only where the Backend lists it for the caller and the contract says it applies, and says why not for the rest', async () => {
+    const b = createBackend();
+    await open(b);
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    // A broker in service: drain, restart, rotate and remove; resume needs a draining node.
+    for (const n of [/^Drain Broker primary/, /^Preview Restart Broker primary/, /^Preview Rotate credential Broker primary/, /^Preview Remove Broker primary/]) {
+      expect(list.getByRole('button', { name: n })).toBeEnabled();
+    }
+    expect(list.queryByRole('button', { name: /Resume/ })).toBeNull();
+    expect(list.getByText('Not offered: Needs a draining node; this one is in service.')).toBeInTheDocument();
+    expect(list.getAllByRole('button')).toHaveLength(4);
+    expect(b.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  });
+
+  it('a Backend instance is never offered a rotation or a removal, though the Backend lists both', async () => {
+    const b = createBackend();
+    await open(b, 'node-1');
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    expect(list.queryByRole('button', { name: /Rotate|Remove/ })).toBeNull();
+    expect(list.getAllByText('Not offered: Does not apply to a Backend instance.')).toHaveLength(2);
+    // Drain and restart are offered; the Connector below is offered neither a drain nor a resume.
+    expect(list.getByRole('button', { name: /^Drain Backend one/ })).toBeInTheDocument();
+    expect(list.getByRole('button', { name: /^Preview Restart Backend one/ })).toBeInTheDocument();
+  });
+
+  it('a Connector is not offered a drain or a resume', async () => {
+    const b = createBackend();
+    await open(b, 'node-5');
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    expect(list.queryByRole('button', { name: /Drain|Resume/ })).toBeNull();
+    expect(list.getAllByText('Not offered: Does not apply to a Connector.')).toHaveLength(2);
+    expect(list.getByRole('button', { name: /^Preview Rotate credential Connector one/ })).toBeInTheDocument();
+  });
+
+  it('an action the Backend does not list for the caller is not offered, with the reason', async () => {
+    const b = createBackend();
+    devices(b);
+    serving(b);
+    adm(b, '/capabilities', json({ ...adminCapabilities, actions: adminCapabilities.actions.filter((a) => a.action !== 'node.restart') }));
+    mount(b, '/fleet/infra/node-3', BOTH);
+    await settle();
+    await settle();
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    expect(list.queryByRole('button', { name: /Restart/ })).toBeNull();
+    expect(list.getByText('Not offered: The Backend does not list it for you.')).toBeInTheDocument();
+  });
+
+  it('a draining node is offered a resume and not a drain', async () => {
+    const b = createBackend();
+    devices(b);
+    serving(b);
+    adm(b, '/nodes/node-3', json({ ...node3, admin_state: 'draining' }));
+    mount(b, '/fleet/infra/node-3', BOTH);
+    await settle();
+    await settle();
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    expect(list.getByRole('button', { name: /^Resume Broker primary/ })).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: /^Drain/ })).toBeNull();
+  });
+
+  it('a direct action is one confirmation naming the action and the node, then one request under one key, and a double press sends one', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions`, json(DRAINED));
+    await press(/^Drain Broker primary/);
+    // Nothing is sent by choosing the action.
+    expect(posts(b, '/actions')).toHaveLength(0);
+    const confirm = within(screen.getByRole('group', { name: 'Confirm Drain' }));
+    expect(confirm.getByText('Drain Broker primary (node-3)? It is done once.')).toBeInTheDocument();
+    const go = confirm.getByRole('button', { name: 'Confirm drain of Broker primary' });
+    // Both presses land before the page can re-render: one request.
+    act(() => {
+      fireEvent.click(go);
+      fireEvent.click(go);
+    });
+    await settle();
+    const sent = posts(b, '/actions');
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.body!)).toEqual({ action: 'node.drain', target_id: 'node-3' });
+    expect(sent[0]!.headers.get('Idempotency-Key')).toMatch(/^adm-[0-9a-f-]{36}$/);
+    // A destructive-only route was not touched, and the answer is told as the Backend gave it.
+    expect(posts(b, '/actions/previews')).toHaveLength(0);
+    expect(screen.getByText(/Applied: the Backend answered that node\.drain was applied to node-3 \(audit entry aud-3/)).toBeInTheDocument();
+  });
+
+  it('a destructive action is a preview that writes nothing, its details, an explicit confirmation, then one apply with the token under one key', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    expect(posts(b, '/actions/previews')).toHaveLength(1);
+    expect(JSON.parse(posts(b, '/actions/previews')[0]!.body!)).toEqual({ action: 'node.restart', target_id: 'node-3' });
+    expect(posts(b, '/actions/previews')[0]!.headers.get('Idempotency-Key')).toBeNull();
+    // It was never sent as a direct action, and the preview alone applies nothing, however long the page waits.
+    expect(posts(b, '/actions')).toHaveLength(0);
+    await settle(ACTION_POLL_MS * 5);
+    expect(posts(b, '/actions/previews/prv-1/apply')).toHaveLength(0);
+    expect(screen.getByText('It interrupts the node: what it serves is interrupted.')).toBeInTheDocument();
+    const go = within(screen.getByRole('group', { name: 'Confirm Restart' })).getByRole('button', { name: 'Confirm restart of Broker primary' });
+    // Both presses land before the page can re-render: one request.
+    act(() => {
+      fireEvent.click(go);
+      fireEvent.click(go);
+    });
+    await settle();
+    const sent = posts(b, '/actions/previews/prv-1/apply');
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.body!)).toEqual({ confirm_token: PREVIEW.confirm_token });
+    expect(sent[0]!.headers.get('Idempotency-Key')).toMatch(/^adm-/);
+    expect(posts(b, '/actions')).toHaveLength(0);
+  });
+
+  it('a requested restart is not shown as done until the node reports it; it is followed for a bounded time', async () => {
+    const b = createBackend();
+    // The node shows an earlier restart that succeeded.
+    await open(b, 'node-3', withAction({ action: 'node.restart', state: 'succeeded', at: 1000010 }));
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    expect(screen.getByText(/Requested, not done: the Backend recorded the request for node\.restart on node-3/)).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the node to report the end of node.restart. Not done yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+    // The node still says "requested": still not done.
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'requested', at: 1000010 })));
+    await settle(ACTION_POLL_MS);
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+    // An older restart's end, from before the request, is not this one's.
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'succeeded', at: 1000010 })));
+    await settle(ACTION_POLL_MS);
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'succeeded', at: 1000020 })));
+    await settle(ACTION_POLL_MS);
+    expect(screen.getByText('Done: the node reports node.restart as succeeded.')).toBeInTheDocument();
+    const reads = nodeGets(b);
+    await settle(ACTION_POLL_MS * 5);
+    expect(nodeGets(b)).toBe(reads);
+  });
+
+  it('a node that reports the restart as failed is told as failed', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'failed', at: 1000020 })));
+    await settle(ACTION_POLL_MS);
+    expect(screen.getByText('Not done: the node reports node.restart as failed.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+  });
+
+  it('following stops after its limit and says it is not known; "Look again" is the person\'s choice', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'requested', at: 1000020 })));
+    await settle(ACTION_POLL_LIMIT_MS + ACTION_POLL_MS);
+    expect(screen.getByText(/has not reported the end of node\.restart within 60 s\. It is not known whether it happened\./)).toBeInTheDocument();
+    const reads = nodeGets(b);
+    await settle(ACTION_POLL_LIMIT_MS * 2);
+    expect(nodeGets(b)).toBe(reads);
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+  });
+
+  it('leaving the page stops the following', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    await settle(ACTION_POLL_MS);
+    document.body.innerHTML = '';
+    cleanup();
+    const reads = nodeGets(b);
+    await settle(ACTION_POLL_MS * 5);
+    expect(nodeGets(b)).toBe(reads);
+  });
+
+  it('a preview the Backend calls stale is shown as stale, offers a fresh one and applies nothing by itself', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW), json({ ...PREVIEW, preview_id: 'prv-2' }));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, apiError('stale_preview', 409, 'req-2', 'stale preview'));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    expect(screen.getByText('The preview is stale (stale_preview): stale preview (request ID req-2). Nothing was applied.')).toBeInTheDocument();
+    await settle(ACTION_POLL_MS * 5);
+    expect(posts(b, '/actions/previews')).toHaveLength(1);
+    expect(posts(b, '/actions/previews/prv-1/apply')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Confirm restart/ })).toBeNull();
+    await press('Make a fresh preview');
+    expect(posts(b, '/actions/previews')).toHaveLength(2);
+    expect(screen.getByText(/Preview prv-2 of node\.restart/)).toBeInTheDocument();
+    // The fresh preview is not applied until it is confirmed.
+    expect(posts(b, '/actions/previews/prv-2/apply')).toHaveLength(0);
+  });
+
+  it('a preview that lapsed while the page waited is shown as stale and is not sent', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
+    await press(/^Preview Restart Broker primary/);
+    await settle(300 * 1000 + 1);
+    expect(screen.getByText(/The preview is stale \(preview_expired\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Confirm restart/ })).toBeNull();
+    expect(posts(b, '/actions/previews/prv-1/apply')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Make a fresh preview' })).toBeInTheDocument();
+  });
+
+  it('an unknown outcome offers "Check again" with the same key, and says the answer is the first one', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(
+      `POST ${ADMIN_BASE}/actions`,
+      () => {
+        throw new TypeError('network down');
+      },
+      json(DRAINED),
+    );
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    expect(screen.getByText(/It is not known whether the Backend carried out node\.drain on Broker primary \(node-3\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Applied/)).toBeNull();
+    await press('Check again');
+    const sent = posts(b, '/actions');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.headers.get('Idempotency-Key')).toBe(sent[0]!.headers.get('Idempotency-Key'));
+    expect(sent[1]!.body).toBe(sent[0]!.body);
+    expect(screen.getByText("This is the Backend's answer to the request sent before; it was done once.")).toBeInTheDocument();
+    expect(screen.getByText(/Applied: the Backend answered/)).toBeInTheDocument();
+  });
+
+  it('a destructive apply with an unknown outcome checks again with the same key and the same token', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, () => new Response('bad gateway', { status: 502 }), json({ ...RESULT, result: 'applied' }));
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    await press('Check again');
+    const sent = posts(b, '/actions/previews/prv-1/apply');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.headers.get('Idempotency-Key')).toBe(sent[0]!.headers.get('Idempotency-Key'));
+    expect(sent[1]!.body).toBe(sent[0]!.body);
+    expect(posts(b, '/actions/previews')).toHaveLength(1);
+  });
+
+  it('a refusal shows its title, code, message and request id, and is not "not served" or a failure', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions`, apiError('invalid_state', 409, 'req-31', 'node is not in service'));
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    const note = screen.getByText(/Not in the right state/).closest('div')!;
+    expect(note).toHaveTextContent('Not in the right state: node is not in service (code invalid_state, request ID req-31). Nothing was changed by this request.');
+    expect(screen.queryByText('Not served')).toBeNull();
+  });
+
+  it('a refused preview, a Backend that does not serve the action and a failure are told apart', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, apiError('node_unreachable', 409, 'req-8', 'not connected'), () => new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } }));
+    await press(/^Preview Restart Broker primary/);
+    expect(screen.getByText(/The node is not reachable/).closest('div')).toHaveTextContent('request ID req-8');
+    await press('Discard');
+    await press(/^Preview Restart Broker primary/);
+    expect(screen.getByText('Not served')).toBeInTheDocument();
+    await press('Discard');
+    b.on(`POST ${ADMIN_BASE}/actions`, apiError('unavailable', 503, 'req-9', 'the audit is down'));
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    expect(screen.getByText(/^node\.drain failed: the audit is down \(request ID req-9\)\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+  });
+
+  it('is offline-safe: the controls are disabled while the Reader is offline', async () => {
+    const b = createBackend();
+    await open(b);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    for (const btn of within(screen.getByRole('list', { name: 'Node actions' })).getAllByRole('button')) expect(btn).toBeDisabled();
+  });
+
+  it('never touches the devices: an action reads no device and sends no device write, and the fleet actions still name devices only', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions`, json(DRAINED));
+    b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
+    b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json({ ...RESULT, result: 'applied' }));
+    const before = deviceCalls(b);
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    await press('Discard');
+    await press(/^Preview Restart Broker primary/);
+    await press('Confirm restart of Broker primary');
+    await settle(ACTION_POLL_MS * 2);
+    expect(deviceCalls(b)).toBe(before);
+    expect(b.calls.filter((c) => c.method === 'POST').every((c) => c.path.startsWith(ADMIN_BASE))).toBe(true);
+    expect(b.calls.filter((c) => /\/devices\/node-|\/jobs\?device_id=node-/.test(c.path))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/Upgrade All|Health Ping/);
   });
 });

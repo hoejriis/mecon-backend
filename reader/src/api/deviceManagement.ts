@@ -5,9 +5,10 @@ import type { ApiErrorBody } from './types';
 /**
  * Client for the Device Management API (contracts/device-management/v1, draft), the part a
  * Device User calls: what they may do with which device, their device, their jobs, a health
- * read, and the bind and confirmation of an enrolment that names them. The Fleet Owner's
- * operations (opening an enrolment, previews and applies, releases, the audit) are not built
- * here; they belong to the Fleet workspace.
+ * read, and the bind and confirmation of an enrolment that names them; and the two fleet reads
+ * the Fleet workspace makes (the fleets the caller owns, and one fleet's inventory). The Fleet
+ * Owner's other operations (opening an enrolment, previews and applies, releases, the audit) are
+ * not built here.
  *
  * Same origin and session as the Reader API: the session cookie, and the Reader API's CSRF token
  * on every POST, refetched once on `csrf_failed`. No request is ever repeated on its own: a POST
@@ -28,6 +29,10 @@ export type DmBindRequest = S['BindRequest'];
 export type DmBindResult = S['BindResult'];
 export type DmConfirmRequest = S['ConfirmRequest'];
 export type DmEnrolmentResult = S['EnrolmentResult'];
+export type DmFleetSummary = S['FleetSummary'];
+export type DmFleetList = S['FleetList'];
+export type DmInventoryItem = S['InventoryItem'];
+export type DmInventoryPage = S['InventoryPage'];
 
 export const DM_BASE = '/api/device-management/v1';
 /** The major version this client is written for; any other `contract` is not served to it. */
@@ -37,6 +42,9 @@ export const DM_CONTRACT_PREFIX = 'mecon-device-management/1.';
 const ID = /^[A-Za-z0-9._-]{1,64}$/;
 const JOB_ID = /^job-[0-9]+$/;
 const ENROLMENT_ID = /^enr-[0-9]+$/;
+/** The contract's bounds on an inventory page and its cursor. */
+const INVENTORY_LIMIT_MAX = 200;
+const CURSOR_MAX = 512;
 
 /** The Backend does not serve this API (no route, or another major version). Not a refusal. */
 export class DmNotServedError extends Error {
@@ -83,6 +91,13 @@ export interface DeviceManagementClient {
   startHealthRead(deviceId: string, idempotencyKey: string): Promise<{ replayed: boolean; result: DmReadResult }>;
   bindEnrolment(enrolmentId: string, req: DmBindRequest): Promise<DmBindResult>;
   confirmEnrolment(enrolmentId: string, req: DmConfirmRequest): Promise<DmEnrolmentResult>;
+  /** The fleets the caller owns (empty when none). A Backend without the route is DmNotServedError. */
+  listFleets(): Promise<DmFleetList>;
+  /**
+   * One page of a fleet's inventory. `cursor` is the `next_cursor` of the page before; `limit` is
+   * 1 to 200. A 403 or 404 with the contract's error body is that fleet's refusal (an ApiError).
+   */
+  listFleetDevices(fleetId: string, page?: { cursor?: string; limit?: number }): Promise<DmInventoryPage>;
 }
 
 /** A fresh Idempotency-Key for one user action (1 to 64 characters, as the contract allows). */
@@ -223,6 +238,33 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
     },
     async confirmEnrolment(enrolmentId, req) {
       return (await post<DmEnrolmentResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/confirm`, req)).body;
+    },
+    async listFleets() {
+      try {
+        return await get<DmFleetList>('/fleets');
+      } catch (e) {
+        // The contract has no 404 for the list of fleets: any 404 is a Backend without the route.
+        if (e instanceof ApiError && e.status === 404) throw new DmNotServedError('no_route', 'fleets answered 404');
+        throw e;
+      }
+    },
+    async listFleetDevices(fleetId, page = {}) {
+      const path = `/fleets/${checkId(fleetId, ID, 'fleet_id')}/devices`;
+      const q = new URLSearchParams();
+      if (page.cursor !== undefined) {
+        if (typeof page.cursor !== 'string' || page.cursor.length < 1 || page.cursor.length > CURSOR_MAX) {
+          throw new DmArgumentError(`cursor must be 1 to ${CURSOR_MAX} characters`);
+        }
+        q.set('cursor', page.cursor);
+      }
+      if (page.limit !== undefined) {
+        if (!Number.isInteger(page.limit) || page.limit < 1 || page.limit > INVENTORY_LIMIT_MAX) {
+          throw new DmArgumentError(`limit must be a whole number from 1 to ${INVENTORY_LIMIT_MAX}`);
+        }
+        q.set('limit', String(page.limit));
+      }
+      const qs = q.toString();
+      return get<DmInventoryPage>(`${path}${qs ? `?${qs}` : ''}`);
     },
   };
 }

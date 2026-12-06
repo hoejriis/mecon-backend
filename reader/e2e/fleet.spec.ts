@@ -27,7 +27,10 @@ const devCaps = (device_id: string, fleet_id: string, role = 'companion') => ({
   operations: ops,
 });
 
-/** A Fleet Owner of two fleets, on a Backend that serves the Device Management API. Registered after mockBackend, so it wins. */
+/**
+ * A Fleet Owner of two fleets, on a Backend that serves the Device Management API with its fleet
+ * reads (the list of fleets and each fleet's inventory). Registered after mockBackend, so it wins.
+ */
 async function fleetOwner(page: Page) {
   const state = await mockBackend(page);
   state.signedIn = true;
@@ -42,9 +45,23 @@ async function fleetOwner(page: Page) {
     devices: [devCaps('dev-1', 'fl-a'), devCaps('dev-2', 'fl-a', 'repeater'), devCaps('dev-3', 'fl-b', 'repeater')],
   };
   const device = dmFixture('device');
+  const [named, unnamed] = dmFixture('fleet-inventory').items;
+  const fleets = {
+    items: [
+      { fleet_id: 'fl-b', name: 'East fleet', device_count: 1, owner_count: 1 },
+      { fleet_id: 'fl-a', name: 'North fleet', device_count: 2, owner_count: 1 },
+    ],
+  };
+  const inventory: Record<string, unknown> = {
+    'fl-a': { items: [named, unnamed], next_cursor: null },
+    'fl-b': { items: [{ ...unnamed, device_id: 'dev-3', fleet_id: 'fl-b', role: 'repeater', battery: null, uptime: null }], next_cursor: null },
+  };
   await page.route('**/api/device-management/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/device-management/v1', '');
     const j = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/fleets') return j(fleets);
+    const f = /^\/fleets\/(fl-[a-z])\/devices$/.exec(path);
+    if (f && inventory[f[1]!]) return j(inventory[f[1]!]);
     if (path === '/capabilities') return j(caps);
     const m = /^\/devices\/(dev-[0-9])$/.exec(path);
     const d = m ? caps.devices.find((x: { device_id: string }) => x.device_id === m[1]) : undefined;
@@ -65,8 +82,12 @@ for (const vp of VIEWPORTS) {
     await expect(list.getByRole('link')).toHaveCount(3);
     await expect(page.getByRole('combobox', { name: 'Fleet' })).toBeVisible();
     const table = page.getByRole('table');
-    if (vp.width >= 900) await expect(table).toBeVisible();
-    else await expect(table).toBeHidden();
+    if (vp.width >= 900) {
+      await expect(table).toBeVisible();
+      // From the inventory read: the reported name, and "not reported" for a null.
+      await expect(table.getByRole('link', { name: 'Synthetic node one' })).toBeVisible();
+      await expect(table.getByText('not reported').first()).toBeVisible();
+    } else await expect(table).toBeHidden();
 
     await list.getByRole('link', { name: /dev-3/ }).click();
     await expect(page.getByRole('heading', { level: 2, name: 'dev-3' })).toBeVisible();

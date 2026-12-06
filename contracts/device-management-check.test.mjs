@@ -18,6 +18,7 @@ import {
   MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
   syntheticKey, syntheticUid, signDeviceId, verifyDeviceId, signResult, openSignedResult, nonceFor, fingerprintOf, PROVISION_MAX_BYTES, deviceIdMessage, resultMessage,
   INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS,
+  CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, LOCATION_KEYS, configValueOk,
 } from './device-management-reference.mjs';
 import { WORLD } from './scripts/device-management/world.mjs';
 
@@ -59,10 +60,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 113 cases', () => {
+test('the Device Management API contract validates, with 142 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 113);
+  assert.equal(r.cases, 142);
   assert.ok(r.cases >= 40);
 });
 
@@ -85,7 +86,7 @@ const oracle = (w, actor, deviceId) => {
   const owner = f.owns(dev.fleet);
   return {
     related: assigned || owner || f.member(dev.fleet) || f.admin,
-    ops: { 'device.read': assigned || owner, 'health.read': assigned || owner, 'diagnostics.read': owner, 'logs.read': owner, 'releases.list': owner, 'audit.read': owner, 'firmware.update': owner, 'device.assign': owner, 'device.unassign': owner },
+    ops: { 'device.read': assigned || owner, 'health.read': assigned || owner, 'diagnostics.read': owner, 'logs.read': owner, 'releases.list': owner, 'audit.read': owner, 'firmware.update': owner, 'device.assign': owner, 'device.unassign': owner, 'config.read': owner, 'config.apply': owner, 'region.set': owner, 'power.saving': owner, 'device.reboot': owner },
   };
 };
 
@@ -109,6 +110,11 @@ test('for every account and every device, what the reference lets be asked is wh
         'firmware.update': w.previewOperation(actor, deviceId, { operation: 'firmware.update', release_id: 'rel-3' }),
         'device.assign': w.previewOperation(actor, deviceId, { operation: 'device.assign', user_id: 'u-user-4' }),
         'device.unassign': w.previewOperation(actor, deviceId, { operation: 'device.unassign' }),
+        'config.read': w.getConfiguration(actor, deviceId),
+        'config.apply': w.previewOperation(actor, deviceId, { operation: 'config.apply', changes: [{ key: 'tx', value: 20 }] }),
+        'region.set': w.previewOperation(actor, deviceId, { operation: 'region.set', changes: [{ key: 'region.default', value: 'north' }] }),
+        'power.saving': w.previewOperation(actor, deviceId, { operation: 'power.saving', changes: [{ key: 'power.saving.set', value: true }] }),
+        'device.reboot': w.previewOperation(actor, deviceId, { operation: 'device.reboot' }),
       };
       if (w.users[actor].disabled) { for (const a of Object.values(answers)) assert.equal(a.status, 401, label); assert.equal(caps.status, 401, label); continue; }
       if (!o.related) {
@@ -126,7 +132,8 @@ test('for every account and every device, what the reference lets be asked is wh
       // an operation the device cannot do is listed as unsupported and answered 501, never given a job
       for (const x of caps.body.devices[0].operations) {
         const a = answers[x.operation];
-        if (x.availability === 'unsupported' && ['health.read', 'diagnostics.read', 'logs.read', 'firmware.update', 'device.assign', 'device.unassign'].includes(x.operation)) assert.equal(a.status, 501, `${label} ${x.operation} unsupported`);
+        if (x.availability === 'unsupported' && ['health.read', 'diagnostics.read', 'logs.read', 'firmware.update', 'device.assign', 'device.unassign', 'config.apply', 'region.set', 'power.saving', 'device.reboot'].includes(x.operation)) assert.equal(a.status, 501, `${label} ${x.operation} unsupported`);
+        else if (['config.apply', 'region.set', 'power.saving', 'device.reboot', 'config.read'].includes(x.operation)) assert.equal(a.status, 200, `${label} ${x.operation} available`);
         else if (['health.read', 'diagnostics.read', 'logs.read'].includes(x.operation)) assert.equal(a.status, 202, `${label} ${x.operation}`);
       }
       void dev;
@@ -174,6 +181,13 @@ test('the allowlist: no row grants more than the documents allow, and a widened 
   bad((t) => { t['fleets.list'].allow.push('assigned_user'); }, /wider than the documents allow/);
   bad((t) => { t['fleet.inventory'].kind = 'change'; }, /a read of a fleet is a direct read/);
   bad((t) => { delete t['fleet.inventory']; }, /missing from the table/);
+  bad((t) => { t['config.read'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['config.read'].allow.push('instance_admin'); }, /Instance Admin who does not own the fleet operates no device/);
+  for (const op of ['config.apply', 'region.set', 'power.saving', 'device.reboot']) {
+    bad((t) => { t[op].allow.push('assigned_user'); }, /changes nothing of the device/);
+    bad((t) => { t[op].allow.push('assigned_user'); }, /wider than the documents allow/);
+    bad((t) => { delete t[op]; }, /missing from the table/);
+  }
   assert.deepEqual(Object.keys(CEILING).sort(), Object.keys(OPERATIONS).sort());
 });
 
@@ -510,7 +524,8 @@ test('an assignment is refused for each reason with its own answer', () => {
   assert.equal(ask({}, 'dev-6', { operation: 'device.unassign' }).error.code, 'unsupported');
   assert.equal(ask({ devices: { 'dev-1': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }, 'dev-1', { operation: 'device.unassign' }).error.code, 'device_busy');
   assert.equal(ask({ devices: { 'dev-3': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }, 'dev-3', { operation: 'device.assign', user_id: 'u-user-1' }).error.code, 'device_busy');
-  assert.equal(ask({}, 'dev-3', { operation: 'device.reboot' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.factory_reset' }).error.code, 'invalid_value');
+  assert.equal(ask({}, 'dev-3', { operation: 'device.reboot' }).error.code, 'unsupported');
   assert.equal(ask({}, 'dev-3', undefined).error.code, 'invalid_value');
   // the confirmation token is bound to the preview, the caller, the operation and what it names
   const w = world();
@@ -695,6 +710,7 @@ test('a random walk of operations never breaks an invariant, and every job it ma
   const kinds = ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery', 'bogus'];
   let steps = 0;
   const seenStates = new Set();
+  const seenOutcomes = new Set();
   for (let seed = 1; seed <= 40; seed++) {
     const r = rng(seed);
     const pick = (a) => a[Math.floor(r() * a.length)];
@@ -706,7 +722,8 @@ test('a random walk of operations never breaks an invariant, and every job it ma
       const dev = pick(devices);
       const roll = r();
       if (roll < 0.14) {
-        const body = pick([{ operation: 'firmware.update', release_id: pick(['rel-3', 'rel-4', 'rel-5', 'rel-8', 'rel-9', 'rel-6']), ...(r() < 0.3 ? { method: pick(['ota', 'serial_dfu']) } : {}) }, { operation: 'device.assign', user_id: pick(['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a']) }, { operation: 'device.unassign' }]);
+        const body = pick([{ operation: 'firmware.update', release_id: pick(['rel-3', 'rel-4', 'rel-5', 'rel-8', 'rel-9', 'rel-6']), ...(r() < 0.3 ? { method: pick(['ota', 'serial_dfu']) } : {}) }, { operation: 'device.assign', user_id: pick(['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a']) }, { operation: 'device.unassign' },
+          { operation: 'config.apply', changes: [pick([{ key: 'tx', value: 20 }, { key: 'af', value: 8 }, { key: 'name', value: 'Walk node' }, { key: 'tx', value: 'x' }, { key: 'lat', value: 1.5 }, { key: 'radio.fem.rxgain', value: true }])] }, { operation: 'region.set', changes: [{ key: 'region.default', value: pick(['north', null]) }] }, { operation: 'power.saving', changes: [{ key: 'power.saving.set', value: pick([true, false]) }] }, { operation: 'device.reboot' }]);
         const p = w.previewOperation(actor, dev, body);
         if (p.status === 200) previews.push({ actor, ...p.body });
       } else if (roll < 0.28 && previews.length) {
@@ -718,10 +735,12 @@ test('a random walk of operations never breaks an invariant, and every job it ma
       else if (roll < 0.78 && w.jobs.length) {
         const kind = pick(kinds);
         const job = pick(w.jobs);
-        const ev = kind === 'phase' ? { kind, phase: pick(UPDATE_PHASES), percent: Math.floor(r() * 100) } : kind === 'hello' ? { kind, firmware_version: pick(['0.3.20', '0.3.21', '0.3.99']) } : kind === 'result' ? { kind, data: { kind: pick(['health', 'diagnostics', 'logs', 'identity']) } } : { kind };
+        const signed = () => signResult(syntheticKey(r() < 0.8 ? job.device_id ?? 'dev-1' : 'dev-1'), job.operation, { job_id: r() < 0.8 ? job.id : 'job-99', results: Object.fromEntries((job.args?.changes ?? [{ key: 'tx' }]).map((ch) => [ch.key, pick([{ ok: true }, { ok: true }, { ok: false, error: 'remote-limited' }, {}])])) });
+        const ev = kind === 'phase' ? { kind, phase: pick(UPDATE_PHASES), percent: Math.floor(r() * 100) } : kind === 'hello' ? { kind, firmware_version: pick(['0.3.20', '0.3.21', '0.3.99']) } : kind === 'result' ? (job.config && r() < 0.7 ? { kind, signed: signed() } : { kind, data: { kind: pick(['health', 'diagnostics', 'logs', 'identity']) } }) : { kind };
         w.deviceEvent(job.id, ev);
       } else if (roll < 0.84) w.now += pick([1, 59, 300, 601, 3600, 86400, JOB_TTL_S]);
-      else if (roll < 0.88) w.deviceHello(dev, { firmware_version: pick(['0.3.20', '0.3.21']) });
+      else if (roll < 0.86) w.deviceHello(dev, { firmware_version: pick(['0.3.20', '0.3.21']) });
+      else if (roll < 0.88) { const key = pick(['tx', 'lat', 'wifi.profile.1.pwd']); w.deviceReport(dev, { [key]: { tx: 18, lat: Number(`5.${String(devices.indexOf(dev) + 1).repeat(7)}`), 'wifi.profile.1.pwd': `PLANTED-WALK-SECRET-${dev}` }[key] }); const c = w.getConfiguration(actor, dev); if (c.status === 200) assert.deepEqual(w.configurationProblems(dev, c.body), [], `seed ${seed} step ${i} configuration`); }
       else if (roll < 0.94) {
         const en = w.createEnrolment(actor, 'fl-a', { role: pick(['companion', 'repeater']), ...(r() < 0.3 ? { assign_to: pick(['u-user-1', 'u-user-4']) } : {}) });
         if (en.status === 201) {
@@ -735,11 +754,12 @@ test('a random walk of operations never breaks an invariant, and every job it ma
       steps++;
       const bad = w.invariants([]);
       assert.deepEqual(bad, [], `seed ${seed} step ${i}`);
-      for (const j of w.jobs) seenStates.add(j.state);
+      for (const j of w.jobs) { seenStates.add(j.state); for (const ch of j.config?.changes ?? []) seenOutcomes.add(ch.outcome); }
     }
   }
   assert.ok(steps >= 4800);
   for (const s of ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'expired', 'cancelled']) assert.ok(seenStates.has(s), `the walk never reached ${s}`);
+  for (const o of ['pending', 'refused', 'unknown']) assert.ok(seenOutcomes.has(o), `the walk never showed a change ${o}`);
 });
 
 // ---- what a job does at each edge: the phases, the progress, the cancel, the sweep, the right at delivery
@@ -963,7 +983,12 @@ test('the coverage of the cases: each thing the cases must show is named when it
   gap((g) => g.seen.availability.delete('unsupported'), /no case shows an operation as unsupported/);
   gap((g) => g.seen.availability.delete('available'), /no case shows an operation as available/);
   for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) gap((g) => g.seen.deliveries.delete(r), new RegExp(`delivery refusal ${r}`));
-  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
+  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
+  for (const v of ['valid', 'unchanged', 'invalid', 'unsupported']) gap((g) => g.seen.validity.delete(v), new RegExp(`previews a change that is ${v}`));
+  for (const o of ['pending', 'applied', 'refused', 'unknown']) gap((g) => g.seen.outcomes.delete(o), new RegExp(`shows a change ${o}`));
+  for (const p of ['requested', 'rebooting', 'confirmed', 'not_confirmed']) gap((g) => g.seen.reboot.delete(p), new RegExp(`shows a reboot ${p}`));
+  gap((g) => g.seen.actions.delete('config_requested'), /no case writes the audit action config_requested/);
+  gap((g) => g.seen.statuses.delete('getConfiguration:403'), /getConfiguration declares 403 and no case produces it/);
   for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) gap((g) => g.seen.events.delete(k), new RegExp(`device event of the kind ${k}`));
   for (const k of ['events', 'jobs', 'audit', 'previews']) gap((g) => g.seen.peeks.delete(k), new RegExp(`reads the ${k}`));
   gap((g) => { g.planted.length = 0; }, /no literal a device reported is planted/);
@@ -1212,7 +1237,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.5', 'version: 1.0.0-draft.6')), /version 1\.0\.0-draft\.6 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.6', 'version: 1.0.0-draft.7')), /version 1\.0\.0-draft\.7 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1313,19 +1338,31 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
 });
 
-test('no choice is open: the five questions are decided by the owner, the four readings of the fleet reads are the coder\'s and say so, and the README says so', () => {
+test('one choice is open, the position of a Companion; eight questions are decided by the owner (five on 3 December, three for later drafts on 6 December), and the readings of the fleet reads and of the configuration are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
-  assert.deepEqual(profile.open_choices, []);
-  assert.equal(profile.decided.length, 9);
+  assert.equal(profile.open_choices.length, 1);
+  assert.equal(profile.open_choices[0].id, 'oc-companion-position');
+  assert.match(profile.open_choices[0].options[0], /^No: the position keys are a Repeater's only/);
+  assert.equal(profile.decided.length, 20);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 5);
-  assert.equal(coder.length, 4);
-  for (const d of owner) { assert.equal(d.date, '2026-12-03'); assert.match(d.effect, /^Decided by the owner, 2026-12-03\./); }
+  assert.equal(owner.length, 8);
+  assert.equal(coder.length, 12);
+  for (const d of owner) { assert.match(d.date, /^2026-12-0[36]$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
+  // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
+  const later = owner.filter((d) => d.date === '2026-12-06');
+  assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only']]);
+  for (const d of later) { assert.match(d.effect, /the option worded "/); assert.match(d.effect, /later draft/); }
+  assert.match(later[0].effect, /An Instance Admin acts only through disabling an account/);
+  assert.match(later[2].effect, /no message text or packet contents/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-config-location-narrow', 'dd-reboot-confirmed-by-return']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
-  assert.match(readme, /## Open choices for the owner\n\nNone\./);
+  assert.match(readme, /## Open choices for the owner\n\nOne question has not been answered\./);
+  // Every time in the contract is Unix epoch seconds on the Backend's clock, and the README and the OpenAPI say so.
+  assert.match(readme, /Unix epoch seconds on the Backend's clock/);
+  assert.match(readFileSync('device-management/v1/openapi.yaml', 'utf8'), /Unix epoch seconds on the Backend's clock/);
+  assert.ok(readme.includes(profile.open_choices[0].question));
   for (const d of profile.decided) assert.ok(readme.includes(d.question) && readme.includes(`"${d.answer}"`));
 });
 
@@ -1343,10 +1380,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: a hundred and thirteen cases, in nine files', () => {
+test('the case files are what the README says: a hundred and forty-two cases, in ten files', () => {
   const ctx = buildContext();
-  assert.equal(ctx.caseFiles.length, 9);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 113);
+  assert.equal(ctx.caseFiles.length, 10);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 142);
+  assert.equal(ctx.files['config.json'].cases.length, 29);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -1555,7 +1593,7 @@ test('the system operations are in the profile and in no list a principal reads,
   has(systemOperationProblems(one({ callable_by: ['fleet_owner'] }), OPERATIONS, ctx.doc), /callable by fleet_owner/);
   has(systemOperationProblems(one({ actor: 'u-owner-a' }), OPERATIONS, ctx.doc), /not the system's/);
   has(systemOperationProblems(one({ needs_preview: true }), OPERATIONS, ctx.doc), /asks for a preview/);
-  has(systemOperationProblems(one({ job_operation: 'device.reboot' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
+  has(systemOperationProblems(one({ job_operation: 'device.factory_reset' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
   has(systemOperationProblems(one({ audit_action: 'account_purged' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
   // the same refusals through the validator, on a copy of the contract
   refuses((read, write) => { const p = read('profile.json'); p.system_operations[0].callable_by.push('fleet_owner'); write('profile.json', p); }, /does not match profile\.schema\.json/, 'a system operation callable by someone');
@@ -2030,4 +2068,575 @@ test('the reads of a fleet are rows of the allowlist that no device lists, and t
   assert.match(readme, /\| `fleets\.list` \| direct \| fleet owner \|/);
   assert.match(readme, /\| `fleet\.inventory` \| direct \| fleet owner \|/);
   assert.match(readme, /Not paged/);
+});
+
+// ---- the configuration of a device: its three states, the preview and apply of changes, the reboot
+const cfgBody = (op, changes) => ({ operation: op, changes: changes.map(([key, value]) => ({ key, value })) });
+/** A preview and an apply of a change by owner-a; returns the apply's answer. */
+const cfgApply = (w, dev, body, actor = 'u-owner-a') => {
+  const p = w.previewOperation(actor, dev, body);
+  assert.equal(p.status, 200, JSON.stringify(p));
+  return w.applyPreview(actor, p.body.preview_id, { idempotency_key: `k-${p.body.preview_id}`, confirm_token: p.body.confirm_token });
+};
+const signedFor = (dev, op, jobId, results, signer = dev) => signResult(syntheticKey(signer), op, { job_id: jobId, results });
+const entryOf = (w, dev, key, actor = 'u-owner-a') => w.getConfiguration(actor, dev).body.keys.find((x) => x.key === key);
+const SECRETS = ['PLANTED-WIFI-PASSWORD-W4K', 'PLANTED-BROKER-PASSWORD-Q8M', 'PLANTED-CHANNEL-KEY-C5V'];
+
+test('for every account and every device, a configuration is read only by a Fleet Owner of the fleet, and holds exactly the keys of the role, each once, a Companion with no position', () => {
+  const base = mergeWorld(WORLD, { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  let read = 0;
+  for (const actor of [...Object.keys(base.users), null]) {
+    for (const deviceId of [...Object.keys(base.devices), 'dev-nobody']) {
+      const w = new Backend(base);
+      const r = w.getConfiguration(actor, deviceId);
+      const label = `${actor} on ${deviceId}`;
+      if (actor === null || w.users[actor].disabled) { assert.equal(r.status, 401, label); continue; }
+      const dev = w.devices[deviceId];
+      if (!dev) { assert.equal(r.status, 404, label); continue; }
+      const o = oracle(w, actor, deviceId);
+      if (!o.related) { assert.equal(r.status, 404, label); continue; }
+      if (!o.ops['config.read']) { assert.equal(r.status, 403, label); continue; }
+      assert.equal(r.status, 200, label);
+      const want = Object.keys(CONFIG_KEYS).filter((k) => CONFIG_KEYS[k].roles.includes(dev.role));
+      assert.deepEqual(r.body.keys.map((x) => x.key), want, label);
+      if (dev.role === 'companion') for (const k of LOCATION_KEYS) assert.ok(!want.includes(k), `${label}: ${k}`);
+      assert.deepEqual(w.configurationProblems(deviceId, r.body), [], label);
+      for (const s of w.privateLiterals()) assert.ok(!JSON.stringify(r.body).includes(s), `${label}: ${s}`);
+      read++;
+    }
+  }
+  assert.ok(read >= 10, `${read} reads`);
+});
+
+test('the three states are kept apart: desired is set by an apply and only there, acknowledged only by the device\'s signed result naming the job, observed only by a report', () => {
+  const w = world();
+  const before = entryOf(w, 'dev-6', 'tx');
+  assert.deepEqual([before.desired.value, before.acknowledged.value, before.observed.value], [20, 17, 17]);
+  // a preview sets nothing
+  const p = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 22]]));
+  assert.deepEqual(entryOf(w, 'dev-6', 'tx'), before);
+  // an apply refused at the audit sets nothing
+  w.auditDown = true;
+  assert.equal(w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k', confirm_token: p.body.confirm_token }).status, 503);
+  assert.deepEqual(entryOf(w, 'dev-6', 'tx'), before);
+  w.auditDown = false;
+  const a = w.applyPreview('u-owner-a', p.body.preview_id, { idempotency_key: 'k', confirm_token: p.body.confirm_token });
+  assert.equal(a.status, 202);
+  const j = a.body.job.id;
+  const afterApply = entryOf(w, 'dev-6', 'tx');
+  assert.deepEqual(afterApply.desired, { value: 22, set_at: w.now, job_id: j });
+  assert.deepEqual(afterApply.acknowledged, before.acknowledged);
+  assert.deepEqual(afterApply.observed, before.observed);
+  // a report is observed and nothing else
+  w.now += 5;
+  w.deviceReport('dev-6', { tx: 22 });
+  const afterReport = entryOf(w, 'dev-6', 'tx');
+  assert.deepEqual(afterReport.observed, { value: 22, reported_at: w.now });
+  assert.deepEqual(afterReport.acknowledged, before.acknowledged);
+  assert.deepEqual(afterReport.desired, afterApply.desired);
+  // a delivery, an open and every answer that is not the device's signed result naming the job change no acknowledgement
+  w.deliver(j);
+  w.deviceEvent(j, { kind: 'open' });
+  for (const ev of [{ kind: 'result', signed: signedFor('dev-6', 'config.apply', j, { tx: { ok: true } }, 'dev-1') }, { kind: 'result', signed: signedFor('dev-6', 'config.apply', 'job-77', { tx: { ok: true } }) }, { kind: 'result', signed: signedFor('dev-6', 'power.saving', j, { tx: { ok: true } }) }, { kind: 'result', data: { kind: 'config' } }, { kind: 'result', signed: 'not a signed result' }, { kind: 'result', signed: signResult(syntheticKey('dev-6'), 'config.apply', { job_id: j, results: null }) }]) {
+    assert.deepEqual(w.deviceEvent(j, ev), { applied: false, reason: 'unsigned' }, JSON.stringify(ev).slice(0, 80));
+    assert.deepEqual(entryOf(w, 'dev-6', 'tx').acknowledged, before.acknowledged);
+  }
+  // a tampered signed result is not the device's
+  const good = signedFor('dev-6', 'config.apply', j, { tx: { ok: true } });
+  assert.deepEqual(w.deviceEvent(j, { kind: 'result', signed: good.replace('"ok":true', '"ok":false') }), { applied: false, reason: 'unsigned' });
+  w.now += 5;
+  assert.deepEqual(w.deviceEvent(j, { kind: 'result', signed: good }), { applied: true, state: 'succeeded' });
+  const done = entryOf(w, 'dev-6', 'tx');
+  assert.deepEqual(done.acknowledged, { value: 22, at: w.now });
+  assert.deepEqual(done.desired, afterApply.desired);
+  assert.deepEqual(done.observed, afterReport.observed);
+  // the answer holds the three states with their own members only, never one merged value
+  for (const e of w.getConfiguration('u-owner-a', 'dev-6').body.keys) {
+    assert.deepEqual(Object.keys(e).filter((k) => !['writable', 'reason'].includes(k)), ['key', 'desired', 'acknowledged', 'observed']);
+    if (e.desired) assert.deepEqual(Object.keys(e.desired), ['value', 'set_at', 'job_id']);
+    if (e.acknowledged) assert.deepEqual(Object.keys(e.acknowledged), ['value', 'at']);
+    if (e.observed) assert.deepEqual(Object.keys(e.observed), ['value', 'reported_at']);
+  }
+  // a stored state shows its own members and nothing else the Backend keeps beside them
+  const extra = world({ devices: { 'dev-6': { config: { tx: { desired: { value: 20, set_at: 1, job_id: 'job-900', by: 'u-owner-a' }, acknowledged: { value: 17, at: 2, signature: 'x' }, observed: { value: 17, reported_at: 3, raw: 'tx 17' } } } } } });
+  assert.deepEqual(entryOf(extra, 'dev-6', 'tx'), { key: 'tx', desired: { value: 20, set_at: 1, job_id: 'job-900' }, acknowledged: { value: 17, at: 2 }, observed: { value: 17, reported_at: 3 }, writable: 'available' });
+  // a key with no state is null in all three, not filled from another key or another state
+  assert.deepEqual(entryOf(w, 'dev-6', 'txdelay'), { key: 'txdelay', desired: null, acknowledged: null, observed: null, writable: 'available' });
+  const af = entryOf(w, 'dev-6', 'af');
+  assert.equal(af.desired, null);
+  const name = entryOf(w, 'dev-6', 'name');
+  assert.deepEqual([name.desired, name.acknowledged], [null, null]);
+  const fm = entryOf(w, 'dev-6', 'flood.max');
+  assert.equal(fm.observed, null);
+});
+
+test('each key is checked as the firmware checks it: its type, both edges of its range, its format', () => {
+  const table = {
+    radio: [['869.618,62.5,8,8', '100,7,5,5', '1000,500,12,8'], ['99,125,8,8', '869.5,6,8,8', '869.5,501,8,8', '869.5,250,4,5', '869.5,250,13,5', '869.5,250,8,4', '869.5,250,8,9', '869.5,250,8', '869.5,250,8,8,1', '-869.5,250,8,8', '869.5,250,8,8 ', 869.5, '1e3,250,8,8']],
+    tx: [[-9, 0, 30], [-10, 31, 20.5, '20', true, null]],
+    af: [[0, 9, 0.2, 4.5], [-0.1, 9.01, '9', 1e-7, 0.12345678901, null]],
+    'agc.reset.interval': [[0, 1020], [-1, 1021, 1.5]],
+    txdelay: [[0, 2, 1.25], [2.01, -1, '1']],
+    'direct.txdelay': [[0, 2], [2.5, -0.5]],
+    rxdelay: [[0, 20, 19.5], [20.5, -1]],
+    'path.hash.mode': [[0, 1, 2], [3, -1, 0.5]],
+    'multi.acks': [[0, 1], [2, -1, true]],
+    'loop.detect': [['off', 'minimal', 'moderate', 'strict'], ['Off', 'loose', '', 0]],
+    'flood.max': [[0, 64], [65, -1, 1.5]],
+    'flood.max.advert': [[0, 64], [65, -1]],
+    'flood.max.unscoped': [[0, 64], [65, -1]],
+    'advert.interval': [[0, 60, 240, 121], [1, 59, 241, -1, 60.5]],
+    'flood.advert.interval': [[0, 3, 168], [1, 2, 169, -1]],
+    name: [['a', 'x'.repeat(31), 'Hilltop repeater', 'é'.repeat(15)], ['', 'x'.repeat(32), 'é'.repeat(16), 12, null]],
+    lat: [[-90, 90, 0, 45.123456], [-90.5, 90.5, '45', 1e-7, 1.12345678901]],
+    lon: [[-180, 180, 0], [-180.5, 180.5, '0']],
+    'region.default': [['north', null, '#hashtag', '$private', 'a1-b2', 'x'.repeat(30), 'Über'], ['', 'x'.repeat(31), 'bad name', 'a.b', '*', 'a/b', 5, { name: 'north' }]],
+    'region.flood': [[{ name: 'north', flood: 'allow' }, { name: '*', flood: 'deny' }], [{ name: 'north' }, { name: 'north', flood: 'maybe' }, { name: 'bad name', flood: 'allow' }, { name: 'north', flood: 'deny', parent: '*' }, 'north', null, [], { flood: 'deny' }]],
+    'region.put': [[{ name: 'south' }, { name: 'south', parent: '*' }, { name: 'south', parent: 'north', flood: 'deny' }], [{ name: '*' }, { name: 'south', parent: 'bad name' }, { name: 'south', flood: 'maybe' }, { name: 'south', extra: 1 }, { parent: '*' }, 'south', null, []]],
+    'power.saving.set': [[true, false], ['on', 1, 0, null]],
+    'radio.fem.rxgain': [[true, false], ['on', 1]],
+  };
+  assert.deepEqual(Object.keys(table).sort(), Object.keys(CONFIG_KEYS).sort(), 'every key of the catalogue is checked here');
+  for (const [key, [good, badValues]] of Object.entries(table)) {
+    for (const v of good) assert.equal(configValueOk(key, v), true, `${key} takes ${JSON.stringify(v)}`);
+    for (const v of badValues) assert.equal(configValueOk(key, v), false, `${key} refuses ${JSON.stringify(v)}`);
+  }
+  // the preview says the same: an edge is valid, one past it invalid with the key's range
+  const w = world();
+  const p = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 30], ['flood.max', 65], ['advert.interval', 59]])).body.change;
+  assert.deepEqual(p.changes.map((x) => [x.key, x.validity, x.range]), [['tx', 'valid', undefined], ['flood.max', 'invalid', CONFIG_KEYS['flood.max'].range], ['advert.interval', 'invalid', CONFIG_KEYS['advert.interval'].range]]);
+  assert.equal(p.applicable, false);
+});
+
+test('a list of changes names 1 to 16 keys, each once, each a key of its kind, each a key and a value and nothing else', () => {
+  const ask = (body, dev = 'dev-6') => world().previewOperation('u-owner-a', dev, body);
+  const keys = Object.keys(CONFIG_KEYS).filter((k) => CONFIG_KEYS[k].kind === 'config.apply' && CONFIG_KEYS[k].roles.includes('repeater'));
+  assert.ok(keys.length > CONFIG_CHANGES_MAX, 'a Repeater has more keys of config.apply than one preview takes');
+  assert.equal(CONFIG_CHANGES_MAX, 16);
+  const n = (count) => cfgBody('config.apply', keys.slice(0, count).map((k) => [k, 1]));
+  assert.equal(ask(n(1)).status, 200);
+  assert.equal(ask(n(CONFIG_CHANGES_MAX)).status, 200);
+  assert.equal(ask(n(CONFIG_CHANGES_MAX + 1)).error.code, 'invalid_value');
+  assert.equal(ask(n(0)).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('config.apply', [['tx', 20], ['af', 8], ['tx', 21]])).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('config.apply', [['region.default', 'north']])).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('region.set', [['tx', 20]])).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('power.saving', [['region.default', 'north']])).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('config.apply', [['wifi.profile.1.pwd', 'x']])).error.code, 'invalid_value');
+  assert.equal(ask(cfgBody('config.apply', [['toString', 'x']])).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: [{ key: 'tx' }] }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: [{ key: 'tx', value: 20, note: 'x' }] }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: [['tx', 20]] }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: [null] }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: [{ key: 5, value: 20 }] }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply', changes: { tx: 20 } }).error.code, 'invalid_value');
+  assert.equal(ask({ operation: 'config.apply' }).error.code, 'invalid_value');
+  // a value null is a value: a region default of none
+  assert.equal(ask(cfgBody('region.set', [['region.default', null]])).body.change.changes[0].validity, 'valid');
+  // the shape is checked once the caller is known to be the device's owner: anyone else is told what the device rule tells them
+  assert.equal(world().previewOperation('u-outsider', 'dev-6', n(0)).error.code, 'not_found');
+  assert.equal(world().previewOperation('u-user-1', 'dev-1', n(0)).error.code, 'forbidden');
+  assert.equal(world().previewOperation('u-owner-a', 'dev-3', n(0)).error.code, 'unsupported');
+});
+
+test('a change\'s validity: unsupported for a key the role lacks or that has no remote form, before a bad value; unchanged only when equal to the acknowledged value', () => {
+  const w = world();
+  const ch = (dev, body) => w.previewOperation('u-owner-a', dev, body).body.change;
+  const c1 = ch('dev-1', cfgBody('config.apply', [['flood.max', 999], ['lat', 'x'], ['radio.fem.rxgain', 'x'], ['tx', 22], ['name', 'Synthetic node one']]));
+  assert.deepEqual(c1.changes.map((x) => [x.key, x.validity]), [['flood.max', 'unsupported'], ['lat', 'unsupported'], ['radio.fem.rxgain', 'unsupported'], ['tx', 'unchanged'], ['name', 'unchanged']]);
+  assert.equal(c1.changes[0].reason, 'This operation does not apply to a device of this role.');
+  assert.match(c1.changes[2].reason, /^USB console only/);
+  for (const x of c1.changes.slice(0, 2)) assert.deepEqual([x.desired, x.acknowledged, x.observed], [null, null, null], x.key);
+  // unchanged is against the acknowledged value, not the desired or the observed one
+  const c2 = ch('dev-6', cfgBody('config.apply', [['tx', 20], ['loop.detect', 'moderate'], ['flood.max', 32]]));
+  assert.deepEqual(c2.changes.map((x) => [x.key, x.validity]), [['tx', 'valid'], ['loop.detect', 'valid'], ['flood.max', 'unchanged']]);
+  assert.equal(c2.applicable, true);
+  // an unchanged change is sent with the others
+  const a = cfgApply(w, 'dev-6', cfgBody('config.apply', [['flood.max', 32], ['tx', 21]]));
+  assert.deepEqual(a.body.job.config.changes.map((x) => x.key), ['flood.max', 'tx']);
+  // the region keys compare whole values
+  const w2 = world();
+  assert.equal(w2.previewOperation('u-owner-a', 'dev-6', cfgBody('region.set', [['region.default', 'north']])).body.change.changes[0].validity, 'unchanged');
+  assert.equal(w2.previewOperation('u-owner-a', 'dev-6', cfgBody('region.set', [['region.default', 'North']])).body.change.changes[0].validity, 'valid');
+});
+
+test('a preview that is not applicable is never applied: unsupported before invalid, after the checks every apply makes and before the confirmation, and nothing is set', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  const mk = (dev, changes) => w.previewOperation('u-owner-a', dev, cfgBody('config.apply', changes)).body;
+  const inv = mk('dev-6', [['tx', 31]]);
+  const uns = mk('dev-1', [['lat', 1], ['tx', 99]]);
+  assert.equal(inv.change.applicable, false);
+  assert.equal(uns.change.applicable, false);
+  // the preview checks come first: another caller is not told what is wrong with it
+  assert.equal(w.applyPreview('u-owner-a2', inv.preview_id, { idempotency_key: 'k', confirm_token: inv.confirm_token }).error.code, 'preview_not_found');
+  assert.equal(w.applyPreview('u-owner-a', inv.preview_id, {}).error.code, 'bad_request');
+  // then the refusal, before the confirmation is even looked at
+  assert.equal(w.applyPreview('u-owner-a', inv.preview_id, { idempotency_key: 'k1' }).error.code, 'invalid_value');
+  assert.equal(w.applyPreview('u-owner-a', inv.preview_id, { idempotency_key: 'k1', confirm_token: inv.confirm_token }).error.code, 'invalid_value');
+  assert.equal(w.applyPreview('u-owner-a', uns.preview_id, { idempotency_key: 'k2', confirm_token: uns.confirm_token }).error.code, 'unsupported');
+  assert.equal(w.jobs.length, 0);
+  assert.equal(w.audit.length, 0);
+  assert.equal(w.revOf('dev-6'), 0);
+  assert.equal(entryOf(w, 'dev-6', 'tx').desired.value, 20);
+  // a stale preview is stale first, as for every apply
+  const later = mk('dev-6', [['tx', 31]]);
+  w.bump('dev-6');
+  assert.equal(w.applyPreview('u-owner-a', later.preview_id, { idempotency_key: 'k3', confirm_token: later.confirm_token }).error.code, 'stale_preview');
+});
+
+test('each change of a job ends in its own outcome: applied only on the device\'s signed word in a job that succeeded, refused with a reason, unknown otherwise', () => {
+  const start = (changes = [['tx', 22], ['af', 8], ['name', 'Hilltop repeater']]) => { const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } }); const j = cfgApply(w, 'dev-6', cfgBody('config.apply', changes)).body.job.id; return { w, j, job: () => w.jobs.find((x) => x.id === j) }; };
+  const outcomes = (job) => job.config.changes.map((x) => [x.key, x.outcome, x.reason]);
+  // the signed word, key by key; a word that is neither is unknown; a reason the firmware would not give is "refused"
+  let t = start();
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'result', signed: signedFor('dev-6', 'config.apply', t.j, { tx: { ok: true }, af: { ok: false, error: 'remote-limited' }, name: { ok: 'yes' } }) });
+  assert.deepEqual(outcomes(t.job()), [['tx', 'applied', undefined], ['af', 'refused', 'remote-limited'], ['name', 'unknown', undefined]]);
+  assert.equal(t.job().state, 'succeeded');
+  assert.equal(entryOf(t.w, 'dev-6', 'tx').acknowledged.value, 22);
+  assert.equal(entryOf(t.w, 'dev-6', 'af').acknowledged.value, 9);
+  assert.equal(entryOf(t.w, 'dev-6', 'name').acknowledged, null);
+  t = start([['tx', 22]]);
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'result', signed: signedFor('dev-6', 'config.apply', t.j, { tx: { ok: false, error: 'Not A Reason!' } }) });
+  assert.deepEqual(outcomes(t.job()), [['tx', 'refused', 'refused']]);
+  // the device's refusal of the whole request
+  t = start();
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'refused', code: 'confirm-required' });
+  assert.deepEqual(outcomes(t.job()).map((x) => [x[1], x[2]]), [['refused', 'confirm-required'], ['refused', 'confirm-required'], ['refused', 'confirm-required']]);
+  t = start([['tx', 22]]);
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'refused' });
+  assert.deepEqual(outcomes(t.job()), [['tx', 'refused', 'refused']]);
+  // the device's failure and its unknown, the abandon deadline: unknown, never applied
+  for (const end of [(x) => x.w.deviceEvent(x.j, { kind: 'failed' }), (x) => x.w.deviceEvent(x.j, { kind: 'unknown' }), (x) => { x.w.now += ABANDON_S; x.w.sweepJobs(); }]) {
+    t = start([['tx', 22]]);
+    t.w.deliver(t.j);
+    t.w.deviceEvent(t.j, { kind: 'open' });
+    end(t);
+    assert.deepEqual(outcomes(t.job()), [['tx', 'unknown', undefined]]);
+    assert.equal(entryOf(t.w, 'dev-6', 'tx').acknowledged.value, 17);
+    assert.equal(entryOf(t.w, 'dev-6', 'tx').desired.value, 22);
+  }
+  // the abandon deadline is exact
+  t = start([['tx', 22]]);
+  t.w.deliver(t.j);
+  t.w.now += ABANDON_S - 1;
+  t.w.sweepJobs();
+  assert.deepEqual(outcomes(t.job()), [['tx', 'pending', undefined]]);
+  // never delivered: cancelled, expired, refused on authority
+  t = start([['tx', 22]]);
+  t.w.cancelJob('u-owner-a', t.j);
+  assert.deepEqual(outcomes(t.job()), [['tx', 'refused', 'not_delivered']]);
+  t = start([['tx', 22]]);
+  t.w.now += JOB_TTL_S;
+  t.w.sweepJobs();
+  assert.equal(t.job().state, 'expired');
+  assert.deepEqual(outcomes(t.job()), [['tx', 'refused', 'not_delivered']]);
+  t = start([['tx', 22]]);
+  t.w.fleets['fl-a'].owners = ['u-owner-a2'];
+  assert.deepEqual(t.w.deliver(t.j), { delivered: false, reason: 'authority' });
+  assert.deepEqual(outcomes(t.job()), [['tx', 'refused', 'not_delivered']]);
+  // once the device said the job runs, it can no longer say nothing ran: a refusal then is ignored and the change stays pending
+  t = start([['tx', 22]]);
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'open' });
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'refused', code: 'confirm-required' }), { applied: false, reason: 'out_of_order' });
+  assert.deepEqual([t.job().state, ...outcomes(t.job())[0]], ['running', 'tx', 'pending', undefined]);
+  assert.deepEqual(t.w.invariants([]), []);
+  // a job after dispatch is not cancelled
+  t = start([['tx', 22]]);
+  t.w.deliver(t.j);
+  assert.equal(t.w.cancelJob('u-owner-a', t.j).error.code, 'not_cancellable');
+  assert.deepEqual(outcomes(t.job()), [['tx', 'pending', undefined]]);
+  // a signed result before the job left is not taken
+  t = start([['tx', 22]]);
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'result', signed: signedFor('dev-6', 'config.apply', t.j, { tx: { ok: true } }) }), { applied: false, reason: 'not_dispatched' });
+  assert.equal(entryOf(t.w, 'dev-6', 'tx').acknowledged.value, 17);
+  // the region and power kinds take their own signed word only
+  const w = world();
+  const rj = cfgApply(w, 'dev-6', cfgBody('region.set', [['region.default', 'south']])).body.job.id;
+  w.deliver(rj);
+  assert.equal(w.deviceEvent(rj, { kind: 'result', signed: signedFor('dev-6', 'config.apply', rj, { 'region.default': { ok: true } }) }).reason, 'unsigned');
+  assert.equal(w.deviceEvent(rj, { kind: 'result', signed: signedFor('dev-6', 'region.set', rj, { 'region.default': { ok: true } }) }).state, 'succeeded');
+  assert.equal(entryOf(w, 'dev-6', 'region.default').acknowledged.value, 'south');
+});
+
+test('a reboot is confirmed only by the device\'s return: an acknowledgement, a result and a report are not one, and a reboot never seen to return is unknown', () => {
+  const start = (patch) => { const w = world(patch); const a = cfgApply(w, 'dev-6', { operation: 'device.reboot' }); assert.equal(a.status, 202); return { w, j: a.body.job.id, job: () => w.jobs.find((x) => x.id === a.body.job.id) }; };
+  const p = world().previewOperation('u-owner-a', 'dev-6', { operation: 'device.reboot' });
+  assert.deepEqual(p.body.change, { consequence: 'offline_until_return' });
+  let t = start();
+  assert.deepEqual(t.job().reboot, { phase: 'requested' });
+  assert.deepEqual(t.job().args, {});
+  assert.equal(t.w.audit.at(-1).action, 'reboot_requested');
+  assert.equal(t.w.audit.at(-1).config_keys, undefined);
+  t.w.deliver(t.j);
+  assert.deepEqual(t.job().reboot, { phase: 'requested' });
+  t.w.deviceEvent(t.j, { kind: 'open' });
+  assert.deepEqual([t.job().state, t.job().reboot.phase], ['running', 'rebooting']);
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'result', data: { kind: 'health' } }).reason, 'wrong_result');
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'result', signed: signedFor('dev-6', 'device.reboot', t.j, {}) }).reason, 'wrong_result');
+  t.w.deviceReport('dev-6', { tx: 17 });
+  t.w.deviceHello('dev-6', { firmware_version: '0.3.20' });
+  assert.deepEqual([t.job().state, t.job().reboot.phase], ['running', 'rebooting']);
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }), { applied: true, state: 'succeeded' });
+  assert.deepEqual([t.job().state, t.job().outcome.reason, t.job().reboot.phase], ['succeeded', 'device_final', 'confirmed']);
+  // a return before the acknowledgement is a return all the same
+  t = start();
+  t.w.deliver(t.j);
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }).state, 'succeeded');
+  // never seen to return; refused; failed; cancelled: not confirmed
+  for (const end of [(x) => { x.w.deviceEvent(x.j, { kind: 'open' }); x.w.now += ABANDON_S; x.w.sweepJobs(); }, (x) => x.w.deviceEvent(x.j, { kind: 'refused' }), (x) => x.w.deviceEvent(x.j, { kind: 'failed' }), (x) => x.w.deviceEvent(x.j, { kind: 'unknown' })]) {
+    t = start();
+    t.w.deliver(t.j);
+    end(t);
+    assert.notEqual(t.job().state, 'succeeded');
+    assert.equal(t.job().reboot.phase, 'not_confirmed');
+    assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }).reason, 'terminal');
+  }
+  t = start();
+  t.w.cancelJob('u-owner-a', t.j);
+  assert.equal(t.job().reboot.phase, 'not_confirmed');
+  // the device must advertise it, and an update open on it makes it busy
+  assert.equal(world().previewOperation('u-owner-a', 'dev-2', { operation: 'device.reboot' }).error.code, 'unsupported');
+  assert.equal(world({ devices: { 'dev-6': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }).previewOperation('u-owner-a', 'dev-6', { operation: 'device.reboot' }).error.code, 'device_busy');
+  assert.equal(world({ devices: { 'dev-6': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }).previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 20]])).error.code, 'device_busy');
+  assert.equal(world({ devices: { 'dev-6': { update: { job_id: 'job-9', release_id: 'rel-3', phase: 'queued' } } } }).previewOperation('u-owner-a', 'dev-6', cfgBody('power.saving', [['power.saving.set', true]])).error.code, 'device_busy');
+});
+
+test('the kinds of a change: each needs its capability, region and power saving a Repeater, and one apply is one job of that kind with its keys audited', () => {
+  const w = world();
+  for (const [op, cap] of [['config.apply', 'config.apply'], ['region.set', 'region.set'], ['power.saving', 'power.saving']]) {
+    assert.equal(CONFIG_KINDS[op].capability, cap);
+    const caps = WORLD.devices['dev-6'].capabilities.filter((c) => c !== cap);
+    const x = world({ devices: { 'dev-6': { capabilities: caps } } });
+    const key = Object.keys(CONFIG_KEYS).find((k) => CONFIG_KEYS[k].kind === op && CONFIG_KEYS[k].remote);
+    const r = x.previewOperation('u-owner-a', 'dev-6', cfgBody(op, [[key, 1]]));
+    assert.equal(r.error?.code, 'unsupported', `${op} without ${cap}`);
+    assert.equal(r.error.message, 'The device does not advertise that it can do this.');
+    assert.equal(entryOf(x, 'dev-6', key).writable, 'unsupported');
+    assert.equal(entryOf(x, 'dev-6', key).reason, 'The device does not advertise that it can do this.');
+  }
+  for (const op of ['region.set', 'power.saving']) {
+    const r = world({ devices: { 'dev-1': { capabilities: [...WORLD.devices['dev-1'].capabilities, 'region.set', 'power.saving'] } } }).previewOperation('u-owner-a', 'dev-1', cfgBody(op, [[op === 'region.set' ? 'region.default' : 'power.saving.set', true]]));
+    assert.equal(r.error.code, 'unsupported', op);
+    assert.equal(r.error.message, 'This operation does not apply to a device of this role.');
+  }
+  const a = cfgApply(w, 'dev-6', cfgBody('config.apply', [['tx', 22], ['name', 'Hilltop repeater']]));
+  assert.equal(a.status, 202);
+  assert.equal(a.body.job.operation, 'config.apply');
+  assert.deepEqual(a.body.job.args, { changes: [{ key: 'tx', value: 22 }, { key: 'name', value: 'Hilltop repeater' }] });
+  assert.deepEqual(w.audit.at(-1), { id: 'aud-1', at: w.now, actor_id: 'u-owner-a', action: 'config_requested', device_id: 'dev-6', fleet_id: 'fl-a', job_id: a.body.job.id, preview_id: 'prv-1', config_keys: ['tx', 'name'], request_id: w.audit.at(-1).request_id });
+  assert.ok(!JSON.stringify(w.audit).includes('Hilltop'), 'the audit names keys, never values');
+  assert.equal(a.body.device_rev, 1);
+  assert.equal(w.jobs.length, 1);
+  // the confirmation token is bound to what the preview names
+  const p1 = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 23]])).body;
+  const p2 = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 24]])).body;
+  assert.notEqual(p1.confirm_token, p2.confirm_token);
+  assert.equal(w.applyPreview('u-owner-a', p1.preview_id, { idempotency_key: 'kx', confirm_token: p2.confirm_token }).error.code, 'confirmation_invalid');
+});
+
+test('a Companion\'s position is in no answer, preview, job or audit entry, stored, reported or asked for; a Repeater\'s is read and written', () => {
+  const w = world();
+  assert.ok(!('lat' in Object.fromEntries(w.getConfiguration('u-owner-a', 'dev-1').body.keys.map((x) => [x.key, x]))));
+  w.deviceReport('dev-1', { lat: 6.6666661, lon: 7.7777771 });
+  assert.ok(w.privateLiterals().includes('6.6666661') && w.privateLiterals().includes('1.2345678'));
+  const text = () => JSON.stringify([w.getConfiguration('u-owner-a', 'dev-1').body, [...w.previews.values()], w.jobs, w.audit]);
+  const pv = w.previewOperation('u-owner-a', 'dev-1', cfgBody('config.apply', [['lat', 3.5], ['lon', 4.5], ['tx', 21]]));
+  assert.deepEqual(pv.body.change.changes.slice(0, 2).map((x) => [x.key, x.desired, x.acknowledged, x.observed, x.validity]), [['lat', null, null, null, 'unsupported'], ['lon', null, null, null, 'unsupported']]);
+  assert.equal(w.applyPreview('u-owner-a', pv.body.preview_id, { idempotency_key: 'k', confirm_token: pv.body.confirm_token }).error.code, 'unsupported');
+  for (const s of ['1.2345678', '2.3456789', '6.6666661', '7.7777771']) assert.ok(!text().includes(s), s);
+  assert.deepEqual(w.invariants([]), []);
+  assert.equal(w.devices['dev-1'].config.lat.desired, null, 'a Companion\'s position is never written');
+  // a Repeater's
+  const a = cfgApply(w, 'dev-6', cfgBody('config.apply', [['lat', -12.5], ['lon', 33.25]]));
+  w.deliver(a.body.job.id);
+  w.deviceEvent(a.body.job.id, { kind: 'result', signed: signedFor('dev-6', 'config.apply', a.body.job.id, { lat: { ok: true }, lon: { ok: true } }) });
+  assert.deepEqual([entryOf(w, 'dev-6', 'lat').acknowledged.value, entryOf(w, 'dev-6', 'lon').acknowledged.value], [-12.5, 33.25]);
+  // the checks name a Companion's position in a configuration answer, whatever its value
+  const body = clone(w.getConfiguration('u-owner-a', 'dev-1').body);
+  body.keys.push({ key: 'lat', desired: null, acknowledged: null, observed: { value: 99, reported_at: 1 }, writable: 'available' });
+  assert.ok(w.configurationProblems('dev-1', body).some((m) => /the Companion dev-1 holds its position \(lat\)/.test(m)));
+  assert.ok(w.configurationProblems('dev-1', body).some((m) => /holds lat, which a companion does not have/.test(m)));
+});
+
+test('no secret is in any answer, preview, job or audit entry: stored or reported, it is held and never shown, and a change cannot name one', () => {
+  const w = world();
+  for (const s of SECRETS) assert.ok(w.privateLiterals().includes(s), `planted: ${s}`);
+  // a stored value too short to be told apart from any other text is not a literal the checks look for (it would match anywhere)
+  const short = world();
+  short.deviceReport('dev-6', { 'wifi.profile.4.pwd': 'k9' });
+  assert.ok(!short.privateLiterals().includes('k9'));
+  w.deviceReport('dev-6', { 'mqtt.profile.2.user': 'PLANTED-REPORTED-USER-77', 'wifi.profile.3.pwd': { nested: 'PLANTED-NESTED-SECRET-88' } });
+  assert.ok(w.privateLiterals().includes('PLANTED-REPORTED-USER-77'));
+  assert.ok(w.privateLiterals().some((x) => x.includes('PLANTED-NESTED-SECRET-88')));
+  const a = cfgApply(w, 'dev-6', cfgBody('config.apply', [['tx', 22]]));
+  w.deliver(a.body.job.id);
+  w.deviceEvent(a.body.job.id, { kind: 'result', signed: signedFor('dev-6', 'config.apply', a.body.job.id, { tx: { ok: true }, 'wifi.profile.1.pwd': { ok: true } }) });
+  const all = JSON.stringify([w.getConfiguration('u-owner-a', 'dev-6').body, w.getConfiguration('u-owner-a', 'dev-1').body, [...w.previews.values()], w.jobs, w.audit, w.getJob('u-owner-a', a.body.job.id).body, w.readAudit('u-owner-a', { device_id: 'dev-6' }).body]);
+  for (const s of [...SECRETS, 'PLANTED-REPORTED-USER-77', 'PLANTED-NESTED-SECRET-88']) assert.ok(!all.includes(s), s);
+  assert.equal(w.devices['dev-6'].config['wifi.profile.1.pwd'].acknowledged, null, 'a signed word on a key that was not asked for writes nothing');
+  assert.deepEqual(w.invariants([]), []);
+  for (const k of ['wifi.profile.1.pwd', 'mqtt.profile.1.pwd', 'mqtt.profile.1.user', 'channel.key', 'password', 'prv.key']) {
+    assert.ok(!(k in CONFIG_KEYS), k);
+    assert.equal(world().previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [[k, 'x']])).error.code, 'invalid_value', k);
+  }
+  // the checks name a leak into an answer, a job and the audit
+  const body = clone(w.getConfiguration('u-owner-a', 'dev-6').body);
+  body.keys[0].observed = { value: SECRETS[0], reported_at: 1 };
+  assert.ok(w.configurationProblems('dev-6', body).some((m) => /carries a key, a secret, a location or a message text/.test(m)));
+  const body2 = clone(w.getConfiguration('u-owner-a', 'dev-6').body);
+  body2.keys.push({ key: 'wifi.profile.1.pwd', desired: null, acknowledged: null, observed: null, writable: 'available' });
+  assert.ok(w.configurationProblems('dev-6', body2).some((m) => /not a key of the catalogue/.test(m)));
+  const body3 = clone(w.getConfiguration('u-owner-a', 'dev-6').body);
+  body3.keys.push(clone(body3.keys[0]));
+  assert.ok(w.configurationProblems('dev-6', body3).some((m) => /holds radio twice/.test(m)));
+  const x = world();
+  const j = cfgApply(x, 'dev-6', cfgBody('config.apply', [['tx', 22]])).body.job.id;
+  x.jobs.find((y) => y.id === j).config.changes[0].value = SECRETS[1];
+  assert.ok(x.invariants([]).some((m) => /is in a job/.test(m)));
+  const y = world();
+  y.audit.push({ id: 'aud-9', at: 0, actor_id: 'u-owner-a', action: 'config_requested', config_keys: ['tx'], note: SECRETS[2], request_id: 'req-9' });
+  assert.ok(y.invariants([]).some((m) => /in the audit, an event or a preview/.test(m)));
+});
+
+test('the invariants name a change applied in a job that did not succeed, a pending change in a job that ended, a settled change in one that has not, a reboot confirmed without success, and keys on an entry that is not a configuration request', () => {
+  const broken = (op, edit, re) => { const w = world(); const j = cfgApply(w, 'dev-6', op === 'device.reboot' ? { operation: op } : cfgBody(op, [['tx', 22]])).body.job.id; edit(w, w.jobs.find((x) => x.id === j)); const m = w.invariants([]); assert.ok(m.some((s) => re.test(s)), `${re}: ${JSON.stringify(m)}`); };
+  const fine = world();
+  cfgApply(fine, 'dev-6', cfgBody('config.apply', [['tx', 22]]));
+  cfgApply(fine, 'dev-6', { operation: 'device.reboot' });
+  assert.deepEqual(fine.invariants([]), []);
+  broken('config.apply', (w, j) => { j.config.changes[0].outcome = 'applied'; }, /shows tx applied while it is accepted/);
+  broken('config.apply', (w, j) => { w.move(j, 'unknown', 'abandon_deadline'); j.config.changes[0].outcome = 'applied'; }, /shows tx applied while it is unknown/);
+  broken('config.apply', (w, j) => { j.config.changes[0].outcome = 'refused'; }, /shows tx refused while it is accepted/);
+  broken('config.apply', (w, j) => { j.state = 'cancelled'; j.history.push('cancelled'); j.outcome = { reason: 'caller_before_dispatch' }; }, /shows tx pending while it is cancelled/);
+  broken('device.reboot', (w, j) => { j.reboot.phase = 'confirmed'; }, /shows a reboot confirmed while it is accepted/);
+  broken('device.reboot', (w, j) => { w.deliver(j.id); w.deviceEvent(j.id, { kind: 'hello' }); j.reboot.phase = 'rebooting'; }, /shows a reboot rebooting while it is succeeded/);
+  broken('device.reboot', (w, j) => { w.move(j, 'cancelled', 'caller_before_dispatch'); j.reboot.phase = 'requested'; }, /ended cancelled and its reboot is requested/);
+  broken('device.reboot', (w) => { w.audit.at(-1).config_keys = ['tx']; }, /names keys without being a configuration request/);
+  broken('config.apply', (w) => { delete w.audit.at(-1).config_keys; }, /names keys without being a configuration request, or is one that names none/);
+});
+
+test('the replay checks every configuration answer: a leak, a key of another role, a key twice and a Companion\'s position are refused', () => {
+  const run = (impl, id, re) => {
+    const orig = Backend.prototype.getConfiguration;
+    Backend.prototype.getConfiguration = impl(orig);
+    try {
+      const m = replayCase(findCase(clone(doc('config')), id), buildContext());
+      assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m).slice(0, 600)}`);
+    } finally { Backend.prototype.getConfiguration = orig; }
+  };
+  for (const id of ['cfg-01', 'cfg-02', 'cfg-26', 'cfg-27']) assert.deepEqual(replayCase(findCase(clone(doc('config')), id), buildContext()), [], id);
+  const patch = (fn) => (orig) => function getConfiguration(actor, dev) { const r = orig.call(this, actor, dev); if (r.body?.keys) fn(r.body, this.devices[dev]); return r; };
+  run(patch((b) => { b.keys[0].observed = { value: 'PLANTED-WIFI-PASSWORD-W4K', reported_at: 1 }; }), 'cfg-01', /carries a key, a secret, a location or a message text/);
+  run(patch((b, d) => { if (d.role === 'companion') b.keys.push({ key: 'lat', desired: null, acknowledged: null, observed: null, writable: 'available' }); }), 'cfg-02', /holds its position \(lat\)/);
+  run(patch((b, d) => { if (d.role === 'companion') b.keys.push({ key: 'flood.max', desired: null, acknowledged: null, observed: null, writable: 'available' }); }), 'cfg-02', /holds flood\.max, which a companion does not have/);
+  run(patch((b) => { b.keys.push(clone(b.keys[1])); }), 'cfg-01', /holds tx twice/);
+});
+
+test('the validator refuses a key catalogue, a bound, a validity, an outcome or a phase that differs from the reference, in the document, the profile or the README', () => {
+  const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
+  refuses(yaml((t) => t.replace('enum: [radio, tx, af,', 'enum: [radio, af,')), /configuration keys differ/, 'a key dropped from the document');
+  refuses(yaml((t) => t.replace('power.saving.set, radio.fem.rxgain]', 'power.saving.set, radio.fem.rxgain, wifi.pwd]')), /configuration keys differ/, 'a secret added to the document');
+  refuses(yaml((t) => t.replace("      minItems: 1\n      maxItems: 16\n      description: 'The changes of one preview", "      minItems: 1\n      maxItems: 20\n      description: 'The changes of one preview")), /bounds on the changes of a preview differ/, 'twenty changes');
+  refuses(yaml((t) => t.replace("      minItems: 1\n      maxItems: 16\n      description: 'The changes of one preview", "      minItems: 0\n      maxItems: 16\n      description: 'The changes of one preview")), /bounds on the changes of a preview differ/, 'no change');
+  refuses(yaml((t) => t.replace('validity: { type: string, enum: [valid, unchanged, invalid, unsupported] }', 'validity: { type: string, enum: [valid, invalid, unsupported] }')), /validity of a change differs/, 'a validity');
+  refuses(yaml((t) => t.replace('outcome: { type: string, enum: [pending, applied, refused, unknown]', 'outcome: { type: string, enum: [pending, applied, refused]')), /outcome of a change differs/, 'an outcome');
+  refuses(yaml((t) => t.replace('phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed]', 'phase: { type: string, enum: [requested, rebooting, confirmed]')), /phases of a reboot differ/, 'a phase');
+  refuses(yaml((t) => t.replace('operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot] }', 'operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply] }')), /operations a preview shows differ/, 'a preview operation');
+  const prof = (edit) => (read, write) => { const p = read('profile.json'); edit(p); write('profile.json', p); };
+  refuses(prof((p) => { p.configuration.keys.find((k) => k.key === 'lat').roles.push('companion'); }), /configuration keys differ/, 'a Companion position in the profile');
+  refuses(prof((p) => { p.configuration.keys.find((k) => k.key === 'tx').max = 31; }), /configuration keys differ/, 'a range in the profile');
+  refuses(prof((p) => { p.configuration.keys.find((k) => k.key === 'radio.fem.rxgain').remote = true; }), /configuration keys differ/, 'a console key made remote');
+  refuses(prof((p) => { p.configuration.kinds.find((k) => k.kind === 'region.set').roles.push('companion'); }), /configuration kinds differ/, 'a kind widened');
+  refuses(prof((p) => { p.configuration.reboot_phases.pop(); }), /configuration states differ/, 'the reboot phases');
+  refuses(prof((p) => { p.configuration.outcomes.pop(); }), /configuration states differ/, 'the outcomes');
+  refuses(prof((p) => { p.configuration.validity.pop(); }), /configuration states differ/, 'the validity');
+  refuses(prof((p) => { p.configuration.reboot_capability = 'restart'; }), /configuration states differ/, 'the reboot capability');
+  refuses(prof((p) => { p.parameters.config_changes_max = 20; }), /parameters differ/, 'the bound in the profile');
+  refuses(prof((p) => { delete p.configuration; }), /does not match profile\.schema\.json/, 'no configuration');
+  refuses((read, write, dir) => { writeFileSync(join(dir, 'README.md'), readFileSync(join(dir, 'README.md'), 'utf8').replace('| `radio.fem.rxgain` |', '| radio.fem.rxgain |')); }, /does not list the configuration key radio\.fem\.rxgain/, 'a README without a key');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); delete f.audit_entry_config.request_id; write('fixtures/examples.json', f); }, /audit_entry_config does not match both audit schemas/, 'a golden configuration entry the schema refuses');
+  refuses((read, write) => { const f = read('fixtures/examples.json'); f.invalid.audit_config_secret_key.config_keys = ['tx']; write('fixtures/examples.json', f); }, /must refuse audit_config_secret_key/, 'a configuration entry the schema must refuse');
+});
+
+test('the configuration numbers and names are what the profile, the document and the README say', () => {
+  const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
+  assert.equal(profile.parameters.config_changes_max, 16);
+  assert.deepEqual(CONFIG_VALIDITY, ['valid', 'unchanged', 'invalid', 'unsupported']);
+  assert.deepEqual(CONFIG_OUTCOMES, ['pending', 'applied', 'refused', 'unknown']);
+  assert.deepEqual(REBOOT_PHASES, ['requested', 'rebooting', 'confirmed', 'not_confirmed']);
+  assert.deepEqual(LOCATION_KEYS, ['lat', 'lon']);
+  for (const k of LOCATION_KEYS) assert.deepEqual(CONFIG_KEYS[k].roles, ['repeater'], k);
+  assert.equal(CONFIG_KEYS['radio.fem.rxgain'].remote, false);
+  assert.equal(Object.values(CONFIG_KEYS).filter((d) => !d.remote).length, 1);
+  for (const [key, d] of Object.entries(CONFIG_KEYS)) { assert.ok(d.source.startsWith('the public firmware, '), key); assert.ok(!/:\d+\b|line \d/.test(d.source), `${key}: a source names no line number`); assert.ok(CONFIG_KINDS[d.kind], key); }
+  for (const op of ['config.read', 'config.apply', 'region.set', 'power.saving', 'device.reboot']) assert.deepEqual(OPERATIONS[op].allow, ['fleet_owner'], op);
+  assert.equal(OPERATIONS['config.read'].kind, 'direct');
+  for (const op of ['config.apply', 'region.set', 'power.saving', 'device.reboot']) assert.equal(OPERATIONS[op].kind, 'change', op);
+  const readme = readFileSync('device-management/v1/README.md', 'utf8');
+  for (const r of ['dm-config-read', 'dm-config-apply', 'dm-config-states', 'dm-config-outcome', 'dm-config-location', 'dm-config-no-secret', 'dm-reboot']) assert.ok(profile.rules.some((x) => x.id === r) && readme.includes(`\`${r}\``), r);
+  assert.match(readme, /\| `config\.read` \| direct \| fleet owner \|/);
+  assert.match(readme, /\| `device\.reboot` \| change \| fleet owner \|/);
+  assert.match(readme, /## Configuration/);
+});
+
+test('a random walk of changes of settings and reboots never breaks an invariant, never shows a secret or a Companion\'s position, and reaches every outcome and phase', () => {
+  const seen = { outcomes: new Set(), reboot: new Set(), validity: new Set() };
+  let steps = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const r = rng(seed * 7919);
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+    const previews = [];
+    let n = 0;
+    for (let i = 0; i < 80; i++) {
+      const dev = pick(['dev-1', 'dev-6', 'dev-6', 'dev-3']);
+      const actor = pick(['u-owner-a', 'u-owner-a', 'u-owner-a2', 'u-user-1', 'u-admin']);
+      const roll = r();
+      if (roll < 0.22) {
+        const body = pick([
+          cfgBody('config.apply', [pick([['tx', 20], ['tx', 17], ['tx', 31], ['af', 8], ['lat', 1.5], ['name', 'Walk node'], ['radio.fem.rxgain', true], ['flood.max', 12]])]),
+          cfgBody('config.apply', [['tx', pick([18, 19, 40])], ['af', pick([7, 9])]]),
+          cfgBody('region.set', [['region.default', pick(['north', 'south', null, 'bad name'])]]),
+          cfgBody('power.saving', [['power.saving.set', pick([true, false, 'on'])]]),
+          { operation: 'device.reboot' },
+        ]);
+        const p = w.previewOperation(actor, dev, body);
+        if (p.status === 200) { previews.push({ actor, ...p.body }); for (const ch of p.body.change.changes ?? []) seen.validity.add(ch.validity); }
+      } else if (roll < 0.40 && previews.length) {
+        const p = previews.at(r() < 0.7 ? -1 : Math.floor(r() * previews.length));
+        w.applyPreview(r() < 0.9 ? p.actor : actor, p.preview_id, { idempotency_key: `c${n++}`, ...(r() < 0.95 ? { confirm_token: p.confirm_token } : {}) });
+      } else if (roll < 0.52 && w.jobs.length) w.deliver(pick(w.jobs).id);
+      else if (roll < 0.80 && w.jobs.length) {
+        const job = pick(w.jobs);
+        const kind = pick(['open', 'result', 'result', 'result', 'refused', 'failed', 'unknown', 'hello']);
+        const results = Object.fromEntries((job.args?.changes ?? []).map((ch) => [ch.key, pick([{ ok: true }, { ok: true }, { ok: false, error: 'remote-limited' }, {}])]));
+        const ev = kind === 'result' ? (r() < 0.85 ? { kind, signed: signResult(syntheticKey(r() < 0.9 ? job.device_id : 'dev-1'), job.operation, { job_id: r() < 0.9 ? job.id : 'job-99', results }) } : { kind, data: { kind: 'config' } }) : kind === 'hello' ? { kind, firmware_version: '0.3.20' } : kind === 'refused' ? { kind, code: pick(['confirm-required', undefined]) } : { kind };
+        w.deviceEvent(job.id, ev);
+      } else if (roll < 0.86) w.deviceReport(dev, pick([{ tx: 18 }, { lat: dev === 'dev-1' ? 6.1234567 : 11.5 }, { 'wifi.profile.1.pwd': `PLANTED-CFG-WALK-${dev}` }]));
+      else if (roll < 0.90 && w.jobs.length) w.cancelJob(pick(['u-owner-a', 'u-owner-a2']), pick(w.jobs).id);
+      else if (roll < 0.95) w.now += pick([1, 60, 300, ABANDON_S, JOB_TTL_S]);
+      else if (roll < 0.98) w.sweepJobs();
+      else w.auditDown = !w.auditDown;
+      steps++;
+      assert.deepEqual(w.invariants([]), [], `seed ${seed} step ${i}`);
+      for (const d of ['dev-1', 'dev-6', 'dev-3']) { const c = w.getConfiguration('u-owner-a2', d); assert.equal(c.status, 200); assert.deepEqual(w.configurationProblems(d, c.body), [], `seed ${seed} step ${i} ${d}`); }
+      for (const j of w.jobs) {
+        for (const ch of j.config?.changes ?? []) {
+          seen.outcomes.add(ch.outcome);
+          // an applied change is the acknowledged value of its key until a later job acknowledges another
+          if (ch.outcome === 'applied' && !w.jobs.some((k) => k.created_at >= j.created_at && k !== j && k.config?.changes.some((x) => x.key === ch.key && x.outcome === 'applied'))) assert.deepEqual(w.devices[j.device_id].config[ch.key].acknowledged.value, ch.value, `seed ${seed} step ${i} ${j.id} ${ch.key}`);
+        }
+        if (j.reboot) seen.reboot.add(j.reboot.phase);
+      }
+    }
+  }
+  assert.ok(steps >= 2000);
+  for (const o of CONFIG_OUTCOMES) assert.ok(seen.outcomes.has(o), `the walk never showed a change ${o}`);
+  for (const p of REBOOT_PHASES) assert.ok(seen.reboot.has(p), `the walk never showed a reboot ${p}`);
+  for (const v of CONFIG_VALIDITY) assert.ok(seen.validity.has(v), `the walk never previewed a change that is ${v}`);
 });

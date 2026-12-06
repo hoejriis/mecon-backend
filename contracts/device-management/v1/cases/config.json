@@ -1,0 +1,8215 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.6",
+ "synthetic": true,
+ "group": "config",
+ "cases": [
+  {
+   "id": "cfg-01",
+   "title": "A Fleet Owner reads a Repeater's configuration: every key of its role in the catalogue's order, each in its three states as the Backend holds them, never merged, and whether it can be written",
+   "rules": [
+    "dm-config-read",
+    "dm-config-states"
+   ],
+   "steps": [
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "fixture": "configuration",
+      "body": {
+       "device_id": "dev-6",
+       "role": "repeater",
+       "device_rev": 0,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-02",
+   "title": "A Companion's configuration has the keys of its role and no position, though the Backend holds one; the console-only key is listed as not writable",
+   "rules": [
+    "dm-config-read",
+    "dm-config-location",
+    "dm-config-states"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1",
+       "role": "companion",
+       "keys": [
+        {
+         "key": "radio",
+         "desired": null,
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 990000,
+          "job_id": "job-902"
+         },
+         "acknowledged": {
+          "value": 22,
+          "at": 990100
+         },
+         "observed": {
+          "value": 21,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": {
+          "value": "Synthetic node one",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "role": "companion",
+       "keys": [
+        {
+         "key": "radio",
+         "desired": null,
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 990000,
+          "job_id": "job-902"
+         },
+         "acknowledged": {
+          "value": 22,
+          "at": 990100
+         },
+         "observed": {
+          "value": 21,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": {
+          "value": "Synthetic node one",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-03",
+   "title": "Only a Fleet Owner of the fleet reads a configuration: a Device User, a member and an Instance Admin who does not own the fleet are refused, another fleet's owner and an outsider are not told it exists",
+   "rules": [
+    "dm-config-read",
+    "dm-device-user",
+    "dm-no-widen",
+    "dm-hide",
+    "dm-session"
+   ],
+   "steps": [
+    {
+     "do": "configuration",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-user-2",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-admin",
+     "device": "dev-6",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-both",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-b",
+     "device": "dev-6",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-outsider",
+     "device": "dev-6",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": null,
+     "device": "dev-6",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-gone",
+     "device": "dev-6",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-both",
+     "device": "dev-9",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-9",
+       "role": "companion"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-04",
+   "title": "A device that does not advertise a change kind has its configuration read and nothing writable; the kind is unsupported, as are the region and power kinds on a Companion, and no preview is made",
+   "rules": [
+    "dm-config-read",
+    "dm-unsupported",
+    "dm-config-apply",
+    "dm-reboot"
+   ],
+   "steps": [
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "role": "companion",
+       "keys": [
+        {
+         "key": "radio",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "tx",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": "north"
+       }
+      ]
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": true
+       }
+      ]
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-05",
+   "title": "A preview of settings shows each change with the key's three states, the new value and its validity, a change equal to the acknowledged value as unchanged, and writes nothing",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-states",
+    "dm-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       },
+       {
+        "key": "af",
+        "value": 9
+       },
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "fixture": "preview-config",
+      "body": {
+       "operation": "config.apply",
+       "device_rev": 0,
+       "requires_confirmation": true,
+       "change": {
+        "applicable": true,
+        "changes": [
+         {
+          "key": "tx",
+          "desired": {
+           "value": 20,
+           "set_at": 995000,
+           "job_id": "job-901"
+          },
+          "acknowledged": {
+           "value": 17,
+           "at": 990100
+          },
+          "observed": {
+           "value": 17,
+           "reported_at": 999000
+          },
+          "value": 22,
+          "validity": "valid"
+         },
+         {
+          "key": "af",
+          "desired": null,
+          "acknowledged": {
+           "value": 9,
+           "at": 990100
+          },
+          "observed": {
+           "value": 9,
+           "reported_at": 999000
+          },
+          "value": 9,
+          "validity": "unchanged"
+         },
+         {
+          "key": "name",
+          "desired": null,
+          "acknowledged": null,
+          "observed": {
+           "value": "Synthetic repeater",
+           "reported_at": 999000
+          },
+          "value": "Hilltop repeater",
+          "validity": "valid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 0,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-06",
+   "title": "A value of the wrong type or outside the range the firmware checks is invalid, with the range, and the preview is not applicable; the edges of each range are valid",
+   "rules": [
+    "dm-config-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 31
+       },
+       {
+        "key": "flood.max",
+        "value": 65
+       },
+       {
+        "key": "radio",
+        "value": "869.5,250,13,5"
+       },
+       {
+        "key": "advert.interval",
+        "value": 30
+       },
+       {
+        "key": "af",
+        "value": 9.5
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "tx",
+          "value": 31,
+          "validity": "invalid",
+          "range": "-9 to 30 (dBm)"
+         },
+         {
+          "key": "flood.max",
+          "value": 65,
+          "validity": "invalid",
+          "range": "0 to 64"
+         },
+         {
+          "key": "radio",
+          "value": "869.5,250,13,5",
+          "validity": "invalid"
+         },
+         {
+          "key": "advert.interval",
+          "value": 30,
+          "validity": "invalid"
+         },
+         {
+          "key": "af",
+          "value": 9.5,
+          "validity": "invalid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": "twenty"
+       },
+       {
+        "key": "name",
+        "value": 12
+       },
+       {
+        "key": "loop.detect",
+        "value": "sometimes"
+       },
+       {
+        "key": "lat",
+        "value": 90.5
+       },
+       {
+        "key": "multi.acks",
+        "value": true
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "tx",
+          "value": "twenty",
+          "validity": "invalid"
+         },
+         {
+          "key": "name",
+          "value": 12,
+          "validity": "invalid",
+          "range": "1 to 31 bytes (UTF-8)"
+         },
+         {
+          "key": "loop.detect",
+          "value": "sometimes",
+          "validity": "invalid",
+          "range": "off, minimal, moderate or strict"
+         },
+         {
+          "key": "lat",
+          "value": 90.5,
+          "validity": "invalid"
+         },
+         {
+          "key": "multi.acks",
+          "value": true,
+          "validity": "invalid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": -9
+       },
+       {
+        "key": "advert.interval",
+        "value": 0
+       },
+       {
+        "key": "flood.advert.interval",
+        "value": 168
+       },
+       {
+        "key": "lat",
+        "value": -90
+       },
+       {
+        "key": "lon",
+        "value": 180
+       },
+       {
+        "key": "radio",
+        "value": "1000,500,12,8"
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": true,
+        "changes": [
+         {
+          "key": "tx",
+          "validity": "valid"
+         },
+         {
+          "key": "advert.interval",
+          "validity": "valid"
+         },
+         {
+          "key": "flood.advert.interval",
+          "validity": "valid"
+         },
+         {
+          "key": "lat",
+          "validity": "valid"
+         },
+         {
+          "key": "lon",
+          "validity": "valid"
+         },
+         {
+          "key": "radio",
+          "validity": "valid"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-07",
+   "title": "A key the role does not have is unsupported and shows no current value, a Companion's stored position included; the console-only key is unsupported on every device",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-location"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "loop.detect",
+        "value": "strict"
+       },
+       {
+        "key": "lat",
+        "value": 4.5
+       },
+       {
+        "key": "radio.fem.rxgain",
+        "value": true
+       },
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "loop.detect",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "value": "strict",
+          "validity": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "key": "lat",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "value": 4.5,
+          "validity": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "key": "radio.fem.rxgain",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "value": true,
+          "validity": "unsupported",
+          "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+         },
+         {
+          "key": "tx",
+          "desired": {
+           "value": 22,
+           "set_at": 990000,
+           "job_id": "job-902"
+          },
+          "acknowledged": {
+           "value": 22,
+           "at": 990100
+          },
+          "observed": {
+           "value": 21,
+           "reported_at": 999000
+          },
+          "value": 20,
+          "validity": "valid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "radio.fem.rxgain",
+        "value": false
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "radio.fem.rxgain",
+          "value": false,
+          "validity": "unsupported",
+          "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-08",
+   "title": "A list of changes names 1 to 16 keys, each once and each a key of its kind: an empty list, 17 changes, a key twice, a secret, a key of another kind and no list are invalid values, and no preview is made of them",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-no-secret"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": []
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "radio",
+        "value": "869.618,62.5,8,8"
+       },
+       {
+        "key": "tx",
+        "value": 20
+       },
+       {
+        "key": "af",
+        "value": 8
+       },
+       {
+        "key": "agc.reset.interval",
+        "value": 0
+       },
+       {
+        "key": "txdelay",
+        "value": 0.5
+       },
+       {
+        "key": "direct.txdelay",
+        "value": 0.2
+       },
+       {
+        "key": "rxdelay",
+        "value": 0
+       },
+       {
+        "key": "path.hash.mode",
+        "value": 0
+       },
+       {
+        "key": "multi.acks",
+        "value": 1
+       },
+       {
+        "key": "loop.detect",
+        "value": "off"
+       },
+       {
+        "key": "flood.max",
+        "value": 30
+       },
+       {
+        "key": "flood.max.advert",
+        "value": 16
+       },
+       {
+        "key": "flood.max.unscoped",
+        "value": 8
+       },
+       {
+        "key": "advert.interval",
+        "value": 120
+       },
+       {
+        "key": "flood.advert.interval",
+        "value": 12
+       },
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       },
+       {
+        "key": "lat",
+        "value": 1.5
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       },
+       {
+        "key": "tx",
+        "value": 21
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "wifi.profile.1.pwd",
+        "value": "PLANTED-SET-SECRET-Z1"
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": "north"
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "radio",
+        "value": "869.618,62.5,8,8"
+       },
+       {
+        "key": "tx",
+        "value": 20
+       },
+       {
+        "key": "af",
+        "value": 8
+       },
+       {
+        "key": "agc.reset.interval",
+        "value": 0
+       },
+       {
+        "key": "txdelay",
+        "value": 0.5
+       },
+       {
+        "key": "direct.txdelay",
+        "value": 0.2
+       },
+       {
+        "key": "rxdelay",
+        "value": 0
+       },
+       {
+        "key": "path.hash.mode",
+        "value": 0
+       },
+       {
+        "key": "multi.acks",
+        "value": 1
+       },
+       {
+        "key": "loop.detect",
+        "value": "off"
+       },
+       {
+        "key": "flood.max",
+        "value": 30
+       },
+       {
+        "key": "flood.max.advert",
+        "value": 16
+       },
+       {
+        "key": "flood.max.unscoped",
+        "value": 8
+       },
+       {
+        "key": "advert.interval",
+        "value": 120
+       },
+       {
+        "key": "flood.advert.interval",
+        "value": 12
+       },
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": true
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-09",
+   "title": "Only a Fleet Owner of the fleet previews a change of settings or a reboot: a Device User and an Instance Admin who does not own the fleet are refused, another fleet's owner is not told the device exists",
+   "rules": [
+    "dm-allowlist",
+    "dm-device-user",
+    "dm-no-widen",
+    "dm-hide",
+    "dm-config-apply",
+    "dm-reboot"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-both",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": "north"
+       }
+      ]
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-10",
+   "title": "An apply makes one job and sets the desired values at once; the acknowledged value changes only with the device's signed result, key by key, and the observed value stays as reported",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-states",
+    "dm-config-outcome",
+    "dm-job-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       },
+       {
+        "key": "af",
+        "value": 9
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "device_rev": 1,
+       "job": {
+        "id": "job-1",
+        "operation": "config.apply",
+        "state": "accepted",
+        "args": {
+         "changes": [
+          {
+           "key": "tx",
+           "value": 22
+          },
+          {
+           "key": "af",
+           "value": 9
+          }
+         ]
+        },
+        "config": {
+         "changes": [
+          {
+           "key": "tx",
+           "value": 22,
+           "outcome": "pending"
+          },
+          {
+           "key": "af",
+           "value": 9,
+           "outcome": "pending"
+          }
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 1,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": {
+          "value": 9,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true},\"af\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"u/yNMnOfjqu8lc2KqA2+UAIMnPuDVQU9CB7wciXJr0boNLmAzwbEnoNxFVxSwP8lJHp9hTQTTIbWysTuyZe6DQ==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "fixture": "job-config",
+      "body": {
+       "state": "succeeded",
+       "outcome": {
+        "reason": "device_final"
+       },
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "value": 22,
+          "outcome": "applied"
+         },
+         {
+          "key": "af",
+          "value": 9,
+          "outcome": "applied"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 2,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 22,
+          "at": 1000030
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": {
+          "value": 9,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 9,
+          "at": 1000030
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "config_requested",
+        "actor_id": "u-owner-a",
+        "device_id": "dev-6",
+        "fleet_id": "fl-a",
+        "job_id": "job-1",
+        "preview_id": "prv-1",
+        "config_keys": [
+         "tx",
+         "af"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-11",
+   "title": "The device refuses one key and applies another: each change shows its own outcome, a refusal with the device's reason, and only the applied key is acknowledged",
+   "rules": [
+    "dm-config-outcome",
+    "dm-config-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 25
+       },
+       {
+        "key": "flood.max",
+        "value": 10
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":false,\"error\":\"remote-limited\"},\"flood.max\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ilrUuGbOgaLp3exUXG2kCfJ1qxmI5mdsW3hRjjdj5Ln9h9celH+j/Dr2QvYGMBAsgmFtZlZ6S8i/tFzgjRmXAA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "value": 25,
+          "outcome": "refused",
+          "reason": "remote-limited"
+         },
+         {
+          "key": "flood.max",
+          "value": 10,
+          "outcome": "applied"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 25,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 10,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 10,
+          "at": 1000000
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-12",
+   "title": "A job that nothing settles ends unknown and each change with it: the desired value stays what was asked, nothing is acknowledged, and a signed result that comes late changes nothing",
+   "rules": [
+    "dm-config-outcome",
+    "dm-config-states",
+    "dm-job-abandon",
+    "dm-late-result"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 23
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline"
+       },
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "value": 23,
+          "outcome": "unknown"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 23,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-13",
+   "title": "A key the signed result does not name is unknown, not applied; the device's own unknown and failure leave every change unknown",
+   "rules": [
+    "dm-config-outcome"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 23
+       },
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"af\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"EaVpK2PLj5eiLkqvJR7GU3TjajsgkGXCPbxtaL9eZjNqPtktNFpEzBQg/EPRFKxu6wWQkNl125pCc2//raoMBg==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "unknown"
+         },
+         {
+          "key": "af",
+          "outcome": "applied"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 24
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "unknown"
+     },
+     "expect": {
+      "applied": true,
+      "state": "unknown"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "device_reported_unknown"
+       },
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "unknown"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 21
+       }
+      ]
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-3",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-3",
+     "ev": {
+      "kind": "failed"
+     },
+     "expect": {
+      "applied": true,
+      "state": "failed"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "unknown"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 21,
+          "set_at": 1000000,
+          "job_id": "job-3"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": {
+          "value": 8,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 8,
+          "at": 1000000
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-14",
+   "title": "Only the device's own signature on a result naming the job acknowledges a key: a result signed by another key, one naming another job and one without a signature are ignored, and an unsigned report is only observed",
+   "rules": [
+    "dm-config-outcome",
+    "dm-config-states",
+    "dm-late-result"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 24
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"2wviy/nTMxt4MTwVoyXbNTqsGHmWZF7Zv1TfFRLIVlcpp7ToekVwtpt5wKVVoZvx+jiK4l/O6F3oPcxXgkZ1Bw==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-99\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"PlcSDK0IK8o/2lFPtlU9CsZIU2MNyPbZA4wxbhjgB1SlQlZ5hG0o+j2Ln180hbVhTwU0hwp+Cxvzi9IEy/YJBA==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"region.set\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"jjZV6H2m8fb8U+t6UxNqQ7MHgd5/p0a+HJYx6o5HbYXMmK1emkTLXDXy6+gPuf5/MzSqnVbz1awpB4PKxZQUDw==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "config",
+       "results": {
+        "tx": {
+         "ok": true
+        }
+       }
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "world",
+     "op": "report",
+     "device": "dev-6",
+     "config": {
+      "tx": 24
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 24,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 24,
+          "reported_at": 1000000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "pending"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 24,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 24,
+          "at": 1000000
+         },
+         "observed": {
+          "value": 24,
+          "reported_at": 1000000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-15",
+   "title": "A preview with an invalid or unsupported change is never applied: the apply is refused with the code of the worst change and nothing is sent, set or audited",
+   "rules": [
+    "dm-config-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 31
+       },
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "lat",
+        "value": 4.5
+       },
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 99
+       },
+       {
+        "key": "loop.detect",
+        "value": "off"
+       }
+      ]
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 0,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-16",
+   "title": "A preview is for the device as it was: an apply or a signed result since makes it stale, a used one is consumed and an old one expired; an unsigned report changes nothing a preview shows as valid and stales none",
+   "rules": [
+    "dm-stale",
+    "dm-config-apply",
+    "dm-config-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-3",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 1
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "report",
+     "device": "dev-6",
+     "config": {
+      "af": 7,
+      "tx": 21
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p4",
+     "idem": "k-4",
+     "confirm": "$p4",
+     "expect": {
+      "status": 202,
+      "body": {
+       "device_rev": 2
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "as": "p5",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p5",
+     "idem": "k-5",
+     "confirm": "$p5",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "as": "p6",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 300
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p6",
+     "idem": "k-6",
+     "confirm": "$p6",
+     "expect": {
+      "status": 409,
+      "code": "preview_expired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-17",
+   "title": "A preview is its maker's: another owner of the fleet, a Device User and an Instance Admin cannot apply it, and its maker can",
+   "rules": [
+    "dm-config-apply",
+    "dm-apply",
+    "dm-co-equal"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-user-1",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "caller_id": "u-owner-a"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-18",
+   "title": "An apply of settings needs its token and an Idempotency-Key, answers a replay with the first answer, and with the audit down changes nothing, not even the desired value",
+   "rules": [
+    "dm-confirm",
+    "dm-idempotent",
+    "dm-audit-fail-closed",
+    "dm-config-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "ct_00000000000000000000000000000000",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 0,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "job": {
+        "id": "job-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-19",
+   "title": "A job that never reached the device, cancelled, expired or refused on authority, shows each change refused as not delivered; the desired value stays what was asked",
+   "rules": [
+    "dm-config-outcome",
+    "dm-config-states",
+    "dm-job-expiry",
+    "dm-authority-recheck"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "refused",
+          "reason": "not_delivered"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 604800
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "config": {
+        "changes": [
+         {
+          "key": "af",
+          "outcome": "refused",
+          "reason": "not_delivered"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-3",
+     "expect": {
+      "delivered": false,
+      "reason": "authority"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "config": {
+        "changes": [
+         {
+          "key": "name",
+          "outcome": "refused",
+          "reason": "not_delivered"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a2",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": {
+          "value": 8,
+          "set_at": 1000000,
+          "job_id": "job-2"
+         },
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": {
+          "value": "Hilltop repeater",
+          "set_at": 1604800,
+          "job_id": "job-3"
+         },
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-20",
+   "title": "A region change is its own kind: each edit of the tree is a change with its own outcome, and the device's refusal of a region it does not have leaves that key unacknowledged",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-outcome"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.put",
+        "value": {
+         "name": "south",
+         "parent": "*",
+         "flood": "allow"
+        }
+       },
+       {
+        "key": "region.flood",
+        "value": {
+         "name": "*",
+         "flood": "deny"
+        }
+       },
+       {
+        "key": "region.default",
+        "value": "nowhere"
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "region.set",
+       "change": {
+        "applicable": true,
+        "changes": [
+         {
+          "key": "region.put",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "validity": "valid"
+         },
+         {
+          "key": "region.flood",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "validity": "valid"
+         },
+         {
+          "key": "region.default",
+          "desired": null,
+          "acknowledged": {
+           "value": "north",
+           "at": 990100
+          },
+          "observed": null,
+          "value": "nowhere",
+          "validity": "valid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "region.set"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"region.set\",\"job_id\":\"job-1\",\"results\":{\"region.put\":{\"ok\":true},\"region.flood\":{\"ok\":true},\"region.default\":{\"ok\":false,\"error\":\"not-found\"}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"fmbJK1Q4/utpb/5AJtUdy8bYOE+x9+wC0pGHgG62dG0gjuoq+v142gX4uCV4uHG6Jg4mPLen227SRQ02njjzAA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "region.set",
+       "state": "succeeded",
+       "config": {
+        "changes": [
+         {
+          "key": "region.put",
+          "outcome": "applied"
+         },
+         {
+          "key": "region.flood",
+          "outcome": "applied"
+         },
+         {
+          "key": "region.default",
+          "outcome": "refused",
+          "reason": "not-found"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": {
+          "value": "nowhere",
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": {
+          "value": {
+           "name": "*",
+           "flood": "deny"
+          },
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": {
+           "name": "*",
+           "flood": "deny"
+          },
+          "at": 1000000
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": {
+          "value": {
+           "name": "south",
+           "parent": "*",
+           "flood": "allow"
+          },
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": {
+           "name": "south",
+           "parent": "*",
+           "flood": "allow"
+          },
+          "at": 1000000
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-21",
+   "title": "A region name is checked as the firmware checks it: too long, a character it does not take and a flood that is neither allow nor deny are invalid; a default of none is valid",
+   "rules": [
+    "dm-config-apply"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.put",
+        "value": {
+         "name": "a-region-name-longer-than-thirty-bytes"
+        }
+       },
+       {
+        "key": "region.flood",
+        "value": {
+         "name": "south",
+         "flood": "maybe"
+        }
+       },
+       {
+        "key": "region.default",
+        "value": "bad name"
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "region.put",
+          "validity": "invalid"
+         },
+         {
+          "key": "region.flood",
+          "validity": "invalid"
+         },
+         {
+          "key": "region.default",
+          "validity": "invalid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": null
+       },
+       {
+        "key": "region.put",
+        "value": {
+         "name": "east"
+        }
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": true,
+        "changes": [
+         {
+          "key": "region.default",
+          "value": null,
+          "validity": "valid"
+         },
+         {
+          "key": "region.put",
+          "validity": "valid"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-22",
+   "title": "Power saving is its own kind, a Repeater's: a boolean, applied on the device's signed word; a Repeater that does not advertise it is unsupported",
+   "rules": [
+    "dm-config-apply",
+    "dm-config-outcome",
+    "dm-unsupported"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": "on"
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "power.saving.set",
+          "value": "on",
+          "validity": "invalid"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": false
+       }
+      ]
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "changes": [
+         {
+          "key": "power.saving.set",
+          "validity": "unchanged"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": true
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"power.saving\",\"job_id\":\"job-1\",\"results\":{\"power.saving.set\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"s9IakbbqfcIoBzJ1QKogGtFRR2EyHPXTZrpYJWR0XYNsflw/7QI1+ltnqAecUgNXC6XDkO3W8opp7QXm+rEZCQ==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "power.saving",
+       "state": "succeeded",
+       "config": {
+        "changes": [
+         {
+          "key": "power.saving.set",
+          "value": true,
+          "outcome": "applied"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set"
+      ]
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": false
+       }
+      ]
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": {
+          "value": true,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": true,
+          "at": 1000000
+         },
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "The device does not advertise that it can do this."
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-23",
+   "title": "A reboot is previewed with its consequence, applied once, and confirmed only when the device returns: its acknowledgement and a result are not a return",
+   "rules": [
+    "dm-reboot",
+    "dm-job-states",
+    "dm-preview"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.reboot",
+       "requires_confirmation": true,
+       "change": {
+        "consequence": "offline_until_return"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-1",
+        "operation": "device.reboot",
+        "state": "accepted",
+        "reboot": {
+         "phase": "requested"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "running",
+       "reboot": {
+        "phase": "rebooting"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "health"
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"device.reboot\",\"job_id\":\"job-1\",\"results\":{},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"HOBnOmxI43h2MLiNiVtk2BzVMXS7kG4Jx8PV+sR7L0B/RdR0CVXmk7mHti6fHBGyorStkby/+ojedVhxpocBCg==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "outcome": {
+        "reason": "device_final"
+       },
+       "reboot": {
+        "phase": "confirmed"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "reboot_requested",
+        "device_id": "dev-6",
+        "job_id": "job-1",
+        "preview_id": "prv-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-24",
+   "title": "A reboot that is never seen to return ends unknown, not confirmed, and a hello after that changes nothing; one cancelled before it left is not confirmed either",
+   "rules": [
+    "dm-reboot",
+    "dm-job-abandon",
+    "dm-late-result"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "reboot": {
+        "phase": "not_confirmed"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "reboot": {
+        "phase": "not_confirmed"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-25",
+   "title": "A reboot and a change of settings wait for an update: the device that is being rewritten is busy; a device that does not advertise reboot is unsupported",
+   "rules": [
+    "dm-reboot",
+    "dm-config-apply",
+    "dm-unsupported"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-26",
+   "title": "A Repeater's position is read and written like its other keys; a Companion's never is, not after it reports one and not by a preview, which shows none of it",
+   "rules": [
+    "dm-config-location",
+    "dm-config-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "lat",
+        "value": 0.5
+       },
+       {
+        "key": "lon",
+        "value": -0.75
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"lat\":{\"ok\":true},\"lon\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"cFSnkuHUEI6ZVJ09RsPMc3lxNqqtLOlaMBLMN+YaKIrDmYhADAYFwfyTDLkUV5+KEqHBVWEh4QJnszHKOxaRDg==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": {
+          "value": 0.5,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": 0.5,
+          "at": 1000000
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": {
+          "value": -0.75,
+          "set_at": 1000000,
+          "job_id": "job-1"
+         },
+         "acknowledged": {
+          "value": -0.75,
+          "at": 1000000
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "report",
+     "device": "dev-1",
+     "config": {
+      "lat": 7.6543219,
+      "lon": 8.7654321
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": null,
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 22,
+          "set_at": 990000,
+          "job_id": "job-902"
+         },
+         "acknowledged": {
+          "value": 22,
+          "at": 990100
+         },
+         "observed": {
+          "value": 21,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": {
+          "value": "Synthetic node one",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "lon",
+        "value": 4.5
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "applicable": false,
+        "changes": [
+         {
+          "key": "lon",
+          "desired": null,
+          "acknowledged": null,
+          "observed": null,
+          "value": 4.5,
+          "validity": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-27",
+   "title": "No secret is a key: one a device reports is held and never shown, and a change that names one is an invalid value",
+   "rules": [
+    "dm-config-no-secret"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "report",
+     "device": "dev-6",
+     "config": {
+      "wifi.profile.2.pwd": "PLANTED-REPORTED-SECRET-H2J"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "mqtt.profile.1.pwd",
+        "value": "PLANTED-SET-SECRET-Y7"
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "channel.key",
+        "value": "PLANTED-SET-SECRET-X3"
+       }
+      ]
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-28",
+   "title": "Each write is one audit entry with its keys and no value: a change of settings, of regions, of power saving and a reboot; a refused apply leaves none",
+   "rules": [
+    "dm-audit-write",
+    "dm-audit-ids-only",
+    "dm-config-no-secret",
+    "dm-config-apply",
+    "dm-reboot"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       },
+       {
+        "key": "name",
+        "value": "Hilltop repeater"
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": "south"
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": true
+       }
+      ]
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p4",
+     "idem": "k-4",
+     "confirm": "$p4",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 99
+       }
+      ]
+     },
+     "as": "p5",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p5",
+     "idem": "k-5",
+     "confirm": "$p5",
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "config_requested",
+         "actor_id": "u-owner-a",
+         "device_id": "dev-6",
+         "fleet_id": "fl-a",
+         "job_id": "job-1",
+         "preview_id": "prv-1",
+         "config_keys": [
+          "tx",
+          "name"
+         ]
+        },
+        {
+         "id": "aud-2",
+         "action": "config_requested",
+         "job_id": "job-2",
+         "config_keys": [
+          "region.default"
+         ]
+        },
+        {
+         "id": "aud-3",
+         "action": "config_requested",
+         "job_id": "job-3",
+         "config_keys": [
+          "power.saving.set"
+         ]
+        },
+        {
+         "id": "aud-4",
+         "action": "reboot_requested",
+         "job_id": "job-4",
+         "preview_id": "prv-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-29",
+   "title": "An owner who was demoted between the preview and the apply cannot apply it: the right is checked as it is now, and nothing is set",
+   "rules": [
+    "dm-authority-recheck",
+    "dm-revoke-now",
+    "dm-config-apply"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "configuration",
+     "actor": "u-owner-a2",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_rev": 0,
+       "keys": [
+        {
+         "key": "radio",
+         "desired": {
+          "value": "869.618,62.5,8,8",
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": "869.618,62.5,8,8",
+          "at": 990100
+         },
+         "observed": {
+          "value": "869.618,62.5,8,8",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "tx",
+         "desired": {
+          "value": 20,
+          "set_at": 995000,
+          "job_id": "job-901"
+         },
+         "acknowledged": {
+          "value": 17,
+          "at": 990100
+         },
+         "observed": {
+          "value": 17,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "af",
+         "desired": null,
+         "acknowledged": {
+          "value": 9,
+          "at": 990100
+         },
+         "observed": {
+          "value": 9,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "agc.reset.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "direct.txdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "rxdelay",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "path.hash.mode",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "multi.acks",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "loop.detect",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "moderate",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "flood.max",
+         "desired": {
+          "value": 32,
+          "set_at": 990000,
+          "job_id": "job-900"
+         },
+         "acknowledged": {
+          "value": 32,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.advert",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.max.unscoped",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "flood.advert.interval",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "name",
+         "desired": null,
+         "acknowledged": null,
+         "observed": {
+          "value": "Synthetic repeater",
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lat",
+         "desired": null,
+         "acknowledged": {
+          "value": 10.5,
+          "at": 990100
+         },
+         "observed": {
+          "value": 10.5,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "lon",
+         "desired": null,
+         "acknowledged": {
+          "value": 20.25,
+          "at": 990100
+         },
+         "observed": {
+          "value": 20.25,
+          "reported_at": 999000
+         },
+         "writable": "available"
+        },
+        {
+         "key": "region.default",
+         "desired": null,
+         "acknowledged": {
+          "value": "north",
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.flood",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "region.put",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "power.saving.set",
+         "desired": null,
+         "acknowledged": {
+          "value": false,
+          "at": 990100
+         },
+         "observed": null,
+         "writable": "available"
+        },
+        {
+         "key": "radio.fem.rxgain",
+         "desired": null,
+         "acknowledged": null,
+         "observed": null,
+         "writable": "unsupported",
+         "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

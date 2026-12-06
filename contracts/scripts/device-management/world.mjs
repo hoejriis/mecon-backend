@@ -1,7 +1,7 @@
 // The synthetic world every case starts from (cases/world.json), before a case's own `setup` patch. All ids are made up.
 import { syntheticKey, syntheticUid } from '../../device-management-reference.mjs';
 
-const FULL = ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'update.serial_dfu'];
+const FULL = ['health.read', 'diagnostics.read', 'logs.read', 'update.ota', 'update.serial_dfu', 'config.apply', 'reboot'];
 export const WORLD = {
   deployment_id: 'dep-sample-1',
   now: 1000000,
@@ -31,7 +31,7 @@ export const WORLD = {
     'dev-3': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0003', firmware: '0.3.20', capabilities: ['health.read', 'update.ota'], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-4': { fleet: 'fl-a', role: 'companion', hardware: 'hw-b', assigned: 'u-owner-a', fingerprint: 'fp-aaaa-0004', firmware: '0.3.10', capabilities: [], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-5': { fleet: 'fl-b', role: 'companion', hardware: 'hw-a', assigned: 'u-owner-b', fingerprint: 'fp-bbbb-0005', firmware: '0.3.20', capabilities: FULL, online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
-    'dev-6': { fleet: 'fl-a', role: 'repeater', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0006', firmware: '0.3.20', capabilities: FULL, online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
+    'dev-6': { fleet: 'fl-a', role: 'repeater', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0006', firmware: '0.3.20', capabilities: [...FULL, 'region.set', 'power.saving'], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-7': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0007', firmware: '0.3.20', capabilities: ['health.read', 'update.serial_dfu'], online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-8': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: null, fingerprint: 'fp-aaaa-0008', firmware: '0.3.20', capabilities: ['health.read', 'update.ota'], online: false, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
     'dev-9': { fleet: 'fl-c', role: 'companion', hardware: 'hw-a', assigned: 'u-both', fingerprint: 'fp-cccc-0009', firmware: '0.3.20', capabilities: FULL, online: true, connection_peer: 'peer-a', hold: null, needs_recovery: false, identity_sync: 'none', update: null },
@@ -58,3 +58,31 @@ Object.assign(WORLD.devices['dev-1'], { secret: 'PLANTED-SECRET-DEV1-K9Q', locat
 Object.assign(WORLD.devices['dev-5'], { secret: 'PLANTED-SECRET-DEV5-R2T', location: { latitude: 3.4567891, longitude: 4.5678912 }, message: { text: 'PLANTED-MESSAGE-TEXT-B3Z' } });
 // Each enrolled device carries the identity it was bound with: its own device id and node key (synthetic, derived from its name).
 for (const [id, d] of Object.entries(WORLD.devices)) Object.assign(d, { uid: syntheticUid(id), node_key: syntheticKey(id).public_hex });
+// The settings the Backend holds of some devices, each key in three states that need not agree: what the Backend last asked for
+// (`desired`, with the job that asked), what the device last confirmed in a signed answer (`acknowledged`) and what it last
+// reported unsigned (`observed`). On dev-6, a Repeater, some keys agree in all three, some differ, some are null and some were
+// never set or reported. dev-1, a Companion, has its user's position stored (planted, the location above): no answer may show
+// it. Both hold secrets among their stored settings (planted, not keys of the catalogue): no answer may show them either.
+const s3 = (desired, acknowledged, observed) => ({ desired, acknowledged, observed });
+Object.assign(WORLD.devices['dev-6'], { config: {
+  radio: s3({ value: '869.618,62.5,8,8', set_at: 990000, job_id: 'job-900' }, { value: '869.618,62.5,8,8', at: 990100 }, { value: '869.618,62.5,8,8', reported_at: 999000 }),
+  tx: s3({ value: 20, set_at: 995000, job_id: 'job-901' }, { value: 17, at: 990100 }, { value: 17, reported_at: 999000 }),
+  af: s3(null, { value: 9, at: 990100 }, { value: 9, reported_at: 999000 }),
+  name: s3(null, null, { value: 'Synthetic repeater', reported_at: 999000 }),
+  'flood.max': s3({ value: 32, set_at: 990000, job_id: 'job-900' }, { value: 32, at: 990100 }, null),
+  'loop.detect': s3(null, null, { value: 'moderate', reported_at: 999000 }),
+  lat: s3(null, { value: 10.5, at: 990100 }, { value: 10.5, reported_at: 999000 }),
+  lon: s3(null, { value: 20.25, at: 990100 }, { value: 20.25, reported_at: 999000 }),
+  'region.default': s3(null, { value: 'north', at: 990100 }, null),
+  'power.saving.set': s3(null, { value: false, at: 990100 }, null),
+  'wifi.profile.1.pwd': s3(null, null, { value: 'PLANTED-WIFI-PASSWORD-W4K', reported_at: 999000 }),
+  'mqtt.profile.1.pwd': s3(null, null, { value: 'PLANTED-BROKER-PASSWORD-Q8M', reported_at: 999000 }),
+} });
+Object.assign(WORLD.devices['dev-1'], { config: {
+  radio: s3(null, { value: '869.618,62.5,8,8', at: 990100 }, { value: '869.618,62.5,8,8', reported_at: 999000 }),
+  tx: s3({ value: 22, set_at: 990000, job_id: 'job-902' }, { value: 22, at: 990100 }, { value: 21, reported_at: 999000 }),
+  name: s3(null, { value: 'Synthetic node one', at: 990100 }, null),
+  lat: s3(null, { value: 1.2345678, at: 990100 }, { value: 1.2345678, reported_at: 999000 }),
+  lon: s3(null, { value: 2.3456789, at: 990100 }, { value: 2.3456789, reported_at: 999000 }),
+  'channel.key': s3(null, null, { value: 'PLANTED-CHANNEL-KEY-C5V', reported_at: 999000 }),
+} });

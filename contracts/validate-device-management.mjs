@@ -16,7 +16,7 @@ import addFormats from 'ajv-formats';
 import {
   Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
-  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS,
+  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS, CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
 } from './device-management-reference.mjs';
 
 const DIR = 'device-management/v1';
@@ -26,8 +26,8 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration' };
 const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
@@ -64,6 +64,8 @@ export function replayCase(c, ctx) {
     if (job.outcome) seen.reasons.add(job.outcome.reason);
     if (job.update) seen.phases.add(job.update.phase);
     if (job.progress) seen.phases.add(job.progress.phase);
+    for (const ch of job.config?.changes ?? []) seen.outcomes.add(ch.outcome);
+    if (job.reboot) seen.reboot.add(job.reboot.phase);
   };
   c.steps.forEach((st, i) => {
     const where = at(i, st);
@@ -86,6 +88,7 @@ export function replayCase(c, ctx) {
       case 'cancel': op = 'cancelJob'; r = d.cancelJob(st.actor, st.job); break;
       case 'audit': op = 'readAudit'; r = d.readAudit(st.actor, { device_id: st.device, fleet_id: st.fleet, after: st.after }); break;
       case 'fleets': op = 'listFleets'; r = d.listFleets(st.actor); break;
+      case 'configuration': op = 'getConfiguration'; r = d.getConfiguration(st.actor, st.device); break;
       case 'inventory': op = 'listFleetDevices'; r = d.listFleetDevices(st.actor, st.fleet, { cursor: val(st.cursor), limit: st.limit }); if (st.as && r.body) vars[st.as] = { id: r.body.next_cursor ?? undefined }; break;
       case 'tick': for (const p of Object.values(peers)) p.now += st.seconds; break;
       case 'sweep': { const got = d.sweepJobs(); if (!st.expect) errors.push(`${where}: a sweep that asserts nothing`); else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`); break; }
@@ -117,6 +120,7 @@ export function replayCase(c, ctx) {
         if (st.op === 'fleet') Object.assign(d.fleets[st.fleet], st.set);
         else if (st.op === 'device') { Object.assign(d.devices[st.device], st.set); d.bump(st.device); } else if (st.op === 'user') Object.assign(d.users[st.user], st.set);
         else if (st.op === 'route') Object.assign(d.devices[st.device], st.set); else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
+        else if (st.op === 'report') d.deviceReport(st.device, st.config);
         else if (st.op === 'account-disabled') {
           const got = d.accountDisabled(st.user, { revocation_id: st.revocation });
           if (!st.expect) errors.push(`${where}: an account disabled that asserts nothing`);
@@ -166,6 +170,7 @@ export function replayCase(c, ctx) {
         if (op === 'getCapabilities') for (const x of r.body.devices) for (const o of x.operations) seen.availability.add(o.availability);
         if (op === 'readAudit') for (const x of r.body.entries) { if (!check.AuditStandalone(x)) errors.push(`${where}: audit entry does not match schemas/audit-entry.schema.json`); seen.actions.add(x.action); }
         for (const job of [r.body.job, r.body.state && r.body.operation ? r.body : null, ...(r.body.jobs ?? [])]) noteJob(job);
+        if (op === 'previewOperation') for (const ch of r.body.change?.changes ?? []) seen.validity.add(ch.validity);
       }
       if (e.fixture) ctx.fixtures[e.fixture] = r.error ?? r.body;
       bodies[i] = r.body;
@@ -182,6 +187,8 @@ export function replayCase(c, ctx) {
       // No list of fleets or inventory ever carries a key, a secret, a location or a message text of the world, a fleet the caller does not own, or a device of another fleet.
       if (op === 'listFleets' && r.status === 200) for (const m of d.fleetListProblems(st.actor, r.body)) errors.push(`${where}: ${m}`);
       if (op === 'listFleetDevices' && r.status === 200) for (const m of d.inventoryProblems(st.fleet, r.body)) errors.push(`${where}: ${m}`);
+      // No configuration answer carries a secret or a Companion's position, a key of another role or one twice.
+      if (op === 'getConfiguration' && r.status === 200) for (const m of d.configurationProblems(st.device, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
       const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
@@ -198,7 +205,7 @@ export function replayCase(c, ctx) {
   const all = Object.values(peers);
   for (const ev of all.flatMap((p) => p.events)) if (check.FederationAssignment && !check.FederationAssignment(ev.data)) errors.push(`${c.id}: a federated event does not match the assignment entity of the federation contract: ${JSON.stringify(ev)}`);
   for (const a of all.flatMap((p) => p.audit)) { if (!check.AuditEntry(a)) errors.push(`${c.id}: an audit entry does not match AuditEntry in the document: ${JSON.stringify(a)}`); seen.actions.add(a.action); }
-  for (const job of all.flatMap((p) => p.jobs)) seen.states.add(job.state);
+  for (const job of all.flatMap((p) => p.jobs)) { seen.states.add(job.state); for (const ch of job.config?.changes ?? []) seen.outcomes.add(ch.outcome); if (job.reboot) seen.reboot.add(job.reboot.phase); }
   return errors;
 }
 
@@ -207,6 +214,7 @@ export const CEILING = {
   'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
   'health.read': ['assigned_user', 'fleet_owner'], 'diagnostics.read': ['fleet_owner'], 'logs.read': ['fleet_owner'], 'firmware.update': ['fleet_owner'], 'device.assign': ['fleet_owner'], 'device.unassign': ['fleet_owner'],
   'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'],
+  'config.read': ['fleet_owner'], 'config.apply': ['fleet_owner'], 'region.set': ['fleet_owner'], 'power.saving': ['fleet_owner'], 'device.reboot': ['fleet_owner'],
 };
 /** Rules about the allowlist that keep a permission from widening, checked on the data and not through the cases. */
 export function allowlistProblems(ops = OPERATIONS) {
@@ -262,7 +270,10 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const s of ['available', 'not_enabled']) if (!seen.featureStates.has(s)) gaps.push(`no case shows a feature as ${s}`);
   for (const s of ['available', 'unsupported']) if (!seen.availability.has(s)) gaps.push(`no case shows an operation as ${s}`);
   for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) if (!seen.deliveries.has(r)) gaps.push(`no case asserts the delivery refusal ${r}`);
-  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
+  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
+  for (const v of CONFIG_VALIDITY) if (!seen.validity.has(v)) gaps.push(`no case previews a change that is ${v}`);
+  for (const o of CONFIG_OUTCOMES) if (!seen.outcomes.has(o)) gaps.push(`no case shows a change ${o}`);
+  for (const p of REBOOT_PHASES) if (!seen.reboot.has(p)) gaps.push(`no case shows a reboot ${p}`);
   for (const k of ['open', 'result', 'failed', 'refused', 'unknown', 'cancelled', 'phase', 'hello', 'needs_recovery']) if (!seen.events.has(k)) gaps.push(`no case reports a device event of the kind ${k}`);
   for (const w of ['events', 'jobs', 'audit', 'previews']) if (!seen.peeks.has(w)) gaps.push(`no case reads the ${w}`);
   if (new Set(planted).size < 1) gaps.push('no literal a device reported is planted');
@@ -293,7 +304,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'event') for (const line of st.ev?.data?.lines ?? []) if (typeof line === 'string' && line.includes('PLANTED')) planted.push(line);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set() };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set() };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
@@ -339,6 +350,13 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   // an inventory item is the device view, member for member, and the facts the device reported
   const item = S.InventoryItem ?? { properties: {}, required: [] };
   for (const [k, v] of Object.entries(S.DeviceView.properties)) if (!same(item.properties[k], v) || !item.required.includes(k)) fail(`openapi.yaml: an inventory item's ${k} is not the device view's`);
+  // the key catalogue, the bound on the changes of one preview and the kinds that write them
+  if (!same(S.ConfigKey?.enum, Object.keys(CONFIG_KEYS))) fail('openapi.yaml configuration keys differ from the reference');
+  if (S.ConfigChanges?.minItems !== 1 || S.ConfigChanges?.maxItems !== CONFIG_CHANGES_MAX) fail('openapi.yaml: the bounds on the changes of a preview differ from the reference');
+  if (!same(S.ConfigChangePreview?.properties?.validity?.enum, CONFIG_VALIDITY)) fail('openapi.yaml: the validity of a change differs from the reference');
+  if (!same(S.ConfigJobChange?.properties?.outcome?.enum, CONFIG_OUTCOMES)) fail('openapi.yaml: the outcome of a change differs from the reference');
+  if (!same(S.RebootView?.properties?.phase?.enum, REBOOT_PHASES)) fail('openapi.yaml: the phases of a reboot differ from the reference');
+  if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot'])) fail('openapi.yaml: the operations a preview shows differ from the reference');
   if (!same(S.StartReadRequest.properties.operation.enum, Object.entries(OPERATIONS).filter(([, o]) => o.kind === 'read').map(([n]) => n))) fail('openapi.yaml reads differ from the reference');
   for (const [name, o] of Object.entries(ops)) if (!o.op.responses['401'] && name !== 'x') fail(`${name}: no 401 declared`);
   ok(`openapi.yaml (${Object.keys(ops).length} operations; error codes, job states, operations, principals, phases, reasons, audit actions and features equal the reference's)`);
@@ -349,7 +367,11 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
-  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX })) fail('profile.json parameters differ from the reference');
+  const cfg = profile.configuration ?? {};
+  if (!same(cfg.keys, Object.entries(CONFIG_KEYS).map(([key, d]) => ({ key, ...d })))) fail('profile.json configuration keys differ from the reference');
+  if (!same(cfg.kinds, Object.entries(CONFIG_KINDS).map(([kind, d]) => ({ kind, ...d })))) fail('profile.json configuration kinds differ from the reference');
+  if (cfg.reboot_capability !== REBOOT_CAPABILITY || !same(cfg.reboot_phases, REBOOT_PHASES) || !same(cfg.validity, CONFIG_VALIDITY) || !same(cfg.outcomes, CONFIG_OUTCOMES)) fail('profile.json configuration states differ from the reference');
   if (!same(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })))) fail('profile.json system_operations differ from the reference');
   for (const m of systemOperationProblems(SYSTEM_OPERATIONS, OPERATIONS, doc)) fail(m);
   if (profile.operations.length !== Object.keys(OPERATIONS).length) fail('profile.json has another number of operations than the reference');
@@ -367,7 +389,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
 
   // the standalone schema and its examples
   const ex = readJson('fixtures/examples.json');
-  for (const n of ['audit_entry', 'audit_entry_assignment']) if (!check.AuditStandalone(ex[n]) || !check.AuditEntry(ex[n])) fail(`${n} does not match both audit schemas`);
+  for (const n of ['audit_entry', 'audit_entry_assignment', 'audit_entry_config']) if (!check.AuditStandalone(ex[n]) || !check.AuditEntry(ex[n])) fail(`${n} does not match both audit schemas`);
   for (const [name, bad] of Object.entries(ex.invalid)) {
     if (check.AuditStandalone(bad)) fail(`the schema must refuse ${name}`);
     if (check.AuditEntry(bad)) fail(`the document's AuditEntry must refuse ${name}`);
@@ -383,6 +405,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const allFiles = ['openapi.yaml', 'profile.json', 'profile.schema.json', ...schemaFiles.map((f) => `schemas/${f}`), ...fixtureFiles.map((f) => `fixtures/${f}`), 'cases/cases.schema.json', 'cases/world.json', ...caseFiles.map((f) => `cases/${f}`)];
   for (const f of allFiles) if (!readme.includes(`\`${f}\``)) fail(`README.md does not reference ${f}`);
   for (const r of profile.rules) if (!readme.includes(`\`${r.id}\``)) fail(`README.md does not state the rule ${r.id}`);
+  for (const key of Object.keys(CONFIG_KEYS)) if (!readme.includes(`| \`${key}\` |`)) fail(`README.md does not list the configuration key ${key}`);
   for (const dc of profile.decisions) if (!readme.includes(`\`${dc.id}\``)) fail(`README.md does not state the decision ${dc.id}`);
   for (const o of profile.open_choices) if (!readme.includes(o.question) || !o.options.every((x) => readme.includes(x)) || !readme.includes(o.recommendation)) fail(`README.md does not state the open choice ${o.id} with its options and its recommendation`);
   for (const d of profile.decided) if (!readme.includes(d.question) || !readme.includes(`"${d.answer}"`)) fail(`README.md does not state the decision ${d.id} with its answer`);

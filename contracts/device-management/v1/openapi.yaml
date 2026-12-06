@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.5
-  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
+  version: 1.0.0-draft.6
+  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
     today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
@@ -48,6 +48,8 @@ tags:
     description: The audit of device operations, ids only.
   - name: fleets
     description: The fleets the caller owns, and the inventory of one of them.
+  - name: configuration
+    description: A device's settings as the Backend asked for them, as the device confirmed them and as it reported them; their changes and a reboot go through the preview and the apply.
 
 paths:
   /capabilities:
@@ -93,6 +95,40 @@ paths:
               schema: { $ref: '#/components/schemas/DeviceView' }
               examples:
                 device: { externalValue: fixtures/device.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /devices/{device_id}/configuration:
+    get:
+      tags: [configuration]
+      operationId: getConfiguration
+      summary: The settings of one device, for a Fleet Owner of its fleet
+      description: |
+        One entry for each key of the catalogue (`README.md`, Configuration) that the device's role has, in the catalogue's
+        order. Each carries three states that are never merged: `desired`, the value the Backend last asked for, with when and
+        the job that asked; `acknowledged`, the value the device last confirmed in a signed answer, with when; and `observed`,
+        the value the device last reported unsigned, with when. Each is null when there is none. `writable` says whether the key
+        can be changed now (`unsupported` with the reason: the device does not advertise the change kind that writes it, or
+        the firmware sets it over the USB console only; a key the role does not have is not listed, and a preview calls it
+        `unsupported` for that reason). Times are Unix epoch seconds on the Backend's clock. A
+        secret (a Wi-Fi password, broker credentials, a channel key) is never a key here, and a Companion's position (`lat`,
+        `lon`) is not one of its keys: it is its user's, consent-controlled elsewhere. A Device User is `forbidden` (health is
+        their only read), and so is an Instance Admin who does not own the fleet.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/DeviceId' }
+      responses:
+        '200':
+          description: 'The configuration of the device.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Configuration' }
+              examples:
+                repeater: { externalValue: fixtures/configuration.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -249,11 +285,20 @@ paths:
     post:
       tags: [changes]
       operationId: previewOperation
-      summary: Show an assignment, an unassignment or a firmware update before it is done
+      summary: Show an assignment, an unassignment, a firmware update, a change of settings or a reboot before it is done
       description: |
         Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
-        current and the target version with the method and the route), names the device revision and an expiry (300
-        seconds), and carries a confirmation token. Every one of these operations needs the token at the apply.
+        current and the target version with the method and the route, or each change of settings, or the consequence of a
+        reboot), names the device revision and an expiry (300 seconds), and carries a confirmation token. Every one of these
+        operations needs the token at the apply.
+
+        A change of settings (`config.apply`, `region.set`, `power.saving`) names 1 to 16 changes, each key once and each a key
+        the kind writes; anything else is `invalid_value`. The answer lists each change with the key's current `desired`,
+        `acknowledged` and `observed` values, the new value, and whether it is `valid`, `unchanged` (equal to the acknowledged
+        value), `invalid` (of the wrong type or out of range, with the range) or `unsupported` (with the reason), and
+        `applicable`: false when any change is `invalid` or `unsupported`, and such a preview is never applied. A key the
+        device's role does not have shows no current value. A reboot's preview states that the device is offline until it
+        returns.
       security:
         - sessionCookie: []
       parameters:
@@ -273,6 +318,7 @@ paths:
               examples:
                 update: { externalValue: fixtures/preview-update.json }
                 assign: { externalValue: fixtures/preview-assign.json }
+                config: { externalValue: fixtures/preview-config.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -291,7 +337,10 @@ paths:
         key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (for an
         assignment, that the account is still in the fleet and holds fewer than five devices), the confirmation, and the audit.
         It answers 202 with the job, which the caller's peer now owns. An assignment or unassignment is in force at once in
-        the Backend; its job is the device-side step. Only one update is open on a device.
+        the Backend; its job is the device-side step. Only one update is open on a device. A preview of settings that is not
+        `applicable` is refused after the preview checks and before the confirmation: `unsupported` when a change is
+        unsupported, else `invalid_value`. A change of settings sets each key's `desired` value at the apply; its
+        `acknowledged` value changes only with the device's signed answer, key by key.
       security:
         - sessionCookie: []
       parameters:
@@ -408,6 +457,7 @@ paths:
                 updateRunning: { externalValue: fixtures/job-update-running.json }
                 recovery: { externalValue: fixtures/job-needs-recovery.json }
                 logs: { externalValue: fixtures/job-logs.json }
+                config: { externalValue: fixtures/job-config.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -503,7 +553,7 @@ paths:
         A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
         a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. A page of the fleet's devices in the
         order of their ids, after `cursor`: each is the device view and what the device last reported, each fact with the time
-        it was reported (seconds of the Backend's clock, as every other time of this contract), or null when it was never
+        it was reported (Unix epoch seconds on the Backend's clock, as every other time of this contract), or null when it was never
         reported: the Backend never estimates. An item never carries the content of a message, a key or a secret, a location,
         or a device of another fleet.
       security:
@@ -608,13 +658,13 @@ components:
         `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-stale-preview.json } } } }
     Unprocessable:
-      description: 'The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, or a malformed `cursor`), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
+      description: 'The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, a malformed `cursor`, a list of changes that is empty, longer than 16, names a key twice or a key the kind does not write, and the apply of a preview with an invalid change), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ConfirmationRequired:
       description: 'The preview needs the confirmation token and the request carried none (`confirmation_required`).'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NotImplemented:
-      description: 'The device does not advertise what the operation needs, or the operation does not apply to its role (`unsupported`), or installing an older release is not enabled in this version (`not_enabled`). Nothing was done.'
+      description: 'The device does not advertise what the operation needs, or the operation does not apply to its role, or a preview of settings with an unsupported change is applied (`unsupported`), or installing an older release is not enabled in this version (`not_enabled`). Nothing was done.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-unsupported.json } } } }
     Unavailable:
       description: 'The audit cannot be written, so nothing was changed (`unavailable`). Retryable.'
@@ -642,10 +692,10 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory]
+      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, config.read, config.apply, region.set, power.saving, device.reboot]
     JobOperation:
       type: string
-      enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read]
+      enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot]
     JobState:
       type: string
       enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]
@@ -815,6 +865,8 @@ components:
             phase: { type: string }
             percent: { type: [integer, 'null'], minimum: 0, maximum: 100 }
         update: { $ref: '#/components/schemas/UpdateView' }
+        config: { $ref: '#/components/schemas/ConfigJobView' }
+        reboot: { $ref: '#/components/schemas/RebootView' }
         enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
         result: { oneOf: [{ $ref: '#/components/schemas/JobResult' }, { type: 'null' }] }
         result_withheld: { const: true }
@@ -985,6 +1037,17 @@ components:
           additionalProperties: false
           properties:
             operation: { const: device.unassign }
+        - type: object
+          required: [operation, changes]
+          additionalProperties: false
+          properties:
+            operation: { type: string, enum: [config.apply, region.set, power.saving] }
+            changes: { $ref: '#/components/schemas/ConfigChanges' }
+        - type: object
+          required: [operation]
+          additionalProperties: false
+          properties:
+            operation: { const: device.reboot }
 
     Preview:
       type: object
@@ -993,7 +1056,7 @@ components:
       properties:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         device_id: { $ref: '#/components/schemas/Id' }
-        operation: { type: string, enum: [firmware.update, device.assign, device.unassign] }
+        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot] }
         device_rev: { type: integer, minimum: 0 }
         expires_at: { type: integer, minimum: 0 }
         requires_confirmation: { const: true }
@@ -1012,6 +1075,9 @@ components:
             assigned_user_after: { type: [string, 'null'] }
             authorization_revoked_for: { type: array, items: { $ref: '#/components/schemas/Id' } }
             identity_job: { const: true }
+            changes: { type: array, minItems: 1, maxItems: 16, items: { $ref: '#/components/schemas/ConfigChangePreview' } }
+            applicable: { type: boolean, description: 'False when any change is `invalid` or `unsupported`: the apply of this preview is refused.' }
+            consequence: { const: offline_until_return, description: 'A reboot: the device is offline until it returns and says hello.' }
 
     ApplyRequest:
       type: object
@@ -1053,7 +1119,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { $ref: '#/components/schemas/Id' }
-        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared] }
+        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested] }
         fleet_id: { $ref: '#/components/schemas/Id' }
         device_id: { $ref: '#/components/schemas/Id' }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
@@ -1062,6 +1128,7 @@ components:
         release_id: { $ref: '#/components/schemas/Id' }
         target_user_id: { $ref: '#/components/schemas/Id' }
         revocation_id: { type: string, pattern: '^revocation-[0-9]+$', description: 'The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other.' }
+        config_keys: { type: array, minItems: 1, maxItems: 16, uniqueItems: true, items: { $ref: '#/components/schemas/ConfigKey' }, description: 'The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
 
     AuditPage:
@@ -1160,3 +1227,123 @@ components:
       properties:
         items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/InventoryItem' } }
         next_cursor: { type: [string, 'null'], maxLength: 512, description: 'Pass it back as `cursor` for the next page; null on the last.' }
+
+    ConfigKey:
+      type: string
+      description: 'A key of the catalogue (`README.md`, Configuration). A secret is never one.'
+      enum: [radio, tx, af, agc.reset.interval, txdelay, direct.txdelay, rxdelay, path.hash.mode, multi.acks, loop.detect, flood.max, flood.max.advert, flood.max.unscoped, advert.interval, flood.advert.interval, name, lat, lon, region.default, region.flood, region.put, power.saving.set, radio.fem.rxgain]
+
+    ConfigValue:
+      description: 'A value of a key, of the type the catalogue gives it: a string, a number, a boolean, null (`region.default` for none), or the object of a region edit. Whether it is of the right type and range is the preview''s `validity`, not this schema.'
+      anyOf:
+        - { type: string, maxLength: 64 }
+        - { type: number }
+        - { type: boolean }
+        - { type: 'null' }
+        - type: object
+          required: [name]
+          additionalProperties: false
+          properties:
+            name: { type: string, maxLength: 64 }
+            parent: { type: string, maxLength: 64 }
+            flood: { type: string, maxLength: 8 }
+
+    ConfigDesired:
+      type: object
+      required: [value, set_at, job_id]
+      additionalProperties: false
+      properties:
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        set_at: { type: integer, minimum: 0 }
+        job_id: { type: string, pattern: '^job-[0-9]+$' }
+
+    ConfigAcknowledged:
+      type: object
+      required: [value, at]
+      additionalProperties: false
+      properties:
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        at: { type: integer, minimum: 0 }
+
+    ConfigObserved:
+      type: object
+      required: [value, reported_at]
+      additionalProperties: false
+      properties:
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        reported_at: { type: integer, minimum: 0 }
+
+    ConfigEntry:
+      type: object
+      required: [key, desired, acknowledged, observed, writable]
+      additionalProperties: false
+      properties:
+        key: { $ref: '#/components/schemas/ConfigKey' }
+        desired: { oneOf: [{ $ref: '#/components/schemas/ConfigDesired' }, { type: 'null' }], description: 'The value the Backend last asked for, set at the apply of a change; null when it never asked.' }
+        acknowledged: { oneOf: [{ $ref: '#/components/schemas/ConfigAcknowledged' }, { type: 'null' }], description: 'The value the device last confirmed in a signed answer; null when it never did.' }
+        observed: { oneOf: [{ $ref: '#/components/schemas/ConfigObserved' }, { type: 'null' }], description: 'The value the device last reported unsigned; null when it never did. Never an acknowledgement.' }
+        writable: { type: string, enum: [available, unsupported] }
+        reason: { type: string }
+
+    Configuration:
+      type: object
+      required: [device_id, role, device_rev, keys]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        device_rev: { type: integer, minimum: 0 }
+        keys: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/ConfigEntry' } }
+
+    ConfigChange:
+      type: object
+      required: [key, value]
+      additionalProperties: false
+      properties:
+        key: { $ref: '#/components/schemas/ConfigKey' }
+        value: { $ref: '#/components/schemas/ConfigValue' }
+
+    ConfigChanges:
+      type: array
+      minItems: 1
+      maxItems: 16
+      description: 'The changes of one preview: 1 to 16 (the most keys the firmware takes in one request), each key once and each a key of the kind.'
+      items: { $ref: '#/components/schemas/ConfigChange' }
+
+    ConfigChangePreview:
+      type: object
+      required: [key, desired, acknowledged, observed, value, validity]
+      additionalProperties: false
+      properties:
+        key: { $ref: '#/components/schemas/ConfigKey' }
+        desired: { oneOf: [{ $ref: '#/components/schemas/ConfigDesired' }, { type: 'null' }] }
+        acknowledged: { oneOf: [{ $ref: '#/components/schemas/ConfigAcknowledged' }, { type: 'null' }] }
+        observed: { oneOf: [{ $ref: '#/components/schemas/ConfigObserved' }, { type: 'null' }] }
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        validity: { type: string, enum: [valid, unchanged, invalid, unsupported] }
+        reason: { type: string, description: 'Why a change is unsupported.' }
+        range: { type: string, description: 'The type and range of the key, for a change that is invalid.' }
+
+    ConfigJobChange:
+      type: object
+      required: [key, value, outcome]
+      additionalProperties: false
+      properties:
+        key: { $ref: '#/components/schemas/ConfigKey' }
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        outcome: { type: string, enum: [pending, applied, refused, unknown], description: '`pending` until the job ends; `applied` only on the device''s signed word for this key; `refused` with the reason (the device''s, or `not_delivered` when the job never left); `unknown` when the job may have reached the device and nothing said which. Never applied when unknown.' }
+        reason: { type: string, pattern: '^[a-z][a-z0-9_-]{0,47}$' }
+
+    ConfigJobView:
+      type: object
+      required: [changes]
+      additionalProperties: false
+      properties:
+        changes: { type: array, minItems: 1, maxItems: 16, items: { $ref: '#/components/schemas/ConfigJobChange' } }
+
+    RebootView:
+      type: object
+      required: [phase]
+      additionalProperties: false
+      properties:
+        phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed], description: '`confirmed` only when the device returned and said hello; `not_confirmed` when the job ended any other way.' }

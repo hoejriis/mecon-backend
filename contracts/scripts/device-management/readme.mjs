@@ -22,10 +22,14 @@ const matrix = P.operations.map((o) => `| \`${o.operation}\` | ${o.kind} | ${who
 const errs = Object.entries(P.errors).map(([k, v]) => `\`${k}\` ${v}`).join(', ');
 const moves = Object.entries(P.transitions).map(([k, v]) => `| \`${k}\` | ${list(v)} |`).join('\n');
 const reasons = Object.entries(P.outcome_reasons).map(([k, v]) => `| \`${k}\` | ${list(v)} |`).join('\n');
+const C = P.configuration;
+const byRole = (d) => (!d.remote ? 'neither: USB console only' : d.roles.join(', '));
+const catalogue = C.keys.map((d) => `| \`${d.key}\` | \`${d.kind}\` | ${d.type.replaceAll('_', ' ')} | ${d.range} | ${byRole(d)} | ${d.confirm ? 'yes' : 'no'} | ${d.source.replace(/^the public firmware, /, '')} |`).join('\n');
+const kinds = C.kinds.map((d) => `| \`${d.kind}\` | \`${d.capability}\` | ${d.roles.join(', ')} | ${d.device_op.split(', ').map((x) => `\`${x}\``).join(', ')} |`).join('\n');
 
 const md = `# Device Management API contract v1 (draft)
 
-What a Fleet Owner or a Device User may ask of a device, as the caller sees it: enrolling a device and pairing a first Companion, assigning a device to a user and unassigning it, pushing a firmware update (over the air or by serial DFU), reading its health, its diagnostics and its log, and finding out what a device can do. Every one of these is a job in the states of the [job lifecycle](../../job-lifecycle/v1/README.md), owned by the peer that accepted it, and each is audited by ids. How the Backend then signs a command and delivers it to a device is the [device dispatch](../../device-dispatch/v1/README.md) contract, and how a held device is reached is the [connector hold](../../connector-hold/v1/README.md); this contract builds on them and changes neither.
+What a Fleet Owner or a Device User may ask of a device, as the caller sees it: enrolling a device and pairing a first Companion, assigning a device to a user and unassigning it, pushing a firmware update (over the air or by serial DFU), reading its health, its diagnostics and its log, reading and changing its configuration, rebooting it, and finding out what a device can do. Every one of these is a job in the states of the [job lifecycle](../../job-lifecycle/v1/README.md), owned by the peer that accepted it, and each is audited by ids. How the Backend then signs a command and delivers it to a device is the [device dispatch](../../device-dispatch/v1/README.md) contract, and how a held device is reached is the [connector hold](../../connector-hold/v1/README.md); this contract builds on them and changes neither.
 
 **Draft, interface only; target, not built.** No Backend implements any of it. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database. Version \`${P.version}\`. The ids in the cases are made up.
 
@@ -34,11 +38,11 @@ It grants no permission the [roles and permissions](../../../docs/ROLES_AND_PERM
 | File | What it is |
 | --- | --- |
 | \`README.md\` | This contract. |
-| \`openapi.yaml\` | The ${15} operations, their requests and answers, and the error codes. |
+| \`openapi.yaml\` | The ${16} operations, their requests and answers, and the error codes. |
 | \`profile.json\` | The contract as data: the allowlist, the job states and moves, the numbered rules the cases exercise, the decisions behind them, what stays unchanged, what it needs from other contracts, the residual risks, what is not established and the open choices. |
 | \`profile.schema.json\` | JSON Schema for \`profile.json\`. |
 | \`schemas/audit-entry.schema.json\` | An audit entry: ids only, never a version, a name or anything a device reported. |
-| \`fixtures/examples.json\` | Three golden audit entries and ${nInvalid} documents the audit schemas must refuse. |
+| \`fixtures/examples.json\` | Four golden audit entries and ${nInvalid} documents the audit schemas must refuse. |
 ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, validated against the schema of the operation that returns it. |`).join('\n')}
 | \`cases/cases.schema.json\` | JSON Schema for the case files. |
 | \`cases/world.json\` | The synthetic world every case starts from. |
@@ -51,6 +55,7 @@ ${fixtureNames.map((f) => `| \`fixtures/${f}\` | An answer the cases produce, va
 | \`cases/discovery.json\` | ${counts['discovery.json']} cases: capability discovery and the unsupported state. |
 | \`cases/audit.json\` | ${counts['audit.json']} cases: what an entry holds, who reads it, refusals that leave no entry. |
 | \`cases/fleets.json\` | ${counts['fleets.json']} cases: the fleets a caller owns, an empty list for one who owns none, the order, the inventory of a fleet with what each device reported, its pages, its refusals and what it never carries. |
+| \`cases/config.json\` | ${counts['config.json']} cases: the configuration of a Companion and of a Repeater in its three states, who reads it, the preview of changes with each validity and its bounds, the apply with desired set at once and acknowledged only on the device's signed word, per-key refusals and unknown outcomes, stale, reused and another owner's previews, the region and power-saving kinds, the reboot confirmed only by the device's return, the position of a Companion, secrets and the audit. |
 
 ${total} cases in all, in ${Object.keys(counts).length} files. \`npm test\` in \`contracts/\` replays every one against \`device-management-reference.mjs\`. \`node scripts/gen-device-management.mjs --check\` fails when the generated files differ from what the sources produce, and \`node scripts/mutation-device-management.mjs\` breaks the reference and the checks one rule at a time and requires a test to fail for each.
 
@@ -143,9 +148,31 @@ Every enrolment step, assignment, update, read request, cancellation, expiry, re
 \`listFleetDevices\` (\`GET /fleets/{fleet_id}/devices\`, \`fleet.inventory\`) is the inventory of one fleet, for its owners (\`dm-inventory\`).
 
 - **Who:** a Fleet Owner of the fleet. A fleet that does not exist, or one the caller has no relation to, is \`not_found\`; a member of the fleet, or an Instance Admin who does not own it, is \`forbidden\` (\`dm-hide\`), as for the audit of a fleet.
-- **What:** each item is the device view, member for member, and what the device last reported: \`name\` (\`{value, reported_at}\`), \`last_heard_at\` (the last time any peer of the Deployment heard anything from the device, which is never proof that it is reachable now), \`battery\` (\`{percent, millivolts, reported_at}\`), \`uptime\` (\`{seconds, reported_at}\`) and \`packets\` (\`{last_24h, last_7d, total, counted_at}\`, counts of the packets the Deployment observed from it). Times are seconds of the Backend's clock, as every time of this contract. Null always means not reported: the Backend never estimates.
+- **What:** each item is the device view, member for member, and what the device last reported: \`name\` (\`{value, reported_at}\`), \`last_heard_at\` (the last time any peer of the Deployment heard anything from the device, which is never proof that it is reachable now), \`battery\` (\`{percent, millivolts, reported_at}\`), \`uptime\` (\`{seconds, reported_at}\`) and \`packets\` (\`{last_24h, last_7d, total, counted_at}\`, counts of the packets the Deployment observed from it). Times are Unix epoch seconds on the Backend's clock, as every time of this contract. Null always means not reported: the Backend never estimates.
 - **Pages:** in the order of the device ids, \`limit\` 1 to 200 (50 by default), \`cursor\` the \`next_cursor\` of the page before, \`next_cursor\` null on the last; walking the pages gives every device once (\`dm-inventory-page\`). A \`limit\` out of bounds or a malformed \`cursor\` is \`invalid_value\`, told only to an owner of the fleet. The answer is \`Cache-Control: no-store\`.
 - **Never in it:** message content, a key or a secret, a location (a position is consent-controlled elsewhere), or a device of another fleet. The validator plants a secret, a location and a message text in the world and fails when any of them is in an answer, and checks that every item is of the fleet asked for (\`dm-inventory-private\`).
+
+## Configuration
+
+\`getConfiguration\` (\`GET /devices/{device_id}/configuration\`, \`config.read\`) answers a device's settings to a Fleet Owner of its fleet (\`dm-config-read\`). A Device User is \`forbidden\` (health is the only read of their device, \`dm-device-user\`), and so is an Instance Admin who does not own the fleet (\`dm-no-widen\`).
+
+- **What:** one entry for each key of the catalogue below that the device's role has, in the catalogue's order. Each has \`desired\` (\`{value, set_at, job_id}\`: the value the Backend last asked for), \`acknowledged\` (\`{value, at}\`: the value the device last confirmed in a signed answer) and \`observed\` (\`{value, reported_at}\`: the value it last reported unsigned), each null when there is none. The three may differ and are never merged (\`dm-config-states\`). \`writable\` is \`available\`, or \`unsupported\` with the reason: the device does not advertise the kind that writes the key, or the firmware sets the key over the USB console only. A key its role does not have is not listed; in a preview it is \`unsupported\` for that reason. Times are Unix epoch seconds on the Backend's clock. The answer is \`Cache-Control: no-store\`.
+- **Writes:** through the preview and the apply every change of this contract uses, in one of three kinds, each one kind of device request (\`dm-config-apply\`). The preview takes \`{changes: [{key, value}]}\`, 1 to ${C.keys.length > 0 ? P.parameters.config_changes_max : 0} changes, each key once and each a key of the kind. Each change comes back with the key's three states, the new value and its validity: \`valid\`, \`unchanged\` (equal to the acknowledged value; it is sent all the same), \`invalid\` (of the wrong type or out of range, with the range) or \`unsupported\` (with the reason). A preview with an \`invalid\` or \`unsupported\` change is not \`applicable\`; its apply is refused, \`unsupported\` or \`invalid_value\`, and nothing is sent. The apply makes one job, sets each key's desired value and audits the keys (\`config_requested\`, with \`config_keys\` and no value).
+- **Outcomes:** the job shows each change as \`pending\`, then \`applied\` (only on the device's signed result naming the job, which sets the acknowledged value), \`refused\` (with the device's reason, or \`not_delivered\` when it never left) or \`unknown\`. An unknown outcome is never shown as applied (\`dm-config-outcome\`).
+- **Position:** \`lat\` and \`lon\` are a Repeater's keys. On a Companion they are absent: its position is its user's and belongs to the consent rules elsewhere (\`dm-config-location\`, and an open choice below).
+- **No secret:** a Wi-Fi password, broker credentials and channel keys are the settings contract's write-only secrets and never keys here; a change that names one is \`invalid_value\` (\`dm-config-no-secret\`).
+- **Reboot:** \`previewOperation\` with \`device.reboot\` states the consequence (\`offline_until_return\`); the job is \`succeeded\`, its reboot \`confirmed\`, only when the device returns and says hello, and it ends \`unknown\` when it is never seen to (\`dm-reboot\`).
+
+| Kind | The device must advertise | Roles | Device request |
+| --- | --- | --- | --- |
+${kinds}
+| \`device.reboot\` | \`${C.reboot_capability}\` | companion, repeater | \`device.reboot\` |
+
+The key catalogue. "Type" and "Range" are what the public firmware checks, read from the source named in the last column (a file and the function or table that holds the key, in the public firmware repository). "Confirm" marks a key the firmware applies tentatively and reverts unless its caller confirms it, because it can cut the caller's path. Where the firmware gives a type and no range, the range says so.
+
+| Key | Kind | Type | Range | Writable by role | Confirm | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+${catalogue}
 
 ## Federation
 
@@ -181,7 +208,7 @@ ${notEst}
 
 ## Open choices for the owner
 
-${P.open_choices.length ? `${P.open_choices.length} questions have not been answered. Each is drafted to the first, narrower option, so that nothing here widens an access, and is queued for the owner.\n\n| Question | Options | Recommendation |\n| --- | --- | --- |\n${open}` : 'None.'}
+${P.open_choices.length ? `${P.open_choices.length === 1 ? 'One question has' : `${P.open_choices.length} questions have`} not been answered. ${P.open_choices.length === 1 ? 'It is' : 'Each is'} drafted to the first, narrower option, so that nothing here widens an access, and is queued for the owner.\n\n| Question | Options | Recommendation |\n| --- | --- | --- |\n${open}` : 'None.'}
 
 ## Decided
 
@@ -189,6 +216,6 @@ ${P.decided.length ? `The owner's answers, quoted, and what each does here; and 
 
 ## How an implementation replays the cases
 
-\`device-management-reference.mjs\` is the reference model: the allowlist, the authorization rules, the preview and apply rules, the enrolment, the jobs with their owner, expiry and abandon deadline, the update phases and their confirmation, the audit and the capability discovery, over a synthetic world of users, fleets, devices and releases with a counter of seconds. \`validate-device-management.mjs\` replays every case against it. A case step names an actor and an operation and expects a status, an error code and a subset of the body; the steps \`deliver\`, \`event\`, \`hello\`, \`sweep\` and \`sync\` stand for the Backend's delivery, a device's answer, a device saying hello, the passing of the job lifetime and the exchange of events between two peers, and an implementation supplies them from its own test harness. An implementation replays the same case files through an adapter that sends each request as that account and compares the answer. After every step the validator checks what must always hold: a job only moves along the moves above and is delivered once, by its owner; one update is open on a device; a succeeded update left the device on its version; nobody has more than five devices; and nothing a device reported is in the audit, an event or a preview.
+\`device-management-reference.mjs\` is the reference model: the allowlist, the authorization rules, the preview and apply rules, the enrolment, the jobs with their owner, expiry and abandon deadline, the update phases and their confirmation, the audit and the capability discovery, over a synthetic world of users, fleets, devices and releases with a counter of seconds. \`validate-device-management.mjs\` replays every case against it. A case step names an actor and an operation and expects a status, an error code and a subset of the body; the steps \`deliver\`, \`event\`, \`hello\`, \`sweep\` and \`sync\` stand for the Backend's delivery, a device's answer (for a change of settings, its signed result), a device saying hello, the passing of the job lifetime and the exchange of events between two peers, and the world step \`report\` for a device's unsigned report of its settings, and an implementation supplies them from its own test harness. An implementation replays the same case files through an adapter that sends each request as that account and compares the answer. After every step the validator checks what must always hold: a job only moves along the moves above and is delivered once, by its owner; one update is open on a device; a succeeded update left the device on its version; nobody has more than five devices; nothing a device reported is in the audit, an event or a preview; no secret, key, message text or Companion position is in the audit, an event, a preview or a job; a change is applied only in a job that succeeded and pending only in one that has not ended; and a reboot is confirmed only in a job that succeeded.
 `;
 emit('README.md', md);

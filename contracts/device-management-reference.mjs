@@ -8,7 +8,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.5';
+export const CONTRACT_VERSION = '1.0.0-draft.6';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -44,7 +44,7 @@ export const OUTCOME_REASONS = {
   succeeded: ['device_final'], failed: ['device_final', 'agent_reported'], refused: ['authority', 'nothing_ran'],
   cancelled: ['caller_before_dispatch', 'device_confirmed'], expired: ['expiry'], unknown: ['abandon_deadline', 'device_reported_unknown'],
 };
-export const JOB_OPERATIONS = ['device.enrol', 'device.assign', 'device.unassign', 'firmware.update', 'health.read', 'diagnostics.read', 'logs.read'];
+export const JOB_OPERATIONS = ['device.enrol', 'device.assign', 'device.unassign', 'firmware.update', 'health.read', 'diagnostics.read', 'logs.read', 'config.apply', 'region.set', 'power.saving', 'device.reboot'];
 export const UPDATE_METHODS = ['ota', 'serial_dfu'];
 /** The phases of an update as the device (or the agent that holds it) reports them, in order. A phase never moves back. */
 export const UPDATE_PHASES = ['queued', 'offered', 'fetching', 'ready', 'transferring', 'rebooting', 'installed_pending_hello'];
@@ -54,7 +54,7 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
@@ -67,6 +67,7 @@ export const REASONS = {
   downgrade: 'Installing an older release is not enabled in this version.',
   no_capability: 'The device does not advertise that it can do this.',
   role: 'This operation does not apply to a device of this role.',
+  console: 'USB console only: the device takes this setting over its cable console and offers no remote form of it.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
@@ -94,7 +95,96 @@ export const OPERATIONS = {
   'device.unassign': { allow: ['fleet_owner'], kind: 'change' },
   'fleets.list': { allow: ['fleet_owner'], kind: 'direct' },
   'fleet.inventory': { allow: ['fleet_owner'], kind: 'direct' },
+  'config.read': { allow: ['fleet_owner'], kind: 'direct' },
+  'config.apply': { allow: ['fleet_owner'], kind: 'change' },
+  'region.set': { allow: ['fleet_owner'], kind: 'change' },
+  'power.saving': { allow: ['fleet_owner'], kind: 'change' },
+  'device.reboot': { allow: ['fleet_owner'], kind: 'change' },
 };
+
+// ---- device configuration: the key catalogue, read from the public firmware's own tables and handlers
+/** The most changes one configuration preview may carry: the firmware's `config.apply` takes at most 16 keys in one request (`GET_MAX_KEYS`). */
+export const CONFIG_CHANGES_MAX = 16;
+/** The change kinds that write keys of the catalogue: each is one kind of device request, needs the device to advertise its capability and applies to these roles only. */
+export const CONFIG_KINDS = {
+  'config.apply': { capability: 'config.apply', roles: ['companion', 'repeater'], device_op: 'config.apply' },
+  'region.set': { capability: 'region.set', roles: ['repeater'], device_op: 'region.put, region.flood, region.default' },
+  'power.saving': { capability: 'power.saving', roles: ['repeater'], device_op: 'power.saving.set' },
+};
+/** What a reboot needs the device to advertise. */
+export const REBOOT_CAPABILITY = 'reboot';
+/** The phases of a reboot job: it is `confirmed` only when the device returns and says hello, and `not_confirmed` when it ended any other way. */
+export const REBOOT_PHASES = ['requested', 'rebooting', 'confirmed', 'not_confirmed'];
+/** What a preview says of each change. */
+export const CONFIG_VALIDITY = ['valid', 'unchanged', 'invalid', 'unsupported'];
+/** What a job says of each change: `pending` until the job ends, then `applied` only on the device's signed word, `refused`, or `unknown`. */
+export const CONFIG_OUTCOMES = ['pending', 'applied', 'refused', 'unknown'];
+/** The keys that hold a position: never in an answer about a Companion, whose position is its user's and consent-controlled elsewhere. */
+export const LOCATION_KEYS = ['lat', 'lon'];
+const BOTH = ['companion', 'repeater'];
+const REP = ['repeater'];
+const FW = 'the public firmware, ';
+const k = (kind, type, roles, range, o, source) => ({ kind, type, roles, range, remote: true, confirm: false, reboot: false, ...o, source: FW + source });
+/**
+ * The key catalogue: every setting this contract reads and writes, with its type and range as the public firmware checks them,
+ * the roles that have it and the change kind that writes it. `confirm` marks a key the firmware applies tentatively and reverts
+ * unless its caller confirms it (it can cut the caller's path); `reboot` one that takes effect after a reboot. A key the firmware
+ * sets over the USB console only (`remote: false`) is in the catalogue and no change kind writes it. A secret (a Wi-Fi password,
+ * broker credentials, a channel key) is never a key here.
+ */
+export const CONFIG_KEYS = {
+  radio: k('config.apply', 'string', BOTH, 'freq,bw,sf,cr: frequency 100 to 1000 MHz, bandwidth 7 to 500 kHz, spreading factor 5 to 12, coding rate 5 to 8, each a plain decimal; 7 to 40 characters', { format: 'radio', min: 7, max: 40, confirm: true, reboot: true }, 'src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (radio) and checkFormat (freq,bw,sf,cr)'),
+  tx: k('config.apply', 'integer', BOTH, '-9 to 30 (dBm)', { min: -9, max: 30, confirm: true }, 'src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (tx)'),
+  af: k('config.apply', 'decimal', BOTH, '0 to 9, a plain decimal of at most 12 characters (the airtime factor: a duty cycle of 10 per cent is 9)', { min: 0, max: 9, confirm: true }, 'src/helpers/iface/IfaceRadioKeys.inc (af) and IfaceConfig.cpp, checkFormat (airtime-factor)'),
+  'agc.reset.interval': k('config.apply', 'integer', BOTH, '0 to 1020', { min: 0, max: 1020 }, 'src/helpers/iface/IfaceRadioKeys.inc (agc.reset.interval)'),
+  txdelay: k('config.apply', 'decimal', BOTH, '0 to 2, a plain decimal of at most 12 characters', { min: 0, max: 2, confirm: true }, 'src/helpers/iface/IfaceRadioKeys.inc (txdelay) and IfaceConfig.cpp, checkFormat (tx-delay)'),
+  'direct.txdelay': k('config.apply', 'decimal', BOTH, '0 to 2, a plain decimal of at most 12 characters', { min: 0, max: 2, confirm: true }, 'src/helpers/iface/IfaceRadioKeys.inc (direct.txdelay) and IfaceConfig.cpp, checkFormat (tx-delay)'),
+  rxdelay: k('config.apply', 'decimal', BOTH, '0 to 20, a plain decimal of at most 12 characters', { min: 0, max: 20, confirm: true }, 'src/helpers/iface/IfaceRadioKeys.inc (rxdelay) and IfaceConfig.cpp, checkFormat (rx-delay)'),
+  'path.hash.mode': k('config.apply', 'integer', BOTH, '0 to 2', { min: 0, max: 2, confirm: true }, 'src/helpers/iface/IfaceRadioKeys.inc (path.hash.mode)'),
+  'multi.acks': k('config.apply', 'integer', BOTH, '0 to 1', { min: 0, max: 1 }, 'src/helpers/iface/IfaceRadioKeys.inc (multi.acks)'),
+  'loop.detect': k('config.apply', 'enum', REP, 'off, minimal, moderate or strict', { choices: ['off', 'minimal', 'moderate', 'strict'] }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (loop.detect)'),
+  'flood.max': k('config.apply', 'integer', REP, '0 to 64', { min: 0, max: 64 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max) and src/helpers/CommonCLI.cpp, the set handler'),
+  'flood.max.advert': k('config.apply', 'integer', REP, '0 to 64', { min: 0, max: 64 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max.advert)'),
+  'flood.max.unscoped': k('config.apply', 'integer', REP, '0 to 64', { min: 0, max: 64 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max.unscoped)'),
+  'advert.interval': k('config.apply', 'integer', REP, '0 (off) or 60 to 240 minutes; kept in 2-minute steps, so an odd value reads back one lower', { min: 60, max: 240, off: 0 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (advert.interval) and src/helpers/CommonCLI.cpp, the set handler (MIN_LOCAL_ADVERT_INTERVAL)'),
+  'flood.advert.interval': k('config.apply', 'integer', REP, '0 (off) or 3 to 168 hours', { min: 3, max: 168, off: 0 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.advert.interval) and src/helpers/CommonCLI.cpp, the set handler'),
+  name: k('config.apply', 'string', BOTH, '1 to 31 bytes (UTF-8)', { min: 1, max: 31 }, 'src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (name)'),
+  lat: k('config.apply', 'decimal', REP, '-90 to 90, a plain decimal of at most 12 characters', { min: -90, max: 90 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (lat) and checkFormat (latitude); the Companion table has no lat'),
+  lon: k('config.apply', 'decimal', REP, '-180 to 180, a plain decimal of at most 12 characters', { min: -180, max: 180 }, 'src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (lon) and checkFormat (longitude); the Companion table has no lon'),
+  'region.default': k('region.set', 'region_ref', REP, 'a region name (1 to 30 bytes of the firmware\'s name characters) or null for none; a name the device does not have is its refusal', {}, 'src/helpers/iface/RegionOps.cpp, setRef and nameArg; src/helpers/RegionMap.cpp, is_name_char'),
+  'region.flood': k('region.set', 'region_flood', REP, '{name, flood}: name a region name or "*", flood allow or deny', {}, 'src/helpers/iface/RegionOps.cpp, opRegionFlood and nameArg'),
+  'region.put': k('region.set', 'region_put', REP, '{name, parent, flood}: name a region name, parent a region name or "*" (default "*"), flood allow or deny (default allow)', {}, 'src/helpers/iface/RegionOps.cpp, opRegionPut and nameArg'),
+  'power.saving.set': k('power.saving', 'boolean', REP, 'true or false; the firmware gives a type and no range', {}, 'src/helpers/iface/ConsoleIface.cpp, opPowerSavingSet'),
+  'radio.fem.rxgain': k('config.apply', 'boolean', BOTH, 'true or false (the console line takes on or off), on the boards that have the front-end gain; set over the USB console only', { remote: false }, 'variants/heltec_v4_r8/HeltecV4R8Board.cpp, the console line get/set radio.fem.rxgain; no device-interface key'),
+};
+/** A region name as the firmware takes it: 1 to 30 bytes, each `-`, `$`, `#`, a digit or a character from `A` up. */
+const regionName = (v, wildcard) => typeof v === 'string' && ((wildcard && v === '*') || (Buffer.byteLength(v, 'utf8') >= 1 && Buffer.byteLength(v, 'utf8') <= 30 && [...v].every((ch) => '-$#0123456789'.includes(ch) || ch.codePointAt(0) >= 65)));
+/** A plain decimal as the firmware parses one: digits, an optional fraction, a sign only where negative values are allowed, at most 12 characters. */
+const plainDecimal = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && /^-?[0-9]+(\.[0-9]+)?$/.test(String(v)) && String(v).length <= 12 && v >= min && v <= max;
+/** Whether a value is of a key's type and within its range, as the firmware checks it. */
+export function configValueOk(key, v) {
+  const d = CONFIG_KEYS[key];
+  switch (d.type) {
+    case 'integer': return Number.isInteger(v) && ((v >= d.min && v <= d.max) || (d.off !== undefined && v === d.off));
+    case 'decimal': return plainDecimal(v, d.min, d.max);
+    case 'boolean': return typeof v === 'boolean';
+    case 'enum': return d.choices.includes(v);
+    case 'string': {
+      if (typeof v !== 'string') return false;
+      const n = Buffer.byteLength(v, 'utf8');
+      if (n < d.min || n > d.max) return false;
+      if (d.format !== 'radio') return true;
+      const parts = v.split(',');
+      const lo = [100, 7, 5, 5];
+      const hi = [1000, 500, 12, 8];
+      return parts.length === 4 && parts.every((x, i) => /^[0-9]+(\.[0-9]+)?$/.test(x) && Number(x) >= lo[i] && Number(x) <= hi[i]);
+    }
+    case 'region_ref': return v === null || regionName(v, false);
+    case 'region_flood': return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((x) => ['name', 'flood'].includes(x)) && regionName(v.name, true) && ['allow', 'deny'].includes(v.flood);
+    case 'region_put': return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((x) => ['name', 'parent', 'flood'].includes(x)) && regionName(v.name, false) && (v.parent === undefined || regionName(v.parent, true)) && (v.flood === undefined || ['allow', 'deny'].includes(v.flood));
+    default: return false;
+  }
+}
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -189,6 +279,8 @@ const NONCE = /^[0-9a-f]{32}$/;
 export const REPORTED = ['hardware', 'firmware_version', 'capabilities'];
 /** A device's refusal code, as the firmware names it; `wrong_device` ends the enrolment, any other is reported and the enrolment stays bound. */
 const DEVICE_REFUSAL = /^[a-z][a-z0-9_]{0,47}$/;
+/** A device's reason for refusing a key of a configuration job, as the firmware names it (`remote-limited`, `not-found`). */
+const CONFIG_REFUSAL = /^[a-z][a-z0-9_-]{0,47}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
 
@@ -273,6 +365,11 @@ export class Backend {
     if (READ_OPS[operation]) return dev.capabilities.includes(READ_OPS[operation]) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     if (operation === 'firmware.update') return dev.capabilities.some((c) => c === 'update.ota' || c === 'update.serial_dfu') ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     if (operation === 'device.assign' || operation === 'device.unassign') return dev.role === 'companion' ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.role };
+    if (CONFIG_KINDS[operation]) {
+      if (!CONFIG_KINDS[operation].roles.includes(dev.role)) return { availability: 'unsupported', reason: REASONS.role };
+      return dev.capabilities.includes(CONFIG_KINDS[operation].capability) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
+    }
+    if (operation === 'device.reboot') return dev.capabilities.includes(REBOOT_CAPABILITY) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     return { availability: 'available' };
   }
   writeAudit(actor, action, ids = {}) {
@@ -422,6 +519,9 @@ export class Backend {
     job.updated_at = this.now;
     job.history.push(to);
     if (TERMINAL.includes(to)) job.outcome = { reason, device_status: null, at: this.now };
+    // a change the device never gave its word on is unknown when the job may have reached it, and refused when it never left
+    if (TERMINAL.includes(to) && job.config) for (const ch of job.config.changes) if (ch.outcome === 'pending') { if (to === 'unknown' || to === 'failed') ch.outcome = 'unknown'; else { ch.outcome = 'refused'; ch.reason = 'not_delivered'; } }
+    if (TERMINAL.includes(to) && job.reboot && to !== 'succeeded') job.reboot.phase = 'not_confirmed';
   }
   /** The job as its creator reads it. The result is the creator's while they still hold the right to the device; after that it is withheld. */
   jobView(job) {
@@ -434,6 +534,8 @@ export class Backend {
     };
     if (job.progress) v.progress = clone(job.progress);
     if (job.update) v.update = clone(job.update);
+    if (job.config) v.config = clone(job.config);
+    if (job.reboot) v.reboot = clone(job.reboot);
     if (job.enrolment_id) v.enrolment_id = job.enrolment_id;
     if (job.result !== null) { v.result = mayRead ? clone(job.result) : null; if (!mayRead) v.result_withheld = true; }
     return v;
@@ -521,8 +623,10 @@ export class Backend {
       case 'open':
         job.last_event_at = this.now;
         if (job.state === 'dispatched') this.move(job, 'running');
+        if (job.reboot) job.reboot.phase = 'rebooting';
         return { applied: true, state: job.state };
       case 'result': {
+        if (CONFIG_KINDS[job.operation]) return this.configResult(job, dev, ev);
         if (!READ_OPS[job.operation] && job.operation !== 'device.assign' && job.operation !== 'device.unassign') return ignore('wrong_result');
         if (READ_OPS[job.operation]) { if (ev.data?.kind !== job.operation.split('.')[0]) return ignore('wrong_result'); job.result = clone(ev.data); }
         if (job.operation === 'device.assign' || job.operation === 'device.unassign') { dev.identity_sync = 'done'; this.bump(job.device_id); }
@@ -535,6 +639,9 @@ export class Backend {
         if (job.operation === 'device.assign' || job.operation === 'device.unassign') { dev.identity_sync = 'failed'; this.bump(job.device_id); }
         return { applied: true, state: job.state };
       case 'refused':
+        // a refusal is the device's word that nothing ran: once it reported the job running, it can no longer say so
+        if (job.state === 'running') return ignore('out_of_order');
+        if (job.config) this.closeConfig(job, 'refused', typeof ev.code === 'string' && CONFIG_REFUSAL.test(ev.code) ? ev.code : 'refused');
         settle('refused', 'nothing_ran');
         if (job.operation === 'firmware.update') this.closeUpdate(job, 'failed');
         return { applied: true, state: job.state };
@@ -563,6 +670,14 @@ export class Backend {
         return { applied: true, state: job.state };
       }
       case 'hello': {
+        if (job.operation === 'device.reboot') {
+          // the device is back: the only thing that confirms a reboot
+          settle('succeeded', 'device_final');
+          job.reboot.phase = 'confirmed';
+          dev.online = true;
+          this.bump(job.device_id);
+          return { applied: true, state: job.state };
+        }
         if (job.operation !== 'firmware.update') return ignore('wrong_result');
         if (!['rebooting', 'installed_pending_hello'].includes(job.update.phase)) return ignore('out_of_order');
         if (ev.firmware_version === job.update.to_version) {
@@ -606,6 +721,44 @@ export class Backend {
     dev.firmware = version;
     dev.online = true;
     this.bump(deviceId);
+    return { recorded: true };
+  }
+
+  /** Every change of a config job that is still pending takes this outcome. */
+  closeConfig(job, outcome, reason) {
+    for (const ch of job.config.changes) if (ch.outcome === 'pending') { ch.outcome = outcome; if (reason !== undefined) ch.reason = reason; }
+  }
+  /**
+   * The device's answer to a config job: its signed result, verified by the node key the device was enrolled with, naming this
+   * job, with a word for each key. A key it says it applied is applied and becomes the acknowledged value; a key it refused is
+   * refused with its reason; a key it says nothing of is unknown. An answer that is not signed by the device, or that names
+   * another job, is ignored and counted, and changes nothing.
+   */
+  configResult(job, dev, ev) {
+    const r = typeof ev.signed === 'string' ? openSignedResult(ev.signed, dev.node_key) : null;
+    if (!r || r.op !== job.operation || r.job_id !== job.id || r.results === null || typeof r.results !== 'object') { this.ignored++; return { applied: false, reason: 'unsigned' }; }
+    for (const ch of job.config.changes) {
+      const word = r.results[ch.key];
+      if (word && word.ok === true) {
+        ch.outcome = 'applied';
+        dev.config ??= {};
+        dev.config[ch.key] = { ...(dev.config[ch.key] ?? {}), acknowledged: { value: clone(ch.value), at: this.now } };
+      } else if (word && word.ok === false) {
+        ch.outcome = 'refused';
+        ch.reason = typeof word.error === 'string' && CONFIG_REFUSAL.test(word.error) ? word.error : 'refused';
+      } else ch.outcome = 'unknown';
+    }
+    this.move(job, 'succeeded', 'device_final');
+    job.outcome.device_status = 'result';
+    this.bump(job.device_id);
+    return { applied: true, state: job.state };
+  }
+  /** What a device reports of its settings, unsigned: each becomes the observed value of its key, as reported and when. It is never an acknowledgement. */
+  deviceReport(deviceId, values = {}) {
+    const dev = this.devices[deviceId];
+    if (!dev) return { recorded: false };
+    dev.config ??= {};
+    for (const [key, value] of Object.entries(values)) dev.config[key] = { ...(dev.config[key] ?? {}), observed: { value: clone(value), reported_at: this.now } };
     return { recorded: true };
   }
 
@@ -701,12 +854,95 @@ export class Backend {
     const page = rest.slice(0, n);
     return this.ok(200, { items: page.map((id) => this.inventoryItem(this.devices[id], id)), next_cursor: rest.length > n ? page[page.length - 1] : null });
   }
+  // ---- the configuration of a device
+  /** Whether a key of the device's role can be written to it now: never one the firmware sets over the console only, and only through a kind the device advertises. A key the role does not have is not asked about: it is not in the answer. */
+  writable(key, dev) {
+    const d = CONFIG_KEYS[key];
+    if (!d.remote) return { writable: 'unsupported', reason: REASONS.console };
+    const kind = CONFIG_KINDS[d.kind];
+    return dev.capabilities.includes(kind.capability) ? { writable: 'available' } : { writable: 'unsupported', reason: REASONS.no_capability };
+  }
+  /** The keys of the catalogue a device of this role has, in the catalogue's order. A Companion has no position here. */
+  roleKeys(dev) { return Object.keys(CONFIG_KEYS).filter((key) => CONFIG_KEYS[key].roles.includes(dev.role)); }
+  /** The three states of one key as the Backend holds them, each with its own members or null, never merged into one value. */
+  configStates(dev, key) {
+    const e = dev.config?.[key];
+    const pick = (v, members) => (v === null || v === undefined ? null : Object.fromEntries(members.map((m) => [m, v[m] === undefined ? null : clone(v[m])])));
+    return { desired: pick(e?.desired, ['value', 'set_at', 'job_id']), acknowledged: pick(e?.acknowledged, ['value', 'at']), observed: pick(e?.observed, ['value', 'reported_at']) };
+  }
+  /**
+   * The configuration of one device, for a Fleet Owner of its fleet: one entry for each key of the catalogue the device's role
+   * has, with what the Backend last asked for (`desired`), what the device last confirmed in a signed answer (`acknowledged`) and
+   * what it last reported unsigned (`observed`), each null when there is none, and whether the key can be written now. A secret
+   * is never a key, and a Companion's position is not one of its keys.
+   */
+  getConfiguration(actor, deviceId) {
+    const o = this.open(actor, deviceId);
+    if (o.err) return o.err;
+    if (!this.allowed('config.read', o.s.held)) return this.fail('forbidden');
+    const dev = o.dev;
+    const keys = this.roleKeys(dev).map((key) => ({ key, ...this.configStates(dev, key), ...this.writable(key, dev) }));
+    return this.ok(200, { device_id: deviceId, role: dev.role, device_rev: this.revOf(deviceId), keys });
+  }
+  /** What must hold of every configuration answer: no private literal, every key of the catalogue and of the device's role, each once. */
+  configurationProblems(deviceId, body) {
+    const bad = [];
+    const dev = this.devices[deviceId];
+    const text = JSON.stringify(body);
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a configuration answer carries a key, a secret, a location or a message text');
+    const seen = new Set();
+    for (const it of body.keys ?? []) {
+      if (!(it.key in CONFIG_KEYS)) bad.push(`the configuration of ${deviceId} holds ${it.key}, which is not a key of the catalogue`);
+      else if (!CONFIG_KEYS[it.key].roles.includes(dev?.role)) bad.push(`the configuration of ${deviceId} holds ${it.key}, which a ${dev?.role} does not have`);
+      if (dev?.role === 'companion' && LOCATION_KEYS.includes(it.key)) bad.push(`the configuration of the Companion ${deviceId} holds its position (${it.key})`);
+      if (seen.has(it.key)) bad.push(`the configuration of ${deviceId} holds ${it.key} twice`);
+      seen.add(it.key);
+    }
+    return bad;
+  }
+  /** The preview of a list of changes: each key once, a key of this kind, 1 to CONFIG_CHANGES_MAX of them; then each change with the key's three states, its new value and whether it is valid. */
+  previewConfig(op, dev, body) {
+    const changes = body?.changes;
+    if (!Array.isArray(changes) || changes.length < 1 || changes.length > CONFIG_CHANGES_MAX) return { err: this.fail('invalid_value') };
+    const keys = new Set();
+    for (const ch of changes) {
+      if (ch === null || typeof ch !== 'object' || Array.isArray(ch) || typeof ch.key !== 'string' || !('value' in ch) || Object.keys(ch).some((x) => x !== 'key' && x !== 'value')) return { err: this.fail('invalid_value') };
+      if (!(ch.key in CONFIG_KEYS) || CONFIG_KEYS[ch.key].kind !== op) return { err: this.fail('invalid_value') };
+      if (keys.has(ch.key)) return { err: this.fail('invalid_value') };
+      keys.add(ch.key);
+    }
+    const out = changes.map(({ key, value }) => {
+      const d = CONFIG_KEYS[key];
+      // a key the role does not have has no current value: a Companion's stored position is never shown, not even here
+      if (!d.roles.includes(dev.role)) return { key, desired: null, acknowledged: null, observed: null, value: clone(value), validity: 'unsupported', reason: REASONS.role };
+      const st = this.configStates(dev, key);
+      if (!d.remote) return { key, ...st, value: clone(value), validity: 'unsupported', reason: REASONS.console };
+      if (!configValueOk(key, value)) return { key, ...st, value: clone(value), validity: 'invalid', range: d.range };
+      if (st.acknowledged && canon(st.acknowledged.value) === canon(value)) return { key, ...st, value: clone(value), validity: 'unchanged' };
+      return { key, ...st, value: clone(value), validity: 'valid' };
+    });
+    return { args: { changes: changes.map(({ key, value }) => ({ key, value: clone(value) })) }, change: { changes: out, applicable: out.every((x) => x.validity === 'valid' || x.validity === 'unchanged') } };
+  }
+
   /** What no inventory answer may carry, read from the world: every key, secret, location and message text a device holds. */
   privateLiterals() {
     const out = [];
     for (const d of Object.values(this.devices)) {
       for (const k of [d.node_key, d.secret, d.message?.text]) if (typeof k === 'string' && k.length >= 8) out.push(k);
       if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
+      // a stored setting that is not a key of the catalogue is a secret (a password, a broker credential, a channel key), and a Companion's position is its user's
+      for (const [key, entry] of Object.entries(d.config ?? {})) {
+        const secret = !(key in CONFIG_KEYS);
+        const position = d.role === 'companion' && LOCATION_KEYS.includes(key);
+        if (!secret && !position) continue;
+        for (const st of ['desired', 'acknowledged', 'observed']) {
+          const v = entry?.[st]?.value;
+          if (v === undefined || v === null) continue;
+          const text = typeof v === 'string' ? v : JSON.stringify(v);
+          // a position long enough to be told apart from any other number, a secret long enough to be told apart from any other text
+          if (text.length >= (position ? 6 : 8)) out.push(text);
+        }
+      }
     }
     return out;
   }
@@ -937,7 +1173,7 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     const op = body?.operation;
-    if (!['device.assign', 'device.unassign', 'firmware.update'].includes(op)) return this.fail('invalid_value');
+    if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
     const dev = o.dev;
     const av = this.availability(op, dev);
@@ -953,6 +1189,15 @@ export class Backend {
       if (r.cmp === 0) return this.fail('invalid_value');
       args = { release_id: body.release_id, method: r.method };
       change = { current_version: dev.firmware, target_version: r.rel.version, release_id: body.release_id, method: r.method, route: r.route, direction: 'upgrade' };
+    } else if (CONFIG_KINDS[op]) {
+      if (dev.update) return this.fail('device_busy');
+      const r = this.previewConfig(op, dev, body);
+      if (r.err) return r.err;
+      ({ args, change } = r);
+    } else if (op === 'device.reboot') {
+      if (dev.update) return this.fail('device_busy');
+      args = {};
+      change = { consequence: 'offline_until_return' };
     } else if (op === 'device.assign') {
       const u = body.user_id;
       if (typeof u !== 'string' || !ID.test(u)) return this.fail('invalid_value');
@@ -989,6 +1234,8 @@ export class Backend {
     if (p.consumed) return this.fail('preview_consumed');
     if (this.now >= p.expires_at) return this.fail('preview_expired');
     if (this.revOf(p.device) !== p.rev) return this.fail('stale_preview');
+    // a preview with a change the device cannot take, or a value it would refuse, is never applied: nothing of it is sent
+    if (p.change.applicable === false) return this.fail(p.change.changes.some((x) => x.validity === 'unsupported') ? 'unsupported' : 'invalid_value');
     const now = p.operation === 'firmware.update' ? this.resolveUpdate(o.dev, { release_id: p.args.release_id, method: p.args.method }) : null;
     if (now?.err) return now.err;
     if (p.operation === 'device.assign') {
@@ -1009,6 +1256,17 @@ export class Backend {
       job.update = { release_id: p.args.release_id, from_version: dev.firmware, to_version: r.rel.version, method: p.args.method, phase: 'queued', percent: null, recovery: null };
       dev.update = { job_id: job.id, release_id: p.args.release_id, phase: 'queued' };
       action = 'update_started';
+    } else if (CONFIG_KINDS[p.operation]) {
+      job = this.makeJob(p.operation, actor, dev, p.device, clone(p.args), JOB_TTL_S);
+      job.config = { changes: p.args.changes.map(({ key, value }) => ({ key, value: clone(value), outcome: 'pending' })) };
+      // the desired value is what the Backend now asks for, set here and only here; the acknowledged value waits for the device's signed word
+      dev.config ??= {};
+      for (const { key, value } of p.args.changes) dev.config[key] = { ...(dev.config[key] ?? {}), desired: { value: clone(value), set_at: this.now, job_id: job.id } };
+      action = 'config_requested';
+    } else if (p.operation === 'device.reboot') {
+      job = this.makeJob('device.reboot', actor, dev, p.device, {}, JOB_TTL_S);
+      job.reboot = { phase: 'requested' };
+      action = 'reboot_requested';
     } else if (p.operation === 'device.assign') {
       dev.assigned = p.args.user_id;
       dev.identity_sync = 'pending';
@@ -1031,7 +1289,8 @@ export class Backend {
     p.consumed = true;
     const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id, preview_id: p.id };
     if (p.args.release_id) ids.release_id = p.args.release_id;
-    if (p.operation !== 'firmware.update') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
+    if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
+    if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
     const audit_id = this.writeAudit(actor, action, ids);
     const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: this.jobView(job) };
     this.idem.set(`${actor}|${idem}`, { preview: previewId, body });
@@ -1125,6 +1384,9 @@ export class Backend {
     const visible = JSON.stringify([this.audit, this.events, [...this.previews.values()]]);
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
     for (const s of this.privateLiterals()) if (visible.includes(s)) bad.push('a key, a secret, a location or a message text of a device is in the audit, an event or a preview');
+    const jobsText = JSON.stringify(this.jobs);
+    for (const s of this.privateLiterals()) if (jobsText.includes(s)) bad.push('a key, a secret, a location or a message text of a device is in a job');
+    for (const e of this.audit) if ((e.config_keys !== undefined) !== (e.action === 'config_requested')) bad.push(`audit entry ${e.id} names keys without being a configuration request, or is one that names none`);
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
     const nonces = [...this.enrolments.values()].map((en) => en.nonce);
@@ -1141,6 +1403,12 @@ export class Backend {
       if (TERMINAL.includes(j.state) && !(OUTCOME_REASONS[j.state] ?? []).includes(j.outcome?.reason)) bad.push(`job ${j.id} ended ${j.state} for the reason ${j.outcome?.reason}`);
       if (j.peer_id !== this.instance) bad.push(`job ${j.id} is on a peer that did not accept it`);
       if (j.deliveries > 1) bad.push(`job ${j.id} was delivered ${j.deliveries} times`);
+      for (const ch of j.config?.changes ?? []) {
+        if (ch.outcome === 'applied' && j.state !== 'succeeded') bad.push(`job ${j.id} shows ${ch.key} applied while it is ${j.state}`);
+        if ((ch.outcome === 'pending') !== !TERMINAL.includes(j.state)) bad.push(`job ${j.id} shows ${ch.key} ${ch.outcome} while it is ${j.state}`);
+      }
+      if (j.reboot && (j.reboot.phase === 'confirmed') !== (j.state === 'succeeded')) bad.push(`job ${j.id} shows a reboot ${j.reboot.phase} while it is ${j.state}`);
+      if (j.reboot && TERMINAL.includes(j.state) && j.state !== 'succeeded' && j.reboot.phase !== 'not_confirmed') bad.push(`job ${j.id} ended ${j.state} and its reboot is ${j.reboot.phase}`);
     }
     for (const [id, d] of Object.entries(this.devices)) {
       const open = this.jobs.filter((j) => j.device_id === id && j.operation === 'firmware.update' && ['accepted', 'dispatched', 'running'].includes(j.state));

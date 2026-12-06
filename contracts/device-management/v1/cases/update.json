@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.5",
+ "contract": "mecon-device-management/1.0.0-draft.6",
  "synthetic": true,
  "group": "update",
  "cases": [
@@ -2206,6 +2206,35 @@
           "operation": "device.unassign",
           "allowed": true,
           "availability": "available"
+         },
+         {
+          "operation": "config.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "config.apply",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not advertise that it can do this."
+         },
+         {
+          "operation": "region.set",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "power.saving",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.reboot",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not advertise that it can do this."
          }
         ]
        }

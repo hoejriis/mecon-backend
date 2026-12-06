@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.5",
+ "contract": "mecon-device-management/1.0.0-draft.6",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -76,7 +76,9 @@
      "diagnostics.read",
      "logs.read",
      "update.ota",
-     "update.serial_dfu"
+     "update.serial_dfu",
+     "config.apply",
+     "reboot"
     ],
     "online": true,
     "connection_peer": "peer-a",
@@ -117,7 +119,73 @@
      "text": "PLANTED-MESSAGE-TEXT-M7X"
     },
     "uid": "401e4f1c672eda82f48c9c67f7e992b5",
-    "node_key": "bfe15a8d219c1d227e69eb7ee895c391a4db60bc85190ab8d4dd7c6d41d1df3e"
+    "node_key": "bfe15a8d219c1d227e69eb7ee895c391a4db60bc85190ab8d4dd7c6d41d1df3e",
+    "config": {
+     "radio": {
+      "desired": null,
+      "acknowledged": {
+       "value": "869.618,62.5,8,8",
+       "at": 990100
+      },
+      "observed": {
+       "value": "869.618,62.5,8,8",
+       "reported_at": 999000
+      }
+     },
+     "tx": {
+      "desired": {
+       "value": 22,
+       "set_at": 990000,
+       "job_id": "job-902"
+      },
+      "acknowledged": {
+       "value": 22,
+       "at": 990100
+      },
+      "observed": {
+       "value": 21,
+       "reported_at": 999000
+      }
+     },
+     "name": {
+      "desired": null,
+      "acknowledged": {
+       "value": "Synthetic node one",
+       "at": 990100
+      },
+      "observed": null
+     },
+     "lat": {
+      "desired": null,
+      "acknowledged": {
+       "value": 1.2345678,
+       "at": 990100
+      },
+      "observed": {
+       "value": 1.2345678,
+       "reported_at": 999000
+      }
+     },
+     "lon": {
+      "desired": null,
+      "acknowledged": {
+       "value": 2.3456789,
+       "at": 990100
+      },
+      "observed": {
+       "value": 2.3456789,
+       "reported_at": 999000
+      }
+     },
+     "channel.key": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "PLANTED-CHANNEL-KEY-C5V",
+       "reported_at": 999000
+      }
+     }
+    }
    },
    "dev-2": {
     "fleet": "fl-a",
@@ -211,7 +279,9 @@
      "diagnostics.read",
      "logs.read",
      "update.ota",
-     "update.serial_dfu"
+     "update.serial_dfu",
+     "config.apply",
+     "reboot"
     ],
     "online": true,
     "connection_peer": "peer-a",
@@ -255,7 +325,11 @@
      "diagnostics.read",
      "logs.read",
      "update.ota",
-     "update.serial_dfu"
+     "update.serial_dfu",
+     "config.apply",
+     "reboot",
+     "region.set",
+     "power.saving"
     ],
     "online": true,
     "connection_peer": "peer-a",
@@ -264,7 +338,132 @@
     "identity_sync": "none",
     "update": null,
     "uid": "1570cc72f65929cec624e3920e65c2e3",
-    "node_key": "19c4ae12aa9213e4a238daa698b4f4f7e2bd662f459eaaf8d0b6e1985d1ceb6a"
+    "node_key": "19c4ae12aa9213e4a238daa698b4f4f7e2bd662f459eaaf8d0b6e1985d1ceb6a",
+    "config": {
+     "radio": {
+      "desired": {
+       "value": "869.618,62.5,8,8",
+       "set_at": 990000,
+       "job_id": "job-900"
+      },
+      "acknowledged": {
+       "value": "869.618,62.5,8,8",
+       "at": 990100
+      },
+      "observed": {
+       "value": "869.618,62.5,8,8",
+       "reported_at": 999000
+      }
+     },
+     "tx": {
+      "desired": {
+       "value": 20,
+       "set_at": 995000,
+       "job_id": "job-901"
+      },
+      "acknowledged": {
+       "value": 17,
+       "at": 990100
+      },
+      "observed": {
+       "value": 17,
+       "reported_at": 999000
+      }
+     },
+     "af": {
+      "desired": null,
+      "acknowledged": {
+       "value": 9,
+       "at": 990100
+      },
+      "observed": {
+       "value": 9,
+       "reported_at": 999000
+      }
+     },
+     "name": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "Synthetic repeater",
+       "reported_at": 999000
+      }
+     },
+     "flood.max": {
+      "desired": {
+       "value": 32,
+       "set_at": 990000,
+       "job_id": "job-900"
+      },
+      "acknowledged": {
+       "value": 32,
+       "at": 990100
+      },
+      "observed": null
+     },
+     "loop.detect": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "moderate",
+       "reported_at": 999000
+      }
+     },
+     "lat": {
+      "desired": null,
+      "acknowledged": {
+       "value": 10.5,
+       "at": 990100
+      },
+      "observed": {
+       "value": 10.5,
+       "reported_at": 999000
+      }
+     },
+     "lon": {
+      "desired": null,
+      "acknowledged": {
+       "value": 20.25,
+       "at": 990100
+      },
+      "observed": {
+       "value": 20.25,
+       "reported_at": 999000
+      }
+     },
+     "region.default": {
+      "desired": null,
+      "acknowledged": {
+       "value": "north",
+       "at": 990100
+      },
+      "observed": null
+     },
+     "power.saving.set": {
+      "desired": null,
+      "acknowledged": {
+       "value": false,
+       "at": 990100
+      },
+      "observed": null
+     },
+     "wifi.profile.1.pwd": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "PLANTED-WIFI-PASSWORD-W4K",
+       "reported_at": 999000
+      }
+     },
+     "mqtt.profile.1.pwd": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "PLANTED-BROKER-PASSWORD-Q8M",
+       "reported_at": 999000
+      }
+     }
+    }
    },
    "dev-7": {
     "fleet": "fl-a",
@@ -318,7 +517,9 @@
      "diagnostics.read",
      "logs.read",
      "update.ota",
-     "update.serial_dfu"
+     "update.serial_dfu",
+     "config.apply",
+     "reboot"
     ],
     "online": true,
     "connection_peer": "peer-a",

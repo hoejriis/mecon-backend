@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.5",
+ "version": "1.0.0-draft.6",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -114,6 +114,41 @@
     "fleet_owner"
    ],
    "kind": "direct"
+  },
+  {
+   "operation": "config.read",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "direct"
+  },
+  {
+   "operation": "config.apply",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "region.set",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "power.saving",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.reboot",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
   }
  ],
  "system_operations": [
@@ -134,7 +169,11 @@
   "firmware.update",
   "health.read",
   "diagnostics.read",
-  "logs.read"
+  "logs.read",
+  "config.apply",
+  "region.set",
+  "power.saving",
+  "device.reboot"
  ],
  "job_states": [
   "accepted",
@@ -265,7 +304,9 @@
   "job_expired",
   "job_refused",
   "recovery_flagged",
-  "recovery_cleared"
+  "recovery_cleared",
+  "config_requested",
+  "reboot_requested"
  ],
  "errors": {
   "bad_request": 400,
@@ -312,7 +353,8 @@
   "log_lines_default": 50,
   "log_lines_max": 200,
   "inventory_limit_default": 50,
-  "inventory_limit_max": 200
+  "inventory_limit_max": 200,
+  "config_changes_max": 16
  },
  "rules": [
   {
@@ -537,7 +579,7 @@
   },
   {
    "id": "dm-inventory",
-   "text": "A Fleet Owner of a fleet reads its inventory: its devices, each as the device view has it, and what the device last reported: the name it reported, the last time any peer of the Deployment heard anything from it (never proof that it is reachable now), its battery (a percentage and a voltage, each null when the device did not report it), its uptime and the counts of the packets the Deployment observed from it in the last 24 hours, the last 7 days and in all. Each fact carries when it was reported or counted, in seconds of the Backend's clock as every time of this contract, and is null when it was never reported: the Backend never estimates. The fleet is looked up as for an enrolment or its audit: a fleet that does not exist, and one the caller has no relation to (the owner of another fleet included), is `not_found`; a member of the fleet, a Device User of one of its devices and an Instance Admin who does not own it are `forbidden`. The answer is `Cache-Control: no-store`."
+   "text": "A Fleet Owner of a fleet reads its inventory: its devices, each as the device view has it, and what the device last reported: the name it reported, the last time any peer of the Deployment heard anything from it (never proof that it is reachable now), its battery (a percentage and a voltage, each null when the device did not report it), its uptime and the counts of the packets the Deployment observed from it in the last 24 hours, the last 7 days and in all. Each fact carries when it was reported or counted, in Unix epoch seconds on the Backend's clock as every time of this contract, and is null when it was never reported: the Backend never estimates. The fleet is looked up as for an enrolment or its audit: a fleet that does not exist, and one the caller has no relation to (the owner of another fleet included), is `not_found`; a member of the fleet, a Device User of one of its devices and an Instance Admin who does not own it are `forbidden`. The answer is `Cache-Control: no-store`."
   },
   {
    "id": "dm-inventory-page",
@@ -546,6 +588,34 @@
   {
    "id": "dm-inventory-private",
    "text": "An inventory item carries no message content, no key or secret, no location (a position is consent-controlled elsewhere) and no device of another fleet: every item's `fleet_id` is the fleet asked for. The validator plants a secret, a location and a message text on devices of the world and fails when any of them, or a device's node key, is in an inventory or a list of fleets, or in the audit, an event or a preview; and when an item is of another fleet, a device is on a page twice, or a list of fleets holds one the caller does not own."
+  },
+  {
+   "id": "dm-config-read",
+   "text": "A Fleet Owner of the device's fleet reads its configuration (`config.read`, a direct read of the Backend's records): one entry for each key of the catalogue that the device's role has, in the catalogue's order, each with its three states and whether it can be written now. A Device User is `forbidden`, health being the only read of their device; a member of the fleet and an Instance Admin who does not own it are `forbidden`; a caller with no relation is `not_found`. `writable` is `unsupported`, with the reason, when the firmware sets the key over the USB console only (`radio.fem.rxgain`) or when the device does not advertise the change kind that writes it; a key the role does not have is not in the answer at all. The answer is `Cache-Control: no-store`."
+  },
+  {
+   "id": "dm-config-states",
+   "text": "Each key has three states, never merged into one: `desired` (`{value, set_at, job_id}`), the value the Backend last asked for, set at the apply of a change and nowhere else; `acknowledged` (`{value, at}`), the value the device last confirmed, set only from a result signed by the device's enrolled node key that names the job and says the key was applied; and `observed` (`{value, reported_at}`), the value the device last reported unsigned, which is never an acknowledgement. Each is null when there is none, none is inferred from another, and the three may differ. Times are Unix epoch seconds on the Backend's clock. A preview shows the observed value as it was: an observed report changes no revision and makes no preview stale."
+  },
+  {
+   "id": "dm-config-apply",
+   "text": "A change of settings is a change of this contract: `previewOperation` with its kind (`config.apply`, `region.set` or `power.saving`) and `{changes: [{key, value}]}`, then `applyPreview` once, with the token. A list that is empty, longer than 16, names a key twice, or names a key that the kind does not write or that is not in the catalogue is `invalid_value`, and no preview is made. Each change of the preview carries the key's three states, the new value and its validity: `valid`; `unchanged`, equal to the acknowledged value (it is sent with the others); `invalid`, of the wrong type or outside the range the firmware checks, with that range; or `unsupported`, with the reason (the role does not have the key, or the firmware offers no remote form of it). A key the role does not have shows no current value. A preview with any `invalid` or `unsupported` change is not `applicable`, and its apply is refused after the checks every apply makes and before the confirmation: `unsupported` (501) when a change is unsupported, else `invalid_value` (422); nothing is sent, set or audited. The device must advertise the kind; `region.set` and `power.saving` are a Repeater's only. An update open on the device is `device_busy`. The apply makes one job, sets each key's desired value and writes one `config_requested` entry that names the keys."
+  },
+  {
+   "id": "dm-config-outcome",
+   "text": "A configuration job shows each change's outcome: `pending` until the job ends; `applied` only when the device's signed result for this job says so for that key, which also sets the acknowledged value; `refused`, with the device's reason, or with `not_delivered` when the job was cancelled, expired or refused before it left; and `unknown` when the job may have reached the device and nothing said which: at the abandon deadline, on the device's own unknown or failure, or for a key the signed result does not name. An unknown outcome is never shown as applied, and the job succeeds only on the signed result. A result that is not signed by the device's enrolled node key, or that names another job, is ignored and counted (`unsigned`) and changes nothing."
+  },
+  {
+   "id": "dm-config-location",
+   "text": "The position keys `lat` and `lon` are a Repeater's only: on a Companion they are absent from the configuration answer, show no current value in a preview, are `unsupported` there and are never written. A Companion's position is its user's and belongs to the consent rules elsewhere. The validator plants a Companion's stored position in the world and fails when it is in a configuration answer, a preview, a job, the audit or an event."
+  },
+  {
+   "id": "dm-config-no-secret",
+   "text": "No secret is a key of the catalogue: a Wi-Fi password, broker credentials and channel keys stay in the settings contract's write-only secrets. A change that names one is `invalid_value`, and no configuration answer, preview, job, audit entry or event carries one. An audit entry names the keys of a request (`config_keys`) and never a value. The validator plants secrets among a device's stored settings and fails when one is in any of them."
+  },
+  {
+   "id": "dm-reboot",
+   "text": "A reboot is a change: `previewOperation` with `device.reboot`, whose answer states the consequence (`offline_until_return`: the device is offline until it returns), then `applyPreview` once, with the token, which makes one job and writes one `reboot_requested` entry. The device must advertise `reboot`; an update open on it is `device_busy`. The job is `succeeded`, and its reboot `confirmed`, only when the device returns and says hello; the device's acknowledgement of the request moves the job to `running` (`rebooting`) and no further, and a result is not a return. A job that nothing settles ends `unknown` at the abandon deadline with its reboot `not_confirmed`, as does a job that ends any other way."
   }
  ],
  "decisions": [
@@ -786,12 +856,69 @@
   {
    "id": "dc-fleet-reads",
    "by": "decided by the coder, from the fleet owner document (a fleet overview with battery, last-heard and honest telemetry freshness) and the settings and fleet scopes contract",
-   "decision": "The Fleet workspace needs to choose a fleet and to see its devices. The list of fleets answers which fleets the caller owns, so a caller who owns none is answered, not refused; it carries counts and no member, assignee or device id, the narrowest list that lets a fleet be chosen. The inventory is a direct read of the Backend's records, refused as the fleet audit is, and every reported fact carries its own time and is null when unreported, so that nothing stale or estimated passes for current. Times are seconds of the Backend's clock, as every other time of this contract. The inventory is paged with the Reader API's list shape (`items`, `next_cursor`, `cursor`, `limit` of 1 to 200) because the audit page of this contract has no limit to copy. A location is left out because a position is consent-controlled elsewhere.",
+   "decision": "The Fleet workspace needs to choose a fleet and to see its devices. The list of fleets answers which fleets the caller owns, so a caller who owns none is answered, not refused; it carries counts and no member, assignee or device id, the narrowest list that lets a fleet be chosen. The inventory is a direct read of the Backend's records, refused as the fleet audit is, and every reported fact carries its own time and is null when unreported, so that nothing stale or estimated passes for current. Times are Unix epoch seconds on the Backend's clock, as every other time of this contract. The inventory is paged with the Reader API's list shape (`items`, `next_cursor`, `cursor`, `limit` of 1 to 200) because the audit page of this contract has no limit to copy. A location is left out because a position is consent-controlled elsewhere.",
    "rules": [
     "dm-fleets-list",
     "dm-inventory",
     "dm-inventory-page",
     "dm-inventory-private"
+   ]
+  },
+  {
+   "id": "dc-config-kinds",
+   "by": "decided by the coder, from the public firmware's operations contract",
+   "decision": "Region and power-saving changes are kinds of their own (`region.set`, `power.saving`) and not keys of `config.apply`. Each kind is one kind of device request with its own atomicity: the firmware checks a `config.apply` request whole before it writes any key and takes at most 16 keys; each region operation is a separate edit of the region tree, saved at once; `power.saving.set` is its own operation, a Repeater's, never over LoRa. One merged preview would promise one all-or-none change that the device cannot give. The three kinds share the same preview shape, validity, job and per-key outcomes, so nothing else is new.",
+   "rules": [
+    "dm-config-apply"
+   ]
+  },
+  {
+   "id": "dc-config-states-apart",
+   "by": "decided by the coder",
+   "decision": "What the Backend asked for, what the device confirmed with its signature and what it said unsigned answer different questions, and a merged value would let an unsigned report or an unanswered request pass for the device's state. So the three are kept apart, null when absent, and only the signed result that names the job moves the acknowledged value; an unknown outcome is never applied.",
+   "rules": [
+    "dm-config-states",
+    "dm-config-outcome"
+   ]
+  },
+  {
+   "id": "dc-config-bound",
+   "by": "decided by the coder, from the firmware's `GET_MAX_KEYS`",
+   "decision": "One preview carries 1 to 16 changes, not 20: the firmware takes at most 16 keys in one `config.apply` request, so a list of 17 to 20 would need two device requests and lose the firmware's check of the whole. Each key once, because two values for one key in one request have no order the device keeps.",
+   "rules": [
+    "dm-config-apply"
+   ]
+  },
+  {
+   "id": "dc-config-not-applicable",
+   "by": "decided by the coder, following the preview and apply of this contract",
+   "decision": "A preview with an invalid or unsupported change is answered (the caller sees every problem at once) and marked not `applicable`, and its apply is refused with the codes the contract already has: `unsupported` for a change the device cannot take, `invalid_value` for a value it would refuse. No new error code was needed.",
+   "rules": [
+    "dm-config-apply"
+   ]
+  },
+  {
+   "id": "dc-config-location",
+   "by": "decided by the coder, the narrower reading",
+   "decision": "A position is consent-controlled elsewhere, so `lat` and `lon` are a Repeater's keys only, and a Companion's stored position never leaves the Backend through this contract. The firmware agrees for writing: its Companion table has no `lat` or `lon` key. The owner may widen the read (see Open choices).",
+   "rules": [
+    "dm-config-location"
+   ]
+  },
+  {
+   "id": "dc-config-no-secret",
+   "by": "decided by the coder, following the settings and fleet scopes contract's write-only secrets",
+   "decision": "A secret is never a key of the catalogue, so no answer of this contract can carry one and a change cannot write one: the settings contract keeps them write-only. The audit names keys and never values.",
+   "rules": [
+    "dm-config-no-secret"
+   ]
+  },
+  {
+   "id": "dc-reboot-by-return",
+   "by": "decided by the coder, following the job lifecycle (\"failed is only ever the device's word\") and the update's confirmation by hello",
+   "decision": "A reboot is confirmed only by the device coming back and saying hello: an acknowledgement before it reboots says nothing of whether it returned. A reboot that is never seen to return ends `unknown`, never `succeeded`.",
+   "rules": [
+    "dm-reboot"
    ]
   }
  ],
@@ -833,6 +960,14 @@
    "need": "Who publishes a release, withdraws one and says which hardware and roles it is built for, and where its artifact is kept. This contract reads a release as a record with a state (`published`, `draft`, `withdrawn`), its version, its hardware and roles and its methods."
   },
   {
+   "contract": "device-dispatch/v1 and the firmware",
+   "need": "A configuration job is one device request of its kind: `config.apply` (with `confirm` for the keys the firmware marks so, then `job.confirm` once the device is reachable again), the region operations `region.put`, `region.flood` and `region.default` (one each), `power.saving.set`, and `device.reboot`. The signed answer of each must name the job it answers and say, key by key, whether the device applied it and, when it did not, its reason; the acknowledged value is set from that and nothing else. The device's return after a reboot is its `hello`."
+  },
+  {
+   "contract": "settings-scopes/v1",
+   "need": "The Wi-Fi passwords, broker credentials and channel keys of a device are that contract's write-only secrets and are never keys here. How a fleet's defaults are applied to a device, and how they meet the desired values of this contract, is that contract's to state."
+  },
+  {
    "contract": "admin-api/v1",
    "need": "The disable of an account, with its preview, confirmation and federated revocation, is that contract's. This contract makes the system unassignment (`dm-system-unassign`) when the accepting peer reports a disable and the revocation it made. The removal of a device from the Deployment (retiring its identity) and fleet creation are not specified here."
   }
@@ -859,6 +994,10 @@
   "A job is known only to the peer that accepted it. If that peer is lost, its queued jobs are lost with it, and the Backend's state (the assignment) survives and the device-side step does not happen; the device view still says `pending`.",
   "The confirmation token proves that the preview was shown to its maker and that the apply is the preview's, not that a person read it.",
   "An audit that is down stops every change, including a cancellation. It is the price of \"no change without an entry\".",
+  "An acknowledged value is the device's signed word that it applied the value sent, not a later read-back: a device that loses a setting afterwards (a revert of a tentative change, a reset) keeps its acknowledged value here until it answers again, and the observed value, unsigned, is the only sign of it.",
+  "An observed value is an unsigned claim, shown as one. Nothing is authorized or acknowledged on it.",
+  "A Companion's stored position is withheld by this contract and still held by the Backend; the consent rules that govern it are elsewhere.",
+  "The ranges are the public firmware's as read on 2026-12-06. A device on other firmware may take a value the preview calls `invalid` or refuse one it calls `valid`; the device's own refusal then shows per key.",
   "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data."
  ],
  "not_established": [
@@ -870,7 +1009,12 @@
   "How a release is published and withdrawn, who may do so, and where its artifact is (Release source); and how a device record is carried to a peer that did not enrol it.",
   "How the accepting peer's disable reaches this rule in a real Backend (a call, an event or a queue), and that exactly one of the two contracts makes the federated `assignment` put of the unassignment: the reference of the Admin API makes its own, and a Backend that makes both sends the same put twice, which the later stamp wins harmlessly. Whether a disable and its unassignment are one transaction is not stated.",
   "Removing a device from a fleet, moving it to another fleet, a factory reset and the retirement of its identity other than by an unassignment (Admin API and a later version).",
-  "Applying a fleet's defaults to its devices and a device's settings: the settings and fleet scopes contract.",
+  "Applying a fleet's defaults to its devices (the settings and fleet scopes contract), and how those defaults and a device's desired values here meet.",
+  "The shape of the firmware's signed answer to `config.apply`, the region operations and `power.saving.set`, and how one is correlated to a job: the reference signs a synthetic object (`op`, `job_id`, `results` with `ok` and `error` per key) with the device's node key, as the enrolment's read-back is signed. The device dispatch contract defines the real one.",
+  "The commit-or-revert of the keys the firmware marks `confirm`: the device applies them tentatively and reverts them unless the caller confirms in time. When the Backend confirms, and how a revert reaches a job, are the device dispatch contract's; here a key is `applied` only on the device's signed word.",
+  "The region tree itself: `region.list` is not in this version. The desired and acknowledged values of the region keys are the last edit of each kind asked for and confirmed, not the tree.",
+  "How the configuration record of a device is shared between the peers of a Deployment: here it is the record of the peer that accepted the apply, and it is not federated.",
+  "Room servers: the firmware gives them the Repeater's settings table, and this contract has no role for them.",
   "Rate limits other than the bounds stated, and the retention of the audit itself.",
   "Two peers in the cases are two instances of one reference exchanging events by a step; no real transport, ordering or loss is modelled, and the stamp is a Lamport counter and an instance id, not the federation contract's signed stamp.",
   "The cases replay one reference; no second implementation has run them."
@@ -917,6 +1061,30 @@
    "effect": "Decided by the owner, 2026-12-03. Only the account the enrolment names binds or confirms it, its creator included; the owner who holds the device opens the enrolment for themselves and assigns the device afterwards (`dm-enrol-bind`)."
   },
   {
+   "by": "owner",
+   "id": "dd-lifecycle-co-owners",
+   "date": "2026-12-06",
+   "question": "Who may revoke a device's credentials, report it lost, or remove it from its fleet?",
+   "answer": "Co-owners, previewed",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any co-owner of the device's fleet, each act previewed, confirmed and audited. An Instance Admin acts only through disabling an account in the Admin API.\" The operations are in a later draft; no role widens to them."
+  },
+  {
+   "by": "owner",
+   "id": "dd-console-cli-run",
+   "date": "2026-12-06",
+   "question": "In the Fleet workspace's device Console, what may a Fleet Owner type?",
+   "answer": "Any line via cli.run",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any console line, sent as the firmware's signed cli.run once that ships, under the firmware's own privilege table.\" The narrower option of typed settings only was not chosen. The Console is in a later draft, and is unsupported on a device until the device lists `cli.run`."
+  },
+  {
+   "by": "owner",
+   "id": "dd-live-log-owner-only",
+   "date": "2026-12-06",
+   "question": "What may a live log tail of a device show, and to whom?",
+   "answer": "Fleet Owner only",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\" The live tail is in a later draft."
+  },
+  {
    "by": "coder",
    "id": "dd-fleets-empty-not-refused",
    "date": "2026-12-05",
@@ -947,7 +1115,485 @@
    "question": "Does the inventory carry a device's location?",
    "answer": "No location",
    "effect": "Decided by the coder, 2026-12-05, not asked of the owner. A position is consent-controlled elsewhere, and a list a Fleet Owner reads to manage devices is not where consent is checked; the validator plants a location in the world and fails when it shows up in an answer (`dm-inventory-private`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-kinds-separate",
+   "date": "2026-12-06",
+   "question": "Are region and power-saving changes keys of `config.apply`, or kinds of their own?",
+   "answer": "Kinds of their own",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Each kind is one kind of device request: `config.apply` is checked whole on the device, each region operation is a separate tree edit saved at once, and `power.saving.set` is its own operation. A merged preview would promise an all-or-none change the device cannot give. The three share one preview shape, validity, job and per-key outcome (`dm-config-apply`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-max-changes",
+   "date": "2026-12-06",
+   "question": "How many changes may one preview of settings carry?",
+   "answer": "1 to 16, each key once",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, departing from the 20 first proposed: the firmware takes at most 16 keys in one `config.apply` request (`GET_MAX_KEYS`), so 17 to 20 would need two device requests and lose its check of the whole (`dm-config-apply`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-refusal-codes",
+   "date": "2026-12-06",
+   "question": "How is the apply of a preview with an invalid or unsupported change refused?",
+   "answer": "With the existing unsupported or invalid_value",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. The preview is answered with every problem and marked not applicable; the apply answers `unsupported` when a change is unsupported, else `invalid_value`, after the checks every apply makes and before the confirmation. No new error code (`dm-config-apply`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-unchanged-sent",
+   "date": "2026-12-06",
+   "question": "Is a change equal to the acknowledged value sent to the device?",
+   "answer": "Yes, with the others",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. It is shown as `unchanged`, does not stop the apply, and is sent: the desired value may differ from the acknowledged one, and asking again is how an owner restores it (`dm-config-apply`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-ack-signed",
+   "date": "2026-12-06",
+   "question": "What sets the acknowledged value of a key?",
+   "answer": "Only the device's signed result that names the job",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. An unsigned report sets the observed value and nothing else; a result signed by another key, or naming another job, is ignored. A key the signed result does not name is `unknown` (`dm-config-states`, `dm-config-outcome`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-observed-not-stale",
+   "date": "2026-12-06",
+   "question": "Does a new observed value make a preview stale?",
+   "answer": "No",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Observed values arrive whenever a device reports and decide nothing a preview shows as valid; a preview shows the one it saw. A change of the desired or acknowledged value changes the revision and makes a preview stale (`dm-config-states`, `dm-stale`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-config-location-narrow",
+   "date": "2026-12-06",
+   "question": "Are `lat` and `lon` readable and writable on a Companion?",
+   "answer": "No: a Repeater's keys only",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading. A Companion's position is its user's and belongs to the consent rules elsewhere; the keys are absent from a Companion's configuration and never written there (the firmware's Companion table has no such key). Queued for the owner as an open choice (`dm-config-location`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-reboot-confirmed-by-return",
+   "date": "2026-12-06",
+   "question": "When is a reboot job confirmed?",
+   "answer": "Only when the device returns and says hello",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Its acknowledgement before it reboots moves the job to `running`; a reboot never seen to return ends `unknown` at the abandon deadline (`dm-reboot`)."
   }
  ],
- "open_choices": []
+ "open_choices": [
+  {
+   "id": "oc-companion-position",
+   "question": "May a Fleet Owner read the position (`lat`, `lon`) of a Companion of their fleet in its configuration?",
+   "options": [
+    "No: the position keys are a Repeater's only, and a Companion's position stays with its user and the consent rules",
+    "Yes, readable by the Fleet Owner like any other key (the firmware gives a Companion no key to write it)",
+    "Readable only where the user's consent to share it with the fleet is recorded"
+   ],
+   "recommendation": "The first, as drafted: it widens no access, and the firmware has no Companion key to write."
+  }
+ ],
+ "configuration": {
+  "kinds": [
+   {
+    "kind": "config.apply",
+    "capability": "config.apply",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "device_op": "config.apply"
+   },
+   {
+    "kind": "region.set",
+    "capability": "region.set",
+    "roles": [
+     "repeater"
+    ],
+    "device_op": "region.put, region.flood, region.default"
+   },
+   {
+    "kind": "power.saving",
+    "capability": "power.saving",
+    "roles": [
+     "repeater"
+    ],
+    "device_op": "power.saving.set"
+   }
+  ],
+  "keys": [
+   {
+    "key": "radio",
+    "kind": "config.apply",
+    "type": "string",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "freq,bw,sf,cr: frequency 100 to 1000 MHz, bandwidth 7 to 500 kHz, spreading factor 5 to 12, coding rate 5 to 8, each a plain decimal; 7 to 40 characters",
+    "remote": true,
+    "confirm": true,
+    "reboot": true,
+    "format": "radio",
+    "min": 7,
+    "max": 40,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (radio) and checkFormat (freq,bw,sf,cr)"
+   },
+   {
+    "key": "tx",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "-9 to 30 (dBm)",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": -9,
+    "max": 30,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (tx)"
+   },
+   {
+    "key": "af",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 9, a plain decimal of at most 12 characters (the airtime factor: a duty cycle of 10 per cent is 9)",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": 0,
+    "max": 9,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (af) and IfaceConfig.cpp, checkFormat (airtime-factor)"
+   },
+   {
+    "key": "agc.reset.interval",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 1020",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 0,
+    "max": 1020,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (agc.reset.interval)"
+   },
+   {
+    "key": "txdelay",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 2, a plain decimal of at most 12 characters",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": 0,
+    "max": 2,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (txdelay) and IfaceConfig.cpp, checkFormat (tx-delay)"
+   },
+   {
+    "key": "direct.txdelay",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 2, a plain decimal of at most 12 characters",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": 0,
+    "max": 2,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (direct.txdelay) and IfaceConfig.cpp, checkFormat (tx-delay)"
+   },
+   {
+    "key": "rxdelay",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 20, a plain decimal of at most 12 characters",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": 0,
+    "max": 20,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (rxdelay) and IfaceConfig.cpp, checkFormat (rx-delay)"
+   },
+   {
+    "key": "path.hash.mode",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 2",
+    "remote": true,
+    "confirm": true,
+    "reboot": false,
+    "min": 0,
+    "max": 2,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (path.hash.mode)"
+   },
+   {
+    "key": "multi.acks",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "0 to 1",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 0,
+    "max": 1,
+    "source": "the public firmware, src/helpers/iface/IfaceRadioKeys.inc (multi.acks)"
+   },
+   {
+    "key": "loop.detect",
+    "kind": "config.apply",
+    "type": "enum",
+    "roles": [
+     "repeater"
+    ],
+    "range": "off, minimal, moderate or strict",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "choices": [
+     "off",
+     "minimal",
+     "moderate",
+     "strict"
+    ],
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (loop.detect)"
+   },
+   {
+    "key": "flood.max",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "repeater"
+    ],
+    "range": "0 to 64",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 0,
+    "max": 64,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max) and src/helpers/CommonCLI.cpp, the set handler"
+   },
+   {
+    "key": "flood.max.advert",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "repeater"
+    ],
+    "range": "0 to 64",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 0,
+    "max": 64,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max.advert)"
+   },
+   {
+    "key": "flood.max.unscoped",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "repeater"
+    ],
+    "range": "0 to 64",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 0,
+    "max": 64,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.max.unscoped)"
+   },
+   {
+    "key": "advert.interval",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "repeater"
+    ],
+    "range": "0 (off) or 60 to 240 minutes; kept in 2-minute steps, so an odd value reads back one lower",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 60,
+    "max": 240,
+    "off": 0,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (advert.interval) and src/helpers/CommonCLI.cpp, the set handler (MIN_LOCAL_ADVERT_INTERVAL)"
+   },
+   {
+    "key": "flood.advert.interval",
+    "kind": "config.apply",
+    "type": "integer",
+    "roles": [
+     "repeater"
+    ],
+    "range": "0 (off) or 3 to 168 hours",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 3,
+    "max": 168,
+    "off": 0,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (flood.advert.interval) and src/helpers/CommonCLI.cpp, the set handler"
+   },
+   {
+    "key": "name",
+    "kind": "config.apply",
+    "type": "string",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "1 to 31 bytes (UTF-8)",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": 1,
+    "max": 31,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, KEYS and SERVER_KEYS (name)"
+   },
+   {
+    "key": "lat",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "repeater"
+    ],
+    "range": "-90 to 90, a plain decimal of at most 12 characters",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": -90,
+    "max": 90,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (lat) and checkFormat (latitude); the Companion table has no lat"
+   },
+   {
+    "key": "lon",
+    "kind": "config.apply",
+    "type": "decimal",
+    "roles": [
+     "repeater"
+    ],
+    "range": "-180 to 180, a plain decimal of at most 12 characters",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "min": -180,
+    "max": 180,
+    "source": "the public firmware, src/helpers/iface/IfaceConfig.cpp, SERVER_KEYS (lon) and checkFormat (longitude); the Companion table has no lon"
+   },
+   {
+    "key": "region.default",
+    "kind": "region.set",
+    "type": "region_ref",
+    "roles": [
+     "repeater"
+    ],
+    "range": "a region name (1 to 30 bytes of the firmware's name characters) or null for none; a name the device does not have is its refusal",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "source": "the public firmware, src/helpers/iface/RegionOps.cpp, setRef and nameArg; src/helpers/RegionMap.cpp, is_name_char"
+   },
+   {
+    "key": "region.flood",
+    "kind": "region.set",
+    "type": "region_flood",
+    "roles": [
+     "repeater"
+    ],
+    "range": "{name, flood}: name a region name or \"*\", flood allow or deny",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "source": "the public firmware, src/helpers/iface/RegionOps.cpp, opRegionFlood and nameArg"
+   },
+   {
+    "key": "region.put",
+    "kind": "region.set",
+    "type": "region_put",
+    "roles": [
+     "repeater"
+    ],
+    "range": "{name, parent, flood}: name a region name, parent a region name or \"*\" (default \"*\"), flood allow or deny (default allow)",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "source": "the public firmware, src/helpers/iface/RegionOps.cpp, opRegionPut and nameArg"
+   },
+   {
+    "key": "power.saving.set",
+    "kind": "power.saving",
+    "type": "boolean",
+    "roles": [
+     "repeater"
+    ],
+    "range": "true or false; the firmware gives a type and no range",
+    "remote": true,
+    "confirm": false,
+    "reboot": false,
+    "source": "the public firmware, src/helpers/iface/ConsoleIface.cpp, opPowerSavingSet"
+   },
+   {
+    "key": "radio.fem.rxgain",
+    "kind": "config.apply",
+    "type": "boolean",
+    "roles": [
+     "companion",
+     "repeater"
+    ],
+    "range": "true or false (the console line takes on or off), on the boards that have the front-end gain; set over the USB console only",
+    "remote": false,
+    "confirm": false,
+    "reboot": false,
+    "source": "the public firmware, variants/heltec_v4_r8/HeltecV4R8Board.cpp, the console line get/set radio.fem.rxgain; no device-interface key"
+   }
+  ],
+  "reboot_capability": "reboot",
+  "reboot_phases": [
+   "requested",
+   "rebooting",
+   "confirmed",
+   "not_confirmed"
+  ],
+  "validity": [
+   "valid",
+   "unchanged",
+   "invalid",
+   "unsupported"
+  ],
+  "outcomes": [
+   "pending",
+   "applied",
+   "refused",
+   "unknown"
+  ]
+ }
 }

@@ -99,7 +99,7 @@ test('a new version waits: banner, no auto-reload, no auto-activation', async ({
   await controlled(page);
   await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
   await deployNew(page);
-  await expect(page.getByRole('status')).toContainText('Update available');
+  await expect(page.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update available');
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBe(1); // not reloaded
   const state = await page.evaluate(async () => {
@@ -187,11 +187,11 @@ test('two tabs: updating in one tells the other, which keeps its draft and does 
   await p2.getByRole('textbox', { name: 'Message', exact: true }).fill('draft in tab two');
   await p2.evaluate(() => ((window as unknown as { __marker: number }).__marker = 2));
   await deployNew(p1);
-  await expect(p1.getByRole('status')).toContainText('Update available');
-  await expect(p2.getByRole('status')).toContainText('Update available');
+  await expect(p1.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update available');
+  await expect(p2.getByRole('status').filter({ hasText: /Update/ })).toContainText('Update available');
 
   await p1.getByRole('button', { name: 'Update now' }).click(); // tab one has nothing at risk
-  await expect(p2.getByRole('status')).toContainText('Updated in another tab — reload when ready');
+  await expect(p2.getByRole('status').filter({ hasText: /Update/ })).toContainText('Updated in another tab — reload when ready');
   await p2.waitForTimeout(1500);
   expect(await p2.evaluate(() => (window as unknown as { __marker?: number }).__marker)).toBe(2);
   await expect(p2.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('draft in tab two');

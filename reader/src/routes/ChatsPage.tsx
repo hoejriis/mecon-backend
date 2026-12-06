@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { CapabilityState, Conversation, Message, Target } from '../api/types';
@@ -8,6 +8,7 @@ import { useMessaging } from '../messaging/MessagingContext';
 import { useDevices } from '../device/DeviceContext';
 import { directoryOf } from '../messaging/directory';
 import { ownsIdentity } from '../messaging/localPath';
+import { isAtBottom, scrollAction, type ThreadShape } from '../messaging/threadScroll';
 import { SendPathControls, useSendPath, viaLabel } from './SendPathControls';
 
 /*
@@ -341,6 +342,49 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   }
   const pending = attempts.filter((a) => !merged.has(a.clientAttemptId));
 
+  // Scroll: open at the newest message, follow only from the bottom, keep the
+  // reader's place when older messages load, and offer a jump otherwise.
+  const threadRef = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const lastShape = useRef<ThreadShape | null>(null);
+  const lastHeight = useRef(0);
+  const [announced, setAnnounced] = useState(false);
+  const lastMsg = chronological[chronological.length - 1];
+  const shape: ThreadShape = {
+    key: id ?? `${target.kind}:${target.id}`,
+    ready: !id || page?.status === 'ready',
+    oldest: chronological[0]?.message_id ?? pending[0]?.clientAttemptId ?? null,
+    newestHistory: lastMsg?.message_id ?? null,
+    newestHistoryIsOwn: Boolean(lastMsg?.attempt_id && byAttempt.has(lastMsg.attempt_id)),
+    pending: pending.length,
+  };
+  const toBottom = () => {
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    atBottom.current = true;
+    setAnnounced(false);
+  };
+  useLayoutEffect(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    const action = scrollAction(lastShape.current, shape, atBottom.current);
+    if (action === 'bottom') toBottom();
+    else if (action === 'keep-place') el.scrollTop += el.scrollHeight - lastHeight.current;
+    else if (action === 'announce') setAnnounced(true);
+    if (shape.ready) lastShape.current = shape;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the shape's fields are the dependencies
+  }, [shape.key, shape.ready, shape.oldest, shape.newestHistory, shape.newestHistoryIsOwn, shape.pending]);
+  // After every render: the height a later prepend is measured against.
+  useLayoutEffect(() => {
+    if (threadRef.current) lastHeight.current = threadRef.current.scrollHeight;
+  });
+  const onScroll = () => {
+    const el = threadRef.current;
+    if (!el) return;
+    atBottom.current = isAtBottom(el);
+    if (atBottom.current) setAnnounced(false);
+  };
+
   let history = null;
   if (id && page) {
     if (page.status === 'error') {
@@ -359,50 +403,61 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   }
 
   return (
-    <div className="thread">
-      {page?.nextCursor && (
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={page.loadingMore}
-          onClick={() => m.loadOlderMessages(id!)}
-        >
-          {page.loadingMore ? 'Loading…' : 'Load older messages'}
+    <>
+      <div className="thread" ref={threadRef} onScroll={onScroll}>
+        {page?.nextCursor && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={page.loadingMore}
+            onClick={() => m.loadOlderMessages(id!)}
+          >
+            {page.loadingMore ? 'Loading…' : 'Load older messages'}
+          </button>
+        )}
+        {page?.nextCursor && page.busy && (
+          <p role="status">{BUSY_TEXT}</p>
+        )}
+        {history}
+        <ol className="msg-list" aria-label="Messages">
+          {chronological.map((msg) => {
+            const out = msg.direction === 'outbound';
+            // Channel traffic has no identity: sender_label is all there is.
+            const sender = out
+              ? msg.identity_id
+                ? nameOf(msg.identity_id)
+                : 'You'
+              : (msg.sender_label ?? 'Unknown sender');
+            const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
+            const heard = heardLabel(msg);
+            return (
+              <Bubble
+                key={msg.message_id}
+                out={out}
+                text={msg.content.text}
+                meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
+              >
+                {a && <AttemptLine a={a} targetKind={target.kind} />}
+              </Bubble>
+            );
+          })}
+          {pending.map((a) => (
+            <Bubble key={a.clientAttemptId} out text={a.request.content.text} meta={`You · not yet in history · via ${viaLabel(a)}`}>
+              <AttemptLine a={a} targetKind={target.kind} />
+            </Bubble>
+          ))}
+        </ol>
+      </div>
+      {/* Always present, so a screen reader hears the change. */}
+      <p className="sr-only" role="status">
+        {announced ? 'New messages below.' : ''}
+      </p>
+      {announced && (
+        <button type="button" className="btn btn-secondary jump-latest" onClick={toBottom}>
+          New messages below: jump to latest
         </button>
       )}
-      {page?.nextCursor && page.busy && (
-        <p role="status">{BUSY_TEXT}</p>
-      )}
-      {history}
-      <ol className="msg-list" aria-label="Messages">
-        {chronological.map((msg) => {
-          const out = msg.direction === 'outbound';
-          // Channel traffic has no identity: sender_label is all there is.
-          const sender = out
-            ? msg.identity_id
-              ? nameOf(msg.identity_id)
-              : 'You'
-            : (msg.sender_label ?? 'Unknown sender');
-          const a = msg.attempt_id ? byAttempt.get(msg.attempt_id) : undefined;
-          const heard = heardLabel(msg);
-          return (
-            <Bubble
-              key={msg.message_id}
-              out={out}
-              text={msg.content.text}
-              meta={`${sender} · ${fmtTime(msg.observed_at)} · via ${sourceLabel(msg)}${heard ? ` · ${heard}` : ''}`}
-            >
-              {a && <AttemptLine a={a} targetKind={target.kind} />}
-            </Bubble>
-          );
-        })}
-        {pending.map((a) => (
-          <Bubble key={a.clientAttemptId} out text={a.request.content.text} meta={`You · not yet in history · via ${viaLabel(a)}`}>
-            <AttemptLine a={a} targetKind={target.kind} />
-          </Bubble>
-        ))}
-      </ol>
-    </div>
+    </>
   );
 }
 

@@ -152,6 +152,74 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByRole('heading', { name: /Demo Peer/ })).toBeInViewport();
     });
 
+    test('a conversation opens at its newest message, follows only from the bottom, and offers a jump otherwise', async ({ page }) => {
+      const be = await mockMessagingBackend(page, { olderDmMessages: 60 });
+      await page.goto('/chats/c/conv_demo_0001');
+      const thread = page.locator('.chats .thread');
+      const gap = () => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      const jump = page.getByRole('button', { name: 'New messages below: jump to latest' });
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      expect(await gap()).toBeLessThanOrEqual(1);
+
+      be.receiveDm('Incoming while at the bottom');
+      await expect(page.getByText('Incoming while at the bottom')).toBeInViewport();
+      await expect.poll(gap).toBeLessThanOrEqual(1);
+      await expect(jump).toHaveCount(0);
+
+      await thread.evaluate((el) => el.scrollTo(0, 0));
+      be.receiveDm('Incoming while reading older');
+      await expect(page.getByText('Incoming while reading older')).toBeAttached();
+      await expect(jump).toBeVisible();
+      expect(await thread.evaluate((el) => el.scrollTop)).toBe(0); // not pulled away from what was being read
+      await jump.click();
+      await expect(page.getByText('Incoming while reading older')).toBeInViewport();
+      await expect(jump).toHaveCount(0);
+
+      await thread.evaluate((el) => el.scrollTo(0, 0));
+      await send(page, 'my own note');
+      await expect(page.getByText('my own note')).toBeInViewport(); // an own send is always shown
+      await expect(jump).toHaveCount(0);
+    });
+
+    test("someone else's message is followed or announced while an own send stays pending", async ({ page }) => {
+      // An attempt whose outcome is unknown never merges into history (nor does any Bluetooth or USB
+      // send): it stays pending below the thread, and must not hide what others send.
+      const be = await mockMessagingBackend(page, { olderDmMessages: 60 });
+      be.postMode = 'abort';
+      await page.goto('/chats/c/conv_demo_0001');
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      await send(page, 'my unknown send');
+      await expect(page.getByText('Outcome unknown — not resent')).toBeVisible();
+      const thread = page.locator('.chats .thread');
+      const jump = page.getByRole('button', { name: 'New messages below: jump to latest' });
+
+      be.receiveDm('Followed past a pending send');
+      await expect(page.getByText('Followed past a pending send')).toBeAttached();
+      await expect.poll(() => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(jump).toHaveCount(0);
+
+      await thread.evaluate((el) => el.scrollTo(0, 0));
+      be.receiveDm('Announced past a pending send');
+      await expect(page.getByText('Announced past a pending send')).toBeAttached();
+      await expect(jump).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'New messages below.' })).toBeAttached();
+    });
+
+    test('loading older messages keeps the reader in place', async ({ page }) => {
+      await mockMessagingBackend(page, { olderDmMessages: 60, dmPageSize: 20 });
+      await page.goto('/chats/c/conv_demo_0001');
+      const thread = page.locator('.chats .thread');
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      await thread.evaluate((el) => el.scrollTo(0, 0));
+      const oldest = page.getByText('Older synthetic message 19', { exact: true });
+      const offset = () => oldest.evaluate((el) => el.getBoundingClientRect().top - el.closest('.thread')!.getBoundingClientRect().top);
+      const before = await offset();
+      await page.getByRole('button', { name: 'Load older messages' }).click();
+      await expect(page.getByText('Older synthetic message 39', { exact: true })).toBeAttached();
+      expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
+      expect(await thread.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    });
+
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe on the conversation view (${scheme}): 0 serious or critical`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });

@@ -30,6 +30,20 @@ main:focus { outline: none; }
 }
 .lockup { display: block; height: 32px; width: auto; }
 .app-name { color: var(--text-muted); font-weight: 600; }
+.connectivity {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+  margin-left: auto; font-size: var(--text-sm); color: var(--text-muted);
+}
+.conn { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.conn::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.conn-ok::before { background: var(--brand-turquoise); }
+.conn-busy::before { background: var(--accent); }
+.conn-bad::before { background: var(--danger); }
+.conn-btn {
+  min-height: var(--tap-min); padding: 0 var(--space-2); border: 1px solid var(--border);
+  border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer;
+}
+.conn-msg { flex-basis: 100%; text-align: right; }
 .content { flex: 1; min-height: 0; overflow: auto; }
 
 .split { display: flex; height: 100%; }
@@ -185,6 +199,19 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
   background: var(--surface); color: var(--text);
 }
 .composer select { min-height: var(--tap-min); }
+
+/* Contacts: the caller's own label and favourite, and the writes to a Companion. */
+.contact-row { align-items: center; }
+.contact-controls { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-2); }
+.contact-controls .confirm, .contact-controls form { flex-basis: 100%; }
+.contact-input {
+  font: inherit; padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--text); min-height: var(--tap-min);
+}
+.contact-source { border: 1px solid var(--border); border-radius: var(--radius-md); margin: 0; padding: var(--space-2) var(--space-3); }
+.contact-radio { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap-min); }
+/* Channels: an invite link is long and unbroken; it wraps rather than widening the pane. */
+.invite-link { display: block; overflow-wrap: anywhere; word-break: break-all; font-size: var(--text-sm); user-select: all; }
 
 /* Update banner: non-blocking, floats above the tab bar. */
 .update-banner {

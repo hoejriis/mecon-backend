@@ -160,6 +160,8 @@ export function ChatsList({ state }: { state: CapabilityState }) {
       {available && <LiveStatus />}
       <p className="secondary-link">
         <Link to="/chats/contacts">Contacts</Link>
+        {' · '}
+        <Link to="/chats/channels">Channels</Link>
       </p>
     </>
   );
@@ -650,22 +652,3 @@ export function ChatsRoutes() {
     </Routes>
   );
 }
-
-export function ContactsPage() {
-  return (
-    <section className="split" aria-labelledby="h-contacts">
-      <div className="pane pane-list">
-        <p className="secondary-link">
-          <Link to="/chats">Back to Chats</Link>
-        </p>
-        <h1 id="h-contacts">Contacts</h1>
-        <Unavailable title="Contacts are not available" body="Contacts will appear here once the Backend provides them." />
-      </div>
-      <section className="pane pane-detail" aria-label="Contact detail">
-        <p className="state-body">Nothing selected.</p>
-      </section>
-    </section>
-  );
-}
-
-

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.3",
+ "contract": "mecon-device-management/1.0.0-draft.4",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -57,11 +57,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0001",
+       "device_uid": "305916073152b1f75c209f9cc06836d5",
+       "node_key": "f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17",
+       "device_id_sig_nonce": "/a6B9VvgL+rQ75Ru5TcSMLCq45/84N5f9w2Yb9eTWZC0wH+GtwwcZ58BvxiOoMAkowXStYQmnnh2+PJDLgrlCA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -78,8 +81,33 @@
       "body": {
        "state": "bound",
        "device_id": "dev-101",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
        "provisioning": {
-        "ref": "prov-enr-1"
+        "expires_at": 1000900,
+        "before": [
+         {
+          "step": 1,
+          "kind": "broker_profile",
+          "profile": 1
+         },
+         {
+          "step": 2,
+          "kind": "ca_anchor",
+          "profile": 1
+         }
+        ],
+        "deployment": {
+         "contract_version": 1,
+         "deployment_id": "dep-sample-1",
+         "node_public_key": "f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17",
+         "provision_revision": 1,
+         "broker_roles": [
+          {
+           "profile": 1,
+           "role": "primary"
+          }
+         ]
+        }
        },
        "job": {
         "state": "dispatched"
@@ -101,9 +129,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0001",
-      "proof": "pf_ff402dc3b87212cd83a0b9c2"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"305916073152b1f75c209f9cc06836d5\",\"node_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"2glQiWfJHVqhftYuAsL30fOQv8RJWRAykNUJ1q1/IybMe+0vuaV4gDa6eF/komReO3Z3jD6OGihNRJXTDgCbDg==\"}"
      },
      "expect": {
       "status": 200,
@@ -243,11 +270,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
        "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0002",
+       "device_uid": "5a5da795bd62eeb660a321f10062c11b",
+       "node_key": "5b2b9e0b014931c1ba1cd26fab23ff940021a1e1cab7d1f779f22fe62240ce91",
+       "device_id_sig_nonce": "3mwW4gKsDvIoCfgNvclpLwXB8CAa2iy1KKTd9O1RtQKw+dvsk0W8mdDraMdzUJx1It+DZPy4n5ONh95hX9asCw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -271,9 +301,8 @@
      "actor": "u-user-4",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0002",
-      "proof": "pf_22bbc42c1cafc2e56fbcf6b6"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"5a5da795bd62eeb660a321f10062c11b\",\"node_key\":\"5b2b9e0b014931c1ba1cd26fab23ff940021a1e1cab7d1f779f22fe62240ce91\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"Yt2MU+nw4loOk9BVeVjsLVp6zY/j6Fl5FBdUFnOVKmTvnkJiPPpua/s2A9dn7GHKqkjEQhFZIOhSGTnRBbH/BA==\"}"
      },
      "expect": {
       "status": 200,
@@ -440,11 +469,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0003",
+       "device_uid": "93afd4227319447b4c47823edf2021d6",
+       "node_key": "b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd",
+       "device_id_sig_nonce": "/cHuItXaxqc8u4BXckW7Ppklz/f9wvXl9QprmCuxCEPJMdfxA5bP4V/JZ12TH6mapLBaDGyn4GDUmje2x2LFDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -466,11 +498,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0003",
+       "device_uid": "93afd4227319447b4c47823edf2021d6",
+       "node_key": "b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd",
+       "device_id_sig_nonce": "/cHuItXaxqc8u4BXckW7Ppklz/f9wvXl9QprmCuxCEPJMdfxA5bP4V/JZ12TH6mapLBaDGyn4GDUmje2x2LFDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -492,11 +527,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0003",
+       "device_uid": "93afd4227319447b4c47823edf2021d6",
+       "node_key": "b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd",
+       "device_id_sig_nonce": "/cHuItXaxqc8u4BXckW7Ppklz/f9wvXl9QprmCuxCEPJMdfxA5bP4V/JZ12TH6mapLBaDGyn4GDUmje2x2LFDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -518,11 +556,14 @@
      "enrolment": "enr-9",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "03fbc439baf6494ae4973fb85094f073",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0003",
+       "device_uid": "93afd4227319447b4c47823edf2021d6",
+       "node_key": "b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd",
+       "device_id_sig_nonce": "dO1wewIBtrvHVilNHvvX1dIMFGV9AM3aOzLH2kxpygxBmdw2k5Gd+V9dHMuMcqoCTvHpjKK6qCj1AdiQ+BRBCg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -543,9 +584,8 @@
      "actor": "u-user-1",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0003",
-      "proof": "pf_22bced39115ba9709c4e16ee"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"93afd4227319447b4c47823edf2021d6\",\"node_key\":\"b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"r5fmQfNtI6mjEkXRAx0UhZkN18AT7ajCPr34duvTGC4T473BjyqP1VougWOfs2UuJV2lN+Qoin7TCPnJkv/hBw==\"}"
      },
      "expect": {
       "status": 404,
@@ -569,11 +609,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0003",
+       "device_uid": "93afd4227319447b4c47823edf2021d6",
+       "node_key": "b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd",
+       "device_id_sig_nonce": "/cHuItXaxqc8u4BXckW7Ppklz/f9wvXl9QprmCuxCEPJMdfxA5bP4V/JZ12TH6mapLBaDGyn4GDUmje2x2LFDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -714,7 +757,7 @@
   },
   {
    "id": "enr-05",
-   "title": "A device that is already enrolled, here or elsewhere, is refused, and so is a bind that names a fleet other than the enrolment's, a device of another role, or a record that is not usable; the enrolment stays open",
+   "title": "A device that is already enrolled, here or elsewhere, is refused, and so is a bind that names a fleet other than the enrolment's, a device of another role, or a record that is not usable; the enrolment stays open. A device is known by its node key, on a device or on a bound enrolment",
    "rules": [
     "dm-enrol-refusals",
     "dm-enrol-state"
@@ -737,11 +780,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "provisioned",
@@ -763,11 +809,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-aaaa-0001",
+       "device_uid": "401e4f1c672eda82f48c9c67f7e992b5",
+       "node_key": "bfe15a8d219c1d227e69eb7ee895c391a4db60bc85190ab8d4dd7c6d41d1df3e",
+       "device_id_sig_nonce": "NmQKJjrICgxZxitnyzpyt6Rvr0K0K85iON73wXWvherQHSrW6kdLjWCEo5wJsGO3HcFTgXeAcOJjiSU9V6TKBA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -789,11 +838,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-bbbb-0005",
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "a4a7804990f3d93e9e3c716c9628da83494e0b29d323b91eaed69ed878c9574e",
+       "device_id_sig_nonce": "+aNU1oJUGdiniARrY1Ha9E3/q4rMW0o3ABUjhmLm+dM0QXWBf6ZUZ3qlSxXADVx3W10A+iI3rqfMoWKfpcbZBQ==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -810,16 +862,64 @@
      }
     },
     {
+     "do": "world",
+     "op": "device",
+     "device": "dev-3",
+     "set": {
+      "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-3",
+     "set": {
+      "node_key": "f38204d7fe0c29d4fa091d36c815ee9d7cd4e1fd4f75f82e88e47ecd06195bd7"
+     }
+    },
+    {
      "do": "bind",
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-b",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -841,11 +941,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "repeater",
        "deployment_state": "none",
@@ -867,11 +970,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "corrupt",
@@ -893,11 +999,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
        "transport": "wifi"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -920,11 +1029,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0004",
+       "device_uid": "987b36cf852d7b25adb67c843a08f977",
+       "node_key": "266c459bd1974f44718b639cca73029ca89e4da79c1aa76c790f542223e3e132",
+       "device_id_sig_nonce": "gcChmK2JzilkNkQWcuHCEolBaO8xIf/AxVXDmdOo1mESykzQY4tqU5R8oUA8h9kvvBUMKxDZ1EZF0mvgRlVoBg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -953,7 +1065,7 @@
   },
   {
    "id": "enr-06",
-   "title": "The device is enrolled only when its own answer proves it: a wrong proof, another fingerprint or none changes nothing, and the right one enrols it",
+   "title": "The device is enrolled only when its own signed read-back proves the provisioning: one signed by another key, one altered after it was signed, one of another revision or Deployment, one of another device, one that says there is no record and one with no signature change nothing, and the right one enrols it",
    "rules": [
     "dm-enrol-proof"
    ],
@@ -975,11 +1087,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0005",
+       "device_uid": "2402fbf4fa05bfbaee411c4b58c5a37c",
+       "node_key": "b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5",
+       "device_id_sig_nonce": "t/scybNIhPSD8SbYvf4VVmtg1GZRBVY7CXd54Wbv8gn3gdJge9Fsr543IeOMPguRmjQrU5FF9cz+cdFCu0H9Cw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -999,9 +1114,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0005",
-      "proof": "pf_000000000000000000000000"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/va/dU6dBe3/Ge6EhwDgy8OQyn7VcfaaVxLim9+GGbYS+lMwdckDewEva6smZtLqbJRU4saBn+lbj8pVK2KuAw==\"}"
      },
      "expect": {
       "status": 422,
@@ -1013,9 +1127,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0006",
-      "proof": "pf_bf4bd2242469940b0c565c0b"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":true,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"NKQ4YJ/PMWF9R1WZDf8VTNcuKd51bSaw3z2Br8mJCmx16INLQqHGFm+hZNSq2MHJvpdSIesTB6RfqPQKxLAYAQ==\"}"
      },
      "expect": {
       "status": 422,
@@ -1027,8 +1140,73 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0005"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"+YxKHJFyNyHLow4z55oIjq71Siz9PUYvd22Q62ScYgXxjn8T0AmQmAHE2vFf0Onc+Me3DLpt//ygcdgYOsIlDA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-other\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"WXENT3CcNJFtv7nIgR080BwdUlfe0vWPfh1T+0B1OAMHiZMJwa31M8o/u7d3kafwrqg6zsgQ94QnBeBKeVILAA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"523ff5de074190480d98d5718f6142ee\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"uu1/gWjimUAFvORoUdK4bfUyTH72UJ6BEYLVfC+F4PggDkdDCLvPOQjRzAdZMMAm5Q9YdjWwz6ujETE4iznOBA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.get\",\"state\":\"none\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"A74KonTeDTc/VVit8bOCNQdb2ddg0dW4hWdmL7KKKs6Oq7QjI8s2SLcXqZgCZEdRAosEI21nIahzvnJ4ivPBCA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"unsigned\":\"epoch_unsaved\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.reset\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"yeuR4Xny5a5Yazs7nPnv4rrHSGSxbBQqH+b//yleCmYpURh3w0/r5JoJFbbYRpF0llsACznLmU+tMKMQRG8mCQ==\"}"
      },
      "expect": {
       "status": 422,
@@ -1045,6 +1223,17 @@
      }
     },
     {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched"
+      }
+     }
+    },
+    {
      "do": "peek",
      "what": "events",
      "expect": {
@@ -1056,9 +1245,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0005",
-      "proof": "pf_5ea6ac33890cab87461e98af"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"NKQ4YJ/PMWF9R1WZDf8VTNcuKd51bSaw3z2Br8mJCmx16INLQqHGFm+hZNSq2MHJvpdSIesTB6RfqPQKxLAYAQ==\"}"
      },
      "expect": {
       "status": 200,
@@ -1102,11 +1290,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0007",
+       "device_uid": "bd15c0476cc3fb972f689684c4fc9c95",
+       "node_key": "47ae54d449c411f0cd0e9c7874a82150b3beaa439d3acb8abc24ad9835e1ca1d",
+       "device_id_sig_nonce": "bSUjM99KUfAeuJegK2XrVg6cLxxB2p9JvGAsuhC1IKin6/Tf4L0rP6BnRgRtrL0ufOiEcREsLnRdaKcHt+dYBw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1126,8 +1317,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "none",
-      "identity_fingerprint": "fp-new-0007"
+      "outcome": "not_provisioned",
+      "deployment_state": "none"
      },
      "expect": {
       "status": 200,
@@ -1157,9 +1348,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0007",
-      "proof": "pf_56b5c6cf8c2a8a65021c2d3b"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"bd15c0476cc3fb972f689684c4fc9c95\",\"node_key\":\"47ae54d449c411f0cd0e9c7874a82150b3beaa439d3acb8abc24ad9835e1ca1d\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"kH4JhtjvE1Jcs3esrVYa5gqI9pt7SgrkYADYCys9NdDH+rHDENZ/xdCdUxd8R/2qqrxzDy45gddOsYL9KZagDQ==\"}"
      },
      "expect": {
       "status": 409,
@@ -1172,11 +1362,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0007",
+       "device_uid": "bd15c0476cc3fb972f689684c4fc9c95",
+       "node_key": "47ae54d449c411f0cd0e9c7874a82150b3beaa439d3acb8abc24ad9835e1ca1d",
+       "device_id_sig_nonce": "bSUjM99KUfAeuJegK2XrVg6cLxxB2p9JvGAsuhC1IKin6/Tf4L0rP6BnRgRtrL0ufOiEcREsLnRdaKcHt+dYBw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1286,11 +1479,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0008",
+       "device_uid": "b08588aab8254387093468d32953458d",
+       "node_key": "b2d2b2bba6f1177388a884bf00b9c1ffdf90d0c6328d13a8e6f4417c3c822942",
+       "device_id_sig_nonce": "JxL3blCZQBCZ5TKn4Ta7b/e9DGeVGX+jGMAFUjnokdpnyYP0FiR3NZaQj7tV9pOSlmJf9yd84zzCP/tgNd2kDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1424,11 +1620,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0009",
+       "device_uid": "dc668e7a3ea545dbad1d1c7094338bad",
+       "node_key": "c2787c4803849d68c341adeca98cb3b46e80731a30992d0724a6587513b3f3bc",
+       "device_id_sig_nonce": "ggrL5JYGZpdVGZ9ok1P3H+XIu0ltzi06AE9f+V1UXhItN/gKBOh20okjRaDo7z8q3kY+ysOP0zlY5jdCv2eLBA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1518,11 +1717,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0010",
+       "device_uid": "1ed89a645ca4e6b67e1473149031edd5",
+       "node_key": "8ec308143daa2e15ceee4ac3f1e7c25dac26e5187ebcd8fa45aedfb59948636b",
+       "device_id_sig_nonce": "52BPif+1IgxDJyG+HvMumCuIWs2mOYqqGcjYldoIlcFeMlZ9iBD5pbrsDf2DhWalahwkBYmcr8tzAHKNgwJaCg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1564,11 +1766,14 @@
      "enrolment": "enr-2",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0010",
+       "device_uid": "1ed89a645ca4e6b67e1473149031edd5",
+       "node_key": "8ec308143daa2e15ceee4ac3f1e7c25dac26e5187ebcd8fa45aedfb59948636b",
+       "device_id_sig_nonce": "4qo5BWSzcAFxvpzb/kH2dWS4GkyGVA7YnILjGXPKXxdwqbU/EKOklcqoEMb1WL5lYPDa5HDICfebCIW6DEuwCg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1623,11 +1828,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0011",
+       "device_uid": "41308ab34f05abc93eaec9d6d2fc8522",
+       "node_key": "5ce8e5f64b5e631801fb347c6e1082e63ab25385f515536c272de51efef978e7",
+       "device_id_sig_nonce": "hWNrEa3Hg6NpPYHVwZJAc0Rse8iOaGPUgDbVjk1mc43xkwGrjQ/vpbihL7wiQR0TZ7B8woWyipicQJzbyM3cCw==",
        "hardware": "hw-a",
        "role": "repeater",
        "deployment_state": "none",
@@ -1646,9 +1854,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0011",
-      "proof": "pf_4bd0b07dd1951b2b1ce5f699"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"41308ab34f05abc93eaec9d6d2fc8522\",\"node_key\":\"5ce8e5f64b5e631801fb347c6e1082e63ab25385f515536c272de51efef978e7\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"IuX7g0OwiCZJxhaa8bgwyl8LKg/6kPLgL5zSZYlvb+mAO0Gp72oafgx9H8EDlPIKbANGvbPVVHgLyWVJBb+DBw==\"}"
      },
      "expect": {
       "status": 200,
@@ -1724,11 +1931,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0012",
+       "device_uid": "a6d194dd7f4fef6ee489cee607bd85c5",
+       "node_key": "f4abc1843f983e3d0c4158f8b74b278bc041952f53b0c718214115d55d4da748",
+       "device_id_sig_nonce": "VLaBYLo3PGXpya3J3kvagw2r/v7Ue1ggR6KcHcS8iy32a1PnIFg92HqXlq1I9Xnl0P0O2v38dzgu4ef8tTK9Dw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1781,9 +1991,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0012",
-      "proof": "pf_5b3dd0178ca8677378c61d09"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a6d194dd7f4fef6ee489cee607bd85c5\",\"node_key\":\"f4abc1843f983e3d0c4158f8b74b278bc041952f53b0c718214115d55d4da748\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"40rmMuv1J6szUqZ+3rx+jJA8ZTulo9a/NdxguRdYQ81sDnVvjL5xAG/IaLNNHg9KqCXMqSWmh4yfP5qYBUtIBA==\"}"
      },
      "expect": {
       "status": 409,
@@ -1902,11 +2111,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0031",
+       "device_uid": "0ec485a41367ddae981803f5791a3352",
+       "node_key": "5adccab27d0da9f02f460e918c50026432dcbcedcd5bd473fbc4febeed3d8858",
+       "device_id_sig_nonce": "WqHyijHG7zdoJ4k4wWgZyRED1PAAwshJEBT8jtod2B7F0jE7n4mm0fqqXpp6nodxP9ePJrtE+UTtX1PtZUCsAA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1930,11 +2142,14 @@
      "enrolment": "enr-2",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0032",
+       "device_uid": "c3a3db808f94959d4903ee9eaf4c8113",
+       "node_key": "c594a42e96bae8d7f21858b1030607de81d36b8f68bbbbd7b8269889224c9526",
+       "device_id_sig_nonce": "9fJDaIK8PAfbfKuUqyH5sQreF6ihHkYztrJBgbrxJkuArQqfiZh7fEEKjzZNBGI5xD7a9VNFwi16UpGbqzxgCw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -1957,9 +2172,8 @@
      "actor": "u-user-4",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0031",
-      "proof": "pf_a5aa2bc273835539f04775be"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"0ec485a41367ddae981803f5791a3352\",\"node_key\":\"5adccab27d0da9f02f460e918c50026432dcbcedcd5bd473fbc4febeed3d8858\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"MxzlOslRoZb/0OYIHnWIW41MupYKaNJ2Rjuda34QtVykJ+EBB1tfIxGg+1BhSQFwVANxLVPFLMuQuDcwMk3rDw==\"}"
      },
      "expect": {
       "status": 200,
@@ -1973,9 +2187,8 @@
      "actor": "u-user-4",
      "enrolment": "enr-2",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0032",
-      "proof": "pf_a4f44126b1ce8a636b2afaf7"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"c3a3db808f94959d4903ee9eaf4c8113\",\"node_key\":\"c594a42e96bae8d7f21858b1030607de81d36b8f68bbbbd7b8269889224c9526\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"TuhTeB8C/sOgsGKXQa0CNYcYKKqad4ezKtFbllkk/lcCg/bgigfOZ+RlTicEe6cQQVr5oyMJncTfD8dfNJwACQ==\"}"
      },
      "expect": {
       "status": 409,
@@ -2078,11 +2291,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0033",
+       "device_uid": "123f278e9b5836c5173bba1116a70e2b",
+       "node_key": "60a2d29ff8cf1b93f286c90e7520e2505afc147fa384e8a7e54bd08bf372cb78",
+       "device_id_sig_nonce": "JwNC6cGamIOlwxlyuYW9lQfauuXkDeFZHZXaVT1lv8VkAtS491keDgiwDpknVWD1tNDSonbW6ZmmcVTz9NIlAQ==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -2117,9 +2333,8 @@
      "actor": "u-user-4",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0033",
-      "proof": "pf_d2376e8ff959ee0e297033ec"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"123f278e9b5836c5173bba1116a70e2b\",\"node_key\":\"60a2d29ff8cf1b93f286c90e7520e2505afc147fa384e8a7e54bd08bf372cb78\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"5eIwjGdNWxAC33Ppg7AGMq0KaUXsru5rOhGNA3Lgarl+kI9p19CODOySoGfl6Ynjj4p6fadEKGbKSh5gjhzFCw==\"}"
      },
      "expect": {
       "status": 409,
@@ -2132,11 +2347,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0033",
+       "device_uid": "123f278e9b5836c5173bba1116a70e2b",
+       "node_key": "60a2d29ff8cf1b93f286c90e7520e2505afc147fa384e8a7e54bd08bf372cb78",
+       "device_id_sig_nonce": "JwNC6cGamIOlwxlyuYW9lQfauuXkDeFZHZXaVT1lv8VkAtS491keDgiwDpknVWD1tNDSonbW6ZmmcVTz9NIlAQ==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -2226,11 +2444,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0034",
+       "device_uid": "850c2dad1bf7f7c82e8d65f8f934cc39",
+       "node_key": "e203bfb69a102d4025085038b7dc7521e71fc54e5a7130771a38c33ca3e51f7f",
+       "device_id_sig_nonce": "JUHeoM/QMojl4nSbFITkQzJShQNKs79BwptaGUuu6puarf4vyD0G3zFNwrDFWqdj3JUlfDJg62HVNkwVHzGFDA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -2269,9 +2490,8 @@
      "actor": "u-user-4",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0034",
-      "proof": "pf_230612ff909dce33ce113b6c"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"850c2dad1bf7f7c82e8d65f8f934cc39\",\"node_key\":\"e203bfb69a102d4025085038b7dc7521e71fc54e5a7130771a38c33ca3e51f7f\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/PVwGYCZ2kLWh0JTTZWdrOAXXmsjEP2AWkop3mGMUfB36nau5oeheSDmAHg+gDnBkzIdsIIQJRyl1IV+aXBQCw==\"}"
      },
      "expect": {
       "status": 403,
@@ -2357,11 +2577,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0035",
+       "device_uid": "df27913a05e6901284d27db21ea03bee",
+       "node_key": "8dfbc37dc6d846e61b1d5f56aa7d7a0f2d1662253ed749959aa5e885ed9df551",
+       "device_id_sig_nonce": "iEupV4ywCgMZgEHCR7lJRtqvGNicDsContd0gDpLBcwAp5uARe2qV+y4FxkZLex67VBxAEZr4JIDnVF7q8uqCA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -2388,11 +2611,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0035",
+       "device_uid": "df27913a05e6901284d27db21ea03bee",
+       "node_key": "8dfbc37dc6d846e61b1d5f56aa7d7a0f2d1662253ed749959aa5e885ed9df551",
+       "device_id_sig_nonce": "iEupV4ywCgMZgEHCR7lJRtqvGNicDsContd0gDpLBcwAp5uARe2qV+y4FxkZLex67VBxAEZr4JIDnVF7q8uqCA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -2416,6 +2642,942 @@
       "status": 200,
       "body": {
        "state": "refused"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-17",
+   "title": "The device binds itself to the enrolment by signing its nonce with its node key: a signature over another nonce, a nonce of another enrolment, a node key the signature is not by, and a nonce the enrolment did not issue are each binding_invalid, and the enrolment stays open",
+   "rules": [
+    "dm-enrol-binding",
+    "dm-enrol-state"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201,
+      "body": {
+       "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "YCC8HutPP4wUKV9rfeEWrFIep4VYFLp8Swed3XSCNE93gOgXFfk+CbQvOattY7WWNKXHXx3+kIO9RI1SkGBABw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "binding_invalid"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "i5HZRP0gpB1w3de/aFXzyefsm+Hp+b4P4DqCHTkX8WxepSJSdEdYoMHgh0prgpSGxr6WPu9WSXke9aM9mA68AQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "binding_invalid"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "i5HZRP0gpB1w3de/aFXzyefsm+Hp+b4P4DqCHTkX8WxepSJSdEdYoMHgh0prgpSGxr6WPu9WSXke9aM9mA68AQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "binding_invalid"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "MukDpQYmSyNWLTbUHrEKQbZf4cAvMGOYqPvC6tUP+tt6RfHPcjpN8cvUyEIih79nM0m5vDTMu/znoulz+z45Dw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "binding_invalid"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "542ada37c36aca22b0da88889d1ce55e",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "2an4XfbDZQY2D7Ckuu2fSzLzj+HuT2+bB8B6QYuBNTcayb34L6Zbx3W2nS4CktmzuLhQy4G9TOHR1cMOakKgCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "binding_invalid"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "2an4XfbDZQY2D7Ckuu2fSzLzj+HuT2+bB8B6QYuBNTcayb34L6Zbx3W2nS4CktmzuLhQy4G9TOHR1cMOakKgCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-18",
+   "title": "A first provisioning is accepted over the USB cable only: a bind over BLE is cable_required and the enrolment stays open; the nonce is spent by the bind that uses it, and the same device presenting the same signed answer again gets the same answer byte for byte, provisioning included",
+   "rules": [
+    "dm-enrol-cable",
+    "dm-enrol-provisioning",
+    "dm-enrol-state"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 422,
+      "code": "cable_required"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "same_body_as": 4
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dcedabff54a8908704ee8c37c7ecab78",
+       "node_key": "45df85206545a08d580fca5879a2324297559d2e2401840d2bc091a84efe28ee",
+       "device_id_sig_nonce": "2Emh+DzESIsNJYIj2LyoAJljZuwKdgbOH3LC1xIHAM5maQctok5NdmKyhewK8fwOkKcHK8sh+ENPCtxRBLdDCw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "ble"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"T/BfHYutvTLK9DBPiDyyp0N0L1I9vDE1wX1fKzCmkDZ3sHXYPyWlJW3RMWE70yoroar1+AdGQuBze89ioBAnAQ==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "enrolment_state"
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-19",
+   "title": "A device that refuses the provisioning because its broker profile was not written first, or because it does not support it, is reported and the enrolment stays bound, so that the Reader writes again in the right order; a device that says the provisioning is for another device ends the enrolment failed",
+   "rules": [
+    "dm-enrol-refusal",
+    "dm-enrol-provisioning",
+    "dm-audit-write"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "0afd60e3520a56761f890fac4f4ee9fa",
+       "node_key": "041929db111bf029fe75a300c033c784e26f0a33336e87adfb448f004883352a",
+       "device_id_sig_nonce": "DE9bpG1JITS/BWFGN2zy/YEs7OzhqZFK6L8bTHLPakHJpRL9kVsIw37/MW8WcFMjK5/2ESyA2RuV7ePuj/oTDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "refused",
+      "code": "bad_broker_roles"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_refusal": "bad_broker_roles",
+       "job": {
+        "state": "dispatched"
+       }
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "refused",
+      "code": "unsupported"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_refusal": "unsupported"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "refused",
+      "code": "Not A Code"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"0afd60e3520a56761f890fac4f4ee9fa\",\"node_key\":\"041929db111bf029fe75a300c033c784e26f0a33336e87adfb448f004883352a\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"07iAOMkjP5EyX0Mn1Cipef+GliQKwIhlY/Bw2Z1GdiLgTEC7RMO5syXNBjm1wTXY4DUXMqe5KaSSHgyRhaT2Bw==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_refusal": null
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "enrolment_bound"
+        },
+        {
+         "action": "enrolment_refused",
+         "enrolment_id": "enr-1"
+        },
+        {
+         "action": "enrolment_refused"
+        },
+        {
+         "action": "enrolment_completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "396820cf762537d15ac8ebe525889d12",
+       "node_key": "c74a8c2068947f5af47b9ad8690696b62e131c833375e03b5a39e86eef9fb771",
+       "device_id_sig_nonce": "kU35X+qKxNmRHE3v8vfSK78rpSTdS8NfXVrPhgYB3IFQzVIbV1H8AfskbPOVOd2RXVAsuGWeLyoay+KSGM7ZDA==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "outcome": "refused",
+      "code": "wrong_device"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "failed",
+       "job": {
+        "state": "failed",
+        "outcome": {
+         "reason": "device_final",
+         "device_status": "wrong_device"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-102",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-20",
+   "title": "A read-back that came unsigned is followed by the device's signed deployment.get, which carries the same Deployment and revision and enrols the device",
+   "rules": [
+    "dm-enrol-proof"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "02a1f54fdea363c0393e68850179806a",
+       "node_key": "534bd6e28c6a419e3d80475aca2d2ce6407ca5ad4faa766f4d8b8b0d450414fd",
+       "device_id_sig_nonce": "99vEkWuc5JdgKS8uAxVBWZ46YCDXHe/PJpgriqTjCEVFXgNmDiSAePZD8RJ3va1N2nEq0AfSjhjS68obLkGtBA==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.get\",\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"IPewD/iuQP0wtp8oYb+jEP5fcWtnz+kiXWJpZAdnnDnHskcXnkjMMcRKDqFhPXhrhoNP/VMWkIbOYpbEsXTqAg==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.get\",\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"cYdIxTh86HEwAlW3NXVjZvSnldyBYCTfN2DMK1f+ebDLUj1LWl3rGyvQkXeR8vfoo3ODX810BDq5jVLqvPHiDA==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-owner-a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-21",
+   "title": "A device is keyed on its node key and its device id is a signed label: a new node key that presents the device id of a device in another fleet is another device, bound and enrolled with no word about the first, and its hello's unsigned claims are marked as reported; the same node key presented again is already_enrolled",
+   "rules": [
+    "dm-enrol-refusals",
+    "dm-enrol-binding"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101",
+       "device_refusal": null
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"72aa253a7e977a9cce3f0df723e26ec0\",\"node_key\":\"52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"si2mVKekHX7qyPOxSFcirPG4yJbsyo9tg6ziGwy4QxkCdQ0+crz0fae4I0CQlR+V9pK+3SzZPMv7RVrZ5EqtAA==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "fleet_id": "fl-a",
+       "hardware": "hw-a",
+       "firmware_version": "0.3.18",
+       "reported": [
+        "hardware",
+        "firmware_version",
+        "capabilities"
+       ]
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "D7cbLSX3+uxNlhQA0v5bd03TbW9HX4oom28LKaYAVzBXCk+miWQzDDs4XR0QFCyiUNkAa0bAZe+wXQBihv6oAw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
+       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
+       "device_id_sig_nonce": "ZAI0U2Sfa6tN39JaaM23Cq9rBiTby7Y946HlIQy05AGJaNuUdKzIhaKvbrJ+Bl4RdFGz5s91CFishT/oD9VeCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
       }
      }
     }

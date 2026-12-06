@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.3",
+ "version": "1.0.0-draft.4",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -241,6 +241,7 @@
   "enrolment_bound",
   "enrolment_completed",
   "enrolment_failed",
+  "enrolment_refused",
   "device_assigned",
   "device_unassigned",
   "update_started",
@@ -277,6 +278,8 @@
   "user_not_in_fleet": 422,
   "role_mismatch": 422,
   "proof_invalid": 422,
+  "binding_invalid": 422,
+  "cable_required": 422,
   "release_not_published": 422,
   "release_incompatible": 422,
   "confirmation_required": 428,
@@ -330,15 +333,31 @@
   },
   {
    "id": "dm-enrol-bind",
-   "text": "Only the account an enrolment names binds or confirms it; every other account, its creator included, is told `not_found`, and so is a person who merely holds the device and a connection to it. The direct BLE or USB connection of the Reader carries what the device says and what the Backend gives back, and authorizes nothing: it is the enrolment that does. The bind body names the fleet the person was shown and what the device itself reported. The job is then `dispatched`."
+   "text": "Only the account an enrolment names binds or confirms it; every other account, its creator included, is told `not_found`, and so is a person who merely holds the device and a connection to it. The direct connection of the Reader carries what the device says and what the Backend gives back, and authorizes nothing: it is the enrolment that does. The bind body names the fleet the person was shown, the transport, and what the device itself answered to `hello` with the enrolment's nonce (`dm-enrol-binding`). The job is then `dispatched`."
   },
   {
    "id": "dm-enrol-refusals",
-   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record or is known to the Backend (`already_enrolled`, whichever fleet it is in and without saying which), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`)."
+   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record or its node key is already known to the Backend, on a device or on a bound enrolment (`already_enrolled`, whichever fleet it is in and without saying which), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`). These are checked after the binding (`dm-enrol-binding`), so that only a device that proved its node key learns whether that node key is known. A device is keyed on its node key and not on its device id, which is a signed label: a different node key that presents a known device id is a different device, is not refused because of the id, and gets no answer that reveals the other."
+  },
+  {
+   "id": "dm-enrol-binding",
+   "text": "Every enrolment carries its own nonce (`binding_nonce`), issued when it is opened: 128 bits that the Backend draws from a CSPRNG for that enrolment only, as 32 lowercase hex characters, never derived from anything a caller can learn or predict (the reference derives it, so that the cases can sign it). The Reader sends the device `hello` with it, and the device answers with its device id, its node key and its Ed25519 signature by that node key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes, as the firmware's authority contract (section 3.5) defines it. The Backend verifies that signature with the node key presented, for this enrolment's nonce. A signature that does not verify, one over another nonce, by another key or for another device id, and a nonce that is not this enrolment's, are each `binding_invalid`, and the enrolment stays open. The bind records the device id and the node key together; the confirmation is verified against that node key. The hardware, role, firmware version and capabilities of the `hello` are outside the signature: the device is stored with them as reported and marked so (`reported`), and nothing is authorized on them."
+  },
+  {
+   "id": "dm-enrol-cable",
+   "text": "A device with no Deployment record takes its first provisioning over the USB cable only, never over BLE, because the device trusts its first provisioning on first use and cannot tell its own pairing PIN from another's (the firmware's authority contract, section 6.1). A bind over BLE is `cable_required` and the enrolment stays open, so the person can connect the cable and bind again."
+  },
+  {
+   "id": "dm-enrol-provisioning",
+   "text": "The bind answer carries the provisioning itself; there is no reference to exchange. It holds what the Reader writes, in order, over the same USB connection: the steps of `before` (the broker profile, then its CA anchor), then `deployment.provision` with `deployment_text`. The person's own Wi-Fi comes before all of them and is not the Backend's. `deployment` is the firmware's object; its `node_public_key` is the node key the device presented, and `deployment_text` is its exact bytes, which parse to it and fit the firmware's 4,096-byte message. A repeated bind by the same device gets the same bytes, so that writing them again is byte-identical and the device returns its stored read-back. `expires_at` closes the confirmation window."
+  },
+  {
+   "id": "dm-enrol-refusal",
+   "text": "A device that refuses the provisioning is reported by the confirmation with its code. `wrong_device` (the provisioning names another node key) ends the job `failed`, with the code as the device status. Any other code, such as `bad_broker_roles` when the broker profile was not written first, or `unsupported`, is recorded on the enrolment (`device_refusal`) with an `enrolment_refused` audit entry, and the enrolment stays `bound`, so that the Reader may write again within the window."
   },
   {
    "id": "dm-enrol-proof",
-   "text": "A device is enrolled only when its own answer proves the provisioning: after the Reader wrote it, the device's `deployment.get` must say `provisioned` with the identity and the proof the Backend expects. A wrong proof, another identity or none is `proof_invalid` and changes nothing. A device that answers that it has no record ends the job `failed` with no device and no assignment."
+   "text": "A device is enrolled only when its own signed result proves the provisioning: the read-back of `deployment.provision`, or the `deployment.get` the Reader asks for when that came unsigned, exactly as received. The Backend strips exactly the trailing `usig` member, verifies the Ed25519 signature by the node key bound at the bind over `MECON-UPLINK-v1`, 0x00, `result`, 0x00 and the remaining bytes, with no canonicalisation, and checks that the result is of one of those two operations, says `provisioned`, names this Deployment and the revision the bind sent and, for the read-back, this device's id and node key. Anything else (another key, a byte altered, another revision, Deployment or device, no record, no signature) is `proof_invalid` and changes nothing. The boot and sequence of the result are kept with the device, for the freshness of what it signs next. A device that says it has no usable record (`not_provisioned`) ends the job `failed` with no device and no assignment."
   },
   {
    "id": "dm-enrol-bound-to",
@@ -350,7 +369,7 @@
   },
   {
    "id": "dm-enrol-state",
-   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once. It lives 900 seconds unless the request asks for less, and never more: it is the authority for a physical act. The provisioning a bind hands out lives 900 seconds too, and that is the confirmation window. Its creator cancels it before it is bound and not after. A bound enrolment that is not confirmed within 900 seconds of the bind ends `unknown` and cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
+   "text": "An enrolment is `open`, `bound`, `completed`, `failed`, `cancelled` or `expired`; it is used once, and so is its nonce: once it is bound, only the same device presenting the same signed answer is answered again (with the same bytes), and any other bind is `enrolment_state`. It lives 900 seconds unless the request asks for less, and never more: it is the authority for a physical act. The provisioning a bind hands out lives 900 seconds too, and that is the confirmation window. Its creator cancels it before it is bound and not after. A bound enrolment that is not confirmed within 900 seconds of the bind ends `failed`, its job `unknown`, and it cannot be confirmed afterwards. A bind or a confirmation in any other state is `enrolment_state`."
   },
   {
    "id": "dm-assign",
@@ -529,9 +548,10 @@
   {
    "id": "dc-enrolment-is-the-authority",
    "by": "decision register (direct BLE pairing is not proof of authorization) and decided by the coder",
-   "decision": "The device is bound to a user and a fleet by an enrolment the Fleet Owner opened, not by a connection: a direct connection only carries what the device says and what the Backend answers. The device must then prove it took the provisioning, so that a Reader cannot enrol a device that did not.",
+   "decision": "The device is bound to a user and a fleet by an enrolment the Fleet Owner opened, not by a connection: a direct connection only carries what the device says and what the Backend answers. The device must then prove it took the provisioning, with its own signature, so that a Reader cannot enrol a device that did not.",
    "rules": [
     "dm-enrol-bind",
+    "dm-enrol-binding",
     "dm-enrol-proof",
     "dm-enrol-bound-to"
    ]
@@ -546,11 +566,32 @@
    ]
   },
   {
+   "id": "dc-enrolment-signed-binding",
+   "by": "decided by the lead coder, from the firmware's public authority contract (sections 3.4, 3.5 and 6.1)",
+   "decision": "The enrolment is bound by the device's own signature over a nonce the enrolment issued, and confirmed by the device's signed read-back; the reference verifies both with real Ed25519. A first provisioning is accepted over the USB cable only. The provisioning is inline in the bind answer, carrying the broker profile and the CA anchor to write first. A device that names another node key ends the enrolment failed; any other refusal leaves it bound for another write.",
+   "rules": [
+    "dm-enrol-binding",
+    "dm-enrol-cable",
+    "dm-enrol-provisioning",
+    "dm-enrol-refusal",
+    "dm-enrol-proof"
+   ]
+  },
+  {
    "id": "dc-already-enrolled-says-nothing",
    "by": "decided by the coder",
    "decision": "A device that is known, in any fleet, is `already_enrolled` and the answer never says in which, so that a bind cannot be used to learn another fleet's inventory.",
    "rules": [
     "dm-enrol-refusals"
+   ]
+  },
+  {
+   "id": "dc-device-keyed-on-node-key",
+   "by": "decided by the lead coder, on review",
+   "decision": "A device is keyed on its node key, the one thing it proves by signing, and its own device id is a signed label, not a unique key. Any key pair can sign any device id: were the id unique across the Deployment, a squatter could claim a real device's id first, block its enrolment, and learn from the refusal that the id exists. The hello's other claims are stored as reported and authorize nothing.",
+   "rules": [
+    "dm-enrol-refusals",
+    "dm-enrol-binding"
    ]
   },
   {
@@ -761,8 +802,12 @@
   "Double assignment: as for a retirement, the deduplication by the stamp of the put is per peer. When the device's connection moves from the holding peer to the peer that accepted the assignment before the holder's job ends, both jobs name the current put and both may be delivered, so the device is given the same identity twice, which is harmless only if giving an identity is idempotent (see the needs). Neither is delivered once the put is overtaken.",
   "An identity job refused as overtaken leaves the device with whatever identity it last took: when the older retirement was overtaken by a newer assignment before any peer held the device, only the newer identity is given, and whether the device keeps the older identity beside it is the firmware's (the needs ask that giving an identity replaces the one it holds).",
   "The system unassignment trusts the report of a disable: this contract does not check that the revocation it is given exists or was confirmed, and a peer that reports one wrongly unassigns the devices of an account that is still enabled. The report is the accepting peer's own act and no request reaches it.",
-  "The proof of an enrolment is a stand-in: the reference compares a hash, and a real Backend must verify what the device signed. A Reader that can make the device say `provisioned` with a forged proof defeats the check, which is only as good as that signature.",
-  "A direct connection that is not the device it claims to be: the Backend learns the device only from what the Reader reports of it, until the confirmation, and the confirmation is the Reader's report of what the device said. The device's own signature on the proof is what ties the two together.",
+  "The binding proves that whoever answered `hello` holds the node key now, not that the node key is a genuine device's: a key made on a computer that answers over the USB cable is enrolled like a device. The enrolment, opened by the Fleet Owner for one account, is what limits that to the person it names.",
+  "The device id is self-asserted: any key pair can sign any device id, so two devices of the Deployment may carry the same device id, and a device id names nothing the Backend relies on. A device whose id another key also presents is still enrolled and refused by its own node key alone.",
+  "The hello's hardware, role, firmware version and capabilities are unsigned claims, stored as reported (`reported`). A device that misstates them is offered operations or releases that do not fit it; the device itself refuses what it cannot run, and nothing is authorized on them.",
+  "The first provisioning is trust on first use for the device: it pins whatever Deployment authority key it is first given over the cable. A Reader that writes another Deployment's provisioning to the device does not enrol it here (the read-back would name the other Deployment and be refused), but the device is then that Deployment's until it is reset.",
+  "The freshness of a signed result is per node key: the confirmation keeps the result's boot and sequence with the device, and nothing earlier exists to compare a first result with. A read-back replayed from the same device, for the same Deployment and revision, proves the same thing again and so is not refused. The signed `deployment.get` that follows an unsigned read-back names no device id; it is bound to the device by the node key that signs it and to nothing fresh: the revision is always the first, and the boot and sequence are only checked for their shape.",
+  "The authority set and its signature are passed through as the Deployment holds them; the reference does not check them, and the device does (`bad_authority_set`, reported as a refusal).",
   "A preview is checked against the state of the device in the Backend, not against the device itself: a device that is offline, or that refuses the update, leaves the job queued, failed or unknown, and the contract shows that and does not hide it.",
   "An update that the device reports as installed is confirmed only by its next hello. A device that installs and never says hello leaves the job `running` until the abandon deadline of 3600 seconds, then `unknown`, and the device's version in the Backend stays the old one while the device may run the new.",
   "The confirmed version is what the device says. A device that lies about its version is believed.",
@@ -775,8 +820,8 @@
  ],
  "not_established": [
   "Anything about a real Backend, a real database, a real device, a real radio or a real clock: the reference has none of them. A device answer is a step of a case.",
-  "The firmware side: the update offer and its answer, the device's hello fields, `deployment.get` and the provisioning a device accepts are the firmware's contracts. The fields this contract reads from them (`deployment_state`, the fingerprint, the hardware, the role, the advertised capabilities) are the Reader's names for what it read, and have not been checked against a device. Nothing here has run on hardware.",
-  "The provisioning material itself, how it is made, and how the proof is verified: the contract says only that it is a reference the Reader exchanges, and a proof the Backend checks.",
+  "The firmware side: the update offer and its answer, the device's hello fields, `deployment.get` and the provisioning a device accepts are the firmware's contracts. The binding signature, the signed result and the `deployment` object follow the firmware's public authority contract as its maintainers described them; the other fields this contract reads (`deployment_state`, the hardware, the role, the advertised capabilities) are the Reader's names for what it read. None of it has been checked against a device or the firmware's test vectors, and nothing here has run on hardware.",
+  "The firmware commands that write a broker profile and a CA anchor, and the exact text each takes: the contract carries that text as opaque, and the reference's is synthetic. How a real Backend makes the Deployment's authority set, its signature and the broker material is not specified here.",
   "The numeric values: the preview, enrolment and read lifetimes, the open-read bound, the log bounds, and the abandon deadline are draft values, not decisions.",
   "The private enrolment design of the first Backend is not in this repository. This contract is written from the public decision register, access model, connector and hold contracts only; a difference between it and that design would show when an implementation replays the cases.",
   "How a release is published and withdrawn, who may do so, and where its artifact is (Release source); and how a device record is carried to a peer that did not enrol it.",

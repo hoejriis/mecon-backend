@@ -1338,31 +1338,30 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
 });
 
-test('one choice is open, the position of a Companion; eight questions are decided by the owner (five on 3 December, three for later drafts on 6 December), and the readings of the fleet reads and of the configuration are the coder\'s and say so, and the README says so', () => {
+test('no choice is open; nine questions are decided by the owner (five on 3 December, four on 6 December: a Companion\'s position, and three for later drafts), and the readings of the fleet reads and of the configuration are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
-  assert.equal(profile.open_choices.length, 1);
-  assert.equal(profile.open_choices[0].id, 'oc-companion-position');
-  assert.match(profile.open_choices[0].options[0], /^No: the position keys are a Repeater's only/);
+  assert.equal(profile.open_choices.length, 0);
   assert.equal(profile.decided.length, 20);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
-  assert.equal(owner.length, 8);
-  assert.equal(coder.length, 12);
+  assert.equal(owner.length, 9);
+  assert.equal(coder.length, 11);
   for (const d of owner) { assert.match(d.date, /^2026-12-0[36]$/); assert.ok(d.effect.startsWith(`Decided by the owner, ${d.date}`)); }
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
-  assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only']]);
-  for (const d of later) { assert.match(d.effect, /the option worded "/); assert.match(d.effect, /later draft/); }
+  assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-config-location-narrow', 'Repeater only']]);
+  for (const d of later) assert.match(d.effect, /the option worded "/);
+  for (const d of later.slice(0, 3)) assert.match(d.effect, /later draft/);
   assert.match(later[0].effect, /An Instance Admin acts only through disabling an account/);
   assert.match(later[2].effect, /no message text or packet contents/);
+  assert.match(later[3].effect, /never leaves the Backend through device management/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-config-location-narrow', 'dd-reboot-confirmed-by-return']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
-  assert.match(readme, /## Open choices for the owner\n\nOne question has not been answered\./);
+  assert.match(readme, /## Open choices for the owner\n\nNone\./);
   // Every time in the contract is Unix epoch seconds on the Backend's clock, and the README and the OpenAPI say so.
   assert.match(readme, /Unix epoch seconds on the Backend's clock/);
   assert.match(readFileSync('device-management/v1/openapi.yaml', 'utf8'), /Unix epoch seconds on the Backend's clock/);
-  assert.ok(readme.includes(profile.open_choices[0].question));
   for (const d of profile.decided) assert.ok(readme.includes(d.question) && readme.includes(`"${d.answer}"`));
 });
 

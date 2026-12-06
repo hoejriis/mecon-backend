@@ -899,8 +899,8 @@
   },
   {
    "id": "dc-config-location",
-   "by": "decided by the coder, the narrower reading",
-   "decision": "A position is consent-controlled elsewhere, so `lat` and `lon` are a Repeater's keys only, and a Companion's stored position never leaves the Backend through this contract. The firmware agrees for writing: its Companion table has no `lat` or `lon` key. The owner may widen the read (see Open choices).",
+   "by": "decided by the owner on 2026-12-06 (\"Repeater only\"), as the coder had drafted it",
+   "decision": "A position is consent-controlled elsewhere, so `lat` and `lon` are a Repeater's keys only, and a Companion's stored position never leaves the Backend through this contract. The firmware agrees for writing: its Companion table has no `lat` or `lon` key.",
    "rules": [
     "dm-config-location"
    ]
@@ -1165,12 +1165,12 @@
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Observed values arrive whenever a device reports and decide nothing a preview shows as valid; a preview shows the one it saw. A change of the desired or acknowledged value changes the revision and makes a preview stale (`dm-config-states`, `dm-stale`)."
   },
   {
-   "by": "coder",
+   "by": "owner",
    "id": "dd-config-location-narrow",
    "date": "2026-12-06",
-   "question": "Are `lat` and `lon` readable and writable on a Companion?",
-   "answer": "No: a Repeater's keys only",
-   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading. A Companion's position is its user's and belongs to the consent rules elsewhere; the keys are absent from a Companion's configuration and never written there (the firmware's Companion table has no such key). Queued for the owner as an open choice (`dm-config-location`)."
+   "question": "May a Fleet Owner read or set a Companion's position (lat/lon) through the device configuration in the Fleet workspace?",
+   "answer": "Repeater only",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"No. Position keys are a Repeater's only; a Companion's stored position never leaves the Backend through device management. Position stays under the existing consent rules, and the firmware's Companion settings table has no position key either.\" The keys are absent from a Companion's configuration and never written there (`dm-config-location`)."
   },
   {
    "by": "coder",
@@ -1181,18 +1181,7 @@
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Its acknowledgement before it reboots moves the job to `running`; a reboot never seen to return ends `unknown` at the abandon deadline (`dm-reboot`)."
   }
  ],
- "open_choices": [
-  {
-   "id": "oc-companion-position",
-   "question": "May a Fleet Owner read the position (`lat`, `lon`) of a Companion of their fleet in its configuration?",
-   "options": [
-    "No: the position keys are a Repeater's only, and a Companion's position stays with its user and the consent rules",
-    "Yes, readable by the Fleet Owner like any other key (the firmware gives a Companion no key to write it)",
-    "Readable only where the user's consent to share it with the fleet is recorded"
-   ],
-   "recommendation": "The first, as drafted: it widens no access, and the firmware has no Companion key to write."
-  }
- ],
+ "open_choices": [],
  "configuration": {
   "kinds": [
    {

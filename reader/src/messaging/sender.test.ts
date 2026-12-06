@@ -36,6 +36,13 @@ describe('chooseSender', () => {
     expect(chooseSender({ ...base, conversationIdentityId: 'c' })?.id).toBe('c');
   });
 
+  it('never takes the device\'s own identity when it is not offered', () => {
+    const delegate = id({ id: 'delegate', primary: false, can_send: false, send_authorization: 'receive_only' });
+    const all = [a, b, c, delegate];
+    expect(chooseSender({ ...base, all, ownedByDevice: delegate })?.id).toBe('b');
+    expect(chooseSender({ ...base, all, ownedByDevice: delegate, conversationIdentityId: 'c' })?.id).toBe('c');
+  });
+
   it('ignores a pick or a conversation identity that is not offered', () => {
     expect(chooseSender({ ...base, picked: 'gone', conversationIdentityId: 'delegate' })?.id).toBe('b');
   });

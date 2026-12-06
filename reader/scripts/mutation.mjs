@@ -454,6 +454,8 @@ const MUTANTS = [
     edits: [["const wanted = picked ?? heldPath ?? defaultPath(", "const wanted = picked ?? defaultPath("]] },
   { id: 'dpf4', description: "a device hold follows the user to another sender", file: 'src/routes/SendPathControls.tsx', tests: T.send,
     edits: [["const heldPath = held && held.sender === senderId ? held.path : null;", "const heldPath = held ? held.path : null;"]] },
+  { id: 'dpf5', description: "the summary does not say that a device send goes in the device's own region", file: 'src/routes/ChatsPage.tsx', tests: T.send,
+    edits: [["{path.route && path.route.path !== 'backend' && (", "{false && ("]] },
 
   // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
   { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
@@ -464,6 +466,8 @@ const MUTANTS = [
     edits: [["i.send_authorization !== 'receive_only' && ", ""]] },
   { id: 'snd3', description: 'with no primary marked, the first identity is chosen anyway', file: 'src/messaging/sender.ts', tests: T.chats,
     edits: [["(extensions ? null : (i.offered[0] ?? null))", "(i.offered[0] ?? null)"]] },
+  { id: 'snd4', description: "the device's identity is chosen even when it is not offered", file: 'src/messaging/sender.ts', tests: T.chats,
+    edits: [["byId(i.ownedByDevice?.id ?? null)", "i.ownedByDevice"]] },
   { id: 'bud2', description: 'a submit of a text over the budget is not refused', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
     edits: [["if (!path.route || !chosen || line.over) return;", "if (!path.route || !chosen) return;"]] },
   { id: 'bud3', description: 'the budget counts characters, not UTF-8 bytes', file: 'src/messaging/textBudget.ts', tests: T.chats,

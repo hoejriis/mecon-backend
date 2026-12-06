@@ -107,6 +107,10 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     await screen.findByRole('radio', { name: 'USB' });
     expect(pathNames()).toEqual(['Backend', 'USB']);
     await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    // A device send carries no region scope; the summary says whose region applies.
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent(/Via USB.* · Region the device’s own setting$/);
+    await user.click(screen.getByRole('radio', { name: 'Backend' }));
+    expect(screen.getByTestId('composer-summary')).not.toHaveTextContent('the device’s own setting');
     expect(posted()).toHaveLength(0);
   });
 
@@ -124,6 +128,9 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(screen.queryByTestId('path-gone')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Message'), 'as the spare');
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    // Back to Demo Companion: its own default (USB) again, not the Backend the spare used.
+    await user.selectOptions(screen.getByLabelText('Send as'), 'ident_demo_0001');
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
   });
 
   it('the device default holds: unplugged before sending, the send waits for the user and nothing goes to the Backend', async () => {

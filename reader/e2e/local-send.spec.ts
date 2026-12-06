@@ -110,6 +110,8 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     // The connected device is the sender's own and found the contact: it is the default, before the Backend.
     await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
     await expect(page.getByRole('radio', { name: 'Backend' })).not.toBeChecked();
+    // The device path counts against the firmware's own limit, not the Backend's.
+    await expect(page.getByText(/^\d+ of 160 bytes left$/)).toBeVisible();
     await chooseAlice(page);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('hello over bluetooth');
     await page.getByRole('button', { name: 'Send', exact: true }).click();

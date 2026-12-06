@@ -303,6 +303,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fleets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fleets the caller owns, for choosing one
+         * @description Any signed-in account may ask; the answer lists only the fleets the caller is a Fleet Owner of. Being a member of a
+         *     fleet, or an Instance Admin, adds no fleet: an account that owns none gets an empty list, not a refusal, because the
+         *     question is which fleets the caller owns. Each fleet is its id, its display name (the settings contract's
+         *     `fleet.name`), the number of devices enrolled in it and the number of its owners, and nothing else: no member, no
+         *     assigned user, no device id. Ordered by name, then by id. Not paged: an account owns few fleets.
+         */
+        get: operations["listFleets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fleets/{fleet_id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The devices of one fleet, with what each last reported
+         * @description A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+         *     a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. A page of the fleet's devices in the
+         *     order of their ids, after `cursor`: each is the device view and what the device last reported, each fact with the time
+         *     it was reported (seconds of the Backend's clock, as every other time of this contract), or null when it was never
+         *     reported: the Backend never estimates. An item never carries the content of a message, a key or a secret, a location,
+         *     or a device of another fleet.
+         */
+        get: operations["listFleetDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -319,7 +368,7 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign";
+        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory";
         /** @enum {string} */
         JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read";
         /** @enum {string} */
@@ -634,6 +683,72 @@ export interface components {
         AuditPage: {
             entries: components["schemas"]["AuditEntry"][];
         };
+        FleetSummary: {
+            fleet_id: components["schemas"]["Id"];
+            /** @description The fleet's display name: the same value as `fleet.name` of the settings and fleet scopes contract. */
+            name: string;
+            /** @description The devices enrolled in the fleet; 0 for an empty fleet. */
+            device_count: number;
+            owner_count: number;
+        };
+        /** @description The fleets the caller owns, by name and then id. Not paged. No member, assigned user or device id. */
+        FleetList: {
+            items: components["schemas"]["FleetSummary"][];
+        };
+        ReportedName: {
+            value: string;
+            reported_at: number;
+        };
+        ReportedBattery: {
+            /** @description Null when the device reported no percentage. */
+            percent: number | null;
+            /** @description Null when the device reported no voltage. */
+            millivolts: number | null;
+            reported_at: number;
+        };
+        ReportedUptime: {
+            seconds: number;
+            reported_at: number;
+        };
+        /** @description Counts of the packets the Deployment observed from the device, and when they were counted. Counts only: never a packet, its content or where it was heard. */
+        PacketCounts: {
+            last_24h: number;
+            last_7d: number;
+            total: number;
+            counted_at: number;
+        };
+        /** @description One device of the inventory: every member of `DeviceView`, as it is there, and what the device last reported, each with when. Null always means not reported: the Backend never estimates. Never the content of a message, a key or a secret, or a location. */
+        InventoryItem: {
+            device_id: components["schemas"]["Id"];
+            fleet_id: components["schemas"]["Id"];
+            role: components["schemas"]["Role"];
+            hardware: components["schemas"]["Id"];
+            /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
+            reported: ("hardware" | "firmware_version" | "capabilities")[];
+            assigned_user_id: string | null;
+            firmware_version: components["schemas"]["Version"];
+            online: boolean;
+            needs_recovery: boolean;
+            /**
+             * @description The device-side step of the last assignment or unassignment. The Backend's assignment is in force whatever it is.
+             * @enum {string}
+             */
+            identity_sync: "none" | "pending" | "done" | "failed";
+            update: components["schemas"]["UpdateSummary"] | null;
+            device_rev: number;
+            /** @description The name the device last reported, or null. */
+            name: components["schemas"]["ReportedName"] | null;
+            /** @description The last time any peer of the Deployment heard anything from the device, or null. It is never proof that the device is reachable now. */
+            last_heard_at: number | null;
+            battery: components["schemas"]["ReportedBattery"] | null;
+            uptime: components["schemas"]["ReportedUptime"] | null;
+            packets: components["schemas"]["PacketCounts"] | null;
+        };
+        InventoryPage: {
+            items: components["schemas"]["InventoryItem"][];
+            /** @description Pass it back as `cursor` for the next page; null on the last. */
+            next_cursor: string | null;
+        };
     };
     responses: {
         /** @description A required header is missing, or the audit was asked for no device and no fleet, or for both (`bad_request`). Not retryable unchanged. */
@@ -685,7 +800,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The value is refused: `invalid_value`, `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`. */
+        /** @description The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, or a malformed `cursor`), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`. */
         Unprocessable: {
             headers: {
                 [name: string]: unknown;
@@ -731,9 +846,15 @@ export interface components {
         EnrolmentId: string;
         PreviewId: string;
         JobId: string;
+        /** @description The `next_cursor` of the previous page; absent for the first page. Opaque to the caller. */
+        Cursor: string;
+        /** @description The most devices on a page. Anything outside 1 to 200 is `invalid_value`. */
+        InventoryLimit: number;
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        NoStore: "no-store";
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -1158,6 +1279,60 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listFleets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fleets the caller owns; empty when they own none. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listFleetDevices: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the previous page; absent for the first page. Opaque to the caller. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description The most devices on a page. Anything outside 1 to 200 is `invalid_value`. */
+                limit?: components["parameters"]["InventoryLimit"];
+            };
+            header?: never;
+            path: {
+                fleet_id: components["parameters"]["FleetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the fleet's devices; `next_cursor` is null on the last. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
 }

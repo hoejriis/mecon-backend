@@ -1,0 +1,75 @@
+{
+ "items": [
+  {
+   "device_id": "dev-1",
+   "fleet_id": "fl-a",
+   "role": "companion",
+   "hardware": "hw-a",
+   "reported": [
+    "hardware",
+    "firmware_version",
+    "capabilities"
+   ],
+   "assigned_user_id": "u-user-1",
+   "firmware_version": "0.3.20",
+   "online": true,
+   "needs_recovery": false,
+   "identity_sync": "none",
+   "update": null,
+   "device_rev": 0,
+   "name": {
+    "value": "Synthetic node one",
+    "reported_at": 999000
+   },
+   "last_heard_at": 999900,
+   "battery": {
+    "percent": 87,
+    "millivolts": 4012,
+    "reported_at": 999800
+   },
+   "uptime": {
+    "seconds": 86400,
+    "reported_at": 999800
+   },
+   "packets": {
+    "last_24h": 140,
+    "last_7d": 910,
+    "total": 12034,
+    "counted_at": 999950
+   }
+  },
+  {
+   "device_id": "dev-2",
+   "fleet_id": "fl-a",
+   "role": "companion",
+   "hardware": "hw-a",
+   "reported": [
+    "hardware",
+    "firmware_version",
+    "capabilities"
+   ],
+   "assigned_user_id": "u-user-2",
+   "firmware_version": "0.3.20",
+   "online": true,
+   "needs_recovery": false,
+   "identity_sync": "none",
+   "update": null,
+   "device_rev": 0,
+   "name": null,
+   "last_heard_at": 998000,
+   "battery": {
+    "percent": null,
+    "millivolts": 3650,
+    "reported_at": 997000
+   },
+   "uptime": null,
+   "packets": {
+    "last_24h": 0,
+    "last_7d": 12,
+    "total": 40,
+    "counted_at": 999950
+   }
+  }
+ ],
+ "next_cursor": "dev-2"
+}

@@ -42,20 +42,9 @@ export const MAX_PATH_SIZE = 64;
 export const KEY_PREFIX_SIZE = 6;
 /** Protocol version the app announces in DEVICE_QUERY. */
 export const APP_TARGET_VERSION = 3;
-/**
- * Text limits, in UTF-8 bytes (answered by the public firmware's owner on
- * mecon-backend Issue #5, 2026-11-18). A direct message over 160 bytes is
- * refused by the firmware. A channel message is cut SILENTLY at 160 bytes
- * including the "<sender name>: " prefix the firmware prepends, so the Reader
- * refuses any channel text that would not fit whole.
- */
-export const MAX_DM_TEXT_BYTES = 160;
-export const MAX_CHANNEL_PAYLOAD_BYTES = 160;
-
-/** Bytes left for channel text once the firmware prepends "<name>: ". */
-export function channelTextBudget(senderName: string): number {
-  return MAX_CHANNEL_PAYLOAD_BYTES - utf8.encode(`${senderName}: `).length;
-}
+// Text limits live in their own module so the main entry can size a draft without loading device code.
+export { MAX_DM_TEXT_BYTES, MAX_CHANNEL_PAYLOAD_BYTES, channelTextBudget } from './textLimits';
+import { MAX_DM_TEXT_BYTES, channelTextBudget } from './textLimits';
 
 // ---------------------------------------------------------------------------
 // Codes (MyMesh.cpp)

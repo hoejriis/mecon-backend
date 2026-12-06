@@ -31,6 +31,45 @@ const refuse = (why: string): never => {
   throw new BleError('bad_argument', `enrolment refused a write: ${why}`);
 };
 
+/**
+ * Whether any object in a JSON text names one member twice. `JSON.parse` keeps the last, and the
+ * device's parser may keep the first, so the guard would judge a request the device reads
+ * differently. Names are compared decoded (`"a"` and `"\u0061"` are the same member). The text is
+ * assumed to parse; this is only called after `JSON.parse` accepted it.
+ */
+export function hasDuplicateMember(text: string): boolean {
+  // One entry per open container: the member names seen so far for an object, null for an array.
+  const stack: Array<Set<string> | null> = [];
+  let expectKey = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (expectKey && top) {
+        const name = JSON.parse(text.slice(i, j + 1)) as string;
+        if (top.has(name)) return true;
+        top.add(name);
+      }
+      expectKey = false;
+      i = j;
+    } else if (c === '{') {
+      stack.push(new Set());
+      expectKey = true;
+    } else if (c === '[') {
+      stack.push(null);
+      expectKey = false;
+    } else if (c === '}' || c === ']') {
+      stack.pop();
+      expectKey = false;
+    } else if (c === ',') {
+      expectKey = !!stack[stack.length - 1];
+    }
+  }
+  return false;
+}
+
 /** Throws unless `text` is one of the three enrolment requests. Returns its operation. Never echoes the text. */
 export function validateEnrolRequest(text: string): EnrolOp {
   let env: unknown;
@@ -39,6 +78,7 @@ export function validateEnrolRequest(text: string): EnrolOp {
   } catch {
     return refuse('the request is not JSON');
   }
+  if (hasDuplicateMember(text)) return refuse('the request names a member twice');
   if (!env || typeof env !== 'object' || Array.isArray(env)) return refuse('the request is not an object');
   const e = env as Record<string, unknown>;
   const keys = Object.keys(e);
@@ -69,6 +109,8 @@ export const ENROL_LINE_CHUNK = 512;
 export class EnrolCapability {
   #live = true;
   #units: Array<{ bytes: Uint8Array; label: string }> = [];
+  /** The next permitted unit: each is let through once, in the order `permit` returned them. */
+  #next = 0;
 
   get live(): boolean {
     return this.#live;
@@ -89,24 +131,34 @@ export class EnrolCapability {
       for (let i = 0; i < line.length; i += ENROL_LINE_CHUNK) units.push(line.slice(i, i + ENROL_LINE_CHUNK));
     }
     this.#units = units.map((bytes) => ({ bytes, label: `enrol:${op}` }));
+    this.#next = 0;
     return units.map((u) => u.slice());
   }
 
-  /** The label of a permitted write, or null when the capability does not permit these bytes. */
-  labelOf(bytes: Uint8Array): string | null {
+  /**
+   * Takes the next permitted unit if these bytes are exactly it, and returns its label; null otherwise.
+   * A unit is let through once and only in its turn, so a permitted request cannot be sent twice,
+   * nor its units reordered or repeated.
+   */
+  take(bytes: Uint8Array): string | null {
     if (!this.#live) return null;
-    return this.#units.find((u) => same(u.bytes, bytes))?.label ?? null;
+    const u = this.#units[this.#next];
+    if (!u || !same(u.bytes, bytes)) return null;
+    this.#next += 1;
+    return u.label;
   }
 
   /** Nothing is permitted until the next `permit`. */
   clear(): void {
     this.#units = [];
+    this.#next = 0;
   }
 
   /** The session is over: nothing is permitted, ever again. */
   revoke(): void {
     this.#live = false;
     this.#units = [];
+    this.#next = 0;
   }
 }
 
@@ -129,7 +181,7 @@ export function guardEnrolBytes(inner: ByteTransport, cap: EnrolCapability, log:
     requestDevice: () => inner.requestDevice(),
     connect: () => inner.connect(),
     async writeBytes(bytes: Uint8Array): Promise<void> {
-      const label = cap.labelOf(bytes);
+      const label = cap.take(bytes);
       if (label === null) return refuse('these bytes are not a request the enrolment permitted');
       log.push(label);
       await inner.writeBytes(bytes);

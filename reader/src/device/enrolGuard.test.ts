@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeCliLine } from './cliText';
 import { classifyProbeWrite, guardBytes } from './guard';
-import { EnrolCapability, guardEnrolBytes, validateEnrolRequest } from './enrolGuard';
+import { EnrolCapability, guardEnrolBytes, hasDuplicateMember, validateEnrolRequest } from './enrolGuard';
 import { encodeMeconFrames, encodeMeconLine } from './meconIface';
 import { encodeSerialFrame } from '../ble/serialFraming';
 import { encodeAppStart } from '../ble/protocol';
@@ -86,6 +86,32 @@ describe('enrolment request validation', () => {
   });
 });
 
+describe('duplicate member names', () => {
+  it('refuses a request that names a member twice, at any depth and however the name is escaped', () => {
+    const dupes = [
+      `{"v":1,"id":"e1","op":"deployment.get","op":"device.reboot"}`,
+      `{"v":1,"id":"e1","op":"hello","args":{"nonce":"${NONCE}","nonce":"${NONCE}"}}`,
+      `{"v":1,"id":"e3","op":"deployment.provision","args":{"deployment":{"a":1,"a":2}}}`,
+      `{"v":1,"id":"e1","op":"deployment.get","\\u006fp":"device.reboot"}`,
+      `{"v":1,"id":"e3","op":"deployment.provision","args":{"deployment":{"list":[{"k":1,"k":2}]}}}`,
+    ];
+    for (const d of dupes) {
+      expect(hasDuplicateMember(d)).toBe(true);
+      expect(throws(() => validateEnrolRequest(d))).toBe(true);
+    }
+  });
+
+  it('does not count the same name in sibling objects, array strings or values as a duplicate', () => {
+    const fine = [
+      hello(),
+      prov({ a: { k: 1 }, b: { k: 2 }, list: ['k', 'k', { k: 'k' }], s: 'x,"k":"y"', e: 'a\\"b' }),
+      get(),
+    ];
+    for (const f of fine) expect(hasDuplicateMember(f)).toBe(false);
+    expect(validateEnrolRequest(prov({ a: { k: 1 }, b: { k: 2 }, list: ['k', 'k'] }))).toBe('deployment.provision');
+  });
+});
+
 describe('the enrolment write guard', () => {
   it('lets through exactly the units permitted for a request, over frames and over the console', async () => {
     for (const carriage of ['companion-frames', 'console-line'] as const) {
@@ -145,6 +171,28 @@ describe('the enrolment write guard', () => {
     changed[changed.length - 3] = changed[changed.length - 3]! ^ 1;
     for (const b of [changed, u!.slice(0, -1), new Uint8Array([...u!, ...u!])]) expect(await rejects(g.writeBytes(b))).toBe(true);
     expect(t.wrote.length).toBe(0);
+  });
+
+  it('lets each permitted unit through once and only in its turn', async () => {
+    const cap = new EnrolCapability();
+    const t = stub();
+    const g = guardEnrolBytes(t, cap);
+    const big = prov({ blob: 'x'.repeat(3000) });
+    const units = cap.permit(big, 'companion-frames', { xid: 2 });
+    expect(units.length).toBeGreaterThan(1);
+    // Out of order: the second unit before the first is refused.
+    expect(await rejects(g.writeBytes(units[1]!))).toBe(true);
+    await g.writeBytes(units[0]!);
+    // The same unit again is refused: it was taken.
+    expect(await rejects(g.writeBytes(units[0]!))).toBe(true);
+    for (const u of units.slice(1)) await g.writeBytes(u);
+    // The whole request again is refused until a new permit.
+    for (const u of units) expect(await rejects(g.writeBytes(u))).toBe(true);
+    expect(t.wrote.length).toBe(units.length);
+    const [h] = cap.permit(hello(), 'companion-frames', { xid: 3 });
+    await g.writeBytes(h!);
+    expect(await rejects(g.writeBytes(h!))).toBe(true);
+    expect(t.wrote.length).toBe(units.length + 1);
   });
 
   it('permits nothing after clear or revoke, and nothing permitted by another capability', async () => {

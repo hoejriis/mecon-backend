@@ -46,24 +46,32 @@ describe('TabBar', () => {
   });
 
   it.each([
-    ['a Fleet Owner', { fleet: 'available', admin: 'unavailable' }, 'The devices of the fleets you own are listed in Settings, under Your devices.'],
-    ['an Instance Admin who owns no fleet', { fleet: 'unavailable', admin: 'available' }, 'The Deployment view for an Instance Admin is not in this Reader yet.'],
-  ])('shows Fleet, third, to %s, and says what is not built', async (_who, caps, body) => {
+    ['a Fleet Owner', { fleet: 'available', admin: 'unavailable' }],
+    ['an Instance Admin who owns no fleet', { fleet: 'unavailable', admin: 'available' }],
+  ])('shows Fleet, third, to %s, and opens the Fleet workspace', async (_who, caps) => {
+    // The workspace reads the Device Management API; this Backend does not serve it.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('Not Found', { status: 404 })));
     renderAt('/fleet', withCaps(caps));
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Fleet', 'Settings']);
     expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('The Fleet workspace is not built yet')).toBeInTheDocument();
-    expect(screen.getByText(body)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Fleet' })).toBeInTheDocument();
+    expect(await screen.findByText('Not served')).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it.each([
     ['both roles unavailable', { fleet: 'unavailable', admin: 'unavailable' }],
     ['both roles forbidden', { fleet: 'forbidden', admin: 'forbidden' }],
-  ])('hides Fleet, and sends /fleet to Chats, with %s', (_why, caps) => {
+  ])('hides Fleet, and refuses a direct /fleet, with %s', (_why, caps) => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
     renderAt('/fleet', withCaps(caps));
     expect(screen.queryByRole('link', { name: 'Fleet' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Fleet is not available to your account')).toBeInTheDocument();
+    // Refused from the session alone: no Device Management read is made.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('sends the retired Nodes path to Settings, where the account\'s devices are', () => {
@@ -74,10 +82,17 @@ describe('TabBar', () => {
     expect(screen.queryByRole('heading', { name: /managed devices/i })).toBeNull();
   });
 
-  it.each(['/tools', '/fleet'])('sends %s to Chats', (path) => {
-    renderAt(path);
+  it('sends /tools to Chats', () => {
+    renderAt('/tools');
     expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('link', { name: /Fleet|Tools|Nodes/ })).not.toBeInTheDocument();
+  });
+
+  it('refuses a direct /fleet for a Device User, with no Fleet tab', () => {
+    renderAt('/fleet/d/dev-1');
+    expect(screen.queryByRole('link', { name: 'Fleet' })).not.toBeInTheDocument();
+    expect(screen.getByText('Fleet is not available to your account')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to fleet' })).not.toBeInTheDocument();
   });
 
   it.each([

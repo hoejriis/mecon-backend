@@ -183,8 +183,8 @@ describe('SIMULATED: a local attempt is persisted with its path, and comes back 
     }, { timeout: 20_000 });
     // The write-through is serialised and rewrites every draft and attempt of every open target on each change,
     // each one sealed, so on a loaded runner the record that says "unknown" can land well after the screen does:
-    // one hosted run took more than 5 s. Only that write-through writes attempts and eviction never touches them,
-    // so a later write cannot replace it with an older state; the wait is long, but the expectation is unchanged.
+    // one hosted run took more than 5 s. In this test only that write-through writes attempts, and eviction never
+    // touches them, so a later write cannot replace it with an older state; the wait is long, the expectation unchanged.
     const savedRaw = JSON.stringify(await store.keys(''));
     expect(savedRaw).not.toContain('first'); // sealed: no plaintext keys
     const writes = rig.mock.writes.length;

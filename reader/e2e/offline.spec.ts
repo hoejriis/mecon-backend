@@ -20,7 +20,7 @@ async function signedInAndCached(page: Page, context: BrowserContext, lease: Par
   const auth = await addAuthenticator(page, context);
   const msg = await mockMessagingBackend(page);
   const be = Object.assign(await mockLeaseBackend(page, lease), { msg, auth });
-  await page.goto(`${ORIGIN}/settings`);
+  await page.goto(`${ORIGIN}/settings/app`);
   await page.getByRole('button', { name: 'Set up with a passkey' }).click();
   await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => be.leaseRequests).toBeGreaterThan(0);
@@ -115,7 +115,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     be.down = false;
     await context.setOffline(false);
     await page.reload();
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await expect(page.getByRole('heading', { name: 'Offline access' })).toBeVisible();
     // A reload locks (keys live in memory only), so the user unlocks again to keep syncing.
     await expect(page.getByText('Offline data is locked on this device.')).toBeVisible();
@@ -125,7 +125,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     await addAuthenticator(page, context, false);
     await mockMessagingBackend(page);
     await mockLeaseBackend(page);
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await page.getByRole('button', { name: 'Set up with a passkey' }).click();
     await expect(page.getByRole('status').filter({ hasText: /passkey|offline access/i }).first()).toBeVisible();
     await expect(page.getByText('Unlocked with a passkey')).toHaveCount(0);
@@ -149,7 +149,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     });
     await mockMessagingBackend(page);
     await mockLeaseBackend(page);
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await expect(page.getByText("Offline access needs a passkey this browser can't provide here; the Reader works online only on this device.")).toBeVisible();
     await expect(page.getByRole('button', { name: /Set up/ })).toHaveCount(0);
   });
@@ -158,7 +158,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     await addAuthenticator(page, context);
     await mockMessagingBackend(page);
     await mockLeaseBackend(page);
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await page.getByRole('button', { name: 'Set up with a passkey' }).click();
     await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button', { name: 'Lock offline data' }).click();
@@ -177,7 +177,7 @@ test.describe('offline cache and lease (Backend simulated)', () => {
     const attemptId = be.msg.posts[0]!.body.client_attempt_id;
 
     await page.reload(); // the in-memory attempt is gone; keys are gone too
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await expect(page.getByText('Offline data is locked on this device.')).toBeVisible();
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });

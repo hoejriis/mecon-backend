@@ -50,7 +50,7 @@ async function openChat(page: Page) {
   await controlled(page);
 }
 const buildStamp = async (page: Page) => {
-  await page.goto(`${page.url().split('/').slice(0, 3).join('/')}/settings`);
+  await page.goto(`${page.url().split('/').slice(0, 3).join('/')}/settings/user`);
   return page.locator('.build-stamp').innerText();
 };
 
@@ -112,7 +112,7 @@ test('a new version waits: banner, no auto-reload, no auto-activation', async ({
 
 test('with nothing at risk one tap activates and the page serves the new commit', async ({ page }) => {
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/settings`);
+  await page.goto(`${srv.url}/settings/user`);
   await controlled(page);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${A.slice(0, 12)}`);
   await deployNew(page);

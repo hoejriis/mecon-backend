@@ -90,8 +90,12 @@ for (const scheme of SCHEMES) {
       await fleetOwner(page);
       for (const path of ['/fleet', '/fleet/d/dev-1']) {
         await page.goto(path);
-        await expect(page.getByRole('heading', { level: 1, name: 'Fleet' })).toBeVisible();
-        await expect(page.getByRole('region', { name: 'Devices' }).getByRole('link')).toHaveCount(3);
+        // On a phone or tablet the device page is a drill-down: the list pane, with the Fleet heading, is hidden.
+        if (path === '/fleet' || vp.width >= 900) {
+          await expect(page.getByRole('heading', { level: 1, name: 'Fleet' })).toBeVisible();
+          await expect(page.getByRole('region', { name: 'Devices' }).getByRole('link')).toHaveCount(3);
+        }
+        if (path !== '/fleet') await expect(page.getByRole('heading', { level: 2, name: 'dev-1' })).toBeVisible();
         const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
         const bad = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
         expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);

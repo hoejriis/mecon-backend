@@ -178,7 +178,7 @@ describe('reported facts', () => {
     expect(formatDuration(90061)).toBe('1 d 1 h');
   });
 
-  it('formats a time as seconds of the Backend clock', () => {
+  it('formats a time as Unix epoch seconds on the Backend clock', () => {
     expect(formatBackendTime(86400)).toBe(new Date(86400 * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
   });
 

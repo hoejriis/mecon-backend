@@ -168,6 +168,7 @@ export const OPERATION_LABEL: Record<DmJob['operation'], string> = {
   'region.set': 'Change of regions',
   'power.saving': 'Change of power saving',
   'device.reboot': 'Reboot',
+  'console.run': 'Console line',
 };
 
 /** The update phases in which the device has not begun to write: an update may still be cancelled (dm-update-cancel). */
@@ -245,6 +246,11 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   device_removed: 'Device removed',
   credentials_revoked: 'Credentials revoked',
   device_reported_lost: 'Device reported lost',
+  console_requested: 'Console line requested',
+  logtail_started: 'Live log started',
+  logtail_renewed: 'Live log renewed',
+  logtail_ended: 'Live log ended',
+  logtail_expired: 'Live log expired',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */

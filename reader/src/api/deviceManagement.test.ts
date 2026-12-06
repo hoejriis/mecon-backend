@@ -25,9 +25,13 @@ const unavailable = { code: 'unavailable', message: 'audit is down', request_id:
 const csrfFailed = { code: 'csrf_failed', message: 'csrf', request_id: 'req-8', retryable: false };
 const BIND: DmBindRequest = {
   fleet_id: 'fl-a',
+  binding_nonce: 'a7c603e7cb78fcd546c63a0e7318f319',
   connection: { transport: 'usb' },
   device: {
-    identity_fingerprint: 'fp-dev-101',
+    // synthetic values of the right shape; the client sends them as given and never checks a signature
+    device_uid: '00112233445566778899aabbccddeeff',
+    node_key: '0'.repeat(64),
+    device_id_sig_nonce: 'A'.repeat(86) + '==',
     hardware: 'hw-a',
     role: 'companion',
     deployment_state: 'none',
@@ -141,7 +145,7 @@ describe('device management: reads', () => {
       () => dm.getJob('job-1?x=1'),
       () => dm.startHealthRead('dev-1#', KEY),
       () => dm.bindEnrolment('enr-x', BIND),
-      () => dm.confirmEnrolment('job-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-dev-101' }),
+      () => dm.confirmEnrolment('job-1', { outcome: 'refused', code: 'wrong_device' }),
     ]) {
       await expect(p()).rejects.toBeInstanceOf(DmArgumentError);
     }
@@ -254,11 +258,12 @@ describe('device management: health read', () => {
 });
 
 describe('device management: enrolment', () => {
-  it('binds with the body as given and returns the provisioning reference', async () => {
+  it('binds with the body as given and returns the provisioning the Reader writes', async () => {
     const { b, dm } = setup();
     route(b, 'POST', '/enrolments/enr-1/bind', json(enrolmentBound, 200));
     const r = await dm.bindEnrolment('enr-1', BIND);
-    expect(r.provisioning.ref).toBe('prov-enr-1');
+    expect(r.provisioning).toEqual(enrolmentBound.provisioning);
+    expect(r.provisioning.deployment_text).toBe(JSON.stringify(r.provisioning.deployment));
     expect(JSON.parse(b.calls[0]!.body!)).toEqual(BIND);
     expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBe(CSRF);
     expect(b.calls[0]!.headers.get('Idempotency-Key')).toBeNull();
@@ -267,7 +272,7 @@ describe('device management: enrolment', () => {
   it('confirms with what the device answered', async () => {
     const { b, dm } = setup();
     route(b, 'POST', '/enrolments/enr-1/confirm', json(enrolmentCompleted, 200));
-    const req = { deployment_state: 'provisioned' as const, identity_fingerprint: 'fp-dev-101', proof: 'pf_0123456789abcdef01234567' };
+    const req = { outcome: 'provisioned' as const, read_back: '{"op":"deployment.read"}' };
     await expect(dm.confirmEnrolment('enr-1', req)).resolves.toEqual(enrolmentCompleted);
     expect(JSON.parse(b.calls[0]!.body!)).toEqual(req);
   });
@@ -279,7 +284,7 @@ describe('device management: enrolment', () => {
       throw new TypeError('offline');
     });
     await expect(dm.bindEnrolment('enr-1', BIND)).rejects.toBeInstanceOf(AmbiguousSendError);
-    await expect(dm.confirmEnrolment('enr-1', { deployment_state: 'provisioned', identity_fingerprint: 'fp-dev-101' })).rejects.toBeInstanceOf(
+    await expect(dm.confirmEnrolment('enr-1', { outcome: 'not_provisioned', deployment_state: 'none' })).rejects.toBeInstanceOf(
       AmbiguousSendError,
     );
     expect(b.calls).toHaveLength(2);

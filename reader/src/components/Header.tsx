@@ -1,4 +1,7 @@
-export function Header() {
+import type { ReactNode } from 'react';
+
+/** The brand lockup, and on signed-in screens the connectivity. */
+export function Header({ children }: { children?: ReactNode }) {
   return (
     <header className="app-header">
       <picture>
@@ -6,6 +9,7 @@ export function Header() {
         <img className="lockup" src="/brand/lockup-light.svg" alt="MeshContinuum (MECON)" height="32" />
       </picture>
       <span className="app-name">Reader</span>
+      {children}
     </header>
   );
 }

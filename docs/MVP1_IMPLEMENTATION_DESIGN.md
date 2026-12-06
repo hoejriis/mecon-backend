@@ -18,9 +18,9 @@ Owner-approved: [MeshCore One](https://github.com/Avi0n/MeshCoreOne) replaces th
 
 ## Layout and navigation
 
-**Navigation:** persistent **Chats | Nodes | Map | Tools | Settings** bottom tabs for Device Users on phone/tablet/desktop. MC1-like light mobile UI, conversation list filters for All/Unread/DMs/Channels/Rooms where supported, individual conversation and channel views, node lists/details, map and tool entry points. **There is no Fleet tab on any viewport. Fleet Owner and Instance Admin management GUI is later, web-only work**; do not build Fleet as an MVP1 Device User destination. Responsive desktop/tablet may use split panes but preserve the MC1 information architecture.
+**Navigation (revised 29 November 2026, [decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)):** the bottom bar is **Chats | Map | Fleet | Settings** on phone, tablet and desktop, under a connectivity top bar. Channels stay within Chats. Fleet replaces Nodes and shows only to Fleet Owners and Instance Admins, each with separately scoped contents. Tools is removed. Settings is role-aware. The layout is compact, with split panes that scroll independently. This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings bottom bar and the rule of no Fleet tab on any viewport. The M1 shell below was built and deployed with the five tabs, and that remains its record.
 
-M1 shell should expose truthful loading/empty/unavailable states for each tab; MC1 features without verified MECON firmware/Backend support must not be simulated as functional. Messaging, BLE-vs-Backend send, privacy and live observation Map rules below remain authoritative. Map pins are actual authorized observer locations, never inferred transmitters. Nodes show only authorized information; Tools actions require verified capabilities.
+M1 shell should expose truthful loading/empty/unavailable states for each tab; MC1 features without verified MECON firmware/Backend support must not be simulated as functional. Messaging, BLE-vs-Backend send, privacy and live observation Map rules below remain authoritative. Map pins are actual authorized observer locations, never inferred transmitters. Fleet and Settings show only what the account is authorized for.
 
 
 ## Brand and visual system

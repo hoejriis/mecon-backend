@@ -19,7 +19,7 @@ flowchart TD
 
 ## Responsibilities
 
-**Reader:** MeshCore One-familiar persistent bottom **Chats / Nodes / Map / Tools / Settings** navigation across phone/tablet/web, with Channels inside Chats and no Fleet tab on any viewport (Fleet Owner/Admin management is separate, deferred, web-only work); presentation, device/transport state, user interactions, local BLE adapter, identity selection and normalized message display. No direct MQTT credentials, MECON Backend internals, fleet-management bypass or Backend business logic.
+**Reader:** persistent bottom **Chats / Map / Fleet / Settings** navigation across phone, tablet and web, under a connectivity top bar, with Channels inside Chats and Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); the deployed shell still has the earlier five tabs); presentation, device/transport state, user interactions, local BLE adapter, identity selection and normalized message display. No direct MQTT credentials, MECON Backend internals, fleet-management bypass or Backend business logic.
 
 **Companion:** canonical device identity and native MeshCore BLE operations; BLE may provide local messages and sends where supported. No assumption that browser can export keys or perform all stock-app operations.
 
@@ -47,7 +47,7 @@ Do not publish private production URLs, credentials, customer data or internal s
 
 ## Deferred
 
-Broad offline history (a bounded encrypted cache with passkey unlock and leases is deployed and awaiting acceptance), automatic BLE/Backend event reconciliation, the web-only Fleet Owner/Admin management GUI, advanced observation analytics, public Backend implementation, OTA and firmware protocol expansion.
+Broad offline history (a bounded encrypted cache with passkey unlock and leases is deployed and awaiting acceptance), automatic BLE/Backend event reconciliation, the Fleet Owner and Instance Admin workspaces (the Fleet tab and role-gated Settings), advanced observation analytics, public Backend implementation, OTA and firmware protocol expansion.
 
 [Product vision](PRODUCT_VISION.md) · [UX](READER_UX.md) · [MVP plan](MVP1_PLAN.md) · [Reader API contract](READER_API_CONTRACT.md) · [OpenAPI](../contracts/reader-api/v1/openapi.yaml) · [Acceptance](MVP1_ACCEPTANCE.md)
 

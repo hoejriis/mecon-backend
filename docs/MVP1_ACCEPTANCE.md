@@ -63,6 +63,8 @@ Methods: **Auto** = automated suite, **Manual** = manual (hardware or live accou
 
 ### UX
 
+Rows UX-01 to UX-12 record the M1 shell as built and deployed, with five tabs. The navigation was [revised on 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026). UX-20 to UX-27 are the revised targets, and none is built yet. When the Reader changes, UX-01, UX-02, UX-07, UX-10 and UX-12 are superseded by UX-20 to UX-27, not run against the new shell.
+
 | ID | Criterion | Method | Where automated, or manual steps | Evidence status | Notes |
 | --- | --- | --- | --- | --- | --- |
 | UX-01 | Bottom tabs Chats, Nodes, Map, Tools, Settings at phone, tablet and desktop | Auto | `e2e/tabs.spec.ts` "five tabs at WxH" (3 viewports); `src/components/TabBar.test.tsx` "is a labelled nav landmark with exactly five tabs in order" | Simulated | Mock Backend, signed in. |
@@ -77,6 +79,14 @@ Methods: **Auto** = automated suite, **Manual** = manual (hardware or live accou
 | UX-10 | No Fleet or Admin management GUI in the Device User Reader | Auto | `src/components/TabBar.test.tsx` (exactly five tabs) | Simulated | Review of routes also needed: Not run. |
 | UX-11 | Stock-user familiarity review against the reference app's flows | Manual | A reviewer who knows the stock app completes: open a chat, find a node, open Settings; record friction | Not run | |
 | UX-12 | Contrast and accessible controls on real phone, tablet and desktop | Manual | Walk the five tabs on each device class in light and dark | Not run | Automated floor passes live: five signed-in tabs in light and dark at 390 and 1280 px, 20 screens, no serious or critical axe violation and no CSP violation. Real devices not yet walked. Automated axe is a floor, not a replacement. |
+| UX-20 | Bottom bar Chats, Map, Fleet, Settings, in that order, at phone, tablet and desktop | Auto | To be written with the shell change (the decision of 29 November 2026) | Not run | |
+| UX-21 | Fleet shows only to a Fleet Owner or an Instance Admin, and never to an ordinary Device User; showing it grants nothing | Auto | To be written with the shell change; blocked on a session role signal in the contract | Not run | |
+| UX-22 | No Nodes or Tools tab; their old paths lead to a current destination | Auto | To be written with the shell change (the decision of 29 November 2026) | Not run | |
+| UX-23 | Top bar shows the Backend and the carried device's USB or BLE state, telling unavailable, unsupported browser and not connected apart from the actual state, and changes no send path | Auto | To be written with the top bar (the decision of 29 November 2026) | Not run | |
+| UX-24 | Settings left menu shows User, App and Device Settings to every account (Device Settings as one list of the account's devices, with the connected one marked; Notifications under App Settings), and Fleet Settings, User Admin and System Settings only where the account's role allows them | Auto | To be written with Settings (the Settings design) | Not run | |
+| UX-25 | Compact layout: dense single-line rows, and independent scrolling of list and detail with a fixed header, navigation and composer, with no loss of accessibility | Auto | To be written with the Chat workspace | Not run | |
+| UX-26 | Map function and appearance unchanged apart from the shared shell | Auto | Existing Map tests stay green after the shell change | Not run | |
+| UX-27 | Contrast and accessible controls of the revised shell on real phone, tablet and desktop | Manual | Walk the four tabs on each device class in light and dark | Not run | |
 
 ### Map
 

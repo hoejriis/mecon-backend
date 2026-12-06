@@ -97,11 +97,24 @@ export interface paths {
         put?: never;
         /**
          * Present the device the Reader holds a direct connection to, and receive what to write to it
-         * @description Made by the account the enrolment names, from a Reader that holds a direct BLE or USB connection to the device. The
-         *     body carries the fleet the person was shown, how the Reader is connected, and what the device itself reported in its
-         *     hello and its `deployment.get` answer. The connection is not an authorization: only the enrolment is, and an account it
-         *     does not name is told `not_found`. The answer names the device the Backend now knows it as and a reference to the
-         *     provisioning the Reader writes to the device over the same connection. The job is then `dispatched`.
+         * @description Made by the account the enrolment names, from a Reader that holds a direct connection to the device. The Reader sends
+         *     the device `hello` with the enrolment's `binding_nonce`, and the body carries the fleet the person was shown, how the
+         *     Reader is connected, and what the device answered: its device id and node key, and its Ed25519 signature by that node
+         *     key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes. A
+         *     signature that does not verify, or a nonce that is not this enrolment's, is `binding_invalid`. The nonce is 128 bits
+         *     that the Backend draws from a CSPRNG for this enrolment alone, so a signed `hello` cannot be obtained ahead of an
+         *     enrolment. A device is known by its node key, the one thing it proves by signing: the same node key again is
+         *     `already_enrolled`, which says nothing about where the device is. The device id is a signed label, not a key: any key
+         *     pair can sign any device id, so a different node key that presents a known device id is a different device, is not
+         *     refused because of the id, and is told nothing about the other. The hardware, role, firmware version and capabilities
+         *     of the `hello` are outside the signature: the Backend stores them as reported and marks them so (`reported`), and
+         *     authorizes nothing on them. The connection is not an
+         *     authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
+         *     record takes its first provisioning over the USB cable only, so a bind over BLE is `cable_required` and the enrolment
+         *     stays open. The answer names the device the Backend now knows it as and carries the provisioning the Reader writes over
+         *     the same connection, in order: the steps of `before`, then `deployment.provision` with `deployment_text`. The job is
+         *     then `dispatched` and the nonce is spent; the same device presenting the same signed answer again gets the same answer,
+         *     byte for byte.
          */
         post: operations["bindEnrolment"];
         delete?: never;
@@ -121,10 +134,15 @@ export interface paths {
         put?: never;
         /**
          * Report what the device now says about its own Deployment record
-         * @description After the Reader wrote the provisioning it asks the device again (`deployment.get`) and reports the answer with the
-         *     proof the device gave. The device is enrolled, assigned and put in the fleet only when the answer is `provisioned` with
-         *     the proof the Backend expects; a wrong proof is refused and changes nothing. A device that answers `none` ends the job
-         *     `failed`.
+         * @description After the Reader wrote the provisioning it reports what the device answered. `provisioned` carries the device's signed
+         *     read-back of `deployment.provision`, exactly as received, or, when that came without a signature, the signed answer to
+         *     `deployment.get` that the Reader asked for next. The Backend strips exactly the trailing `usig` member, verifies the
+         *     Ed25519 signature by the node key bound at the bind over `MECON-UPLINK-v1`, 0x00, `result`, 0x00 and the remaining bytes
+         *     as received, and checks that the result says `provisioned` for this Deployment and the revision it sent (and, for the
+         *     read-back, this device's id and node key). Anything else is `proof_invalid` and changes nothing. The device is then
+         *     enrolled, assigned and put in the fleet. `refused` reports the device's refusal code: `wrong_device` ends the job
+         *     `failed`; any other code is recorded on the enrolment, which stays `bound` so that the Reader may write again.
+         *     `not_provisioned` (the device says it has no usable record) ends the job `failed`.
          */
         post: operations["confirmEnrolment"];
         delete?: never;
@@ -291,11 +309,12 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
         };
+        /** @description An id is never `.` or `..`, which a URL would resolve away as a path segment. */
         Id: string;
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
@@ -352,6 +371,8 @@ export interface components {
             fleet_id: components["schemas"]["Id"];
             role: components["schemas"]["Role"];
             hardware: components["schemas"]["Id"];
+            /** @description The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list. */
+            reported: ("hardware" | "firmware_version" | "capabilities")[];
             assigned_user_id: string | null;
             firmware_version: components["schemas"]["Version"];
             online: boolean;
@@ -445,6 +466,10 @@ export interface components {
             expires_at: number;
             device_id: string | null;
             job_id: string;
+            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. */
+            binding_nonce: string;
+            /** @description The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise. */
+            device_refusal: string | null;
         };
         EnrolmentResult: components["schemas"]["EnrolmentView"] & {
             job: components["schemas"]["Job"];
@@ -453,13 +478,20 @@ export interface components {
         BindRequest: {
             /** @description The fleet the person was shown on the Reader before it bound. */
             fleet_id: components["schemas"]["Id"];
+            /** @description The enrolment's nonce, as the Reader sent it to the device. */
+            binding_nonce: string;
             connection: {
                 /** @enum {string} */
                 transport: "ble" | "usb";
             };
-            /** @description What the device itself reported over the direct connection. The field names are the Reader's, and the firmware's own contract defines what the device says. */
+            /** @description What the device itself answered to `hello` over the direct connection. The field names are the Reader's where they differ; the firmware's authority contract defines what the device says. */
             device: {
-                identity_fingerprint: string;
+                /** @description The device's own `device_id` (16 bytes, lowercase hex). Not the Backend's device id. */
+                device_uid: string;
+                /** @description The device's Ed25519 node key (32 bytes, lowercase hex). */
+                node_key: string;
+                /** @description The node key's Ed25519 signature binding `device_uid` and `node_key` for the nonce, standard base64 with padding. */
+                device_id_sig_nonce: string;
                 hardware: components["schemas"]["Id"];
                 role: components["schemas"]["Role"];
                 /** @enum {string} */
@@ -468,20 +500,62 @@ export interface components {
                 capabilities: string[];
             };
         };
+        /** @description One write the Reader makes before `deployment.provision`, in the order of `step`. The text is opaque: the Reader writes it as given, with the firmware's command for its kind. It never carries a credential (a password, a private key or a token): a broker profile names where and how to connect, and a CA anchor is a public certificate. The person's own Wi-Fi comes before all of them and is not the Backend's. */
+        ProvisioningStep: {
+            step: number;
+            /** @enum {string} */
+            kind: "broker_profile" | "ca_anchor";
+            /** @description The MQTT profile slot the step writes, which `broker_roles` names. */
+            profile: number;
+            text: string;
+        };
+        /** @description The `deployment` object of the firmware's `deployment.provision`, as the firmware's authority contract (section 6.1) defines it. This contract carries it; it does not redefine it. */
+        Deployment: {
+            /** @constant */
+            contract_version: 1;
+            deployment_id: components["schemas"]["Id"];
+            deployment_name: string;
+            /** @description The node key the device presented at the bind. A device refuses any other with `wrong_device`. */
+            node_public_key: string;
+            provision_revision: number;
+            dak: string;
+            authority_epoch: number;
+            /** @description The exact text the signature covers. */
+            authority_set: string;
+            authority_set_sig: string;
+            broker_roles: {
+                profile: number;
+                /** @enum {string} */
+                role: "primary" | "secondary" | "local";
+            }[];
+        };
         BindResult: components["schemas"]["EnrolmentView"] & {
             job: components["schemas"]["Job"];
             audit_id: string;
             provisioning: {
-                /** @description A reference the Reader exchanges for the provisioning to write to the device; the material itself is never in this contract. */
-                ref: string;
+                /** @description The end of the confirmation window: 900 seconds after the bind. */
                 expires_at: number;
+                before: components["schemas"]["ProvisioningStep"][];
+                deployment: components["schemas"]["Deployment"];
+                /** @description The exact bytes of `deployment` that the Reader writes, so that a repeated write is byte-identical and the device returns its stored read-back. It parses to `deployment` and fits the firmware's 4,096-byte message. */
+                deployment_text: string;
             };
         };
         ConfirmRequest: {
+            /** @constant */
+            outcome: "provisioned";
+            /** @description The device's signed result, exactly as received: the read-back of `deployment.provision`, or the `deployment.get` that followed an unsigned one. */
+            read_back: string;
+        } | {
+            /** @constant */
+            outcome: "refused";
+            /** @description The device's refusal code, as the firmware names it. */
+            code: string;
+        } | {
+            /** @constant */
+            outcome: "not_provisioned";
             /** @enum {string} */
-            deployment_state: "none" | "provisioned" | "corrupt";
-            identity_fingerprint: string;
-            proof?: string;
+            deployment_state: "none" | "corrupt";
         };
         PreviewRequest: {
             /** @constant */
@@ -545,7 +619,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -791,7 +865,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The device is bound; the provisioning is to be written. */
+            /** @description The device is bound; the provisioning is to be written. A repeated bind by the same device gets the same answer. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -826,7 +900,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The enrolment ended: `completed` with a succeeded job, or `failed`. */
+            /** @description The enrolment ended (`completed` with a succeeded job, or `failed`), or a refusal was recorded and it is still `bound`. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { DeviceProvider } from './device/DeviceContext';
+import { Connectivity } from './components/Connectivity';
 import { BUILD_COMMIT } from './buildInfo';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
@@ -10,7 +11,9 @@ import { OfflineScreen } from './offline/OfflineScreen';
 import { OfflineSync } from './offline/OfflineSync';
 import { useOffline } from './offline/OfflineContext';
 import { MessagingProvider } from './messaging/MessagingContext';
-import { ChatsRoutes, ContactsPage } from './routes/ChatsPage';
+import { ChatsRoutes } from './routes/ChatsPage';
+import { ChannelsPage } from './routes/ChannelsPage';
+import { ContactsPage } from './routes/ContactsPage';
 import { Loading } from './components/States';
 import { SkipLink } from './components/SkipLink';
 import { TabPage } from './routes/TabPage';
@@ -36,12 +39,15 @@ export function Shell() {
   return (
     <div className="shell">
       <SkipLink />
-      <Header />
+      <Header>
+        <Connectivity />
+      </Header>
       <main className="content" id="main" tabIndex={-1}>
         <MessagingProvider>
         <OfflineSync />
         <Routes>
           <Route path="/chats/contacts" element={<ContactsPage />} />
+          <Route path="/chats/channels" element={<ChannelsPage />} />
           <Route path="/chats/*" element={<ChatsRoutes />} />
           <Route path="/" element={<Navigate to={TABS[0]!.path} replace />} />
           {BleDevPage && (

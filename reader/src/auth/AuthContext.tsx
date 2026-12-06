@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { ApiError, createApiClient, type ApiClient } from '../api/client';
 import type { Device, Session } from '../api/types';
+import { browserPushEnv, pushOnSignOut, syncPush } from '../push/webPush';
 import { clearLogoutPending, isLogoutPending, markLogoutPending } from './logoutPending';
 import { clearPending, loadPending, savePending, type PendingLogin } from './pendingLogin';
 
@@ -283,6 +284,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setSignOutError(null);
     let owed = false;
+    // Web Push: unregister this browser and unsubscribe it first (bounded, best effort), so the next person to sign
+    // in here is not notified for this account. The Backend also deletes it when the session ends.
+    await pushOnSignOut(api, browserPushEnv());
     try {
       await api.logout();
     } catch (e) {
@@ -302,6 +306,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     dropSession();
     setLogoutPending(owed);
   }, [api, dropSession]);
+
+  // Web Push: on every start with a session, register this browser's existing subscription again (bound to this
+  // session, with the Backend's current key). Silent: a failure leaves notifications as they were.
+  const pushUser = session?.user.id ?? null;
+  const pushCap = session?.capabilities.web_push ?? 'unavailable';
+  useEffect(() => {
+    if (!pushUser || pushCap !== 'available') return;
+    void syncPush(api, browserPushEnv()).catch(() => undefined);
+  }, [api, pushUser, pushCap]);
 
   const loadDevices = useCallback(async () => {
     setDevices({ status: 'loading' });

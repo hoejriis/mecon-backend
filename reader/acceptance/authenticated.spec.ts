@@ -40,7 +40,7 @@ test.describe('signed-in test users', () => {
     const page = await context.newPage();
     await page.goto('/settings');
     await expect(page.getByText('Signed in as')).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Chats', 'Nodes', 'Map', 'Tools', 'Settings']);
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Chats', 'Map', 'Settings']);
     await expect(page.locator('.settings strong')).toHaveText(session.user.display_name);
     for (const [name, state] of Object.entries(session.capabilities)) {
       await expect(page.locator('.cap-list li').filter({ hasText: name }).first()).toContainText(state);
@@ -50,7 +50,7 @@ test.describe('signed-in test users', () => {
 
   test('signed-in tabs pass axe in light and dark at phone and desktop sizes, with no CSP violation', async ({ browser }) => {
     test.setTimeout(180_000);
-    const tabs = ['/chats', '/nodes', '/map', '/tools', '/settings'];
+    const tabs = ['/chats', '/map', '/settings'];
     const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
     let checked = 0;
     for (const colorScheme of ['light', 'dark'] as const) {

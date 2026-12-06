@@ -1,6 +1,7 @@
 // Reference model of the Device Management API contract (contracts/device-management/v1): the caller-facing operations on a
 // device (enrolment and first pairing, assignment and unassignment, a firmware update, health, diagnostics and log reads,
-// capability discovery, a move to another fleet, a removal, a revocation of credentials and a report of loss), the per-role allowlist of those operations, the preview and apply with a confirmation token, every
+// capability discovery, a move to another fleet, a removal, a revocation of credentials and a report of loss, a console line sent as
+// the firmware's signed cli.run, and a live tail of the device's own log), the per-role allowlist of those operations, the preview and apply with a confirmation token, every
 // operation as a job in the states of the job lifecycle contract, owned by the peer that accepted it and expiring after the
 // job lifetime of the settings and fleet scopes contract, the audit with ids only, and the one federated fact (an assignment).
 // The validator replays every case against it; a future implementation replays the same case files through its own adapter.
@@ -8,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.7';
+export const CONTRACT_VERSION = '1.0.0-draft.8';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -44,7 +45,7 @@ export const OUTCOME_REASONS = {
   succeeded: ['device_final'], failed: ['device_final', 'agent_reported'], refused: ['authority', 'nothing_ran'],
   cancelled: ['caller_before_dispatch', 'device_confirmed'], expired: ['expiry'], unknown: ['abandon_deadline', 'device_reported_unknown'],
 };
-export const JOB_OPERATIONS = ['device.enrol', 'device.assign', 'device.unassign', 'firmware.update', 'health.read', 'diagnostics.read', 'logs.read', 'config.apply', 'region.set', 'power.saving', 'device.reboot'];
+export const JOB_OPERATIONS = ['device.enrol', 'device.assign', 'device.unassign', 'firmware.update', 'health.read', 'diagnostics.read', 'logs.read', 'config.apply', 'region.set', 'power.saving', 'device.reboot', 'console.run'];
 export const UPDATE_METHODS = ['ota', 'serial_dfu'];
 /** The phases of an update as the device (or the agent that holds it) reports them, in order. A phase never moves back. */
 export const UPDATE_PHASES = ['queued', 'offered', 'fetching', 'ready', 'transferring', 'rebooting', 'installed_pending_hello'];
@@ -54,11 +55,11 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
-  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409,
+  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, subscription_limit: 409, subscription_ended: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
   invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
   confirmation_required: 428, unsupported: 501, not_enabled: 501, unavailable: 503,
@@ -70,6 +71,8 @@ export const REASONS = {
   console: 'USB console only: the device takes this setting over its cable console and offers no remote form of it.',
   no_version: 'The device has not reported the version it runs, so no release can be shown to be newer.',
   revoked: 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.',
+  no_cli_run: 'The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run.',
+  no_log_stream: 'The device does not list stream.logs: it has no live log to tail.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
@@ -106,6 +109,8 @@ export const OPERATIONS = {
   'device.remove': { allow: ['fleet_owner'], kind: 'change' },
   'device.revoke': { allow: ['fleet_owner'], kind: 'change' },
   'device.report_lost': { allow: ['fleet_owner'], kind: 'change' },
+  'console.run': { allow: ['fleet_owner'], kind: 'change' },
+  'logtail.subscribe': { allow: ['fleet_owner'], kind: 'stream', capability: 'stream.logs' },
 };
 
 // ---- the lifecycle of a device: moved to another fleet, removed from its fleet, its credentials revoked, reported lost
@@ -115,6 +120,48 @@ export const LIFECYCLE_OPERATIONS = ['device.move', 'device.remove', 'device.rev
 export const LIFECYCLE_STATES = ['active', 'revoked', 'lost'];
 /** The audit action of each lifecycle operation. */
 export const LIFECYCLE_ACTIONS = { 'device.move': 'device_moved', 'device.remove': 'device_removed', 'device.revoke': 'credentials_revoked', 'device.report_lost': 'device_reported_lost' };
+
+// ---- the Console: one console line, sent as the firmware's signed cli.run and decided by the firmware's own privilege table
+/** What a Console line needs the device to list: the firmware's signed `cli.run`, on its `main` and in no public release yet. */
+export const CONSOLE_CAPABILITY = 'cli.run';
+/** The longest line, in bytes: the firmware's console line buffer (a longer one is the firmware's `invalid`). */
+export const CONSOLE_LINE_MAX_BYTES = 159;
+/** The longest reply the firmware gives, in bytes: a longer one is cut by the device and ends in " [cut]". */
+export const CONSOLE_REPLY_MAX_BYTES = 512;
+/** The most lines of output the Backend shows of one reply; any more and the output is truncated. */
+export const CONSOLE_OUTPUT_LINES_MAX = 64;
+/** How long a console line may wait to be delivered, in seconds: a line is typed to be answered now, never days later. */
+export const CONSOLE_TTL_S = 600;
+/** The classes of the firmware's CLI privilege table, as its signed result names them. */
+export const CONSOLE_CLASSES = ['read', 'write', 'secret', 'posture', 'destructive', 'reboot', 'private', 'update'];
+/** What the firmware says of a line that ran: it ran, or the console did not know it and nothing changed. */
+export const CONSOLE_STATUSES = ['ran', 'unknown-command'];
+/** What a console job shows: `pending` until it ends; `ran` or `unknown_command` on the device's signed result; `refused` with the firmware's reason (or `not_delivered` when it never left); `unknown` when it may have reached the device and nothing said. */
+export const CONSOLE_OUTCOMES = ['pending', 'ran', 'unknown_command', 'refused', 'unknown'];
+/** A console line as the Backend bounds it, and no further: a string of 1 to 159 bytes, one line, no control character, not only spaces (which also refuses an empty one). Which lines may run is the firmware's privilege table. */
+export function consoleLineOk(v) {
+  if (typeof v !== 'string') return false;
+  const n = Buffer.byteLength(v, 'utf8');
+  return n <= CONSOLE_LINE_MAX_BYTES && !/[\u0000-\u001f\u007f-\u009f]/.test(v) && /\S/.test(v);
+}
+
+// ---- the live log tail: the device's own log lines, to a Fleet Owner, for a lease of at most 15 minutes at a time
+/** What a live log needs the device to list: the firmware's `logs` stream. */
+export const LOGTAIL_CAPABILITY = 'stream.logs';
+/** The lease of a subscription, in seconds: it ends this long after it was made or last renewed, unless renewed. Never longer. */
+export const LOGTAIL_LEASE_S = 900;
+/** The most subscriptions open at once on one device, and by one caller. */
+export const LOGTAIL_MAX_PER_DEVICE = 2;
+export const LOGTAIL_MAX_PER_CALLER = 4;
+/** The most lines a subscription keeps for its reader; an older one is dropped and counted. */
+export const LOGTAIL_BUFFER = 200;
+/** The names of the firmware's `logs` events, and of who caused them: anything else is not a log line and is never passed. */
+export const LOG_EVENTS = ['posture', 'refused', 'login-fail', 'reset', 'mode', 'low-mem', 'unlock', 'clock-back', 'cli-run'];
+export const LOG_CALLERS = ['cable', 'ble', 'net', 'remote-admin', 'remote-cli', 'button', 'mqtt', 'system'];
+/** The `what` of a log line the Backend passes: a short name (a command class, a posture, a mode), never free text. */
+export const LOG_WHAT = /^[a-z0-9._-]{1,32}$/;
+/** Why a subscription ended: its caller ended it (left the page), its lease ran out, the caller lost the right, the device's credentials were revoked, or the device moved to another fleet. */
+export const LOGTAIL_END_REASONS = ['client', 'expired', 'authority', 'revoked', 'moved'];
 
 // ---- device configuration: the key catalogue, read from the public firmware's own tables and handlers
 /** The most changes one configuration preview may carry: the firmware's `config.apply` takes at most 16 keys in one request (`GET_MAX_KEYS`). */
@@ -135,6 +182,8 @@ export const CONFIG_VALIDITY = ['valid', 'unchanged', 'invalid', 'unsupported'];
 export const CONFIG_OUTCOMES = ['pending', 'applied', 'refused', 'unknown'];
 /** The keys that hold a position: never in an answer about a Companion, whose position is its user's and consent-controlled elsewhere. */
 export const LOCATION_KEYS = ['lat', 'lon'];
+/** The operations a preview shows and an apply does. */
+export const PREVIEW_OPERATIONS = ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS, 'console.run'];
 const BOTH = ['companion', 'repeater'];
 const REP = ['repeater'];
 const FW = 'the public firmware, ';
@@ -320,8 +369,14 @@ export class Backend {
     this.jobs = [];
     this.audit = [];
     this.events = [];
-    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0 };
+    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0 };
     this.auditDown = false;
+    /** The line of each console preview and job, kept apart from both and only until it is sent: it is the caller's own text. */
+    this.consoleLines = new Map();
+    /** The live log subscriptions this peer serves. */
+    this.tails = new Map();
+    /** Audit entries owed by an end of a subscription made while the audit was down: written as soon as it is back. */
+    this.owedAudit = [];
     this.ignored = 0;
   }
 
@@ -413,6 +468,9 @@ export class Backend {
       return dev.capabilities.includes(CONFIG_KINDS[operation].capability) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     }
     if (operation === 'device.reboot') return dev.capabilities.includes(REBOOT_CAPABILITY) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
+    // the Console is unsupported until the device lists the firmware's signed cli.run, and the live log until it lists its logs stream
+    if (operation === 'console.run') return dev.capabilities.includes(CONSOLE_CAPABILITY) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_cli_run };
+    if (operation === 'logtail.subscribe') return dev.capabilities.includes(LOGTAIL_CAPABILITY) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_log_stream };
     return { availability: 'available' };
   }
   writeAudit(actor, action, ids = {}) {
@@ -570,6 +628,11 @@ export class Backend {
     // a change the device never gave its word on is unknown when the job may have reached it, and refused when it never left
     if (TERMINAL.includes(to) && job.config) for (const ch of job.config.changes) if (ch.outcome === 'pending') { if (to === 'unknown' || to === 'failed') ch.outcome = 'unknown'; else { ch.outcome = 'refused'; ch.reason = 'not_delivered'; } }
     if (TERMINAL.includes(to) && job.reboot && to !== 'succeeded') job.reboot.phase = 'not_confirmed';
+    if (TERMINAL.includes(to) && job.console) {
+      // a line is kept only until it is sent; a job that ended without the device's word may have run it (unknown) or never left (refused)
+      this.consoleLines.delete(job.id);
+      if (job.console.outcome === 'pending') { if (to === 'unknown' || to === 'failed') job.console.outcome = 'unknown'; else { job.console.outcome = 'refused'; job.console.refusal = 'not_delivered'; } }
+    }
   }
   /** The job as its creator reads it. The result is the creator's while they still hold the right to the device; after that it is withheld. */
   jobView(job) {
@@ -585,13 +648,15 @@ export class Backend {
     // the outcome of each change and of a reboot is the creator's while they still hold the right to the device, as a result is; after that it is withheld
     if (job.config && mayRead) v.config = clone(job.config);
     if (job.reboot && mayRead) v.reboot = clone(job.reboot);
-    if ((job.config || job.reboot) && !mayRead) v.result_withheld = true;
+    if (job.console && mayRead) v.console = clone(job.console);
+    if ((job.config || job.reboot || job.console) && !mayRead) v.result_withheld = true;
     if (job.enrolment_id) v.enrolment_id = job.enrolment_id;
     if (job.result !== null) { v.result = mayRead ? clone(job.result) : null; if (!mayRead) v.result_withheld = true; }
     return v;
   }
   /** An owned job that has stayed queued for the job lifetime becomes expired, and one that was dispatched and never settled becomes unknown at the abandon deadline. */
   sweepJobs() {
+    this.sweepTails();
     let expired = 0;
     let abandoned = 0;
     for (const job of this.jobs) {
@@ -650,6 +715,12 @@ export class Backend {
     // a reboot is proven by a boot counter higher than the one the device had when the request left
     if (job.reboot) job.boot_at_dispatch = Number.isInteger(dev.boot) ? dev.boot : null;
     this.move(job, 'dispatched');
+    if (job.console) {
+      // the line leaves as typed, as the firmware's signed cli.run, and the Backend keeps it no longer
+      const line = this.consoleLines.get(job.id);
+      this.consoleLines.delete(job.id);
+      return { delivered: true, request: { op: 'cli.run', line } };
+    }
     return { delivered: true };
   }
   /**
@@ -683,6 +754,7 @@ export class Backend {
         return { applied: true, state: job.state };
       case 'result': {
         if (CONFIG_KINDS[job.operation]) return this.configResult(job, dev, ev);
+        if (job.console) return this.consoleResult(job, dev, ev);
         if (!READ_OPS[job.operation] && job.operation !== 'device.assign' && job.operation !== 'device.unassign') return ignore('wrong_result');
         if (READ_OPS[job.operation]) { if (ev.data?.kind !== job.operation.split('.')[0]) return ignore('wrong_result'); job.result = clone(ev.data); }
         if (job.operation === 'device.assign' || job.operation === 'device.unassign') { dev.identity_sync = 'done'; this.bump(job.device_id); }
@@ -695,6 +767,8 @@ export class Backend {
         if (job.operation === 'device.assign' || job.operation === 'device.unassign') { dev.identity_sync = 'failed'; this.bump(job.device_id); }
         return { applied: true, state: job.state };
       case 'refused':
+        // a console line is refused only in the device's signed result, which names the firmware's reason
+        if (job.console) return ignore('unsigned');
         // a refusal is the device's word that nothing ran: once it reported the job running, it can no longer say so
         if (job.state === 'running') return ignore('out_of_order');
         if (job.config) this.closeConfig(job, 'refused', typeof ev.code === 'string' && CONFIG_REFUSAL.test(ev.code) ? ev.code : 'refused');
@@ -786,7 +860,7 @@ export class Backend {
   }
 
   /** Whether a change of settings or a reboot is still open on the device: one at a time, so that an older job's answer never overwrites a newer one and a reboot never cuts a change that waits for its confirmation. */
-  changeOpen(deviceId) { return this.jobs.some((j) => j.device_id === deviceId && (j.config || j.reboot) && !TERMINAL.includes(j.state)); }
+  changeOpen(deviceId) { return this.jobs.some((j) => j.device_id === deviceId && (j.config || j.reboot || j.console) && !TERMINAL.includes(j.state)); }
   /** Every change of a config job that is still pending takes this outcome. */
   closeConfig(job, outcome, reason) {
     for (const ch of job.config.changes) if (ch.outcome === 'pending') { ch.outcome = outcome; if (reason !== undefined) ch.reason = reason; }
@@ -815,6 +889,42 @@ export class Backend {
     job.outcome.device_status = 'result';
     this.bump(job.device_id);
     return { applied: true, state: job.state };
+  }
+  /**
+   * The device's answer to a console line: its signed result for this job, verified by the node key it was enrolled with. A line
+   * the firmware refused (by its privilege table, or as invalid) names the firmware's reason and ran nothing; a line that ran
+   * carries its class in the table, whether the console knew it, and the console's reply, which the Backend shows as lines with
+   * every secret it holds removed. Anything not signed by the device, naming another job, or not of the firmware's shape is
+   * ignored and counted, and changes nothing.
+   */
+  consoleResult(job, dev, ev) {
+    const r = typeof ev.signed === 'string' ? openSignedResult(ev.signed, dev.node_key) : null;
+    if (!r || r.op !== CONSOLE_CAPABILITY || r.job_id !== job.id) { this.ignored++; return { applied: false, reason: 'unsigned' }; }
+    if (typeof r.error === 'string') {
+      // a refusal says nothing ran: once the device reported the line running, it can no longer say so
+      if (job.state === 'running') { this.ignored++; return { applied: false, reason: 'out_of_order' }; }
+      job.console.outcome = 'refused';
+      job.console.refusal = CONFIG_REFUSAL.test(r.error) ? r.error : 'refused';
+      this.move(job, 'refused', 'nothing_ran');
+      job.outcome.device_status = 'refused';
+      return { applied: true, state: job.state };
+    }
+    if (!CONSOLE_CLASSES.includes(r.class) || !CONSOLE_STATUSES.includes(r.status) || typeof r.reply !== 'string' || Buffer.byteLength(r.reply, 'utf8') > CONSOLE_REPLY_MAX_BYTES || typeof r.truncated !== 'boolean') { this.ignored++; return { applied: false, reason: 'wrong_result' }; }
+    const out = this.consoleOutput(r.reply);
+    job.console = { ...job.console, outcome: r.status === 'ran' ? 'ran' : 'unknown_command', class: r.class, lines: out.lines, truncated: r.truncated || out.truncated, redacted: out.redacted };
+    this.move(job, 'succeeded', 'device_final');
+    job.outcome.device_status = 'result';
+    return { applied: true, state: job.state };
+  }
+  /** A reply as the Fleet Owner is shown it: every secret, key, message text, packet and position the Backend holds replaced by `***`, then split into lines with no control character, at most CONSOLE_OUTPUT_LINES_MAX of them. */
+  consoleOutput(reply) {
+    let text = reply;
+    let redacted = false;
+    for (const s of this.privateLiterals()) if (text.includes(s)) { text = text.split(s).join('***'); redacted = true; }
+    let lines = text.split('\n').map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, ''));
+    let truncated = false;
+    if (lines.length > CONSOLE_OUTPUT_LINES_MAX) { lines = lines.slice(0, CONSOLE_OUTPUT_LINES_MAX); truncated = true; }
+    return { lines, truncated, redacted };
   }
   /** What a device reports of its settings, unsigned: each becomes the observed value of its key, as reported and when. It is never an acknowledgement. */
   deviceReport(deviceId, values = {}) {
@@ -996,7 +1106,7 @@ export class Backend {
   privateLiterals() {
     const out = [];
     for (const d of Object.values(this.devices)) {
-      for (const k of [d.node_key, d.secret, d.message?.text]) if (typeof k === 'string' && k.length >= 8) out.push(k);
+      for (const k of [d.node_key, d.secret, d.message?.text, d.packet?.raw]) if (typeof k === 'string' && k.length >= 8) out.push(k);
       if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
       // a stored setting that is not a key of the catalogue is a secret (a password, a broker credential, a channel key), and a Companion's position is its user's
       for (const [key, entry] of Object.entries(d.config ?? {})) {
@@ -1241,7 +1351,7 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     const op = body?.operation;
-    if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');
+    if (!PREVIEW_OPERATIONS.includes(op)) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
     const dev = o.dev;
     if (!this.stillAllowed(op, dev)) return this.fail('device_revoked');
@@ -1249,6 +1359,7 @@ export class Backend {
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     let args;
     let change;
+    let line;
     if (op === 'firmware.update') {
       if (dev.needs_recovery === true) return this.fail('needs_recovery');
       if (dev.update) return this.fail('device_busy');
@@ -1267,6 +1378,14 @@ export class Backend {
       if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
       args = {};
       change = { consequence: 'offline_until_return' };
+    } else if (op === 'console.run') {
+      // one line at a time, and none while the device is rewritten or a change of settings or a reboot is open
+      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
+      if (!consoleLineOk(body.line)) return this.fail('invalid_value');
+      line = body.line;
+      // the preview, the job and the audit hold the line's length; the line itself is kept apart until it is sent
+      args = { line_bytes: Buffer.byteLength(line, 'utf8') };
+      change = { line_bytes: args.line_bytes, consequence: 'runs_as_typed' };
     } else if (op === 'device.move') {
       const to = body.fleet_id;
       if (typeof to !== 'string' || !ID.test(to) || to === dev.fleet) return this.fail('invalid_value');
@@ -1302,7 +1421,8 @@ export class Backend {
     }
     const id = this.next('prv');
     const p = { id, actor, device: deviceId, operation: op, args, rev: this.revOf(deviceId), expires_at: this.now + PREVIEW_TTL_S, change, consumed: false };
-    p.confirm_token = `ct_${sha(`${id}|${actor}|${op}|${canon(args)}`).slice(0, 32)}`;
+    p.confirm_token = `ct_${sha(`${id}|${actor}|${op}|${canon(args)}${line === undefined ? '' : `|${sha(line)}`}`).slice(0, 32)}`;
+    if (line !== undefined) this.consoleLines.set(id, line);
     this.previews.set(id, p);
     return this.ok(200, { preview_id: id, device_id: deviceId, operation: op, device_rev: p.rev, expires_at: p.expires_at, requires_confirmation: true, confirm_token: p.confirm_token, change });
   }
@@ -1368,6 +1488,13 @@ export class Backend {
       job = this.makeJob('device.reboot', actor, dev, p.device, {}, JOB_TTL_S);
       job.reboot = { phase: 'requested' };
       action = 'reboot_requested';
+    } else if (p.operation === 'console.run') {
+      // the line moves from the preview to the job, still apart from both, until it is sent
+      job = this.makeJob('console.run', actor, dev, p.device, clone(p.args), CONSOLE_TTL_S);
+      job.console = { line_bytes: p.args.line_bytes, outcome: 'pending' };
+      this.consoleLines.set(job.id, this.consoleLines.get(p.id));
+      this.consoleLines.delete(p.id);
+      action = 'console_requested';
     } else if (p.operation === 'device.assign') {
       dev.assigned = p.args.user_id;
       dev.identity_sync = 'pending';
@@ -1411,7 +1538,10 @@ export class Backend {
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
+    if (p.operation === 'console.run') ids.line_bytes = p.args.line_bytes;
     const audit_id = this.writeAudit(actor, action, ids);
+    // a subscription to the live log of a device that moved, or whose credentials ended, ends with it
+    if (LIFECYCLE_OPERATIONS.includes(p.operation)) this.sweepTails();
     const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: job ? this.jobView(job) : null };
     this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });
     return this.ok(202, body);
@@ -1468,6 +1598,149 @@ export class Backend {
     const out = { audit_id, job: this.jobView(job) };
     this.idem.set(`${actor}|${idem}`, { fingerprint, body: out });
     return this.ok(202, out);
+  }
+
+  // ---- the live log tail: a subscription with a lease, read as a stream, its creator's alone
+  tailView(t) {
+    return { subscription_id: t.id, device_id: t.device, fleet_id: t.fleet, state: t.state, started_at: t.started_at, renewed_at: t.renewed_at, expires_at: t.expires_at, lease_s: LOGTAIL_LEASE_S, ended_reason: t.ended_reason };
+  }
+  activeTails() { return [...this.tails.values()].filter((t) => t.state === 'active'); }
+  /** An audit entry of a subscription; one owed by an end made while the audit was down is written when it is back. */
+  tailAudit(actor, action, t) {
+    const ids = { device_id: t.device, fleet_id: t.fleet, subscription_id: t.id };
+    if (this.auditDown) { this.owedAudit.push([actor, action, ids]); return null; }
+    return this.writeAudit(actor, action, ids);
+  }
+  /** A subscription ends: nothing is passed to it afterwards, its stream ends with the reason, and the end is audited (by its caller when they ended it, by this peer otherwise). */
+  endTail(t, reason) {
+    t.state = 'ended';
+    t.ended_reason = reason;
+    t.ended_at = this.now;
+    t.events.push({ id: `ev-${++this.counters.tev}`, kind: 'ended', at: this.now, reason });
+    this.tailAudit(reason === 'client' ? t.actor : this.instance, reason === 'expired' ? 'logtail_expired' : 'logtail_ended', t);
+  }
+  /** Whether the caller of a subscription may still see the device's log: a session, a device that is in the fleet it was in, and the principal `fleet_owner` toward it. */
+  tailStillOwed(t) {
+    if (!this.session(t.actor)) return 'authority';
+    const dev = this.devices[t.device];
+    if (!dev || !this.live(dev)) return 'revoked';
+    if (dev.fleet !== t.fleet) return 'moved';
+    if (!this.allowed('logtail.subscribe', this.standing(t.actor, t.device).held)) return 'authority';
+    return null;
+  }
+  /** Owed entries are written once the audit is back; a subscription whose lease ran out, whose device moved or was revoked, or whose caller lost the right, ends. */
+  sweepTails() {
+    if (!this.auditDown) while (this.owedAudit.length) this.writeAudit(...this.owedAudit.shift());
+    let ended = 0;
+    for (const t of this.activeTails()) {
+      const why = this.now >= t.expires_at ? 'expired' : this.tailStillOwed(t);
+      if (why) { this.endTail(t, why); ended++; }
+    }
+    return { ended };
+  }
+  /** A Fleet Owner subscribes to the live log of a device: a lease of LOGTAIL_LEASE_S, renewable, audited. The peer that holds the device's connection serves it. */
+  subscribeLogTail(actor, deviceId) {
+    const o = this.open(actor, deviceId);
+    if (o.err) return o.err;
+    if (!this.allowed('logtail.subscribe', o.s.held)) return this.fail('forbidden');
+    if (!this.stillAllowed('logtail.subscribe', o.dev)) return this.fail('device_revoked');
+    const av = this.availability('logtail.subscribe', o.dev);
+    if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
+    if (!this.holds(o.dev) || o.dev.online !== true) return this.fail('not_reachable');
+    this.sweepTails();
+    const open = this.activeTails();
+    if (open.filter((t) => t.device === deviceId).length >= LOGTAIL_MAX_PER_DEVICE || open.filter((t) => t.actor === actor).length >= LOGTAIL_MAX_PER_CALLER) return this.fail('subscription_limit');
+    if (this.auditDown) return this.fail('unavailable');
+    const t = { id: `tail-${++this.counters.tail}`, actor, device: deviceId, fleet: o.dev.fleet, state: 'active', started_at: this.now, renewed_at: this.now, expires_at: this.now + LOGTAIL_LEASE_S, ended_reason: null, events: [], overflow: 0, trail: [], owner_at_start: this.standing(actor, deviceId).held.has('fleet_owner') };
+    this.tails.set(t.id, t);
+    const audit_id = this.writeAudit(actor, 'logtail_started', { device_id: deviceId, fleet_id: t.fleet, subscription_id: t.id });
+    return this.ok(201, { ...this.tailView(t), audit_id });
+  }
+  /** The creator's own subscription, checked again as it is now: anyone else is told not_found; a caller who lost the right ends it, and is told what the device rule tells them. */
+  ownTail(actor, id) {
+    if (!this.session(actor)) return { err: this.fail('unauthenticated') };
+    this.sweepTails();
+    const t = this.tails.get(id);
+    if (!t || t.actor !== actor) return { err: this.fail('not_found') };
+    return { t };
+  }
+  /** A subscription that ended because its caller lost the right answers what the device rule tells them now: not_found or forbidden. */
+  lostRight(t) {
+    if (t.state !== 'ended' || t.ended_reason !== 'authority') return null;
+    const o = this.open(t.actor, t.device);
+    if (o.err) return o.err;
+    return this.allowed('logtail.subscribe', o.s.held) ? null : this.fail('forbidden');
+  }
+  /** A renewal: the lease runs LOGTAIL_LEASE_S from now, never more. An ended subscription is not renewed: a new one is made. */
+  renewLogTail(actor, id) {
+    const g = this.ownTail(actor, id);
+    if (g.err) return g.err;
+    const { t } = g;
+    const lost = this.lostRight(t);
+    if (lost) return lost;
+    if (t.state !== 'active') return this.fail('subscription_ended');
+    if (this.auditDown) return this.fail('unavailable');
+    t.renewed_at = this.now;
+    t.expires_at = this.now + LOGTAIL_LEASE_S;
+    const audit_id = this.writeAudit(actor, 'logtail_renewed', { device_id: t.device, fleet_id: t.fleet, subscription_id: t.id });
+    return this.ok(200, { ...this.tailView(t), audit_id });
+  }
+  /** Leaving the page: the subscription ends at once, even with the audit down (its entry is then owed). Ending one that has ended is answered with it and writes nothing. */
+  endLogTail(actor, id) {
+    const g = this.ownTail(actor, id);
+    if (g.err) return g.err;
+    if (g.t.state === 'active') this.endTail(g.t, 'client');
+    return this.ok(200, this.tailView(g.t));
+  }
+  /** The stream: the events after `after` (the Last-Event-ID), lines and the end. A caller who lost the right is refused as the device rule says, and the subscription has ended. */
+  readLogTail(actor, id, { after } = {}) {
+    const g = this.ownTail(actor, id);
+    if (g.err) return g.err;
+    const { t } = g;
+    const lost = this.lostRight(t);
+    if (lost) return lost;
+    const from = typeof after === 'string' && /^ev-[0-9]+$/.test(after) ? Number(after.slice(3)) : 0;
+    return this.ok(200, { ...this.tailView(t), events: t.events.filter((e) => Number(e.id.slice(3)) > from).map((e) => clone(e)) });
+  }
+  /**
+   * A line of a device's log, as the Backend passes it: only from the firmware's `logs` stream, only the firmware's named fields,
+   * an event and a caller of the firmware's names (else it is no log line and is withheld), and a `what` that is a short name and
+   * none of the secrets, keys, message texts, packets or positions the Backend holds (else it is removed: null, and `redacted`).
+   * Nothing else of what the device sent is copied: no message text and no packet contents can pass.
+   */
+  logLine(ev) {
+    if (ev === null || typeof ev !== 'object' || Array.isArray(ev)) return null;
+    if (!LOG_EVENTS.includes(ev.event) || !LOG_CALLERS.includes(ev.caller)) return null;
+    let what = typeof ev.what === 'string' ? ev.what : null;
+    let redacted = false;
+    if (what !== null && (!LOG_WHAT.test(what) || this.privateLiterals().some((s) => what.includes(s)))) { what = null; redacted = true; }
+    return {
+      ts: Number.isInteger(ev.ts) && ev.ts >= 0 ? ev.ts : null, event: ev.event, caller: ev.caller, what,
+      count: Number.isInteger(ev.count) && ev.count >= 1 && ev.count <= 255 ? ev.count : 1, dropped: Number.isInteger(ev.dropped) && ev.dropped >= 0 ? ev.dropped : 0, redacted,
+    };
+  }
+  /** A device sent an event of one of its streams. Only a log line of a live device reaches the subscriptions of that device whose caller still holds the right and whose lease runs; each keeps at most LOGTAIL_BUFFER lines. */
+  deviceLog(deviceId, ev, stream = 'logs') {
+    const dev = this.devices[deviceId];
+    if (!dev || !this.live(dev)) return { passed: 0, withheld: 'revoked' };
+    this.sweepTails();
+    if (stream !== 'logs') return { passed: 0, withheld: 'not_logs' };
+    const line = this.logLine(ev);
+    if (!line) return { passed: 0, withheld: 'not_a_log_line' };
+    let passed = 0;
+    for (const t of this.activeTails().filter((x) => x.device === deviceId)) {
+      t.events.push({ id: `ev-${++this.counters.tev}`, kind: 'line', at: this.now, line: clone(line) });
+      t.trail.push({ at: this.now, lease_until: t.expires_at, renewed_at: t.renewed_at, owner: this.standing(t.actor, deviceId).held.has('fleet_owner'), live: this.live(dev), fleet: dev.fleet === t.fleet });
+      const lines = t.events.filter((e) => e.kind === 'line');
+      if (lines.length > LOGTAIL_BUFFER) { t.events.splice(t.events.indexOf(lines[0]), 1); t.overflow++; }
+      passed++;
+    }
+    return { passed, redacted: line.redacted };
+  }
+  /** What must hold of every answer of the Console and the live log: none of the secrets, keys, message texts, packets or positions the Backend holds. */
+  answerProblems(name, body) {
+    const text = JSON.stringify(body);
+    return this.privateLiterals().filter((s) => text.includes(s)).map(() => `${name} carries a key, a secret, a location, a packet or a message text`);
   }
 
   // ---- jobs: a caller reads and cancels only the jobs it made
@@ -1569,6 +1842,57 @@ export class Backend {
       for (const j of this.jobs.filter((x) => x.device_id === id && x.operation === 'firmware.update' && x.state === 'succeeded')) if (d.firmware !== j.update.to_version && !this.jobs.some((y) => y.device_id === id && y.operation === 'firmware.update' && y.state === 'succeeded' && y.created_at > j.created_at)) bad.push(`device ${id} did not confirm the version of its succeeded update`);
     }
     bad.push(...this.lifecycleProblems());
+    bad.push(...this.consoleProblems(), ...this.tailProblems());
+    return bad;
+  }
+  /**
+   * What must hold of every console line: its job's outcome is pending exactly while it has not ended, `ran` or `unknown_command`
+   * only in a job that succeeded; its output has no secret and is bounded; the line itself is kept only for an unused preview or a
+   * job that has not been sent, and the audit names its length on the request and nowhere else.
+   */
+  consoleProblems() {
+    const bad = [];
+    for (const j of this.jobs) {
+      if ((j.operation === 'console.run') !== Boolean(j.console)) bad.push(`job ${j.id} is a console line without its console view, or the other way round`);
+      if (!j.console) continue;
+      if ((j.console.outcome === 'pending') !== !TERMINAL.includes(j.state)) bad.push(`job ${j.id} shows a console line ${j.console.outcome} while it is ${j.state}`);
+      if (['ran', 'unknown_command'].includes(j.console.outcome) !== (j.state === 'succeeded')) bad.push(`job ${j.id} shows a console line ${j.console.outcome} while it is ${j.state}`);
+      if ((j.console.lines ?? []).length > CONSOLE_OUTPUT_LINES_MAX || (j.console.lines ?? []).some((l) => /[\u0000-\u001f\u007f-\u009f]/.test(l))) bad.push(`job ${j.id} shows more console output than the bound, or a control character`);
+      if (j.expires_at - j.created_at > CONSOLE_TTL_S) bad.push(`console job ${j.id} may wait longer than ${CONSOLE_TTL_S} seconds`);
+    }
+    for (const id of this.consoleLines.keys()) {
+      const j = this.jobs.find((x) => x.id === id);
+      const p = this.previews.get(id);
+      if (!(j && j.state === 'accepted') && !(p && !p.consumed)) bad.push(`the line of ${id} is kept after it was sent, or for nothing`);
+    }
+    for (const e of this.audit) if ((e.line_bytes !== undefined) !== (e.action === 'console_requested')) bad.push(`audit entry ${e.id} names a line's length without being a console request, or is one that names none`);
+    return bad;
+  }
+  /**
+   * What must hold of every live log subscription: a lease never longer than LOGTAIL_LEASE_S from its making or its last renewal;
+   * every line passed while the lease ran, to a caller who held `fleet_owner` toward a live device of the subscription's fleet; nothing
+   * after its end; within the bounds per device and per caller and the buffer; made by a Fleet Owner; with none of the secrets,
+   * keys, message texts, packets or positions the Backend holds; and the audit names a subscription on its own entries and no other.
+   */
+  tailProblems() {
+    const bad = [];
+    const tails = [...this.tails.values()];
+    for (const t of tails) {
+      if (t.expires_at - t.renewed_at > LOGTAIL_LEASE_S || t.renewed_at < t.started_at) bad.push(`subscription ${t.id} has a lease longer than ${LOGTAIL_LEASE_S} seconds`);
+      if (!t.owner_at_start) bad.push(`subscription ${t.id} was made by a caller who is not a Fleet Owner of the device`);
+      for (const x of t.trail) if (!(x.at < x.lease_until && x.lease_until - x.renewed_at <= LOGTAIL_LEASE_S && x.owner && x.live && x.fleet)) bad.push(`subscription ${t.id} was passed a line outside its lease, to a caller without the right, or of a device not live in its fleet`);
+      const endAt = t.events.findIndex((e) => e.kind === 'ended');
+      if ((endAt >= 0) !== (t.state === 'ended') || (endAt >= 0 && endAt !== t.events.length - 1)) bad.push(`subscription ${t.id} is ${t.state} and its stream disagrees, or goes on after its end`);
+      if (t.events.filter((e) => e.kind === 'line').length > LOGTAIL_BUFFER) bad.push(`subscription ${t.id} keeps more lines than its buffer`);
+    }
+    const active = tails.filter((t) => t.state === 'active');
+    for (const t of active) {
+      if (active.filter((x) => x.device === t.device).length > LOGTAIL_MAX_PER_DEVICE) bad.push(`device ${t.device} has more live tails than the bound`);
+      if (active.filter((x) => x.actor === t.actor).length > LOGTAIL_MAX_PER_CALLER) bad.push(`${t.actor} has more live tails than the bound`);
+    }
+    const text = JSON.stringify(tails.map((t) => t.events));
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a key, a secret, a location, a packet or a message text of a device is in a live log');
+    for (const e of this.audit) if ((e.subscription_id !== undefined) !== e.action.startsWith('logtail_')) bad.push(`audit entry ${e.id} names a subscription without being one's, or is one's that names none`);
     return bad;
   }
   /**

@@ -1,0 +1,1952 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.8",
+ "synthetic": true,
+ "group": "logtail",
+ "cases": [
+  {
+   "id": "lt-01",
+   "title": "A Fleet Owner subscribes to a device's live log, reads its lines as a stream and resumes after the last event, renews the lease for 900 seconds from now, and ends it on leaving the page; each step is one audit entry",
+   "rules": [
+    "dm-logtail",
+    "dm-logtail-lease",
+    "dm-logtail-audit",
+    "dm-logtail-content"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "fixture": "logtail-subscribed",
+      "body": {
+       "subscription_id": "tail-1",
+       "device_id": "dev-6",
+       "fleet_id": "fl-a",
+       "state": "active",
+       "started_at": 1000000,
+       "renewed_at": 1000000,
+       "expires_at": 1000900,
+       "lease_s": 900,
+       "ended_reason": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line",
+         "at": 1000000,
+         "line": {
+          "ts": 999990,
+          "event": "refused",
+          "caller": "mqtt",
+          "what": "write",
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 600
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active",
+       "renewed_at": 1000600,
+       "expires_at": 1001500
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": null,
+      "event": "posture",
+      "caller": "cable",
+      "what": "hardened",
+      "count": 2,
+      "dropped": 3
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-2",
+         "kind": "line",
+         "at": 1000600,
+         "line": {
+          "ts": null,
+          "event": "posture",
+          "caller": "cable",
+          "what": "hardened",
+          "count": 2,
+          "dropped": 3,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client"
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client",
+       "events": [
+        {
+         "id": "ev-3",
+         "kind": "ended",
+         "at": 1000600,
+         "reason": "client"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended"
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_ended"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "logtail_started",
+        "actor_id": "u-owner-a",
+        "device_id": "dev-6",
+        "fleet_id": "fl-a",
+        "subscription_id": "tail-1"
+       },
+       {
+        "action": "logtail_renewed",
+        "subscription_id": "tail-1"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "u-owner-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-02",
+   "title": "Only a Fleet Owner of the device's fleet subscribes, any co-owner equally; a subscription is its creator's alone: anyone else is told it does not exist",
+   "rules": [
+    "dm-logtail",
+    "dm-allowlist",
+    "dm-device-user",
+    "dm-no-widen",
+    "dm-hide",
+    "dm-co-equal",
+    "dm-session"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-user-2",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-outsider",
+     "device": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-404",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": null,
+     "device": "dev-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-1"
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-user-1",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-9",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-2"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-03",
+   "title": "A device that does not list stream.logs has no live log: the capabilities say so and a subscribe is unsupported; one that is offline, or held by another peer, is not reachable",
+   "rules": [
+    "dm-logtail",
+    "dm-unsupported",
+    "dm-capabilities",
+    "dm-job-owner"
+   ],
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-6": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "config.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "config.apply",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "region.set",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "power.saving",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.reboot",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.move",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.remove",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.revoke",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.report_lost",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run."
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": false
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": true,
+      "connection_peer": "peer-b"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "connection_peer": "peer-a"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-04",
+   "title": "A subscription that is not renewed ends at its lease: the line just before passes, nothing after it does, its stream ends expired, the peer writes the entry, and it is not renewed",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-logtail-audit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "expires_at": 1000900
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 899
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "expired",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line"
+        },
+        {
+         "id": "ev-2",
+         "kind": "ended",
+         "at": 1000900,
+         "reason": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_ended"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_expired",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-05",
+   "title": "A renewal gives 900 seconds from now and never more: renewing twice adds nothing, and the subscription ends 900 seconds after the last renewal",
+   "rules": [
+    "dm-logtail-lease"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 100
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "renewed_at": 1000100,
+       "expires_at": 1001000
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "renewed_at": 1000100,
+       "expires_at": 1001000
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 899
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "expired",
+       "expires_at": 1001000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-06",
+   "title": "Only the device's own log lines pass, and of each only the firmware's named fields: no message text or packet contents, no event of another stream, no line of another name; a what that is not a short name or holds a secret is removed and said to be",
+   "rules": [
+    "dm-logtail-content"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ],
+      "config": {
+       "wifi.profile.2.pwd": {
+        "desired": null,
+        "acknowledged": null,
+        "observed": {
+         "value": "planted.wifi.k7q2",
+         "reported_at": 999000
+        }
+       }
+      }
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 1,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0,
+      "text": "PLANTED-MESSAGE-TEXT-M7X",
+      "raw": "PLANTED-PACKET-RAW-P6N",
+      "payload": {
+       "text": "PLANTED-MESSAGE-TEXT-M7X"
+      },
+      "location": "1.2345678"
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "PLANTED-SECRET-DEV1-K9Q",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "planted.wifi.k7q2",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "set wifi.pwd hunter2",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": -5,
+      "event": "reset",
+      "caller": "system",
+      "count": 999,
+      "dropped": -1
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "message",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "radio",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": "PLANTED-MESSAGE-TEXT-M7X",
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "raw": "PLANTED-PACKET-RAW-P6N",
+      "event": "refused",
+      "caller": "mqtt"
+     },
+     "stream": "packets",
+     "expect": {
+      "passed": 0,
+      "withheld": "not_logs"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line",
+         "line": {
+          "ts": 1,
+          "event": "refused",
+          "caller": "mqtt",
+          "what": "write",
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        },
+        {
+         "id": "ev-2",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-3",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-4",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-5",
+         "kind": "line",
+         "line": {
+          "ts": null,
+          "event": "reset",
+          "caller": "system",
+          "what": null,
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-07",
+   "title": "Two subscriptions at a time on a device and four by a caller: one more is refused, and once one ends another is made",
+   "rules": [
+    "dm-logtail-bound"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-2": {
+      "capabilities": [
+       "health.read",
+       "update.ota",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-1"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-2"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_limit"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-3"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-4"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 409,
+      "code": "subscription_limit"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-5"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-6"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-08",
+   "title": "A revocation ends the live log of the device: its stream ends revoked, nothing it sends passes, and a new subscription is device_revoked",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-revoked",
+    "dm-logtail-audit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "revoked"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "revoked",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "ended",
+         "reason": "revoked"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "credentials_revoked"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-09",
+   "title": "A move of the device ends its live log: the subscription was for the device in the fleet it left",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-move"
+   ],
+   "setup": {
+    "devices": {
+     "dev-5": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.move",
+      "fleet_id": "fl-d"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-b",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-b",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "moved"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-5",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 201,
+      "body": {
+       "fleet_id": "fl-d"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-10",
+   "title": "A caller who loses the right loses the live log at once: a demoted owner is refused and their subscription ended, a disabled account has no session, and one who left the fleet is told it does not exist",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-revoke-now",
+    "dm-hide"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a2"
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-2"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-11",
+   "title": "With the audit down a subscribe and a renewal are refused, and an end is not: the subscription ends at once and its entry is written when the audit is back",
+   "rules": [
+    "dm-logtail-audit",
+    "dm-audit-fail-closed"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 0,
+      "abandoned": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "u-owner-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

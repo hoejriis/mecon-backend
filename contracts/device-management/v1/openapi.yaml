@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.7
-  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot - and its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
+  version: 1.0.0-draft.8
+  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
     today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
@@ -35,6 +35,17 @@ info:
     of loss end the device's credentials: nothing is sent to it afterwards, nothing it says is accepted, and anything that
     would treat it as live is `device_revoked`. An Instance Admin acts on none of them: their path is the Admin API's
     account disable.
+
+    The Console sends one console line to a device as the firmware's signed `cli.run`, by a preview and an apply like any
+    other change, and the firmware's own privilege table decides whether it runs: the Backend bounds the line (1 to 159 bytes,
+    one line, no control character) and filters nothing else. A device that does not list `cli.run` is `unsupported`. The
+    answer is the device's signed result, shown as lines with every secret the Backend holds removed. The audit names the
+    line's length, never its text.
+
+    The live log tail is a Fleet Owner's subscription to a device's own log lines: a lease of 900 seconds, renewed by the
+    page and ended when the page is left, read as a server-sent event stream. The Backend passes only the firmware's named
+    fields of a `logs` event, removes any secret it holds from them, and passes no message text and no packet contents.
+    Every subscribe, renewal and end is audited. It is not a job.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -56,6 +67,10 @@ tags:
     description: The audit of device operations, ids only.
   - name: fleets
     description: The fleets the caller owns, and the inventory of one of them.
+  - name: console
+    description: One console line to a device, as the firmware's signed cli.run, by a preview and an apply.
+  - name: logtail
+    description: A live tail of a device's own log lines, for a Fleet Owner, by a subscription with a lease read as a server-sent event stream.
   - name: configuration
     description: A device's settings as the Backend asked for them, as the device confirmed them and as it reported them; their changes and a reboot go through the preview and the apply.
 
@@ -293,7 +308,7 @@ paths:
     post:
       tags: [changes]
       operationId: previewOperation
-      summary: Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation or a report of loss before it is done
+      summary: Show an assignment, an unassignment, a firmware update, a change of settings, a reboot, a move, a removal, a revocation, a report of loss or a console line before it is done
       description: |
         Writes nothing: no job, no audit entry, no change of the device. The answer says what changes (an assignee, or the
         current and the target version with the method and the route, or each change of settings, or the consequence of a
@@ -317,6 +332,12 @@ paths:
         lifecycle state before and after and the assignee whose authorization ends; a removal also names the fleet it leaves.
         On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
         that would act on it is `device_revoked`.
+
+        A console line (`console.run`, with `line`) is 1 to 159 bytes of UTF-8, one line, with no control character and not
+        only spaces; anything else is `invalid_value`. The Backend filters nothing more: the firmware's privilege table decides
+        whether the line runs. A device that does not list `cli.run` is `unsupported`; one with an update, a change of settings,
+        a reboot or another console line open is `device_busy`. The preview names the line's length and that it runs as typed,
+        with no revert window, and holds no copy of the line; the token binds the line.
       security:
         - sessionCookie: []
       parameters:
@@ -338,6 +359,7 @@ paths:
                 assign: { externalValue: fixtures/preview-assign.json }
                 config: { externalValue: fixtures/preview-config.json }
                 move: { externalValue: fixtures/preview-move.json }
+                console: { externalValue: fixtures/preview-console.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -484,6 +506,7 @@ paths:
                 recovery: { externalValue: fixtures/job-needs-recovery.json }
                 logs: { externalValue: fixtures/job-logs.json }
                 config: { externalValue: fixtures/job-config.json }
+                console: { externalValue: fixtures/job-console.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -544,6 +567,123 @@ paths:
               examples:
                 page: { externalValue: fixtures/audit-page.json }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /devices/{device_id}/log-tails:
+    post:
+      tags: [logtail]
+      operationId: subscribeLogTail
+      summary: Subscribe to a device's live log
+      description: |
+        A Fleet Owner of the device's fleet subscribes; anyone else is refused as the device rule says. The device must list
+        `stream.logs` (`unsupported` otherwise) and be held online by the peer asked (`not_reachable` otherwise). The lease is
+        900 seconds from now; the page renews it while it is open and ends it when it is left, and it ends by itself when it is
+        not renewed. Two subscriptions at a time per device and four per caller (`subscription_limit`). The subscribe writes a
+        `logtail_started` entry; with the audit down it is refused (`unavailable`). On a device whose credentials are revoked
+        it is `device_revoked`. Not a job.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/DeviceId' }
+      responses:
+        '201':
+          description: 'The subscription, with its lease.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogTailSubscription' }
+              examples:
+                subscribed: { externalValue: fixtures/logtail-subscribed.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /log-tails/{subscription_id}/renew:
+    post:
+      tags: [logtail]
+      operationId: renewLogTail
+      summary: Renew a live log subscription for another lease
+      description: |
+        The caller's own subscription only; any other is `not_found`. The lease then runs 900 seconds from now, never more and
+        never added to what was left. One that has ended is `subscription_ended`: a new one is made. A caller who no longer
+        holds the right to the device is refused as the device rule says, and the subscription has ended. Writes a
+        `logtail_renewed` entry; with the audit down it is refused (`unavailable`).
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/SubscriptionId' }
+      responses:
+        '200':
+          description: 'The subscription with its new lease.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogTailSubscription' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /log-tails/{subscription_id}:
+    delete:
+      tags: [logtail]
+      operationId: endLogTail
+      summary: End a live log subscription (the page was left)
+      description: |
+        The caller's own subscription only; any other is `not_found`. It ends at once and its stream ends with the reason
+        `client`, and a `logtail_ended` entry is written. It is never refused for the audit: with the audit down the
+        subscription ends all the same and its entry is written when the audit is back. Ending one that has ended answers it
+        as it is and writes nothing.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/SubscriptionId' }
+      responses:
+        '200':
+          description: 'The subscription, ended.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogTailSubscription' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /log-tails/{subscription_id}/events:
+    get:
+      tags: [logtail]
+      operationId: readLogTail
+      summary: The live log, as a server-sent event stream
+      description: |
+        `text/event-stream`, as the Reader API's `/events`: each `data:` line is one `LogTailEvent` and its `id:` is the
+        event's `id`; a reconnect with `Last-Event-ID` resumes after it. While idle the Backend sends a comment line
+        (`: heartbeat`) at least every 25 seconds. A `line` event is one line of the device's own log, as the Backend passes
+        it: the firmware's named fields only, with any secret it holds removed, and never message text or packet contents. The
+        stream ends with one `ended` event naming why (`client`, `expired`, `authority`, `revoked`, `moved`), and nothing comes
+        after it. The caller's own subscription only; any other is `not_found`. A caller who no longer holds the right to the
+        device is refused as the device rule says. The cases read the stream as a batch of the events after `Last-Event-ID`
+        (`LogTailBatch`); each of its events is what one `data:` line carries.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/SubscriptionId' }
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string, pattern: '^ev-[0-9]+$' }
+      responses:
+        '200':
+          description: 'The event stream.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/LogTailEvent' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -651,6 +791,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^prv-[0-9]+$' }
+    SubscriptionId:
+      name: subscription_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^tail-[0-9]+$' }
     JobId:
       name: job_id
       in: path
@@ -709,7 +854,7 @@ components:
       properties:
         code:
           type: string
-          enum: [bad_request, unauthenticated, forbidden, not_found, preview_not_found, already_enrolled, wrong_fleet, enrolment_state, device_assigned, not_assigned, assignment_limit, device_busy, needs_recovery, not_reachable, not_cancellable, device_revoked, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_value, user_not_in_fleet, role_mismatch, proof_invalid, binding_invalid, cable_required, release_not_published, release_incompatible, confirmation_required, unsupported, not_enabled, unavailable]
+          enum: [bad_request, unauthenticated, forbidden, not_found, preview_not_found, already_enrolled, wrong_fleet, enrolment_state, device_assigned, not_assigned, assignment_limit, device_busy, needs_recovery, not_reachable, not_cancellable, device_revoked, subscription_limit, subscription_ended, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_value, user_not_in_fleet, role_mismatch, proof_invalid, binding_invalid, cable_required, release_not_published, release_incompatible, confirmation_required, unsupported, not_enabled, unavailable]
         message: { type: string }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
         retryable: { type: boolean }
@@ -723,10 +868,10 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost]
+      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe]
     JobOperation:
       type: string
-      enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot]
+      enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot, console.run]
     JobState:
       type: string
       enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]
@@ -899,9 +1044,10 @@ components:
         update: { $ref: '#/components/schemas/UpdateView' }
         config: { $ref: '#/components/schemas/ConfigJobView' }
         reboot: { $ref: '#/components/schemas/RebootView' }
+        console: { $ref: '#/components/schemas/ConsoleJobView' }
         enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
         result: { oneOf: [{ $ref: '#/components/schemas/JobResult' }, { type: 'null' }] }
-        result_withheld: { const: true, description: 'The result, and the outcomes of a change of settings or a reboot, are withheld: the creator no longer holds the right to the device.' }
+        result_withheld: { const: true, description: 'The result, and the outcomes of a change of settings, a reboot or a console line, are withheld: the creator no longer holds the right to the device.' }
 
     JobList:
       type: object
@@ -1091,6 +1237,12 @@ components:
           additionalProperties: false
           properties:
             operation: { type: string, enum: [device.remove, device.revoke, device.report_lost] }
+        - type: object
+          required: [operation, line]
+          additionalProperties: false
+          properties:
+            operation: { const: console.run }
+            line: { type: string, minLength: 1, maxLength: 159, pattern: '^[^\x00-\x1f\x7f-\x9f]+$', description: 'One console line as typed: 1 to 159 bytes of UTF-8 (the firmware''s line buffer), no control character, not only spaces. The firmware''s privilege table decides whether it runs.' }
 
     Preview:
       type: object
@@ -1099,7 +1251,7 @@ components:
       properties:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         device_id: { $ref: '#/components/schemas/Id' }
-        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost] }
+        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run] }
         device_rev: { type: integer, minimum: 0 }
         expires_at: { type: integer, minimum: 0 }
         requires_confirmation: { const: true }
@@ -1120,7 +1272,8 @@ components:
             identity_job: { const: true }
             changes: { type: array, minItems: 1, maxItems: 16, items: { $ref: '#/components/schemas/ConfigChangePreview' } }
             applicable: { type: boolean, description: 'False when any change is `invalid` or `unsupported`: the apply of this preview is refused.' }
-            consequence: { const: offline_until_return, description: 'A reboot: the device is offline until it returns and says hello.' }
+            consequence: { type: string, enum: [offline_until_return, runs_as_typed], description: 'A reboot: `offline_until_return`, the device is offline until it returns and says hello. A console line: `runs_as_typed`, at once, with no revert window.' }
+            line_bytes: { type: integer, minimum: 1, maximum: 159, description: 'A console line: its length in bytes. The preview holds no copy of the line.' }
             fleet_before: { $ref: '#/components/schemas/Id', description: 'A move or a removal: the fleet the device is in now.' }
             fleet_after: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'A move: the fleet it joins. A removal: null, it is in no fleet afterwards.' }
             lifecycle_before: { type: string, enum: [active, revoked, lost] }
@@ -1169,7 +1322,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { $ref: '#/components/schemas/Id' }
-        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost] }
+        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost, console_requested, logtail_started, logtail_renewed, logtail_ended, logtail_expired] }
         fleet_id: { $ref: '#/components/schemas/Id' }
         device_id: { $ref: '#/components/schemas/Id' }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
@@ -1180,6 +1333,8 @@ components:
         revocation_id: { type: string, pattern: '^revocation-[0-9]+$', description: 'The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other.' }
         from_fleet_id: { $ref: '#/components/schemas/Id', description: 'The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets, so each fleet''s owners see the other fleet''s id: ids only, and only of fleets the mover owns.' }
         config_keys: { type: array, minItems: 1, maxItems: 16, uniqueItems: true, items: { $ref: '#/components/schemas/ConfigKey' }, description: 'The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry.' }
+        line_bytes: { type: integer, minimum: 1, maximum: 159, description: 'The length in bytes of a console line: never its text. Present on `console_requested` and on no other entry.' }
+        subscription_id: { type: string, pattern: '^tail-[0-9]+$', description: 'The live log subscription of a `logtail_` entry, and of no other.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
 
     AuditPage:
@@ -1399,3 +1554,88 @@ components:
       additionalProperties: false
       properties:
         phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed], description: '`confirmed` only when the device returned: a hello after its acknowledgement whose boot counter is higher than at dispatch, never a reconnect; `not_confirmed` when the job ended any other way.' }
+
+    ConsoleJobView:
+      type: object
+      required: [line_bytes, outcome]
+      additionalProperties: false
+      description: 'A console line''s job: its length (never its text), its outcome, and, once the device answered, the firmware''s class and the console''s reply as lines with every secret the Backend holds removed.'
+      properties:
+        line_bytes: { type: integer, minimum: 1, maximum: 159 }
+        outcome: { type: string, enum: [pending, ran, unknown_command, refused, unknown], description: '`pending` until the job ends; `ran` or `unknown_command` (the console did not know the line, which changed nothing) on the device''s signed result; `refused` with the firmware''s reason (`secret-class`, `not-permitted`, ...), or `not_delivered` when the line never left; `unknown` when it may have reached the device and nothing said.' }
+        class: { type: string, enum: [read, write, secret, posture, destructive, reboot, private, update], description: 'The line''s class in the firmware''s CLI privilege table, as its signed result names it.' }
+        lines: { type: array, maxItems: 64, items: { type: string, maxLength: 512, pattern: '^[^\x00-\x1f\x7f-\x9f]*$' }, description: 'The console''s reply, at most 512 bytes from the device, split into lines with no control character, every secret, key, message text, packet and position the Backend holds replaced by `***`.' }
+        truncated: { type: boolean, description: 'The device cut its reply at 512 bytes, or the Backend showed only the first 64 lines.' }
+        redacted: { type: boolean, description: 'The Backend replaced something it holds as secret in the reply.' }
+        refusal: { type: string, pattern: '^[a-z][a-z0-9_-]{0,47}$', description: 'The firmware''s reason for refusing the line, or `not_delivered`.' }
+
+    LogTailSubscription:
+      type: object
+      required: [subscription_id, device_id, fleet_id, state, started_at, renewed_at, expires_at, lease_s, ended_reason]
+      additionalProperties: false
+      properties:
+        subscription_id: { type: string, pattern: '^tail-[0-9]+$' }
+        device_id: { $ref: '#/components/schemas/Id' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        state: { type: string, enum: [active, ended] }
+        started_at: { type: integer, minimum: 0 }
+        renewed_at: { type: integer, minimum: 0 }
+        expires_at: { type: integer, minimum: 0, description: 'The end of the lease: at most 900 seconds after `renewed_at`.' }
+        lease_s: { const: 900 }
+        ended_reason: { oneOf: [{ $ref: '#/components/schemas/LogTailEndReason' }, { type: 'null' }] }
+        audit_id: { type: string, pattern: '^aud-[0-9]+$', description: 'The entry the subscribe or the renewal wrote.' }
+
+    LogTailEndReason:
+      type: string
+      enum: [client, expired, authority, revoked, moved]
+      description: '`client`: the caller ended it (the page was left); `expired`: the lease ran out unrenewed; `authority`: the caller no longer holds the right to the device; `revoked`: the device''s credentials ended; `moved`: the device moved to another fleet.'
+
+    LogLine:
+      type: object
+      required: [ts, event, caller, what, count, dropped, redacted]
+      additionalProperties: false
+      description: 'One line of the device''s own log (the firmware''s `logs` stream), with the firmware''s named fields and nothing else: never a message text or packet contents.'
+      properties:
+        ts: { type: [integer, 'null'], minimum: 0, description: 'When the device recorded it, by its clock; null when its clock was not set.' }
+        event: { type: string, enum: [posture, refused, login-fail, reset, mode, low-mem, unlock, clock-back, cli-run] }
+        caller: { type: string, enum: [cable, ble, net, remote-admin, remote-cli, button, mqtt, system] }
+        what: { type: [string, 'null'], pattern: '^[a-z0-9._-]{1,32}$', description: 'A short name (a command class, a posture, a mode); null when the device sent none, or sent one the Backend removed.' }
+        count: { type: integer, minimum: 1, maximum: 255 }
+        dropped: { type: integer, minimum: 0 }
+        redacted: { type: boolean, description: 'The Backend removed `what`: it was not a short name, or held a secret it knows.' }
+
+    LogTailEvent:
+      oneOf:
+        - type: object
+          required: [id, kind, at, line]
+          additionalProperties: false
+          properties:
+            id: { type: string, pattern: '^ev-[0-9]+$' }
+            kind: { const: line }
+            at: { type: integer, minimum: 0, description: 'When the Backend passed it, on its clock.' }
+            line: { $ref: '#/components/schemas/LogLine' }
+        - type: object
+          required: [id, kind, at, reason]
+          additionalProperties: false
+          properties:
+            id: { type: string, pattern: '^ev-[0-9]+$' }
+            kind: { const: ended }
+            at: { type: integer, minimum: 0 }
+            reason: { $ref: '#/components/schemas/LogTailEndReason' }
+
+    LogTailBatch:
+      type: object
+      description: 'The stream as the cases read it: the subscription and the events after `Last-Event-ID`, each what one `data:` line carries.'
+      required: [subscription_id, device_id, fleet_id, state, started_at, renewed_at, expires_at, lease_s, ended_reason, events]
+      additionalProperties: false
+      properties:
+        subscription_id: { type: string, pattern: '^tail-[0-9]+$' }
+        device_id: { $ref: '#/components/schemas/Id' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        state: { type: string, enum: [active, ended] }
+        started_at: { type: integer, minimum: 0 }
+        renewed_at: { type: integer, minimum: 0 }
+        expires_at: { type: integer, minimum: 0 }
+        lease_s: { const: 900 }
+        ended_reason: { oneOf: [{ $ref: '#/components/schemas/LogTailEndReason' }, { type: 'null' }] }
+        events: { type: array, items: { $ref: '#/components/schemas/LogTailEvent' } }

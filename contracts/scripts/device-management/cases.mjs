@@ -1,7 +1,7 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the Device Management API contract. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, CONFIG_KEYS, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor } from '../../device-management-reference.mjs';
+import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor } from '../../device-management-reference.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, group, cases });
@@ -45,6 +45,10 @@ const CONFIG_OPS_REPEATER = [av('config.read'), av('config.apply'), av('region.s
 const CONFIG_OPS_BARE = [av('config.read'), un('config.apply', NO_CAP), un('region.set', ROLE), un('power.saving', ROLE), un('device.reboot', NO_CAP)];
 /** The lifecycle operations of the allowlist as an owner sees them listed for a live device of any role: each is the Backend's own and needs nothing the device advertises. */
 const LC_OPS = [av('device.move'), av('device.remove'), av('device.revoke'), av('device.report_lost')];
+const NO_CLI = 'The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run.';
+const NO_LOGS = 'The device does not list stream.logs: it has no live log to tail.';
+/** The Console and the live log as an owner sees them listed for a device that lists neither cli.run nor stream.logs. */
+const TAIL_OPS_BARE = [un('console.run', NO_CLI), un('logtail.subscribe', NO_LOGS)];
 
 const UPDATE = (release_id, method) => ({ operation: 'firmware.update', release_id, ...(method ? { method } : {}) });
 const ASSIGN = (user_id) => ({ operation: 'device.assign', user_id });
@@ -75,6 +79,8 @@ const confirmBody = (label, o = {}, op = 'deployment.provision', signer = label)
 const getBody = (label, o = {}) => { const { device_id: _u, node_key: _k, ...rest } = readBackOf(label, o); return { outcome: 'provisioned', read_back: signResult(syntheticKey(label), 'deployment.get', rest, 1, 2) }; };
 const refused = (code) => ({ outcome: 'refused', code });
 const BAD_TOKEN = 'ct_00000000000000000000000000000000';
+/** Two setup patches as one, merged as a case's setup is. */
+const mergeSetup = (a, b) => mergeWorld(a, b);
 const COOWNERS = { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } };
 const TWO = { peers: ['peer-a', 'peer-b'] };
 /** n Companions, all assigned to u-user-4, in the fleet of the world: the account is that many devices towards its five. */
@@ -978,7 +984,7 @@ const update = file('update', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_BARE, ...LC_OPS,
+      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE,
     ] } } }), 'dev-4'),
     peek('jobs', { count: 0 }),
   ]),
@@ -1239,7 +1245,7 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_COMPANION, ...LC_OPS,
+      ...CONFIG_OPS_COMPANION, ...LC_OPS, ...TAIL_OPS_BARE,
     ] } } })),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { principals: ['assigned_user', 'fleet_owner'] } } }), 'dev-4'),
   ]),
@@ -1253,13 +1259,13 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' }, { operation: 'device.unassign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' },
-      ...CONFIG_OPS_REPEATER, ...LC_OPS,
+      ...CONFIG_OPS_REPEATER, ...LC_OPS, ...TAIL_OPS_BARE,
     ] } } }), 'dev-6'),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { operations: [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported', reason: 'The device does not advertise that it can do this.' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_BARE, ...LC_OPS,
+      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE,
     ] } } }), 'dev-4'),
   ]),
   c('cap-04', 'An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none; an outsider is told not_found', ['dm-capabilities', 'dm-no-widen', 'dm-hide'], [
@@ -1274,7 +1280,7 @@ const discovery = file('discovery', [
     device('u-owner-a', 'dev-3', e(200, null, { body: { device_id: 'dev-3', firmware_version: null, reported: ['hardware', 'capabilities'] } })),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-1', firmware_version: '0.3.20' }, { device_id: 'dev-2' }, { device_id: 'dev-3', firmware_version: null, reported: ['hardware', 'capabilities'] }] } }), { limit: 3 }),
     releases('u-owner-a', 'dev-3', e(200, null, { body: { current_version: null } })),
-    caps('u-owner-a', e(200, null, { devices: { 'dev-3': { operations: [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), un('diagnostics.read', NO_CAP), un('logs.read', NO_CAP), un('firmware.update', 'The device has not reported the version it runs, so no release can be shown to be newer.'), av('device.assign'), av('device.unassign'), ...CONFIG_OPS_BARE, ...LC_OPS] } } }), 'dev-3'),
+    caps('u-owner-a', e(200, null, { devices: { 'dev-3': { operations: [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), un('diagnostics.read', NO_CAP), un('logs.read', NO_CAP), un('firmware.update', 'The device has not reported the version it runs, so no release can be shown to be newer.'), av('device.assign'), av('device.unassign'), ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE] } } }), 'dev-3'),
     preview('u-owner-a', 'dev-3', UPDATE('rel-3'), e(501, 'unsupported')),
     hello('dev-3', '0.3.20'),
     device('u-owner-a', 'dev-3', e(200, null, { body: { firmware_version: '0.3.20', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
@@ -1851,7 +1857,7 @@ const WEST_NAME = 'West fleet (synthetic)';
 const WEST = { fleets: { 'fl-e': { name: WEST_NAME, owners: ['u-owner-a'], members: ['u-user-1'] } } };
 /** A change of the lifecycle by owner-a, from its preview to its apply: the preview is `p<n>`, its key `k-<n>`. */
 const lifecycle = (n, dev, body, actor = 'u-owner-a', expect = e(202, null, { body: { job: null } })) => [preview(actor, dev, body, e(200), `p${n}`), apply(actor, `$p${n}`, `k-${n}`, expect, `$p${n}`)];
-const REVOKED_OPS = [av('device.read'), av('releases.list'), av('audit.read'), un('health.read', RV), un('diagnostics.read', RV), un('logs.read', RV), un('firmware.update', RV), un('device.assign', RV), un('device.unassign', RV), av('config.read'), un('config.apply', RV), un('region.set', RV), un('power.saving', RV), un('device.reboot', RV), un('device.move', RV), av('device.remove'), un('device.revoke', RV), av('device.report_lost')];
+const REVOKED_OPS = [av('device.read'), av('releases.list'), av('audit.read'), un('health.read', RV), un('diagnostics.read', RV), un('logs.read', RV), un('firmware.update', RV), un('device.assign', RV), un('device.unassign', RV), av('config.read'), un('config.apply', RV), un('region.set', RV), un('power.saving', RV), un('device.reboot', RV), un('device.move', RV), av('device.remove'), un('device.revoke', RV), av('device.report_lost'), un('console.run', RV), un('logtail.subscribe', RV)];
 const NOT_LIVE = () => ({ writable: 'unsupported', reason: RV });
 const lifecycleCases = file('lifecycle', [
   c('lc-01', 'A Fleet Owner of both fleets moves an unassigned device: the preview names the two fleets, the apply is in force at once with no job, and the device is in the destination and no longer in the fleet it left', ['dm-move', 'dm-lifecycle-owners', 'dm-preview', 'dm-stale', 'dm-fleets-list'], [
@@ -2109,6 +2115,339 @@ const lifecycleCases = file('lifecycle', [
   ], TWO),
 ]);
 
+// ---- the Console: one console line as the firmware's signed cli.run, decided by the firmware's own privilege table
+const CON = (line) => ({ operation: 'console.run', line });
+/** The capabilities of a device of the world, with more listed. */
+const capsOf = (dev, more) => [...WORLD.devices[dev].capabilities, ...more];
+/** A world in which the named devices also list `more`. */
+const WITH = (more, devs = ['dev-1', 'dev-6']) => ({ devices: Object.fromEntries(devs.map((d) => [d, { capabilities: capsOf(d, more) }])) });
+const CLI = WITH(['cli.run']);
+/** The device's signed result for a console job: its class, status, reply and truncated, or the firmware's refusal (`error`). */
+const signedConsole = (dev, jobId, members, signer = dev) => signResult(syntheticKey(signer), 'cli.run', { job_id: jobId, ...members }, 1, 9);
+const consoleResult = (j, dev, members, expect = { applied: true, state: 'succeeded' }, signer) => event(j, { kind: 'result', signed: signedConsole(dev, j, members, signer) }, expect);
+const RAN = (reply, cls = 'write', status = 'ran', truncated = false) => ({ class: cls, status, reply, truncated });
+/** A console line by owner-a on `dev`, from its preview to its apply: the preview is `p<n>`, its key `k-<n>`. */
+const typed = (n, line, dev = 'dev-6', actor = 'u-owner-a') => [preview(actor, dev, CON(line), e(200), `p${n}`), apply(actor, `$p${n}`, `k-${n}`, e(202), `$p${n}`)];
+/** The operations of the allowlist as owner-a sees them listed for dev-6, a Repeater, with the Console and the live log as given. */
+const DEV6_OPS = (tail) => [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), av('diagnostics.read'), av('logs.read'), av('firmware.update'), un('device.assign', ROLE), un('device.unassign', ROLE), ...CONFIG_OPS_REPEATER, ...LC_OPS, ...tail];
+const consoleCases = file('console', [
+  c('con-01', 'A Fleet Owner sends one console line: the preview names its length and that it runs as typed, the apply makes one job and one entry with the length, the line leaves exactly as typed as the signed cli.run, and the device\'s signed result is shown as lines', ['dm-console', 'dm-console-result', 'dm-console-line-kept', 'dm-preview', 'dm-audit-ids-only', 'dm-job-states'], [
+    preview('u-owner-a', 'dev-6', CON('set flood.max 8'), e(200, null, { fixture: 'preview-console', body: { device_id: 'dev-6', operation: 'console.run', requires_confirmation: true, change: { line_bytes: 15, consequence: 'runs_as_typed' } } }), 'p1'),
+    peek('previews', { count: 1, items: [{ operation: 'console.run', args: { line_bytes: 15 }, change: { line_bytes: 15, consequence: 'runs_as_typed' } }] }),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { id: 'job-1', operation: 'console.run', state: 'accepted', args: { line_bytes: 15 }, expires_at: 1000600, console: { line_bytes: 15, outcome: 'pending' } } } }), '$p1'),
+    peek('audit', { count: 1, items: [{ action: 'console_requested', actor_id: 'u-owner-a', device_id: 'dev-6', fleet_id: 'fl-a', job_id: 'job-1', preview_id: 'prv-1', line_bytes: 15 }] }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'accepted', console: { line_bytes: 15, outcome: 'pending' } } })),
+    deliver('peer-a', 'job-1', { delivered: true, request: { op: 'cli.run', line: 'set flood.max 8' } }),
+    tick(2),
+    consoleResult('job-1', 'dev-6', RAN('OK')),
+    job('u-owner-a', 'job-1', e(200, null, { fixture: 'job-console', body: { state: 'succeeded', outcome: { reason: 'device_final', device_status: 'result' }, console: { line_bytes: 15, outcome: 'ran', class: 'write', lines: ['OK'], truncated: false, redacted: false } } })),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'terminal' }),
+  ], CLI),
+  c('con-02', 'The Console is unsupported until the device lists cli.run: the capabilities say so with the reason, a preview and an apply are refused, and no job is made; once it lists it, a line is previewed', ['dm-console-unsupported', 'dm-unsupported', 'dm-capabilities'], [
+    caps('u-owner-a', e(200, null, { devices: { 'dev-6': { operations: DEV6_OPS(TAIL_OPS_BARE) } } }), 'dev-6'),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(501, 'unsupported')),
+    peek('previews', { count: 0 }),
+    world('device', { device: 'dev-6', set: { capabilities: capsOf('dev-6', ['cli.run']) } }),
+    caps('u-owner-a', e(200, null, { devices: { 'dev-6': { operations: DEV6_OPS([av('console.run'), un('logtail.subscribe', NO_LOGS)]) } } }), 'dev-6'),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(200), 'p1'),
+    world('device', { device: 'dev-6', set: { capabilities: capsOf('dev-6', []) } }),
+    apply('u-owner-a', '$p1', 'k-1', e(501, 'unsupported'), '$p1'),
+    peek('jobs', { count: 0 }),
+  ]),
+  c('con-03', 'Only a Fleet Owner of the device\'s fleet sends a console line, any co-owner equally: the assigned Device User, a member and an Instance Admin are refused, another fleet\'s owner and an outsider are not told it exists, and a preview is its maker\'s', ['dm-console', 'dm-allowlist', 'dm-device-user', 'dm-no-widen', 'dm-hide', 'dm-co-equal', 'dm-session'], [
+    preview('u-user-1', 'dev-1', CON('get name'), e(403, 'forbidden')),
+    preview('u-user-2', 'dev-1', CON('get name'), e(403, 'forbidden')),
+    preview('u-admin', 'dev-1', CON('get name'), e(403, 'forbidden')),
+    preview('u-owner-b', 'dev-1', CON('get name'), e(404, 'not_found')),
+    preview('u-outsider', 'dev-1', CON('get name'), e(404, 'not_found')),
+    preview(null, 'dev-1', CON('get name'), e(401, 'unauthenticated')),
+    caps('u-user-1', e(200, null, { devices: { 'dev-1': { principals: ['assigned_user'], operations: [av('device.read'), av('health.read')] } } }), 'dev-1'),
+    preview('u-owner-a2', 'dev-1', CON('get name'), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(404, 'preview_not_found'), '$p1'),
+    apply('u-owner-a2', '$p1', 'k-1', e(202, null, { body: { job: { operation: 'console.run', caller_id: 'u-owner-a2' } } }), '$p1'),
+    job('u-owner-a', 'job-1', e(404, 'not_found')),
+  ], { ...CLI, ...COOWNERS }),
+  c('con-04', 'A console line is bounded only to be one line the firmware takes: 1 to 159 bytes of UTF-8, no control character, not only spaces; anything else is an invalid value and no preview is made', ['dm-console-bounds', 'dm-console'], [
+    bad(preview('u-owner-a', 'dev-6', CON(''), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', CON('x'.repeat(160)), e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-6', CON(`set name ${'ø'.repeat(76)}`), e(422, 'invalid_value')),
+    bad(preview('u-owner-a', 'dev-6', CON('get name\nreboot'), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', CON('get\tname'), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', CON('get name\u0085'), e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-6', CON('   '), e(422, 'invalid_value')),
+    bad(preview('u-owner-a', 'dev-6', { operation: 'console.run', line: 42 }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-6', { operation: 'console.run' }, e(422, 'invalid_value'))),
+    peek('previews', { count: 0 }),
+    preview('u-owner-a', 'dev-6', CON(`set name ${'ø'.repeat(75)}`), e(200, null, { body: { change: { line_bytes: 159 } } })),
+    preview('u-owner-a', 'dev-6', CON('x'.repeat(159)), e(200, null, { body: { change: { line_bytes: 159 } } })),
+    preview('u-owner-a', 'dev-6', CON('erase'), e(200, null, { body: { change: { line_bytes: 5, consequence: 'runs_as_typed' } } })),
+  ], CLI),
+  c('con-05', 'A line the firmware refuses by its privilege table ran nothing: the job ends refused with the firmware\'s reason, from the device\'s signed result', ['dm-console-result', 'dm-console', 'dm-job-states'], [
+    ...typed(1, 'get prv.key'),
+    deliver('peer-a', 'job-1', { delivered: true, request: { op: 'cli.run', line: 'get prv.key' } }),
+    consoleResult('job-1', 'dev-6', { error: 'secret-class' }, { applied: true, state: 'refused' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'refused', outcome: { reason: 'nothing_ran', device_status: 'refused' }, console: { line_bytes: 11, outcome: 'refused', refusal: 'secret-class' } } })),
+    ...typed(2, 'erase'),
+    deliver('peer-a', 'job-2', { delivered: true, request: { op: 'cli.run', line: 'erase' } }),
+    consoleResult('job-2', 'dev-6', { error: 'not-permitted' }, { applied: true, state: 'refused' }),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'refused', console: { outcome: 'refused', refusal: 'not-permitted' } } })),
+  ], CLI),
+  c('con-06', 'A line the console does not know changed nothing: the job succeeds with the outcome unknown_command and the console\'s reply', ['dm-console-result'], [
+    ...typed(1, 'frobnicate'),
+    deliver('peer-a', 'job-1', { delivered: true, request: { op: 'cli.run', line: 'frobnicate' } }),
+    consoleResult('job-1', 'dev-6', RAN('Unknown command', 'write', 'unknown-command')),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', console: { outcome: 'unknown_command', class: 'write', lines: ['Unknown command'], truncated: false, redacted: false } } })),
+  ], CLI),
+  c('con-07', 'The Backend removes from a console reply every secret, message text and packet it holds, shows it as lines with no control character, and at most 64 of them', ['dm-console-secrets', 'dm-console-result'], [
+    ...typed(1, 'get wifi.profile.1.pwd'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    consoleResult('job-1', 'dev-6', RAN('wifi.profile.1.pwd = PLANTED-WIFI-PASSWORD-W4K\r\nlast: PLANTED-MESSAGE-TEXT-M7X PLANTED-PACKET-RAW-P6N\nbell\u0007 ok', 'read')),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', console: { outcome: 'ran', class: 'read', lines: ['wifi.profile.1.pwd = ***', 'last: *** ***', 'bell ok'], truncated: false, redacted: true } } })),
+    ...typed(2, 'neighbors'),
+    deliver('peer-a', 'job-2', { delivered: true }),
+    consoleResult('job-2', 'dev-6', RAN(Array.from({ length: 70 }, (_, i) => `n${i}`).join('\n'), 'read', 'ran', false)),
+    job('u-owner-a', 'job-2', e(200, null, { body: { state: 'succeeded', console: { outcome: 'ran', truncated: true, redacted: false } } })),
+    ...typed(3, 'neighbors'),
+    deliver('peer-a', 'job-3', { delivered: true }),
+    consoleResult('job-3', 'dev-6', RAN('n0 [cut]', 'read', 'ran', true)),
+    job('u-owner-a', 'job-3', e(200, null, { body: { state: 'succeeded', console: { lines: ['n0 [cut]'], truncated: true } } })),
+  ], CLI),
+  c('con-08', 'Only the device\'s signed result for the job settles a console line: an unsigned refusal, a result signed by another key or naming another job, a reply over 512 bytes or of another shape is ignored, a refusal after it ran is out of order, and a line nothing settles ends unknown', ['dm-console-result', 'dm-late-result', 'dm-job-abandon'], [
+    ...typed(1, 'get name'),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'refused', code: 'not-permitted' }, { applied: false, reason: 'unsigned' }),
+    event('job-1', { kind: 'result', signed: signedConsole('dev-6', 'job-1', RAN('ok'), 'dev-1') }, { applied: false, reason: 'unsigned' }),
+    event('job-1', { kind: 'result', signed: signedConsole('dev-6', 'job-9', RAN('ok')) }, { applied: false, reason: 'unsigned' }),
+    event('job-1', { kind: 'result', data: { reply: 'ok' } }, { applied: false, reason: 'unsigned' }),
+    consoleResult('job-1', 'dev-6', RAN('x'.repeat(513)), { applied: false, reason: 'wrong_result' }),
+    consoleResult('job-1', 'dev-6', { class: 'admin', status: 'ran', reply: 'ok', truncated: false }, { applied: false, reason: 'wrong_result' }),
+    consoleResult('job-1', 'dev-6', { class: 'read', status: 'done', reply: 'ok', truncated: false }, { applied: false, reason: 'wrong_result' }),
+    event('job-1', { kind: 'open' }, { applied: true, state: 'running' }),
+    consoleResult('job-1', 'dev-6', { error: 'not-permitted' }, { applied: false, reason: 'out_of_order' }),
+    tick(3600),
+    sweep({ abandoned: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'unknown', outcome: { reason: 'abandon_deadline' }, console: { outcome: 'unknown' } } })),
+    consoleResult('job-1', 'dev-6', RAN('ok'), { applied: false, reason: 'terminal' }),
+  ], CLI),
+  c('con-09', 'A console line needs the token of its preview and an Idempotency-Key, is applied once, and is one at a time: a second is busy until the first ends; a preview made before a change of the device is stale', ['dm-console', 'dm-confirm', 'dm-idempotent', 'dm-stale', 'dm-apply'], [
+    preview('u-owner-a', 'dev-6', CON('get name'), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(428, 'confirmation_required')),
+    apply('u-owner-a', '$p1', 'k-1', e(409, 'confirmation_invalid'), BAD_TOKEN),
+    apply('u-owner-a', '$p1', null, e(400, 'bad_request'), '$p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202), '$p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(200, null, { same_body_as: 5 }), '$p1'),
+    apply('u-owner-a', '$p1', 'k-2', e(409, 'preview_consumed'), '$p1'),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(409, 'device_busy')),
+    cancel('u-owner-a', 'job-1', e(200, null, { body: { state: 'cancelled', console: { outcome: 'refused', refusal: 'not_delivered' } } })),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'terminal' }),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(200), 'p2'),
+    world('device', { device: 'dev-6', set: { online: true } }),
+    apply('u-owner-a', '$p2', 'k-3', e(409, 'stale_preview'), '$p2'),
+  ], CLI),
+  c('con-10', 'A console line waits at most 600 seconds: undelivered, it expires, never leaves, and shows refused as not delivered', ['dm-console', 'dm-job-expiry', 'dm-console-line-kept'], [
+    world('route', { device: 'dev-6', set: { online: false } }),
+    ...typed(1, 'get name'),
+    job('u-owner-a', 'job-1', e(200, null, { body: { expires_at: 1000600 } })),
+    tick(599),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'no_connection' }),
+    tick(1),
+    sweep({ expired: 1 }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'expired', outcome: { reason: 'expiry' }, console: { outcome: 'refused', refusal: 'not_delivered' } } })),
+    world('route', { device: 'dev-6', set: { online: true } }),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'expired' }),
+  ], CLI),
+  c('con-11', 'A console line waits for the device to be idle: an update, a change of settings or a reboot that has not ended makes it busy, and a console line that has not ended makes a change of settings and a reboot busy', ['dm-console', 'dm-update-single', 'dm-config-apply', 'dm-reboot'], [
+    ...applied(1, UPDATE('rel-3')),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(409, 'device_busy')),
+    ...applied(2, APPLYC([['tx', 20]]), 'dev-1'),
+    preview('u-owner-a', 'dev-1', CON('get name'), e(409, 'device_busy')),
+    cancel('u-owner-a', 'job-2', e(200)),
+    ...typed(3, 'get name', 'dev-1'),
+    preview('u-owner-a', 'dev-1', APPLYC([['tx', 21]]), e(409, 'device_busy')),
+    preview('u-owner-a', 'dev-1', { operation: 'device.reboot' }, e(409, 'device_busy')),
+  ], CLI),
+  c('con-12', 'A device whose credentials are revoked is sent no console line: a line that waits is refused at once as not delivered, and a new one is device_revoked', ['dm-revoked', 'dm-revoke', 'dm-console', 'dm-console-line-kept'], [
+    ...typed(1, 'get name'),
+    ...lifecycle(2, 'dev-6', REVOKE),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'refused', outcome: { reason: 'nothing_ran' }, console: { outcome: 'refused', refusal: 'not_delivered' } } })),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'terminal' }),
+    preview('u-owner-a', 'dev-6', CON('get name'), e(409, 'device_revoked')),
+  ], CLI),
+  c('con-13', 'The caller\'s right is checked again before a console line leaves: an owner demoted since is refused at delivery, nothing is sent, and the outcome is withheld from them', ['dm-authority-recheck', 'dm-console-result', 'dm-revoke-now'], [
+    ...typed(1, 'get name'),
+    world('fleet', { fleet: 'fl-a', set: { owners: ['u-owner-a2'] } }),
+    deliver('peer-a', 'job-1', { delivered: false, reason: 'authority' }),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'refused', outcome: { reason: 'authority' }, result_withheld: true } })),
+    peek('audit', { count: 2, items: [{ action: 'console_requested', line_bytes: 8 }, { action: 'job_refused', job_id: 'job-1' }] }),
+  ], { ...CLI, ...COOWNERS }),
+  c('con-14', 'With the audit down a console line is not sent: the apply is refused, retryable, with no job, and accepted when the audit is back', ['dm-audit-fail-closed', 'dm-audit-write', 'dm-console'], [
+    preview('u-owner-a', 'dev-6', CON('get name'), e(200), 'p1'),
+    world('audit', { down: true }),
+    apply('u-owner-a', '$p1', 'k-1', e(503, 'unavailable', { retryable: true }), '$p1'),
+    peek('jobs', { count: 0 }),
+    world('audit', { down: false }),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { operation: 'console.run' } } }), '$p1'),
+  ], CLI),
+  c('con-15', 'A line that carries a secret leaves exactly as typed and is held nowhere else: not in the preview, the job, an answer or the audit, which names only its length', ['dm-console-line-kept', 'dm-console-secrets', 'dm-audit-ids-only'], [
+    preview('u-owner-a', 'dev-6', CON('set wifi.pwd PLANTED-WIFI-PASSWORD-W4K'), e(200, null, { body: { change: { line_bytes: 38 } } }), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: { args: { line_bytes: 38 }, console: { line_bytes: 38, outcome: 'pending' } } } }), '$p1'),
+    peek('audit', { count: 1, items: [{ action: 'console_requested', line_bytes: 38 }] }),
+    deliver('peer-a', 'job-1', { delivered: true, request: { op: 'cli.run', line: 'set wifi.pwd PLANTED-WIFI-PASSWORD-W4K' } }),
+    consoleResult('job-1', 'dev-6', RAN('wifi.pwd set to ***', 'write')),
+    job('u-owner-a', 'job-1', e(200, null, { body: { state: 'succeeded', console: { lines: ['wifi.pwd set to ***'], redacted: false } } })),
+  ], CLI),
+]);
+
+// ---- the live log tail: a Fleet Owner's subscription, a lease of 900 seconds, the device's own log lines with secrets removed
+const subscribe = (actor, dev, expect) => ({ do: 'subscribe', actor, device: dev, expect });
+const renew = (actor, sub, expect) => ({ do: 'renew', actor, subscription: sub, expect });
+const unsubscribe = (actor, sub, expect) => ({ do: 'unsubscribe', actor, subscription: sub, expect });
+const tail = (actor, sub, expect, after) => ({ do: 'tail', actor, subscription: sub, ...(after ? { after } : {}), expect });
+const log = (dev, ev, expect, stream) => world('log', { device: dev, ev, ...(stream ? { stream } : {}), expect });
+const TAILED = WITH(['stream.logs']);
+const LINE = (o = {}) => ({ ts: 999990, event: 'refused', caller: 'mqtt', what: 'write', count: 1, dropped: 0, ...o });
+const logtailCases = file('logtail', [
+  c('lt-01', 'A Fleet Owner subscribes to a device\'s live log, reads its lines as a stream and resumes after the last event, renews the lease for 900 seconds from now, and ends it on leaving the page; each step is one audit entry', ['dm-logtail', 'dm-logtail-lease', 'dm-logtail-audit', 'dm-logtail-content'], [
+    subscribe('u-owner-a', 'dev-6', e(201, null, { fixture: 'logtail-subscribed', body: { subscription_id: 'tail-1', device_id: 'dev-6', fleet_id: 'fl-a', state: 'active', started_at: 1000000, renewed_at: 1000000, expires_at: 1000900, lease_s: 900, ended_reason: null } })),
+    log('dev-6', LINE(), { passed: 1, redacted: false }),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { state: 'active', events: [{ id: 'ev-1', kind: 'line', at: 1000000, line: { ts: 999990, event: 'refused', caller: 'mqtt', what: 'write', count: 1, dropped: 0, redacted: false } }] } })),
+    tick(600),
+    renew('u-owner-a', 'tail-1', e(200, null, { body: { state: 'active', renewed_at: 1000600, expires_at: 1001500 } })),
+    log('dev-6', LINE({ ts: null, event: 'posture', caller: 'cable', what: 'hardened', count: 2, dropped: 3 }), { passed: 1 }),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { events: [{ id: 'ev-2', kind: 'line', at: 1000600, line: { ts: null, event: 'posture', caller: 'cable', what: 'hardened', count: 2, dropped: 3, redacted: false } }] } }), 'ev-1'),
+    unsubscribe('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'client' } })),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'client', events: [{ id: 'ev-3', kind: 'ended', at: 1000600, reason: 'client' }] } }), 'ev-2'),
+    log('dev-6', LINE(), { passed: 0 }),
+    unsubscribe('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended' } })),
+    renew('u-owner-a', 'tail-1', e(409, 'subscription_ended')),
+    peek('audit', { count: 3, items: [{ action: 'logtail_started', actor_id: 'u-owner-a', device_id: 'dev-6', fleet_id: 'fl-a', subscription_id: 'tail-1' }, { action: 'logtail_renewed', subscription_id: 'tail-1' }, { action: 'logtail_ended', actor_id: 'u-owner-a', subscription_id: 'tail-1' }] }),
+  ], TAILED),
+  c('lt-02', 'Only a Fleet Owner of the device\'s fleet subscribes, any co-owner equally; a subscription is its creator\'s alone: anyone else is told it does not exist', ['dm-logtail', 'dm-allowlist', 'dm-device-user', 'dm-no-widen', 'dm-hide', 'dm-co-equal', 'dm-session'], [
+    subscribe('u-user-1', 'dev-1', e(403, 'forbidden')),
+    subscribe('u-user-2', 'dev-1', e(403, 'forbidden')),
+    subscribe('u-admin', 'dev-1', e(403, 'forbidden')),
+    subscribe('u-owner-b', 'dev-1', e(404, 'not_found')),
+    subscribe('u-outsider', 'dev-1', e(404, 'not_found')),
+    subscribe('u-owner-a', 'dev-404', e(404, 'not_found')),
+    subscribe(null, 'dev-1', e(401, 'unauthenticated')),
+    peek('audit', { count: 0 }),
+    subscribe('u-owner-a', 'dev-1', e(201, null, { body: { subscription_id: 'tail-1' } })),
+    renew('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    unsubscribe('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    tail('u-owner-a2', 'tail-1', e(404, 'not_found')),
+    tail('u-user-1', 'tail-1', e(404, 'not_found')),
+    renew(null, 'tail-1', e(401, 'unauthenticated')),
+    unsubscribe(null, 'tail-1', e(401, 'unauthenticated')),
+    tail(null, 'tail-1', e(401, 'unauthenticated')),
+    renew('u-owner-a', 'tail-9', e(404, 'not_found')),
+    subscribe('u-owner-a2', 'dev-1', e(201, null, { body: { subscription_id: 'tail-2' } })),
+    log('dev-1', LINE(), { passed: 2 }),
+  ], { ...TAILED, ...COOWNERS }),
+  c('lt-03', 'A device that does not list stream.logs has no live log: the capabilities say so and a subscribe is unsupported; one that is offline, or held by another peer, is not reachable', ['dm-logtail', 'dm-unsupported', 'dm-capabilities', 'dm-job-owner'], [
+    subscribe('u-owner-a', 'dev-6', e(501, 'unsupported')),
+    world('device', { device: 'dev-6', set: { capabilities: capsOf('dev-6', ['stream.logs']) } }),
+    caps('u-owner-a', e(200, null, { devices: { 'dev-6': { operations: DEV6_OPS([un('console.run', NO_CLI), av('logtail.subscribe')]) } } }), 'dev-6'),
+    world('route', { device: 'dev-6', set: { online: false } }),
+    subscribe('u-owner-a', 'dev-6', e(409, 'not_reachable')),
+    world('route', { device: 'dev-6', set: { online: true, connection_peer: 'peer-b' } }),
+    subscribe('u-owner-a', 'dev-6', e(409, 'not_reachable')),
+    world('route', { device: 'dev-6', set: { connection_peer: 'peer-a' } }),
+    subscribe('u-owner-a', 'dev-6', e(201)),
+  ]),
+  c('lt-04', 'A subscription that is not renewed ends at its lease: the line just before passes, nothing after it does, its stream ends expired, the peer writes the entry, and it is not renewed', ['dm-logtail-lease', 'dm-logtail-audit'], [
+    subscribe('u-owner-a', 'dev-6', e(201, null, { body: { expires_at: 1000900 } })),
+    tick(899),
+    log('dev-6', LINE(), { passed: 1 }),
+    tick(1),
+    log('dev-6', LINE(), { passed: 0 }),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'expired', events: [{ id: 'ev-1', kind: 'line' }, { id: 'ev-2', kind: 'ended', at: 1000900, reason: 'expired' }] } })),
+    renew('u-owner-a', 'tail-1', e(409, 'subscription_ended')),
+    peek('audit', { count: 2, items: [{ action: 'logtail_started' }, { action: 'logtail_expired', actor_id: 'peer-a', subscription_id: 'tail-1' }] }),
+  ], TAILED),
+  c('lt-05', 'A renewal gives 900 seconds from now and never more: renewing twice adds nothing, and the subscription ends 900 seconds after the last renewal', ['dm-logtail-lease'], [
+    subscribe('u-owner-a', 'dev-6', e(201)),
+    tick(100),
+    renew('u-owner-a', 'tail-1', e(200, null, { body: { renewed_at: 1000100, expires_at: 1001000 } })),
+    renew('u-owner-a', 'tail-1', e(200, null, { body: { renewed_at: 1000100, expires_at: 1001000 } })),
+    tick(899),
+    log('dev-6', LINE(), { passed: 1 }),
+    tick(1),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'expired', expires_at: 1001000 } })),
+  ], TAILED),
+  c('lt-06', 'Only the device\'s own log lines pass, and of each only the firmware\'s named fields: no message text or packet contents, no event of another stream, no line of another name; a what that is not a short name or holds a secret is removed and said to be', ['dm-logtail-content'], [
+    subscribe('u-owner-a', 'dev-1', e(201)),
+    log('dev-1', LINE({ ts: 1, text: 'PLANTED-MESSAGE-TEXT-M7X', raw: 'PLANTED-PACKET-RAW-P6N', payload: { text: 'PLANTED-MESSAGE-TEXT-M7X' }, location: '1.2345678' }), { passed: 1, redacted: false }),
+    log('dev-1', LINE({ what: 'PLANTED-SECRET-DEV1-K9Q' }), { passed: 1, redacted: true }),
+    log('dev-1', LINE({ what: 'planted.wifi.k7q2' }), { passed: 1, redacted: true }),
+    log('dev-1', LINE({ what: 'set wifi.pwd hunter2' }), { passed: 1, redacted: true }),
+    log('dev-1', LINE({ event: 'reset', caller: 'system', what: undefined, ts: -5, count: 999, dropped: -1 }), { passed: 1, redacted: false }),
+    log('dev-1', LINE({ event: 'message' }), { passed: 0, withheld: 'not_a_log_line' }),
+    log('dev-1', LINE({ caller: 'radio' }), { passed: 0, withheld: 'not_a_log_line' }),
+    log('dev-1', 'PLANTED-MESSAGE-TEXT-M7X', { passed: 0, withheld: 'not_a_log_line' }),
+    log('dev-1', { raw: 'PLANTED-PACKET-RAW-P6N', event: 'refused', caller: 'mqtt' }, { passed: 0, withheld: 'not_logs' }, 'packets'),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { events: [
+      { id: 'ev-1', kind: 'line', line: { ts: 1, event: 'refused', caller: 'mqtt', what: 'write', count: 1, dropped: 0, redacted: false } },
+      { id: 'ev-2', kind: 'line', line: { what: null, redacted: true } },
+      { id: 'ev-3', kind: 'line', line: { what: null, redacted: true } },
+      { id: 'ev-4', kind: 'line', line: { what: null, redacted: true } },
+      { id: 'ev-5', kind: 'line', line: { ts: null, event: 'reset', caller: 'system', what: null, count: 1, dropped: 0, redacted: false } },
+    ] } })),
+  ], mergeSetup(TAILED, { devices: { 'dev-1': { config: { 'wifi.profile.2.pwd': { desired: null, acknowledged: null, observed: { value: 'planted.wifi.k7q2', reported_at: 999000 } } } } } })),
+  c('lt-07', 'Two subscriptions at a time on a device and four by a caller: one more is refused, and once one ends another is made', ['dm-logtail-bound'], [
+    subscribe('u-owner-a', 'dev-1', e(201, null, { body: { subscription_id: 'tail-1' } })),
+    subscribe('u-owner-a', 'dev-1', e(201, null, { body: { subscription_id: 'tail-2' } })),
+    subscribe('u-owner-a2', 'dev-1', e(409, 'subscription_limit')),
+    subscribe('u-owner-a', 'dev-6', e(201, null, { body: { subscription_id: 'tail-3' } })),
+    subscribe('u-owner-a', 'dev-6', e(201, null, { body: { subscription_id: 'tail-4' } })),
+    subscribe('u-owner-a', 'dev-2', e(409, 'subscription_limit')),
+    unsubscribe('u-owner-a', 'tail-1', e(200)),
+    subscribe('u-owner-a', 'dev-2', e(201, null, { body: { subscription_id: 'tail-5' } })),
+    subscribe('u-owner-a2', 'dev-1', e(201, null, { body: { subscription_id: 'tail-6' } })),
+  ], { ...WITH(['stream.logs'], ['dev-1', 'dev-2', 'dev-6']), ...COOWNERS }),
+  c('lt-08', 'A revocation ends the live log of the device: its stream ends revoked, nothing it sends passes, and a new subscription is device_revoked', ['dm-logtail-lease', 'dm-revoked', 'dm-logtail-audit'], [
+    subscribe('u-owner-a', 'dev-6', e(201)),
+    ...lifecycle(1, 'dev-6', REVOKE),
+    log('dev-6', LINE(), { passed: 0, withheld: 'revoked' }),
+    tail('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'revoked', events: [{ id: 'ev-1', kind: 'ended', reason: 'revoked' }] } })),
+    subscribe('u-owner-a', 'dev-6', e(409, 'device_revoked')),
+    peek('audit', { count: 3, items: [{ action: 'logtail_started' }, { action: 'credentials_revoked' }, { action: 'logtail_ended', actor_id: 'peer-a', subscription_id: 'tail-1' }] }),
+  ], TAILED),
+  c('lt-09', 'A move of the device ends its live log: the subscription was for the device in the fleet it left', ['dm-logtail-lease', 'dm-move'], [
+    subscribe('u-owner-b', 'dev-5', e(201)),
+    ...lifecycle(1, 'dev-5', MOVE('fl-d'), 'u-owner-b'),
+    tail('u-owner-b', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'moved' } })),
+    log('dev-5', LINE(), { passed: 0 }),
+    subscribe('u-owner-b', 'dev-5', e(201, null, { body: { fleet_id: 'fl-d' } })),
+  ], WITH(['stream.logs'], ['dev-5'])),
+  c('lt-10', 'A caller who loses the right loses the live log at once: a demoted owner is refused and their subscription ended, a disabled account has no session, and one who left the fleet is told it does not exist', ['dm-logtail-lease', 'dm-revoke-now', 'dm-hide'], [
+    subscribe('u-owner-a', 'dev-1', e(201)),
+    subscribe('u-owner-a2', 'dev-1', e(201)),
+    world('fleet', { fleet: 'fl-a', set: { owners: ['u-owner-a'], members: ['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a2'] } }),
+    log('dev-1', LINE(), { passed: 1 }),
+    tail('u-owner-a2', 'tail-2', e(403, 'forbidden')),
+    renew('u-owner-a2', 'tail-2', e(403, 'forbidden')),
+    world('user', { user: 'u-owner-a', set: { disabled: true } }),
+    tail('u-owner-a', 'tail-1', e(401, 'unauthenticated')),
+    log('dev-1', LINE(), { passed: 0 }),
+    world('fleet', { fleet: 'fl-a', set: { members: ['u-user-1', 'u-user-2', 'u-user-4'] } }),
+    tail('u-owner-a2', 'tail-2', e(404, 'not_found')),
+    renew('u-owner-a2', 'tail-2', e(404, 'not_found')),
+    peek('audit', { count: 4, items: [{ action: 'logtail_started' }, { action: 'logtail_started' }, { action: 'logtail_ended', actor_id: 'peer-a', subscription_id: 'tail-2' }, { action: 'logtail_ended', actor_id: 'peer-a', subscription_id: 'tail-1' }] }),
+  ], { ...TAILED, ...COOWNERS }),
+  c('lt-11', 'With the audit down a subscribe and a renewal are refused, and an end is not: the subscription ends at once and its entry is written when the audit is back', ['dm-logtail-audit', 'dm-audit-fail-closed'], [
+    subscribe('u-owner-a', 'dev-6', e(201)),
+    world('audit', { down: true }),
+    subscribe('u-owner-a', 'dev-6', e(503, 'unavailable', { retryable: true })),
+    renew('u-owner-a', 'tail-1', e(503, 'unavailable')),
+    unsubscribe('u-owner-a', 'tail-1', e(200, null, { body: { state: 'ended', ended_reason: 'client' } })),
+    log('dev-6', LINE(), { passed: 0 }),
+    peek('audit', { count: 1 }),
+    world('audit', { down: false }),
+    sweep({ expired: 0, abandoned: 0 }),
+    peek('audit', { count: 2, items: [{ action: 'logtail_started' }, { action: 'logtail_ended', actor_id: 'u-owner-a', subscription_id: 'tail-1' }] }),
+  ], TAILED),
+]);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

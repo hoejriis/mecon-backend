@@ -35,10 +35,36 @@
     "open_choices",
     "decided",
     "configuration",
-    "lifecycle"
+    "lifecycle",
+    "console",
+    "logtail"
   ],
   "additionalProperties": false,
   "properties": {
+    "console": {
+      "type": "object",
+      "description": "The Console: what a device must list for it, the classes of the firmware's privilege table and the statuses its signed result names, and the outcomes a console job shows.",
+      "required": ["capability", "classes", "statuses", "outcomes"],
+      "additionalProperties": false,
+      "properties": {
+        "capability": {"const": "cli.run"},
+        "classes": {"type": "array", "items": {"type": "string"}},
+        "statuses": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"type": "array", "items": {"enum": ["pending", "ran", "unknown_command", "refused", "unknown"]}}
+      }
+    },
+    "logtail": {
+      "type": "object",
+      "description": "The live log tail: what a device must list for it, the firmware's names of a log event and of its caller (anything else is not passed), and why a subscription ends.",
+      "required": ["capability", "events", "callers", "end_reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "capability": {"const": "stream.logs"},
+        "events": {"type": "array", "items": {"type": "string"}},
+        "callers": {"type": "array", "items": {"type": "string"}},
+        "end_reasons": {"type": "array", "items": {"enum": ["client", "expired", "authority", "revoked", "moved"]}}
+      }
+    },
     "lifecycle": {
       "type": "object",
       "description": "The lifecycle of a device: the states of its credentials, the operations that change where it belongs or whether its credentials are accepted, and the audit action of each.",
@@ -118,7 +144,8 @@
               "enrol",
               "direct",
               "read",
-              "change"
+              "change",
+              "stream"
             ]
           },
           "capability": {

@@ -64,6 +64,28 @@
   "target_user_id": "u-user-2",
   "request_id": "req-16"
  },
+ "audit_entry_console": {
+  "id": "aud-6",
+  "at": 1000005,
+  "actor_id": "u-owner-a",
+  "action": "console_requested",
+  "fleet_id": "fl-a",
+  "device_id": "dev-6",
+  "job_id": "job-6",
+  "preview_id": "prv-6",
+  "line_bytes": 12,
+  "request_id": "req-18"
+ },
+ "audit_entry_logtail": {
+  "id": "aud-7",
+  "at": 1000006,
+  "actor_id": "u-owner-a",
+  "action": "logtail_started",
+  "fleet_id": "fl-a",
+  "device_id": "dev-6",
+  "subscription_id": "tail-1",
+  "request_id": "req-19"
+ },
  "invalid": {
   "audit_with_a_version": {
    "id": "aud-1",
@@ -384,6 +406,88 @@
    "release_id": "rel-3",
    "request_id": "req-3",
    "node_key": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "audit_console_with_the_line": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "console_requested",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "line_bytes": 12,
+   "line": "set name abc"
+  },
+  "audit_console_with_a_hash": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "console_requested",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "line_bytes": 12,
+   "line_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "audit_console_length_too_long": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "console_requested",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "line_bytes": 160
+  },
+  "audit_console_with_the_reply": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "console_requested",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "line_bytes": 8,
+   "reply": "ok"
+  },
+  "audit_logtail_with_a_line": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "logtail_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "subscription_id": "tail-1",
+   "log_line": "refused write"
+  },
+  "audit_logtail_not_an_id": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "logtail_started",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "subscription_id": "the tail"
   }
  }
 }

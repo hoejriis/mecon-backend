@@ -1,0 +1,2691 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.8",
+ "synthetic": true,
+ "group": "console",
+ "cases": [
+  {
+   "id": "con-01",
+   "title": "A Fleet Owner sends one console line: the preview names its length and that it runs as typed, the apply makes one job and one entry with the length, the line leaves exactly as typed as the signed cli.run, and the device's signed result is shown as lines",
+   "rules": [
+    "dm-console",
+    "dm-console-result",
+    "dm-console-line-kept",
+    "dm-preview",
+    "dm-audit-ids-only",
+    "dm-job-states"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "set flood.max 8"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "fixture": "preview-console",
+      "body": {
+       "device_id": "dev-6",
+       "operation": "console.run",
+       "requires_confirmation": true,
+       "change": {
+        "line_bytes": 15,
+        "consequence": "runs_as_typed"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "operation": "console.run",
+        "args": {
+         "line_bytes": 15
+        },
+        "change": {
+         "line_bytes": 15,
+         "consequence": "runs_as_typed"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "id": "job-1",
+        "operation": "console.run",
+        "state": "accepted",
+        "args": {
+         "line_bytes": 15
+        },
+        "expires_at": 1000600,
+        "console": {
+         "line_bytes": 15,
+         "outcome": "pending"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "console_requested",
+        "actor_id": "u-owner-a",
+        "device_id": "dev-6",
+        "fleet_id": "fl-a",
+        "job_id": "job-1",
+        "preview_id": "prv-1",
+        "line_bytes": 15
+       }
+      ]
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted",
+       "console": {
+        "line_bytes": 15,
+        "outcome": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true,
+      "request": {
+       "op": "cli.run",
+       "line": "set flood.max 8"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 2
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"OK\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"ievr5Ls+rQREWp796waexz4sY/1aVulazFkJioqr9FNh72e7j+FVaSVVPPG47JO7HZbzpdX1YCEK7E0Ze9RRDw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "fixture": "job-console",
+      "body": {
+       "state": "succeeded",
+       "outcome": {
+        "reason": "device_final",
+        "device_status": "result"
+       },
+       "console": {
+        "line_bytes": 15,
+        "outcome": "ran",
+        "class": "write",
+        "lines": [
+         "OK"
+        ],
+        "truncated": false,
+        "redacted": false
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "terminal"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-02",
+   "title": "The Console is unsupported until the device lists cli.run: the capabilities say so with the reason, a preview and an apply are refused, and no job is made; once it lists it, a line is previewed",
+   "rules": [
+    "dm-console-unsupported",
+    "dm-unsupported",
+    "dm-capabilities"
+   ],
+   "steps": [
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-6": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "config.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "config.apply",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "region.set",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "power.saving",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.reboot",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.move",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.remove",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.revoke",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.report_lost",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run."
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list stream.logs: it has no live log to tail."
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-6": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "config.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "config.apply",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "region.set",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "power.saving",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.reboot",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.move",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.remove",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.revoke",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.report_lost",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list stream.logs: it has no live log to tail."
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-03",
+   "title": "Only a Fleet Owner of the device's fleet sends a console line, any co-owner equally: the assigned Device User, a member and an Instance Admin are refused, another fleet's owner and an outsider are not told it exists, and a preview is its maker's",
+   "rules": [
+    "dm-console",
+    "dm-allowlist",
+    "dm-device-user",
+    "dm-no-widen",
+    "dm-hide",
+    "dm-co-equal",
+    "dm-session"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-outsider",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": null,
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-1": {
+        "principals": [
+         "assigned_user"
+        ],
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 404,
+      "code": "preview_not_found"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "console.run",
+        "caller_id": "u-owner-a2"
+       }
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-04",
+   "title": "A console line is bounded only to be one line the firmware takes: 1 to 159 bytes of UTF-8, no control character, not only spaces; anything else is an invalid value and no preview is made",
+   "rules": [
+    "dm-console-bounds",
+    "dm-console"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "set name øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name\nreboot"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get\tname"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "   "
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": 42
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "set name øøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøøø"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "line_bytes": 159
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "line_bytes": 159
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "erase"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "line_bytes": 5,
+        "consequence": "runs_as_typed"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-05",
+   "title": "A line the firmware refuses by its privilege table ran nothing: the job ends refused with the firmware's reason, from the device's signed result",
+   "rules": [
+    "dm-console-result",
+    "dm-console",
+    "dm-job-states"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get prv.key"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true,
+      "request": {
+       "op": "cli.run",
+       "line": "get prv.key"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"error\":\"secret-class\",\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"S9tdC0mlXNId0FmeYetqiIuq9GB54OBJGUXRjHyF7rqDaqqYk6glXhermazRm6cLiQf130eXXCZSbbFMRQjXCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "refused"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "nothing_ran",
+        "device_status": "refused"
+       },
+       "console": {
+        "line_bytes": 11,
+        "outcome": "refused",
+        "refusal": "secret-class"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "erase"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true,
+      "request": {
+       "op": "cli.run",
+       "line": "erase"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-2\",\"error\":\"not-permitted\",\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"TP8kr0r2XllooZ79EyJtLDDYOsbjEPS3Wa3L63tJusbgO5yC6IZhPSEU+dyvIerlHfDM1Lkf1LEftngaiFB+CA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "refused"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "console": {
+        "outcome": "refused",
+        "refusal": "not-permitted"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-06",
+   "title": "A line the console does not know changed nothing: the job succeeds with the outcome unknown_command and the console's reply",
+   "rules": [
+    "dm-console-result"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "frobnicate"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true,
+      "request": {
+       "op": "cli.run",
+       "line": "frobnicate"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"unknown-command\",\"reply\":\"Unknown command\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"gcHx71s0WRJ3YffW/s4ski9ut5b1k7/2a+gpR5oSf/u5HX63dAgGeq6oqpiGFErVLTVtAJ1UKgv5Bh4cDPxZBg==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "outcome": "unknown_command",
+        "class": "write",
+        "lines": [
+         "Unknown command"
+        ],
+        "truncated": false,
+        "redacted": false
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-07",
+   "title": "The Backend removes from a console reply every secret, message text and packet it holds, shows it as lines with no control character, and at most 64 of them",
+   "rules": [
+    "dm-console-secrets",
+    "dm-console-result"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get wifi.profile.1.pwd"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"read\",\"status\":\"ran\",\"reply\":\"wifi.profile.1.pwd = PLANTED-WIFI-PASSWORD-W4K\\r\\nlast: PLANTED-MESSAGE-TEXT-M7X PLANTED-PACKET-RAW-P6N\\nbell\\u0007 ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"T+n6m/FdQbKjAKBmalAl+JoefTkeYPml7+0ShuB5ylsX5L4SX4gW2gnUWjyaJD6LYCLHMv3ERdpAgWMDw4WgBw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "outcome": "ran",
+        "class": "read",
+        "lines": [
+         "wifi.profile.1.pwd = ***",
+         "last: *** ***",
+         "bell ok"
+        ],
+        "truncated": false,
+        "redacted": true
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "neighbors"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-2\",\"class\":\"read\",\"status\":\"ran\",\"reply\":\"n0\\nn1\\nn2\\nn3\\nn4\\nn5\\nn6\\nn7\\nn8\\nn9\\nn10\\nn11\\nn12\\nn13\\nn14\\nn15\\nn16\\nn17\\nn18\\nn19\\nn20\\nn21\\nn22\\nn23\\nn24\\nn25\\nn26\\nn27\\nn28\\nn29\\nn30\\nn31\\nn32\\nn33\\nn34\\nn35\\nn36\\nn37\\nn38\\nn39\\nn40\\nn41\\nn42\\nn43\\nn44\\nn45\\nn46\\nn47\\nn48\\nn49\\nn50\\nn51\\nn52\\nn53\\nn54\\nn55\\nn56\\nn57\\nn58\\nn59\\nn60\\nn61\\nn62\\nn63\\nn64\\nn65\\nn66\\nn67\\nn68\\nn69\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"fPmN0gq3FpQwkPGn50n0prPS3eP6ChAQ3BwGyI3QB22q1vtBIqLQjQvv2ikUi8SP5YU7o2FiNKjZhAsZbj56Dw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "outcome": "ran",
+        "truncated": true,
+        "redacted": false
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "neighbors"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-3",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-3",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-3\",\"class\":\"read\",\"status\":\"ran\",\"reply\":\"n0 [cut]\",\"truncated\":true,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"+ypbHnwS3yx0r5RFrLJ+17JuHvjx4doJ/USasaGSfEfdhnO9M8uJZt1ivmPNxTpSxyX6k0TMtaNjXDHkX7RbDQ==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "lines": [
+         "n0 [cut]"
+        ],
+        "truncated": true
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-08",
+   "title": "Only the device's signed result for the job settles a console line: an unsigned refusal, a result signed by another key or naming another job, a reply over 512 bytes or of another shape is ignored, a refusal after it ran is out of order, and a line nothing settles ends unknown",
+   "rules": [
+    "dm-console-result",
+    "dm-late-result",
+    "dm-job-abandon"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "refused",
+      "code": "not-permitted"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"nFbVS1JaGb5lNXMMyHcogmtITxlH8/YlBYjOT+2yE4Re72ICuqUBMHeiQ0F7eAtm/qwQsrqABsuDuFK4knLeAQ==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-9\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"qQ/XWizyCzwh6YofkBKXOplFontJdOanWkToh09Kw0Q1Qgnl7Ulf6M1/cKiXt5Qi5BnptyWr5qQ5jrHNk6mTBg==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "reply": "ok"
+      }
+     },
+     "expect": {
+      "applied": false,
+      "reason": "unsigned"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"42GlpAncfl/b+ynA4IQQDjWf8CqHfR+1zVE8nJ+5cCMWFLRBr21bYEtHmbI1H34XaIUOt3xCYjZm0kIM81FvCQ==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"admin\",\"status\":\"ran\",\"reply\":\"ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"S7cOwQt67lb8i0/Xkk19ukYL8a8oBd1Vd0ytMBHEwadFqpMAzKmsvvRuofa97jPe/Xvh+lF9OvcfGscp2PfqBQ==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"read\",\"status\":\"done\",\"reply\":\"ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"02UvQWTVGizHhq/tZYcze8Lc1GUAb3tl510K+ZvOvnuP4eY6byhmSvAiM9XlNd+ZXVy9maIJfXSOXPYi+8pzCQ==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "wrong_result"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"error\":\"not-permitted\",\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"q0aWNr/FraqxtEQZU1mFh9ZTv6MEZvVZ6z5ALdkdKf+SVgCOefNV78GBGHJEh8bUnV+j12tl0Mg5Zb4B9TD5Dg==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline"
+       },
+       "console": {
+        "outcome": "unknown"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"ok\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"VjDt9pQcf81A+I6oVIhJkft6hW20Heo7zLaFAroEFuv6c9FTqr6zdaGKrhTF//MqsD3Sc7nqNVhDl+accx6HAA==\"}"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "terminal"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-09",
+   "title": "A console line needs the token of its preview and an Idempotency-Key, is applied once, and is one at a time: a second is busy until the first ends; a preview made before a change of the device is stale",
+   "rules": [
+    "dm-console",
+    "dm-confirm",
+    "dm-idempotent",
+    "dm-stale",
+    "dm-apply"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "ct_00000000000000000000000000000000",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "same_body_as": 5
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "confirm": "$p1",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled",
+       "console": {
+        "outcome": "refused",
+        "refusal": "not_delivered"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "online": true
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-3",
+     "confirm": "$p2",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-10",
+   "title": "A console line waits at most 600 seconds: undelivered, it expires, never leaves, and shows refused as not delivered",
+   "rules": [
+    "dm-console",
+    "dm-job-expiry",
+    "dm-console-line-kept"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": false
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "expires_at": 1000600
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 599
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "no_connection"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "expired",
+       "outcome": {
+        "reason": "expiry"
+       },
+       "console": {
+        "outcome": "refused",
+        "refusal": "not_delivered"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "expired"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-11",
+   "title": "A console line waits for the device to be idle: an update, a change of settings or a reboot that has not ended makes it busy, and a console line that has not ended makes a change of settings and a reboot busy",
+   "rules": [
+    "dm-console",
+    "dm-update-single",
+    "dm-config-apply",
+    "dm-reboot"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 21
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-12",
+   "title": "A device whose credentials are revoked is sent no console line: a line that waits is refused at once as not delivered, and a new one is device_revoked",
+   "rules": [
+    "dm-revoked",
+    "dm-revoke",
+    "dm-console",
+    "dm-console-line-kept"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "nothing_ran"
+       },
+       "console": {
+        "outcome": "refused",
+        "refusal": "not_delivered"
+       }
+      }
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "terminal"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-13",
+   "title": "The caller's right is checked again before a console line leaves: an owner demoted since is refused at delivery, nothing is sent, and the outcome is withheld from them",
+   "rules": [
+    "dm-authority-recheck",
+    "dm-console-result",
+    "dm-revoke-now"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ]
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": false,
+      "reason": "authority"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "refused",
+       "outcome": {
+        "reason": "authority"
+       },
+       "result_withheld": true
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "console_requested",
+        "line_bytes": 8
+       },
+       {
+        "action": "job_refused",
+        "job_id": "job-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-14",
+   "title": "With the audit down a console line is not sent: the apply is refused, retryable, with no job, and accepted when the audit is back",
+   "rules": [
+    "dm-audit-fail-closed",
+    "dm-audit-write",
+    "dm-console"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "get name"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "console.run"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "con-15",
+   "title": "A line that carries a secret leaves exactly as typed and is held nowhere else: not in the preview, the job, an answer or the audit, which names only its length",
+   "rules": [
+    "dm-console-line-kept",
+    "dm-console-secrets",
+    "dm-audit-ids-only"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "cli.run"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "cli.run"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "console.run",
+      "line": "set wifi.pwd PLANTED-WIFI-PASSWORD-W4K"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "line_bytes": 38
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "args": {
+         "line_bytes": 38
+        },
+        "console": {
+         "line_bytes": 38,
+         "outcome": "pending"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "console_requested",
+        "line_bytes": 38
+       }
+      ]
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true,
+      "request": {
+       "op": "cli.run",
+       "line": "set wifi.pwd PLANTED-WIFI-PASSWORD-W4K"
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"cli.run\",\"job_id\":\"job-1\",\"class\":\"write\",\"status\":\"ran\",\"reply\":\"wifi.pwd set to ***\",\"truncated\":false,\"usig_boot\":1,\"usig_seq\":9,\"usig\":\"2IThZJuBdeBXxOg949BIKHRwJMMMeAavyzBPtYEEV9nXN66vEYpPn1l1rZIrCaK5V54c9vpzL6VVTqRr2JXKDQ==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "console": {
+        "lines": [
+         "wifi.pwd set to ***"
+        ],
+        "redacted": false
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

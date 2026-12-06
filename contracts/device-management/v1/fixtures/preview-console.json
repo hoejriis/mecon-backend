@@ -1,0 +1,13 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-6",
+ "operation": "console.run",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_14475e008f5c711f4c78435d8e0b4db1",
+ "change": {
+  "line_bytes": 15,
+  "consequence": "runs_as_typed"
+ }
+}

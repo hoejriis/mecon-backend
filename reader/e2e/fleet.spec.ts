@@ -175,6 +175,32 @@ for (const vp of VIEWPORTS) {
   });
 }
 
+test('fleet actions: a Health Ping over two devices, one refused, shows each device its own result', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fleetOwner(page);
+  // Registered after the owner's routes, so it wins: the second device's read is refused.
+  await page.route('**/api/device-management/v1/devices/dev-2/reads', (route) =>
+    route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'forbidden', message: 'not your device', request_id: 'req-e2e', retryable: false }) }),
+  );
+  const starts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/reads')) starts.push(r.url().split('/').slice(-2)[0]!);
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const actions = page.locator('section.fleet-actions');
+  await actions.getByRole('button', { name: 'Check what the devices offer (2)' }).click();
+  await actions.getByRole('button', { name: 'Ping health (2)' }).click();
+  await expect(actions.getByRole('group', { name: 'Confirm Health Ping' })).toContainText('one per device');
+  expect(starts).toEqual([]);
+  await actions.getByRole('button', { name: 'Confirm Health Ping (2)' }).click();
+  const results = actions.getByRole('region', { name: 'Health Ping results' });
+  await expect(results.getByRole('row', { name: /dev-2/ })).toContainText('Refused');
+  await expect(results.getByRole('row', { name: /dev-2/ })).toContainText('req-e2e');
+  await expect(results.getByRole('row', { name: /Synthetic node one|dev-1/ })).toContainText(/Accepted|Succeeded/, { timeout: 10_000 });
+  expect([...starts].sort()).toEqual(['dev-1', 'dev-2']);
+});
+
 for (const scheme of SCHEMES) {
   for (const vp of VIEWPORTS) {
     test(`fleet axe: ${scheme} ${vp.name}`, async ({ page }) => {

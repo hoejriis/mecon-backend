@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { deviceManagementFor, type DeviceManagementClient, type DmDevice } from '../api/deviceManagement';
 import { ROLE_TEXT } from '../devices/ManagedDevices';
 import { DeviceReads } from '../fleet/DeviceReads';
+import { FleetActions } from '../fleet/FleetActions';
 import type { DeviceOffers } from '../fleet/reads';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { visibleTabs } from '../tabs';
@@ -52,6 +53,8 @@ interface FleetCtx {
   inventory: Inventory;
   rows: FleetRow[];
   shown: FleetRow[];
+  /** The one fleet the overview is of (chosen, or the only one), else null. */
+  scopeFleet: string | null;
 }
 
 type Ready = Extract<Inventory, { status: 'ready' }>;
@@ -282,7 +285,8 @@ function FleetSidebar({
 }
 
 function FleetOverview() {
-  const { inventory, rows, shown } = useOutletContext<FleetCtx>();
+  const { dm, inventory, rows, shown, scopeFleet, landDevice } = useOutletContext<FleetCtx>();
+  const online = useOnline();
   const [sort, setSort] = useState<{ col: ColumnId; dir: SortDir }>({ col: 'name', dir: 'ascending' });
   const sorted = useMemo(() => sortRows(shown, sort.col, sort.dir), [shown, sort]);
   if (inventory.status !== 'ready' || rows.length === 0) return <p className="state-body">Nothing selected.</p>;
@@ -330,6 +334,21 @@ function FleetOverview() {
         </table>
       </div>
       {sorted.length === 0 && <Empty title="No matching devices" body="No device of the chosen fleet matches the search and filter." />}
+      {scopeFleet === null ? (
+        <section className="fleet-section" aria-labelledby="fleet-actions-h">
+          <h3 id="fleet-actions-h">Fleet actions</h3>
+          <p className="state-body">Choose one fleet above to act on its devices together.</p>
+        </section>
+      ) : (
+        <FleetActions
+          key={scopeFleet}
+          dm={dm}
+          rows={rows.filter((r) => r.caps.fleet_id === scopeFleet)}
+          capsSource={inventory.source === 'capabilities' ? inventory.caps : null}
+          online={online}
+          landDevice={landDevice}
+        />
+      )}
     </div>
   );
 }
@@ -488,7 +507,8 @@ function FleetLayout() {
   // A fleet chosen before a reload that no longer lists it shows every fleet.
   const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
-  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown };
+  const scopeFleet = chosen ?? (fleets.length === 1 ? fleets[0]!.id : null);
+  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown, scopeFleet };
 
   return (
     <section className={hasDetail ? 'split fleet has-detail' : 'split fleet'} aria-labelledby="h-fleet">

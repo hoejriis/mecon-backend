@@ -100,7 +100,13 @@ const table = () => screen.getByRole('table');
 const tableIds = () => within(table()).getAllByRole('rowheader').map((h) => h.textContent);
 const rowOf = (id: string) => within(table()).getByRole('rowheader', { name: id }).closest('tr')!;
 const cells = (id: string) => within(rowOf(id)).getAllByRole('cell').map((c) => c.textContent);
-const loaded = () => waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0));
+// Loaded: the page is up (the list, or the device page's fields) and nothing is still loading. No
+// "Loading…" alone is not enough: it is also true before the session and the first read have started.
+const loaded = () =>
+  waitFor(() => {
+    expect(screen.queryByRole('region', { name: 'Devices' }) ?? screen.queryByRole('list', { name: 'Device' })).not.toBeNull();
+    expect(screen.queryAllByText('Loading…')).toHaveLength(0);
+  });
 
 afterEach(() => {
   vi.unstubAllGlobals();

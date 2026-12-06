@@ -799,7 +799,10 @@ describe('composer: the text budget', () => {
     await openDm(user);
     expect(await screen.findByText('Budget unknown: this Backend does not state one.')).toBeInTheDocument();
     expect(b.calls.filter((c) => c.path.startsWith('/api/reader/v1/send-options'))).toHaveLength(0);
-    await user.type(screen.getByLabelText('Message'), 'x'.repeat(300));
+    // Pasted, not typed: 300 keystrokes re-render the composer 300 times and can outrun the test's time on a loaded runner.
+    await user.click(screen.getByLabelText('Message'));
+    await user.paste('x'.repeat(300));
+    expect(screen.getByLabelText('Message')).toHaveValue('x'.repeat(300));
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await tick(100);
     expect(posted()).toHaveLength(1);

@@ -11,7 +11,7 @@ import type { SendRoute } from '../messaging/MessagingContext';
 export interface SendPathState {
   /** Paths that can carry this send. Only these are shown. */
   avail: SendPath[];
-  /** The user's choice, or the default (Backend when online, else local). Null when the chosen path is gone. */
+  /** The user's choice, or the default (see defaultPath). Null when the chosen path is gone. */
   path: SendPath | null;
   /** The user picked a path that is no longer available; nothing replaces it for them. */
   pickedGone: SendPath | null;
@@ -33,8 +33,9 @@ export interface SendPathState {
 }
 
 /**
- * The send path of ONE send. The default is Backend when online and offered, else the first local
- * path; after that only the user changes it. A path that disappears is not replaced: the chooser
+ * The send path of ONE send. The default is a connected device that can send as the identity and found
+ * the target, else Backend when online and offered, else the first local path (see defaultPath); after
+ * that only the user changes it. A path that disappears is not replaced: the chooser
  * says so and the send stays disabled until the user chooses again.
  */
 export function useSendPath(i: {
@@ -48,12 +49,22 @@ export function useSendPath(i: {
 }): SendPathState {
   const devices = useDevices();
   const [picked, setPicked] = useState<SendPath | null>(i.initial?.path ?? null);
+  const [held, setHeld] = useState<{ path: SendPath; sender: string | null } | null>(null);
   const [contactKey, setContactKey] = useState(i.initial?.to?.contactKey ?? '');
   const dest = destFor(i.directory, i.target, i.identity);
   const views = Object.values(devices.handles).map((h) => deviceView(h, dest, contactKey || undefined));
   const input = { sendState: i.sendState, online: i.online, devices: views, target: i.target, identity: i.identity };
   const avail = availablePaths(input);
-  const wanted = picked ?? defaultPath(avail, i.online);
+  // A device path is preferred only where the device found the target outright.
+  const ready = views.filter((v) => v.destination?.ok).map((v) => v.path);
+  // A device path, once it is the default shown, holds like a pick for this sender: if the device goes
+  // away, the chooser says so and nothing moves the send to the Backend for the user. A new sender (the
+  // user's own choice) starts from the default again.
+  const senderId = i.identity?.id ?? null;
+  const heldPath = held && held.sender === senderId ? held.path : null;
+  const wanted = picked ?? heldPath ?? defaultPath(avail, i.online, ready);
+  // Set during render (React's pattern for state derived from a change), guarded so it runs once per hold.
+  if (picked === null && heldPath === null && wanted !== null && wanted !== 'backend') setHeld({ path: wanted, sender: senderId });
   const path = wanted && avail.includes(wanted) ? wanted : null;
   const handle = path && path !== 'backend' ? (devices.handles[path] ?? null) : null;
   const to: LocalTarget = { contactKey: contactKey || undefined };
@@ -68,7 +79,7 @@ export function useSendPath(i: {
   return {
     avail,
     path,
-    pickedGone: picked && !path ? picked : null,
+    pickedGone: !path ? (picked ?? heldPath) : null,
     setPath: setPicked,
     to,
     setContactKey,

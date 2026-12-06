@@ -889,6 +889,22 @@ describe('composer: who sends and how', () => {
   });
 });
 
+describe('composer: location share', () => {
+  it('is shown as not available, with nothing to press, and a send carries text only', async () => {
+    routes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(await screen.findByTestId('location-unavailable')).toHaveTextContent('Share location: not available yet. Messages from here never include your location.');
+    expect(screen.queryByRole('button', { name: /location/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /location/i })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'hi');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    const body = JSON.parse(posted()[0]!.body!) as SendRequest;
+    expect(body.content).toEqual({ kind: 'text', text: 'hi' });
+  });
+});
+
 describe('composer: region scope', () => {
   const regional = { id: 'scp_regional', label: 'Regional (synthetic)', breadth: 1, default: true, wider_than_default: false };
   const wide = { id: 'scp_wide', label: 'Wide (synthetic)', breadth: 2, default: false, wider_than_default: true };

@@ -34,7 +34,17 @@ const page = (items: unknown[], next: string | null = null) => ({ items, next_cu
  */
 export async function mockMessagingBackend(
   page_: Page,
-  opts: { identityPrefix?: string; channelName?: string; channelHash?: string | null; contactPrefix?: string; send?: 'available' | 'unavailable' } = {},
+  opts: {
+    identityPrefix?: string;
+    channelName?: string;
+    channelHash?: string | null;
+    contactPrefix?: string;
+    send?: 'available' | 'unavailable';
+    /** Synthetic conversations listed after the two demo ones, so that the list is longer than its pane. */
+    moreConversations?: number;
+    /** Older synthetic messages in the demo DM, so that its history is longer than its pane. */
+    olderDmMessages?: number;
+  } = {},
 ): Promise<MsgBackend> {
   const session = fixture('session-device-user');
   session.capabilities = { devices: 'available', messaging: 'available', send: opts.send ?? 'available', events: 'available', observations: 'unavailable' };
@@ -48,6 +58,14 @@ export async function mockMessagingBackend(
       unread_count: 0,
       last_activity_at: '2030-01-15T09:55:00Z',
     },
+    ...Array.from({ length: opts.moreConversations ?? 0 }, (_, i) => ({
+      id: `conv_more_${String(i).padStart(4, '0')}`,
+      identity_id: 'ident_demo_0001',
+      target: { kind: 'contact', id: 'contact_demo_0001' },
+      title: `Synthetic Peer ${i + 1}`,
+      unread_count: 0,
+      last_activity_at: '2030-01-15T08:00:00Z',
+    })),
   ];
   const identities = [
     { id: 'ident_demo_0001', display_name: 'Demo Companion', public_key_prefix: opts.identityPrefix ?? 'a1b2c3', device_id: 'dev_demo_0001', can_send: true },
@@ -60,6 +78,12 @@ export async function mockMessagingBackend(
       sender_label: 'Demo Peer', source_path: 'backend', observed_at: '2030-01-15T09:58:00Z',
       content: { kind: 'text', text: 'Hello from the peer' }, attempt_id: null,
     },
+    // newest first, as a page is
+    ...Array.from({ length: opts.olderDmMessages ?? 0 }, (_, i) => ({
+      message_id: `msg_dm_old_${String(i).padStart(4, '0')}`, conversation_id: 'conv_demo_0001', identity_id: null, direction: 'inbound',
+      sender_label: 'Demo Peer', source_path: 'backend', observed_at: '2030-01-15T09:00:00Z',
+      content: { kind: 'text', text: `Older synthetic message ${i + 1}` }, attempt_id: null,
+    })),
   ];
   const channels = [{ id: 'chan_demo_0001', name: opts.channelName ?? 'Demo Channel', visibility: 'public', ...(opts.channelHash === undefined ? {} : { hash: opts.channelHash }) }];
   // The DM peer of the demo conversation is Alice on the synthetic device (key prefix a1a1a1).
@@ -112,6 +136,7 @@ export async function mockMessagingBackend(
     if (m === 'GET' && path === '/conversations') return j(route, 200, page(conversations));
     if (m === 'GET' && path === '/conversations/conv_demo_0001/messages') return j(route, 200, page(dmMsgs));
     if (m === 'GET' && path === '/conversations/conv_demo_0002/messages') return j(route, 200, page(channelMsgs));
+    if (m === 'GET' && /^\/conversations\/conv_more_[0-9]{4}\/messages$/.test(path)) return j(route, 200, page([]));
     const cm = /^\/conversations\/([^/]+)$/.exec(path);
     if (m === 'GET' && cm) {
       const id = decodeURIComponent(cm[1]!);

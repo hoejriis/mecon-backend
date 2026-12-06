@@ -618,7 +618,7 @@ export function MessagingProvider({
       const id = active.current;
       if (id) messagesGate(id).request(() => fetchMessages(id, 'first'));
     }
-    // device_status concerns Nodes, not messaging.
+    // device_status concerns the account's devices (Settings), not messaging.
   };
   const onResync = (reason: string) => {
     void (async () => {

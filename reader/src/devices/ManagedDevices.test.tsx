@@ -1,8 +1,9 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { createApiClient } from '../api/client';
+import type { Device } from '../api/types';
 import { DM_BASE, type DmCapabilities, type DmDeviceCapabilities, type DmJob } from '../api/deviceManagement';
 import { createBackend, json, sessionWith, type Backend } from '../test/backend';
 import device from '../../../contracts/device-management/v1/fixtures/device.json';
@@ -103,7 +104,7 @@ describe('managed devices: availability', () => {
     expect(screen.getByText('Request ID: req-4')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await settle();
-    expect(screen.getByText('No managed devices')).toBeInTheDocument();
+    expect(screen.getByText('No devices')).toBeInTheDocument();
   });
 
   it('makes no request while offline', async () => {
@@ -192,7 +193,67 @@ describe('managed devices: what is shown', () => {
     dm(b, 'GET', '/jobs', json({ jobs: [] }));
     mount(b);
     await settle();
-    expect(screen.getByText('No managed devices')).toBeInTheDocument();
+    expect(screen.getByText('No devices')).toBeInTheDocument();
+  });
+});
+
+describe('device settings: one list', () => {
+  const assigned = (id: string, label: string): Device =>
+    ({ id, label, role: 'companion', reachability: 'online', battery_pct: 80 }) as unknown as Device;
+  function mountWith(b: Backend, list: Device[]) {
+    const session = sessionWith({});
+    const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
+    const value = { status: 'signedIn', session, devices: { status: 'idle' }, api, refreshSession: async () => null } as unknown as AuthValue;
+    vi.stubGlobal('fetch', b.fetchMock);
+    return render(
+      <MemoryRouter>
+        <AuthContext.Provider value={value}>
+          <ManagedDevices assigned={list} />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+  }
+
+  it('puts the Device Management detail on the assigned entry of the same id, and lists any other managed device after', async () => {
+    const b = createBackend();
+    dm(b, 'GET', '/capabilities', json(caps([devCaps({ device_id: 'dev-1' }), devCaps({ device_id: 'dev-9', principals: ['fleet_owner'] })])));
+    dm(b, 'GET', '/jobs', json({ jobs: [] }));
+    dm(b, 'GET', '/devices/dev-1', json(device));
+    dm(b, 'GET', '/devices/dev-9', json(device));
+    mountWith(b, [assigned('dev-1', 'Desk companion'), assigned('dev-2', 'Pocket companion')]);
+    await settle();
+    const lists = screen.getAllByRole('list');
+    expect(lists).toHaveLength(1);
+    const items = within(lists[0]!).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('.node-label')?.textContent)).toEqual(['Desk companion', 'Pocket companion', 'Companion dev-9']);
+    // The matched entry carries the detail and the health read; the unmatched assigned one carries neither.
+    expect(within(items[0]!).getByText('assigned to you')).toBeInTheDocument();
+    expect(within(items[0]!).getByRole('button', { name: 'Read health' })).toBeInTheDocument();
+    expect(within(items[1]!).queryByText('assigned to you')).toBeNull();
+    expect(within(items[1]!).queryByRole('button')).toBeNull();
+    expect(within(items[2]!).getByText('in a fleet you own')).toBeInTheDocument();
+    // Each device once.
+    expect(screen.queryByText('Companion dev-1')).toBeNull();
+  });
+
+  it('still lists the assigned devices when the Backend does not serve device management', async () => {
+    const b = createBackend();
+    dm(b, 'GET', '/capabilities', () => new Response('Not Found', { status: 404 }));
+    mountWith(b, [assigned('dev-1', 'Desk companion')]);
+    await settle();
+    expect(screen.getByText('This Backend does not offer device management yet.')).toBeInTheDocument();
+    expect(screen.getByText('Desk companion')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('says empty only when neither API lists a device', async () => {
+    const b = createBackend();
+    dm(b, 'GET', '/capabilities', json(caps([])));
+    dm(b, 'GET', '/jobs', json({ jobs: [] }));
+    mountWith(b, [assigned('dev-1', 'Desk companion')]);
+    await settle();
+    expect(screen.queryByText('No devices')).toBeNull();
+    expect(screen.getByText('Desk companion')).toBeInTheDocument();
   });
 });
 

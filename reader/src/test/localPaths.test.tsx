@@ -196,6 +196,9 @@ describe('SIMULATED: the composer offers only the paths that can carry the send'
     expect(screen.getByTestId('composer-summary')).toHaveTextContent('From Demo Companion');
     expect(screen.queryByTestId('identity-mismatch-usb')).not.toBeInTheDocument();
     expect(pathNames()).toEqual(['Backend', 'USB']);
+    // The device is that sender's own, so its default path is the device.
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'USB' })).toBeChecked());
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('Region the device’s own setting');
     expect(posted()).toHaveLength(0);
   });
 

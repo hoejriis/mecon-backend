@@ -8,20 +8,22 @@ const wide: RegionScope = { id: 'scp_wide', label: 'Wide', breadth: 2, default: 
 
 describe('scopeChoice', () => {
   it('starts at the default, which may be wider than the narrowest', () => {
-    expect(scopeChoice([wide, local, regional], null)).toEqual({ chosen: regional, fallback: regional, needsConfirm: false });
+    expect(scopeChoice([wide, local, regional], null)).toEqual({ chosen: regional, fallback: regional, needsConfirm: false, pickGone: false });
   });
 
   it("takes the user's pick, and asks to confirm only a scope wider than the default", () => {
     expect(scopeChoice([local, regional, wide], 'scp_local').needsConfirm).toBe(false);
-    expect(scopeChoice([local, regional, wide], 'scp_wide')).toEqual({ chosen: wide, fallback: regional, needsConfirm: true });
+    expect(scopeChoice([local, regional, wide], 'scp_wide')).toEqual({ chosen: wide, fallback: regional, needsConfirm: true, pickGone: false });
   });
 
-  it('falls back to the default for a pick that is no longer offered', () => {
-    expect(scopeChoice([local, regional], 'scp_wide').chosen).toBe(regional);
+  it('never puts the default (or anything else) in place of a pick that is no longer offered', () => {
+    // A narrower pick that vanished must not become the wider default without the user choosing it.
+    expect(scopeChoice([regional, wide], 'scp_local')).toEqual({ chosen: null, fallback: regional, needsConfirm: false, pickGone: true });
+    expect(scopeChoice([], 'scp_local')).toEqual({ chosen: null, fallback: null, needsConfirm: false, pickGone: true });
   });
 
   it('has no scope when none is offered', () => {
-    expect(scopeChoice([], null)).toEqual({ chosen: null, fallback: null, needsConfirm: false });
+    expect(scopeChoice([], null)).toEqual({ chosen: null, fallback: null, needsConfirm: false, pickGone: false });
   });
 });
 

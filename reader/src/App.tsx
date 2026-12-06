@@ -17,6 +17,7 @@ import { ContactsPage } from './routes/ContactsPage';
 import { Loading } from './components/States';
 import { SkipLink } from './components/SkipLink';
 import { TabPage } from './routes/TabPage';
+import { FleetRoutes } from './routes/FleetPage';
 import { runStaleShellCheck } from './staleShell';
 import { collectBlockers } from './update/guards';
 import { startUpdates } from './update/register';
@@ -84,8 +85,10 @@ export function Shell() {
               }
             />
           )}
+          {/* Fleet is routed for every session: one that does not show the tab is refused there, not sent elsewhere. */}
+          <Route path="/fleet/*" element={<FleetRoutes />} />
           {/* A tab the session does not show has no route either: its path falls to the default. */}
-          {visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats').map((tab) => (
+          {visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats' && t.id !== 'fleet').map((tab) => (
             <Route key={tab.id} path={tab.path} element={<TabPage tab={tab} />} />
           ))}
           <Route path="*" element={<Navigate to={TABS[0]!.path} replace />} />

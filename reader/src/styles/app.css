@@ -207,6 +207,8 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 /* Where the box cannot grow with its text (no field-sizing, e.g. some Safari versions), give it room for a few lines. */
 @supports not (field-sizing: content) { .composer-text textarea { min-height: 5.5em; } }
 .composer .budget { margin: calc(-1 * var(--space-2)) 0 0; }
+.composer-summary { margin: 0; font-size: var(--text-sm); }
+.composer-summary-label { color: var(--text-muted); font-weight: var(--weight-medium); }
 .composer .budget-over { color: var(--danger); font-weight: var(--weight-medium); }
 
 /* Contacts: the caller's own label and favourite, and the writes to a Companion. */
@@ -253,3 +255,30 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .obs-chip-offline { border-style: dashed; }
 .obs-row-active { border-color: var(--focus); border-width: 2px; }
 .obs-heard { margin: var(--space-1) 0 0; font-weight: 600; }
+
+/* Fleet workspace: the device list beside the overview table or a device page (the split-pane pattern, as in Chats). */
+.fleet .pane-list { overflow-y: auto; overscroll-behavior: contain; }
+.fleet .pane-detail { min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+.fleet-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); }
+.fleet-field { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 10rem; font-weight: var(--weight-medium); }
+.fleet-field input, .fleet-field select {
+  font: inherit; min-height: var(--tap-min); padding: 0 var(--space-3); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md); background: var(--surface); color: var(--text);
+}
+.conv[aria-current='page'] { border-color: var(--accent); }
+.fleet-flag { color: var(--danger); }
+.fleet-notices { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.fleet-table .fleet-device-id { display: block; color: var(--text-muted); font-weight: var(--weight-medium); }
+.fleet-table-wrap { overflow-x: auto; margin-bottom: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.fleet-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--text-sm); }
+.fleet-table th, .fleet-table td { padding: var(--space-2) var(--space-3); text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); background: var(--surface); }
+.fleet-table thead th { font-weight: var(--weight-bold); }
+.fleet-table .pinned { position: sticky; left: 0; z-index: 1; border-right: 1px solid var(--border); }
+.fleet-table th[scope='row'] a { color: var(--accent); font-weight: 600; }
+.fleet-sort { font: inherit; font-weight: inherit; color: var(--text); background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; }
+.fleet-sort::after { content: ''; margin-left: var(--space-1); }
+th[aria-sort='ascending'] .fleet-sort::after { content: '\2191'; }
+th[aria-sort='descending'] .fleet-sort::after { content: '\2193'; }
+.not-reported { color: var(--text-muted); font-style: italic; }
+.fleet-later { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.fleet-later summary { cursor: pointer; font-weight: 600; min-height: var(--tap-min); display: flex; align-items: center; }

@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { NavLink } from 'react-router-dom';
-import { TABS } from '../tabs';
+import { useAuth } from '../auth/AuthContext';
+import { visibleTabs } from '../tabs';
 import { TabIcon } from './TabIcons';
 
 /** Arrow keys, Home and End move focus between tabs; Enter/Space activate the focused link. */
@@ -20,10 +21,11 @@ function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
 }
 
 export function TabBar() {
+  const { session } = useAuth();
   return (
     <nav className="tabbar" aria-label="Main">
       <ul onKeyDown={onKeyDown}>
-        {TABS.map((tab) => (
+        {visibleTabs(session?.capabilities).map((tab) => (
           <li key={tab.id}>
             <NavLink
               to={tab.path}

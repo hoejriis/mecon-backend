@@ -26,12 +26,9 @@ test('login -> signed in -> sign out at phone viewport', async ({ page }) => {
   await expect(nav).toBeVisible({ timeout: 15_000 });
   expect(await page.evaluate(() => localStorage.getItem('mecon.reader.pending-login'))).toBeNull();
 
-  await nav.getByRole('link', { name: 'Nodes' }).click();
-  await expect(page.getByText('Synthetic Companion')).toBeVisible();
-  await page.screenshot({ path: 'e2e-artifacts/phone-nodes.png' });
-
   await nav.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByText('Alice (synthetic)')).toBeVisible();
+  await expect(page.getByText('Synthetic Companion')).toBeVisible();
   await page.screenshot({ path: 'e2e-artifacts/phone-settings.png' });
 
   await page.getByRole('button', { name: 'Sign out' }).click();

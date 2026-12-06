@@ -33,6 +33,7 @@ const T = {
   push: ['src/push', 'src/sw/sw.push.test.ts', 'src/test/push.test.tsx', 'src/api/pushclient.test.ts'],
   contacts: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx'],
   channels: ['src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
+  tabs: ['src/components/TabBar.test.tsx'],
   writes: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx', 'src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
 };
 
@@ -458,6 +459,13 @@ const MUTANTS = [
     edits: [["if (left >= 0) return", "if (left >= -1) return"]] },
   { id: 'bud5', description: "a device path uses the Backend's budget instead of the firmware's", file: 'src/messaging/textBudget.ts', tests: T.chats,
     edits: [["if (i.path === 'backend') {", "if (i.path !== null) {"]] },
+  // Fleet tab: shown only for a session role that is available; hidden and unrouted otherwise
+  { id: 'flt1', description: 'Fleet shows whatever the session roles say', file: 'src/tabs.ts', tests: T.tabs,
+    edits: [["TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'))", "TABS.filter(() => true)"]] },
+  { id: 'flt2', description: 'any role state other than unavailable shows Fleet', file: 'src/tabs.ts', tests: T.tabs,
+    edits: [["capabilities?.[r] === 'available'", "capabilities?.[r] !== 'unavailable'"]] },
+  { id: 'flt3', description: 'the Fleet route stays reachable when the tab is hidden', file: 'src/App.tsx', tests: T.tabs,
+    edits: [["{visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats')", "{TABS.filter((t) => t.id !== 'chats')"]] },
 ];
 
 // ---------------------------------------------------------------------------------------------

@@ -15,6 +15,8 @@ import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enr
 import enrolmentCompleted from '../../../contracts/device-management/v1/fixtures/enrolment-completed.json';
 import errorForbidden from '../../../contracts/device-management/v1/fixtures/error-forbidden.json';
 import errorNotFound from '../../../contracts/device-management/v1/fixtures/error-not-found.json';
+import fleets from '../../../contracts/device-management/v1/fixtures/fleets.json';
+import fleetInventory from '../../../contracts/device-management/v1/fixtures/fleet-inventory.json';
 import errorUnsupported from '../../../contracts/device-management/v1/fixtures/error-unsupported.json';
 import jobUpdateRunning from '../../../contracts/device-management/v1/fixtures/job-update-running.json';
 import readAccepted from '../../../contracts/device-management/v1/fixtures/read-accepted.json';
@@ -294,6 +296,88 @@ describe('device management: enrolment', () => {
     const { b, dm } = setup();
     route(b, 'POST', '/enrolments/enr-1/bind', json({ code: 'already_enrolled', message: 'x', request_id: 'req-3', retryable: false }, 409));
     await expect(dm.bindEnrolment('enr-1', BIND)).rejects.toMatchObject({ status: 409, code: 'already_enrolled' });
+  });
+});
+
+describe('device management: fleet reads', () => {
+  it('lists the fleets the caller owns, uncached', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets', json(fleets));
+    await expect(dm.listFleets()).resolves.toEqual(fleets);
+    expect(b.calls).toHaveLength(1);
+    expect(b.fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+  });
+
+  it('takes any 404 on the list of fleets as an older Backend, never a refusal', async () => {
+    for (const r of [text(404), json(errorNotFound, 404)]) {
+      const { b, dm } = setup();
+      route(b, 'GET', '/fleets', r);
+      await expect(dm.listFleets()).rejects.toBeInstanceOf(DmNotServedError);
+    }
+  });
+
+  it('takes a 200 that is not JSON on the list of fleets as not served', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets', () => new Response('<!doctype html>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
+    await expect(dm.listFleets()).rejects.toMatchObject({ name: 'DmNotServedError', reason: 'no_route' });
+  });
+
+  it('passes any other failure of the list of fleets through', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets', json(unavailable, 503));
+    const err = await dm.listFleets().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 503, code: 'unavailable', requestId: 'req-9', message: 'audit is down' });
+  });
+
+  it('reads a page of a fleet with its cursor and limit', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets/fl-a/devices', json(fleetInventory));
+    route(b, 'GET', '/fleets/fl-a/devices?cursor=dev-2&limit=200', json({ items: [], next_cursor: null }));
+    await expect(dm.listFleetDevices('fl-a')).resolves.toEqual(fleetInventory);
+    await expect(dm.listFleetDevices('fl-a', { cursor: 'dev-2', limit: 200 })).resolves.toEqual({ items: [], next_cursor: null });
+    expect(b.calls.map((c) => c.path)).toEqual([`${DM_BASE}/fleets/fl-a/devices`, `${DM_BASE}/fleets/fl-a/devices?cursor=dev-2&limit=200`]);
+  });
+
+  it('encodes an opaque cursor', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets/fl-a/devices?cursor=a%2Fb%26c%3Dd', json({ items: [], next_cursor: null }));
+    await dm.listFleetDevices('fl-a', { cursor: 'a/b&c=d' });
+    expect(b.calls).toHaveLength(1);
+  });
+
+  it('a 403 or a 404 with the error body is the fleet\'s refusal; a 404 without one is not served', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets/fl-x/devices', json(errorForbidden, 403));
+    route(b, 'GET', '/fleets/fl-y/devices', json(errorNotFound, 404));
+    route(b, 'GET', '/fleets/fl-z/devices', text(404));
+    await expect(dm.listFleetDevices('fl-x')).rejects.toMatchObject({ name: 'ApiError', status: 403 });
+    await expect(dm.listFleetDevices('fl-y')).rejects.toMatchObject({ name: 'ApiError', status: 404 });
+    await expect(dm.listFleetDevices('fl-z')).rejects.toBeInstanceOf(DmNotServedError);
+  });
+
+  it('refuses a bad fleet id, cursor or limit before anything is sent', async () => {
+    const { b, dm } = setup();
+    for (const bad of ['', '..', 'a/b', 'x'.repeat(65)]) await expect(dm.listFleetDevices(bad)).rejects.toBeInstanceOf(DmArgumentError);
+    for (const limit of [0, 201, 1.5, Number.NaN]) await expect(dm.listFleetDevices('fl-a', { limit })).rejects.toBeInstanceOf(DmArgumentError);
+    for (const cursor of ['', 'c'.repeat(513)]) await expect(dm.listFleetDevices('fl-a', { cursor })).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toEqual([]);
+  });
+
+  it('accepts the bounds of limit and cursor', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/fleets/fl-a/devices?limit=1', json({ items: [], next_cursor: null }));
+    route(b, 'GET', `/fleets/fl-a/devices?cursor=${'c'.repeat(512)}`, json({ items: [], next_cursor: null }));
+    await dm.listFleetDevices('fl-a', { limit: 1 });
+    await dm.listFleetDevices('fl-a', { cursor: 'c'.repeat(512) });
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it('hands a 401 on a fleet read to the sign-out path', async () => {
+    const { b, dm, onUnauthorized } = setup();
+    route(b, 'GET', '/fleets', json({ code: 'unauthenticated', message: 'x', request_id: 'r', retryable: false }, 401));
+    await expect(dm.listFleets()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { deviceManagementFor, type DmDeviceCapabilities } from '../api/deviceManagement';
+import { deviceManagementFor } from '../api/deviceManagement';
 import { can, ROLE_TEXT } from '../devices/ManagedDevices';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { visibleTabs } from '../tabs';
@@ -9,19 +9,24 @@ import {
   cellText,
   COLUMNS,
   detailGap,
+  displayName,
+  factText,
   FILTERS,
   fleetIds,
+  formatBackendTime,
+  INVENTORY_PAGE_CAP,
+  INVENTORY_PAGE_LIMIT,
+  inventoryRow,
   NOT_REPORTED,
   queryRows,
   sortRows,
-  UNREPORTED_COLUMNS,
   viewOf,
   type ColumnId,
   type FilterId,
   type FleetRow,
   type SortDir,
 } from '../fleet/inventory';
-import { useFleetInventory, type Inventory } from '../fleet/useFleetInventory';
+import { useFleetInventory, type FleetLoad, type Inventory } from '../fleet/useFleetInventory';
 
 /*
  * The Fleet workspace, read-only: the devices of the fleets the caller owns, from the Device
@@ -42,6 +47,30 @@ interface FleetCtx {
   inventory: Inventory;
   rows: FleetRow[];
   shown: FleetRow[];
+}
+
+type Ready = Extract<Inventory, { status: 'ready' }>;
+
+/** A fleet in the selector: its id and what it is called there. */
+interface FleetOption {
+  id: string;
+  label: string;
+}
+
+const devicesText = (n: number) => `${n} ${n === 1 ? 'device' : 'devices'}`;
+
+/** The fleets to choose from: by name and device count when the list of fleets gave them, else by id. */
+function fleetOptions(ready: Ready): FleetOption[] {
+  if (ready.source === 'inventory') return ready.fleets.map(({ fleet }) => ({ id: fleet.fleet_id, label: `${fleet.name} (${devicesText(fleet.device_count)})` }));
+  return fleetIds(ready.caps).map((id) => ({ id, label: id }));
+}
+
+/** Every row of the inventory, whichever read it came from. */
+function rowsOf(ready: Ready): FleetRow[] {
+  if (ready.source === 'inventory') {
+    return ready.fleets.flatMap((load) => load.items.map((item) => inventoryRow(item, load.fleet, load.stale)));
+  }
+  return Object.entries(ready.details).map(([id, detail]) => ({ caps: ready.caps.devices.find((d) => d.device_id === id)!, detail }));
 }
 
 function NotServed() {
@@ -73,14 +102,16 @@ function InventoryState({ inventory, reload }: { inventory: Inventory; reload: (
 }
 
 /** An admin who owns no fleet, or an owner whose fleets are empty: said plainly, never as a failure. */
-function NoDevices({ inventory }: { inventory: Extract<Inventory, { status: 'ready' }> }) {
-  const { caller } = inventory.caps;
-  if (caller.owned_fleets.length === 0) {
+function NoDevices({ inventory }: { inventory: Ready }) {
+  const { session } = useAuth();
+  const ownsNone = inventory.source === 'inventory' ? inventory.fleets.length === 0 : inventory.caps.caller.owned_fleets.length === 0;
+  const isAdmin = inventory.source === 'inventory' ? session?.capabilities?.admin === 'available' : inventory.caps.caller.is_admin;
+  if (ownsNone) {
     return (
       <Empty
         title="You own no fleet"
         body={
-          caller.is_admin
+          isAdmin
             ? 'As an Instance Admin you have no right over fleet devices. The Deployment\'s infrastructure is not in this Reader yet.'
             : 'Devices appear here once you own a fleet.'
         }
@@ -88,6 +119,40 @@ function NoDevices({ inventory }: { inventory: Extract<Inventory, { status: 'rea
     );
   }
   return <Empty title="No devices in your fleets" body="Devices enrolled into a fleet you own appear here." />;
+}
+
+/** What a fleet's inventory read says beside its rows: still reading, refused, failed, or stopped at the page cap. */
+function fleetNotice({ fleet, state, items, stale }: FleetLoad): string | null {
+  switch (state.kind) {
+    case 'loading':
+      return `Reading ${fleet.name}…`;
+    case 'capped':
+      return `${fleet.name}: only the first ${devicesText(items.length)} are shown. The Backend offered more than ${INVENTORY_PAGE_CAP} pages of up to ${INVENTORY_PAGE_LIMIT}, and the Reader stopped there.`;
+    case 'refused':
+      return `${fleet.name}: the Backend refused to list its devices (${state.reason === 'forbidden' ? 'refused' : 'not found'}): ${state.message}`;
+    case 'error':
+      if (stale !== null) return `${fleet.name}: reading it again failed (${state.message}). Its devices are from the read before.`;
+      return `${fleet.name}: could not read ${items.length ? 'all of ' : ''}its devices: ${state.message}${state.requestId ? ` (request ID ${state.requestId})` : ''}`;
+    default:
+      return null;
+  }
+}
+
+function FleetNotices({ fleets }: { fleets: FleetLoad[] }) {
+  const notices = fleets.flatMap((load) => {
+    const text = fleetNotice(load);
+    return text === null ? [] : [{ id: load.fleet.fleet_id, text, kind: load.state.kind }];
+  });
+  if (notices.length === 0) return null;
+  return (
+    <ul className="fleet-notices" aria-label="Fleet reads">
+      {notices.map((n) => (
+        <li key={n.id} className={n.kind === 'loading' ? 'state-body' : 'notice'}>
+          {n.text}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function FleetSidebar({
@@ -107,7 +172,7 @@ function FleetSidebar({
   reload: () => void;
   rows: FleetRow[];
   shown: FleetRow[];
-  fleets: string[];
+  fleets: FleetOption[];
   fleet: string | null;
   setFleet: (f: string | null) => void;
   search: string;
@@ -121,11 +186,28 @@ function FleetSidebar({
   const deviceId = open ? safeDecode(open[1]!) : null;
   const state = <InventoryState inventory={inventory} reload={reload} />;
   if (inventory.status !== 'ready') return state;
-  if (rows.length === 0) return <NoDevices inventory={inventory} />;
+  const notices = inventory.source === 'inventory' ? <FleetNotices fleets={inventory.fleets} /> : null;
+  if (rows.length === 0) {
+    // Nothing to list: say why. A fleet that is still read, refused or failed says so, never "no devices".
+    const pending = inventory.source === 'inventory' && inventory.fleets.some((l) => l.state.kind !== 'ready');
+    return (
+      <>
+        {notices}
+        {!pending && <NoDevices inventory={inventory} />}
+        {pending && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={reload} disabled={!online}>
+            Read again
+          </button>
+        )}
+      </>
+    );
+  }
   const byName = sortRows(shown, 'name', 'ascending');
+  const chosenEmpty = fleet !== null && !rows.some((r) => r.caps.fleet_id === fleet);
   return (
     <>
       {!online && <p className="notice">You are offline. What is shown is from the last read.</p>}
+      {notices}
       <div className="fleet-controls">
         {fleets.length > 1 && (
           <label className="fleet-field">
@@ -133,8 +215,8 @@ function FleetSidebar({
             <select value={fleet ?? ''} onChange={(e) => setFleet(e.target.value === '' ? null : e.target.value)}>
               <option value="">All fleets</option>
               {fleets.map((f) => (
-                <option key={f} value={f}>
-                  {f}
+                <option key={f.id} value={f.id}>
+                  {f.label}
                 </option>
               ))}
             </select>
@@ -154,7 +236,11 @@ function FleetSidebar({
       </div>
       <section className="list-region" aria-label="Devices">
         {byName.length === 0 ? (
-          <Empty title="No matching devices" body="No device of the chosen fleet matches the search and filter." />
+          chosenEmpty ? (
+            <Empty title="No devices in this fleet" body="This fleet has no device the Reader could read." />
+          ) : (
+            <Empty title="No matching devices" body="No device of the chosen fleet matches the search and filter." />
+          )
         ) : (
           <ul className="conv-list">
             {byName.map((row) => (
@@ -164,7 +250,8 @@ function FleetSidebar({
                   className="conv"
                   aria-current={row.caps.device_id === deviceId ? 'page' : undefined}
                 >
-                  <span className="conv-title">{row.caps.device_id}</span>
+                  <span className="conv-title">{displayName(row)}</span>
+                  {displayName(row) !== row.caps.device_id && <span className="conv-meta">{row.caps.device_id}</span>}
                   <span className="conv-meta">
                     {[cellText(row, 'role'), cellText(row, 'online'), `firmware ${cellText(row, 'firmware')}`, `update ${cellText(row, 'update')}`]
                       .join(' · ')}
@@ -200,8 +287,9 @@ function FleetOverview() {
     <div className="fleet-overview">
       <h2 className="conv-heading">Overview</h2>
       <p className="state-body">
-        The state is the Backend&apos;s last knowledge of each device, not its current connectivity. A column the Backend does not
-        report says {`"${NOT_REPORTED}"`}.
+        The state is the Backend&apos;s last knowledge of each device, not its current connectivity. Last heard is when the Backend
+        last observed the device, not proof that it is reachable now. Times are the Backend&apos;s clock, and each reported value
+        shows when it was reported. A value the Backend does not report says {`"${NOT_REPORTED}"`}; nothing is estimated.
       </p>
       <div className="fleet-table-wrap" tabIndex={0} role="region" aria-label="Fleet overview table">
         <table className="fleet-table">
@@ -214,27 +302,23 @@ function FleetOverview() {
                   </button>
                 </th>
               ))}
-              {UNREPORTED_COLUMNS.map((label) => (
-                <th key={label} scope="col">
-                  {label}
-                </th>
-              ))}
             </tr>
           </thead>
           <tbody>
             {sorted.map((row) => (
               <tr key={row.caps.device_id}>
                 <th scope="row" className="pinned">
-                  <Link to={`/fleet/d/${encodeURIComponent(row.caps.device_id)}`}>{row.caps.device_id}</Link>
+                  <Link to={`/fleet/d/${encodeURIComponent(row.caps.device_id)}`}>{displayName(row)}</Link>
+                  {displayName(row) !== row.caps.device_id && <span className="fleet-device-id">{row.caps.device_id}</span>}
                 </th>
-                {COLUMNS.filter((c) => c.id !== 'name').map((c) => (
-                  <td key={c.id}>{cellText(row, c.id)}</td>
-                ))}
-                {UNREPORTED_COLUMNS.map((label) => (
-                  <td key={label} className="not-reported">
-                    {NOT_REPORTED}
-                  </td>
-                ))}
+                {COLUMNS.filter((c) => c.id !== 'name').map((c) => {
+                  const text = cellText(row, c.id);
+                  return (
+                    <td key={c.id} className={text === NOT_REPORTED ? 'not-reported' : undefined}>
+                      {text}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -255,8 +339,10 @@ function Later({ title, children }: { title: string; children: string }) {
   );
 }
 
-function readText(d: DmDeviceCapabilities, op: 'health.read' | 'logs.read', what: string): string {
-  const a = can(d, op);
+function readText(row: FleetRow, op: 'health.read' | 'logs.read', what: string): string {
+  // The inventory carries no per-device operations: the later version reads them.
+  if (row.facts) return `${what} reads come in a later version of the Fleet workspace.`;
+  const a = can(row.caps, op);
   if (a === 'available') return `${what} reads come in a later version of the Fleet workspace.`;
   if (a === 'unsupported') return `This device does not support a ${what.toLowerCase()} read.`;
   return `A ${what.toLowerCase()} read is not offered to you for this device.`;
@@ -267,6 +353,28 @@ function Field({ label, value }: { label: string; value: string }) {
     <li>
       <span>{label}</span> <span>{value}</span>
     </li>
+  );
+}
+
+/**
+ * What the device last reported, each with its time, or "not reported". From an older Backend's
+ * device read, which carries none of it, every fact is "not reported".
+ */
+function ReportedFacts({ row }: { row: FleetRow }) {
+  const { facts } = row;
+  const name = facts?.name ? `${facts.name.value} (reported ${formatBackendTime(facts.name.reported_at)})` : NOT_REPORTED;
+  const heard = factText(facts, 'heard');
+  return (
+    <>
+      {row.detail.kind === 'stale' && facts && <p className="state-body">These reported values are from the read before.</p>}
+      <ul className="cap-list" aria-label="Reported by the device">
+        <Field label="Reported name" value={name} />
+        <Field label="Last heard by the Backend" value={heard === NOT_REPORTED ? heard : `${heard}; not proof that it is reachable now`} />
+        <Field label="Battery" value={factText(facts, 'battery')} />
+        <Field label="Uptime" value={factText(facts, 'uptime')} />
+        <Field label="Packets (24 h / 7 d / total)" value={factText(facts, 'packets')} />
+      </ul>
+    </>
   );
 }
 
@@ -305,7 +413,7 @@ function FleetDevicePage() {
       {back}
       <h2 className="conv-heading">{caps.device_id}</h2>
       <p className="state-body">
-        {ROLE_TEXT[caps.role]} in fleet {caps.fleet_id}
+        {ROLE_TEXT[caps.role]} in fleet {cellText(row, 'fleet')}
       </p>
       {cellText(row, 'recovery') === 'Yes' && (
         <p className="notice" role="alert">
@@ -330,7 +438,10 @@ function FleetDevicePage() {
         <ul className="cap-list" aria-label="Device">
           <Field label="Hardware" value={asReported('hardware', view.hardware)} />
           <Field label="Firmware" value={asReported('firmware_version', view.firmware_version)} />
-          <Field label="Last known state" value={`${view.online ? 'Online' : 'Offline'} when the Backend last knew it; the time is not reported`} />
+          <Field
+            label="Last known state"
+            value={`${view.online ? 'Online' : 'Offline'} when the Backend last knew it${row.facts ? '' : '; the time is not reported'}`}
+          />
           <Field label="Assigned to" value={view.assigned_user_id ?? 'Nobody'} />
           <Field
             label="Update"
@@ -341,13 +452,9 @@ function FleetDevicePage() {
         </ul>
       )}
       {!view && <p className="state-body">Device fields: {detailGap(detail)}.</p>}
-      <ul className="cap-list" aria-label="Not reported">
-        {UNREPORTED_COLUMNS.map((label) => (
-          <Field key={label} label={label} value={NOT_REPORTED} />
-        ))}
-      </ul>
-      <Later title="Health">{readText(caps, 'health.read', 'Health')}</Later>
-      <Later title="Log">{readText(caps, 'logs.read', 'Log')}</Later>
+      <ReportedFacts row={row} />
+      <Later title="Health">{readText(row, 'health.read', 'Health')}</Later>
+      <Later title="Log">{readText(row, 'logs.read', 'Log')}</Later>
       <Later title="Console">Not offered by this Backend: device management has no console operation.</Later>
       <Later title="Advanced">Not offered by this Backend: device management has no configuration read or write.</Later>
     </div>
@@ -366,13 +473,10 @@ function FleetLayout() {
   const hasDetail = /^\/fleet\/d\/[^/]+\/?$/.test(pathname);
 
   const ready = inventory.status === 'ready' ? inventory : null;
-  const fleets = useMemo(() => (ready ? fleetIds(ready.caps) : []), [ready]);
-  const rows = useMemo<FleetRow[]>(
-    () => (ready ? Object.entries(ready.details).map(([id, detail]) => ({ caps: ready.caps.devices.find((d) => d.device_id === id)!, detail })) : []),
-    [ready],
-  );
+  const fleets = useMemo(() => (ready ? fleetOptions(ready) : []), [ready]);
+  const rows = useMemo<FleetRow[]>(() => (ready ? rowsOf(ready) : []), [ready]);
   // A fleet chosen before a reload that no longer lists it shows every fleet.
-  const chosen = fleet !== null && fleets.length > 1 && fleets.includes(fleet) ? fleet : null;
+  const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
   const ctx: FleetCtx = { inventory, rows, shown };
 

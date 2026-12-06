@@ -42,6 +42,7 @@ class User:
     identities: list[str]
     role: str = "user"
     observations: str = "available"  # the grant GET /session reports as capabilities.observations
+    owns: list[str] = field(default_factory=list)  # the fleets the user owns (session roles, Reader API draft 15)
 
 
 @dataclass
@@ -141,6 +142,7 @@ class World:
     obs_seq: int = 0
     obs_floor: int = 0
     observes: bool = False
+    reports_roles: bool = False  # whether the world says who owns a fleet or administers; then the session reports both roles
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     reader_origins: tuple[str, ...] = ("https://reader.example.test",)
@@ -156,12 +158,13 @@ class World:
         for name, u in desc["users"].items():
             users[name] = User(name, "usr_" + secrets.token_hex(8), u["email"], u["display_name"], u["fleet"],
                                list(u.get("devices", [])), list(u.get("identities", [])), u.get("role", "user"),
-                               u.get("observations", "available"))
+                               u.get("observations", "available"), list(u.get("owns", [])))
         w = cls(fleets=list(desc["fleets"]), users=users, devices=dict(desc.get("devices", {})),
                 identities=dict(desc.get("identities", {})), contacts=dict(desc.get("contacts", {})),
                 channels=dict(desc.get("channels", {})), switches={"sending": "on", "lease_signing": "on"},
                 observers=dict(desc.get("observers", {})), packets=dict(desc.get("packets", {})),
-                observes="observers" in desc)
+                observes="observers" in desc,
+                reports_roles=any("owns" in u or "role" in u for u in desc["users"].values()))
         for kind, prefix in (("devices", "dev_"), ("identities", "idn_"), ("contacts", "cnt_"), ("channels", "chn_")):
             for name in getattr(w, kind):
                 w.ids[(kind, name)] = prefix + secrets.token_hex(8)

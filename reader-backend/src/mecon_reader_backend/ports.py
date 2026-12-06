@@ -14,6 +14,9 @@ from typing import Any, AsyncIterator, Literal, Mapping, Protocol, Sequence, Uni
 Purpose = Literal["read", "write", "stream", "session"]
 CapabilityState = Literal["available", "unavailable", "forbidden"]
 CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
+# Optional members (session lookup draft 4, Reader API draft 15): the session roles. A core may omit them; the facade
+# then omits them from GET /session, which a client reads as `unavailable`. Advisory: the facade authorizes nothing on them.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 

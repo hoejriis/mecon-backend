@@ -107,6 +107,15 @@ def test_a_valid_caller_is_a_caller(tmp_path):
     assert got.capabilities == CALLER["capabilities"] and got.csrf_token is None
 
 
+ROLES = [{"fleet": "available"}, {"admin": "forbidden"}, {"fleet": "unavailable", "admin": "available"}]
+
+
+def test_a_caller_with_the_optional_session_roles_is_a_caller(tmp_path):
+    bodies = [dict(CALLER, capabilities={**CALLER["capabilities"], **r}) for r in ROLES]
+    got, _ = run(lookup_many(tmp_path, [answer(200, b) for b in bodies]))
+    assert [g.capabilities if isinstance(g, Caller) else g for g in got] == [b["capabilities"] for b in bodies]
+
+
 def test_a_session_lookup_caller_carries_its_csrf_token(tmp_path):
     body = dict(CALLER, csrf_token="synthetic_csrf_token_alice")
     got, _ = run(lookup_once(tmp_path, answer(200, body), purpose="session"))
@@ -122,9 +131,12 @@ def _bad_callers():
            "capability outside the enum": copy.deepcopy(CALLER), "empty csrf_token": dict(CALLER, csrf_token=""),
            "display_name not a string": dict(CALLER, display_name=None),
            "user_id over 128": dict(CALLER, user_id="u" * 129), "csrf_token under 16": dict(CALLER, csrf_token="t" * 15),
-           "csrf_token over 512": dict(CALLER, csrf_token="t" * 513)}
+           "csrf_token over 512": dict(CALLER, csrf_token="t" * 513),
+           "fleet outside the enum": copy.deepcopy(CALLER), "admin not a string": copy.deepcopy(CALLER)}
     out["extra capability"]["capabilities"]["fleets"] = "available"
     out["capability outside the enum"]["capabilities"]["send"] = "maybe"
+    out["fleet outside the enum"]["capabilities"]["fleet"] = "owner"
+    out["admin not a string"]["capabilities"]["admin"] = True
     for k in CALLER:
         out[f"missing {k}"] = {m: v for m, v in CALLER.items() if m != k}
     for k in CALLER["capabilities"]:
@@ -157,7 +169,8 @@ def test_an_oversized_answer_is_core_unavailable(tmp_path):
 def test_the_caller_check_agrees_with_the_document():
     val = LOOKUP.schema_validator("Caller")
     bodies = [CALLER, dict(CALLER, csrf_token="t" * 16), dict(CALLER, csrf_token="t" * 512),
-              dict(CALLER, user_id="u" * 128), dict(CALLER, role="instance_admin", break_glass=True)]
+              dict(CALLER, user_id="u" * 128), dict(CALLER, role="instance_admin", break_glass=True),
+              *(dict(CALLER, capabilities={**CALLER["capabilities"], **r}) for r in ROLES)]
     bodies += [b for k, b in BAD_CALLERS.items() if "expires_at" not in k and "date only" not in k]
     disagreements = [(b, val.is_valid(b)) for b in bodies if val.is_valid(b) != (parse_caller(b) is not None)]
     assert not disagreements, disagreements[:2]

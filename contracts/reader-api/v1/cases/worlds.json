@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.14",
+  "contract": "mecon-reader-api/1.0.0-draft.15",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -125,6 +125,190 @@
           "sender_label": "Bob (synthetic)",
           "text": "ops note (synthetic)",
           "read": true
+        },
+        {
+          "identity": "carol_id",
+          "peer": "erin",
+          "direction": "inbound",
+          "text": "hello carol (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "carol_id",
+          "channel": "south_ops",
+          "direction": "inbound",
+          "sender_label": "Erin (synthetic)",
+          "text": "south note (synthetic)",
+          "read": true
+        }
+      ],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on"
+      }
+    },
+    "fleet-roles": {
+      "description": "`two-fleets` with session roles (draft 15): Alice owns the `north` fleet, and Dora, a member of `north`, is an enabled Instance Admin who owns no fleet. Frank is an ordinary member of `north` with a Companion and a direct conversation of his own, so a case can show that neither the owner of his fleet nor an administrator in it reads that conversation or lists that device. Carol owns nothing and is no administrator. A Backend that serves the session roles reports them in `capabilities.fleet` and `capabilities.admin`; the roles change nothing else in the world, so every other answer is the one `two-fleets` gives. Every name, key prefix and address is made up.",
+      "fleets": [
+        "north",
+        "south"
+      ],
+      "users": {
+        "alice": {
+          "email": "alice@example.test",
+          "display_name": "Alice (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "alice_companion"
+          ],
+          "identities": [
+            "alice_id"
+          ],
+          "owns": [
+            "north"
+          ]
+        },
+        "carol": {
+          "email": "carol@example.test",
+          "display_name": "Carol (synthetic)",
+          "fleet": "south",
+          "devices": [
+            "carol_companion"
+          ],
+          "identities": [
+            "carol_id"
+          ]
+        },
+        "dora": {
+          "email": "dora@example.test",
+          "display_name": "Dora (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": [],
+          "role": "instance_admin"
+        },
+        "frank": {
+          "email": "frank@example.test",
+          "display_name": "Frank (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "frank_companion"
+          ],
+          "identities": [
+            "frank_id"
+          ]
+        }
+      },
+      "devices": {
+        "alice_companion": {
+          "role": "companion",
+          "label": "Alice companion (synthetic)",
+          "reachable": true
+        },
+        "carol_companion": {
+          "role": "companion",
+          "label": "Carol companion (synthetic)",
+          "reachable": true
+        },
+        "frank_companion": {
+          "role": "companion",
+          "label": "Frank companion (synthetic)",
+          "reachable": true
+        }
+      },
+      "identities": {
+        "alice_id": {
+          "display_name": "Alice (synthetic)",
+          "public_key_prefix": "a1a1a1a1",
+          "device": "alice_companion",
+          "can_send": true
+        },
+        "carol_id": {
+          "display_name": "Carol (synthetic)",
+          "public_key_prefix": "c3c3c3c3",
+          "device": "carol_companion",
+          "can_send": true
+        },
+        "frank_id": {
+          "display_name": "Frank (synthetic)",
+          "public_key_prefix": "f6f6f6f6",
+          "device": "frank_companion",
+          "can_send": true
+        }
+      },
+      "contacts": {
+        "bob": {
+          "display_name": "Bob (synthetic)",
+          "public_key_prefix": "b0b0b0b0",
+          "kind": "companion",
+          "held_by": "alice_companion"
+        },
+        "erin": {
+          "display_name": "Erin (synthetic)",
+          "public_key_prefix": "e5e5e5e5",
+          "kind": "companion",
+          "held_by": "carol_companion"
+        },
+        "gail": {
+          "display_name": "Gail (synthetic)",
+          "public_key_prefix": "a7a7a7a7",
+          "kind": "companion",
+          "held_by": "frank_companion"
+        }
+      },
+      "channels": {
+        "public": {
+          "name": "Public (synthetic)",
+          "visibility": "public",
+          "fleets": [
+            "north",
+            "south"
+          ]
+        },
+        "north_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "north"
+          ]
+        },
+        "south_ops": {
+          "name": "Ops (synthetic)",
+          "visibility": "private",
+          "fleets": [
+            "south"
+          ]
+        }
+      },
+      "messages": [
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "outbound",
+          "text": "hi bob (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "alice_id",
+          "peer": "bob",
+          "direction": "inbound",
+          "text": "hello alice (synthetic)",
+          "read": false
+        },
+        {
+          "identity": "alice_id",
+          "channel": "north_ops",
+          "direction": "inbound",
+          "sender_label": "Bob (synthetic)",
+          "text": "ops note (synthetic)",
+          "read": true
+        },
+        {
+          "identity": "frank_id",
+          "peer": "gail",
+          "direction": "inbound",
+          "text": "hello frank (synthetic)",
+          "read": false
         },
         {
           "identity": "carol_id",

@@ -61,10 +61,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 163 cases', () => {
+test('the Device Management API contract validates, with 164 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 163);
+  assert.equal(r.cases, 164);
   assert.ok(r.cases >= 40);
 });
 
@@ -1398,12 +1398,12 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: a hundred and sixty-three cases, in eleven files', () => {
+test('the case files are what the README says: a hundred and sixty-four cases, in eleven files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 11);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 163);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 164);
   assert.equal(ctx.files['config.json'].cases.length, 32);
-  assert.equal(ctx.files['lifecycle.json'].cases.length, 17);
+  assert.equal(ctx.files['lifecycle.json'].cases.length, 18);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -2888,7 +2888,7 @@ test('the capabilities and the requests agree on a device whose credentials are 
       const r = ask[x.operation]();
       const free = ['device.read', 'releases.list', 'audit.read', 'config.read', 'device.remove'].includes(x.operation) || (x.operation === 'device.report_lost' && !lost);
       if (free) { assert.equal(x.availability, 'available', `${dev} ${x.operation}`); assert.equal(r.status, 200, `${dev} ${x.operation}`); } else {
-        assert.deepEqual([x.availability, x.reason], ['unsupported', 'The device\'s credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is.'], `${dev} ${x.operation}`);
+        assert.deepEqual([x.availability, x.reason], ['unsupported', 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.'], `${dev} ${x.operation}`);
         assert.deepEqual([r.status, r.error?.code], [409, 'device_revoked'], `${dev} ${x.operation}`);
       }
     }
@@ -3101,14 +3101,22 @@ test('a random walk of moves, removals, revocations and losses never breaks an i
   for (const o of LIFECYCLE_OPERATIONS) assert.ok(applied.has(o), `the walk never applied ${o}`);
 });
 
-test('a put received for a device whose credentials are revoked here is taken, and owes it no identity job: nothing is sent to it', () => {
+test('a put received for a device whose credentials are revoked here keeps its stamp and gives it no assignee, and owes it no identity job: a sync never brings an assignee back', () => {
   for (const op of ['device.revoke', 'device.report_lost']) {
     const a = world();
     const b = world({ instance: 'peer-b' });
     lifecycleChange(a, 'dev-3', LC_BODIES[op]);
     lifecycleChange(b, 'dev-3', { operation: 'device.assign', user_id: 'u-user-4' });
     assert.deepEqual(a.receive(b.events[0]), { received: true, applied: true }, op);
-    assert.equal(a.devices['dev-3'].assigned, 'u-user-4', op);
+    assert.equal(a.applied.get('dev-3'), b.events[0].stamp, `${op}: the stamp is kept, so the peers converge`);
+    assert.equal(a.devices['dev-3'].assigned, null, op);
+    assert.equal(a.getDevice('u-user-4', 'dev-3').status, 403, op);
+    assert.ok(!a.standing('u-user-4', 'dev-3').held.has('assigned_user'), op);
+    assert.equal(a.assignedCount('u-user-4'), 0, op);
+    assert.ok(!a.capabilities('u-user-4').body.devices.some((d) => d.device_id === 'dev-3'), op);
+    // the owner is not left with an assignment they cannot undo
+    assert.equal(a.previewOperation('u-owner-a', 'dev-3', { operation: 'device.unassign' }).error.code, 'device_revoked', op);
+    assert.equal(a.getDevice('u-owner-a', 'dev-3').body.assigned_user_id, null, op);
     assert.equal(a.devices['dev-3'].identity_sync, 'none', op);
     assert.equal(a.devices['dev-3'].grant, null, op);
     assert.equal(a.jobs.length, 0, op);
@@ -3200,4 +3208,62 @@ test('an owner of a fleet and a member are the accounts the Backend records as s
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.ok(readme.includes('a member is an account assigned a device of the fleet') || readme.includes('counts as members exactly the accounts assigned a device of the fleet'));
   assert.ok(readme.includes('1 where a fleet has a single owner'));
+});
+
+test('review of draft.7: a revoked device is not cancelled, connected or delivered to, its assignee never holds it, and a used key on a removed device is a conflict', () => {
+  // the assignee of a revoked device holds nothing, even where a record says otherwise, and the invariants name such a record
+  const w = world();
+  lifecycleChange(w, 'dev-1', { operation: 'device.revoke' });
+  w.devices['dev-1'].assigned = 'u-user-1';
+  assert.ok(!w.standing('u-user-1', 'dev-1').held.has('assigned_user'));
+  assert.equal(w.getDevice('u-user-1', 'dev-1').status, 403);
+  assert.equal(w.startRead('u-user-1', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'h' }).status, 403);
+  assert.ok(w.invariants([]).some((m) => /dev-1 is revoked and has an assignee/.test(m)), JSON.stringify(w.invariants([])));
+  // a cancel of one of its jobs is refused as revoked, whatever state the job is in
+  for (const op of Object.keys(LC_BODIES)) {
+    const x = world();
+    const sent = x.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'r' }).body.job.id;
+    x.deliver(sent);
+    const upd1 = upd(x, 'u-owner-a', 'dev-6').body.job.id;
+    x.deliver(upd1);
+    lifecycleChange(x, 'dev-1', LC_BODIES[op]);
+    lifecycleChange(x, 'dev-6', LC_BODIES[op]);
+    for (const id of [sent, upd1]) {
+      const r = x.cancelJob('u-owner-a', id);
+      assert.deepEqual([r.status, r.error?.code], [409, 'device_revoked'], `${op} ${id}`);
+      assert.equal(x.jobs.find((j) => j.id === id).cancel_requested_at, null, `${op} ${id}`);
+    }
+    // another caller's job is still not theirs to know of
+    assert.equal(x.cancelJob('u-owner-a2', sent).error.code, 'not_found', op);
+    assert.deepEqual(x.invariants([]), [], op);
+  }
+  // a connection to it is not taken: it is not shown online and no peer becomes its holder
+  const c = world();
+  c.devices['dev-1'].online = false;
+  c.devices['dev-1'].connection_peer = 'peer-z';
+  lifecycleChange(c, 'dev-1', { operation: 'device.revoke' });
+  assert.deepEqual(c.deviceConnected('dev-1'), { retired: [], assigned: [] });
+  assert.deepEqual([c.devices['dev-1'].online, c.devices['dev-1'].connection_peer, c.getDevice('u-owner-a', 'dev-1').body.online], [false, 'peer-z', false]);
+  // a job of it is never delivered, whatever the queue holds
+  const d = world();
+  lifecycleChange(d, 'dev-1', { operation: 'device.revoke' });
+  const stray = d.makeJob('health.read', 'u-owner-a', d.devices['dev-1'], 'dev-1', {}, READ_TTL_S);
+  assert.deepEqual(d.deliver(stray.id), { delivered: false, reason: 'revoked' });
+  assert.equal(stray.state, 'accepted');
+  assert.equal(stray.deliveries, 0);
+  // a key used for a removal, given with another preview, is a conflict, not the device's absence; so is any used key on a removed device
+  const k = world({ fleets: { 'fl-e': WEST_FLEET } });
+  lifecycleChange(k, 'dev-1', { operation: 'device.remove' }, 'u-owner-a', 'k-1');
+  const other = k.previewOperation('u-owner-a', 'dev-3', { operation: 'device.revoke' }).body;
+  assert.equal(k.applyPreview('u-owner-a', other.preview_id, { idempotency_key: 'k-1', confirm_token: other.confirm_token }).error.code, 'idempotency_conflict');
+  const y = world();
+  const pr = y.previewOperation('u-owner-a', 'dev-2', { operation: 'device.remove' }).body;
+  y.startRead('u-owner-a', 'dev-3', { operation: 'health.read' }, { idempotency_key: 'k-r' });
+  lifecycleChange(y, 'dev-2', { operation: 'device.remove' }, 'u-owner-a', 'k-2');
+  assert.equal(y.applyPreview('u-owner-a', pr.preview_id, { idempotency_key: 'k-r', confirm_token: pr.confirm_token }).error.code, 'idempotency_conflict');
+  assert.equal(y.applyPreview('u-owner-a', pr.preview_id, { idempotency_key: 'k-new', confirm_token: pr.confirm_token }).error.code, 'not_found');
+  // the first answer of a removal holds only the caller's own ids
+  const first = k.applyPreview('u-owner-a', k.idem.get('u-owner-a|k-1').preview, { idempotency_key: 'k-1' });
+  assert.equal(first.status, 200);
+  assert.deepEqual(Object.keys(first.body).sort(), ['audit_id', 'device_rev', 'job', 'preview_id']);
 });

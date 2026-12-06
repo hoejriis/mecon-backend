@@ -6,6 +6,9 @@
   "type": "object",
   "required": ["id", "at", "actor_id", "action", "request_id"],
   "additionalProperties": false,
+  "if": {"properties": {"action": {"const": "device_moved"}}},
+  "then": {"required": ["from_fleet_id"]},
+  "else": {"not": {"required": ["from_fleet_id"]}},
   "properties": {
     "id": {"type": "string", "pattern": "^aud-[0-9]+$"},
     "at": {"type": "integer", "minimum": 0},

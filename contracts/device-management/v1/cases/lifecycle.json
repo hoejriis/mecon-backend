@@ -1470,37 +1470,37 @@
           "operation": "health.read",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "diagnostics.read",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "logs.read",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "firmware.update",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.assign",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.unassign",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "config.read",
@@ -1511,31 +1511,31 @@
           "operation": "config.apply",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "region.set",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "power.saving",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.reboot",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.move",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.remove",
@@ -1546,7 +1546,7 @@
           "operation": "device.revoke",
           "allowed": true,
           "availability": "unsupported",
-          "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          },
          {
           "operation": "device.report_lost",
@@ -1578,7 +1578,7 @@
           "reported_at": 999000
          },
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "tx",
@@ -1596,7 +1596,7 @@
           "reported_at": 999000
          },
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "af",
@@ -1604,7 +1604,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "agc.reset.interval",
@@ -1612,7 +1612,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "txdelay",
@@ -1620,7 +1620,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "direct.txdelay",
@@ -1628,7 +1628,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "rxdelay",
@@ -1636,7 +1636,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "path.hash.mode",
@@ -1644,7 +1644,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "multi.acks",
@@ -1652,7 +1652,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "name",
@@ -1663,7 +1663,7 @@
          },
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "radio.fem.rxgain",
@@ -1837,7 +1837,7 @@
           "reported_at": 999000
          },
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "tx",
@@ -1855,7 +1855,7 @@
           "reported_at": 999000
          },
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "af",
@@ -1863,7 +1863,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "agc.reset.interval",
@@ -1871,7 +1871,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "txdelay",
@@ -1879,7 +1879,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "direct.txdelay",
@@ -1887,7 +1887,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "rxdelay",
@@ -1895,7 +1895,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "path.hash.mode",
@@ -1903,7 +1903,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "multi.acks",
@@ -1911,7 +1911,7 @@
          "acknowledged": null,
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "name",
@@ -1922,7 +1922,7 @@
          },
          "observed": null,
          "writable": "unsupported",
-         "reason": "The device's credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is."
+         "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
         },
         {
          "key": "radio.fem.rxgain",
@@ -2025,6 +2025,15 @@
       "operation": "diagnostics.read"
      },
      "idem": "k-3",
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-1",
      "expect": {
       "status": 409,
       "code": "device_revoked"
@@ -3650,6 +3659,249 @@
       "count": 0
      },
      "peer": "peer-b"
+    }
+   ]
+  },
+  {
+   "id": "lc-18",
+   "title": "A sync never gives a revoked or lost device an assignee back: a put that wins keeps its stamp and assigns nobody, so the account it names has no access and counts nothing",
+   "rules": [
+    "dm-revoked",
+    "dm-peer-receive",
+    "dm-federate",
+    "dm-revoke",
+    "dm-lost"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b"
+    ]
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.report_lost"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "q1",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$q1",
+     "idem": "k-3",
+     "confirm": "$q1",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "q2",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$q2",
+     "idem": "k-4",
+     "confirm": "$q2",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "q3",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$q3",
+     "idem": "k-5",
+     "confirm": "$q3",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "q4",
+     "expect": {
+      "status": 200
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$q4",
+     "idem": "k-6",
+     "confirm": "$q4",
+     "expect": {
+      "status": 202
+     },
+     "peer": "peer-b"
+    },
+    {
+     "do": "sync",
+     "from": "peer-b",
+     "to": "peer-a",
+     "expect": {
+      "delivered": 4,
+      "applied": 4
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-4",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-user-4",
+     "device": "dev-2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "lifecycle": "revoked"
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "lifecycle": "lost"
+      }
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": []
+     },
+     "peer": "peer-a"
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     },
+     "peer": "peer-a"
     }
    ]
   }

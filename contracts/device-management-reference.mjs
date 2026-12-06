@@ -69,7 +69,7 @@ export const REASONS = {
   role: 'This operation does not apply to a device of this role.',
   console: 'USB console only: the device takes this setting over its cable console and offers no remote form of it.',
   no_version: 'The device has not reported the version it runs, so no release can be shown to be newer.',
-  revoked: 'The device\'s credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is.',
+  revoked: 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
@@ -371,7 +371,8 @@ export class Backend {
     const held = new Set();
     // a removed device is in no fleet: no caller, an Instance Admin included, is told it exists
     if (!dev || dev.removed === true) return { exists: false, related: false, held };
-    if (dev.assigned === actor) held.add('assigned_user');
+    // a device whose credentials are revoked has no assignee: nothing, a federated put included, gives one back
+    if (dev.assigned === actor && this.live(dev)) held.add('assigned_user');
     if (this.owns(actor, dev.fleet)) held.add('fleet_owner');
     if (this.isAdmin(actor)) held.add('instance_admin');
     const related = held.size > 0 || this.isMember(actor, dev.fleet);
@@ -520,7 +521,8 @@ export class Backend {
   /** The device is now connected to this peer. It may owe the identity job of an assignment or an unassignment made while no peer held the connection. */
   deviceConnected(deviceId) {
     const dev = this.devices[deviceId];
-    if (!dev) return { retired: [], assigned: [] };
+    // a device whose credentials are revoked is not taken as connected, as its hello is not
+    if (!dev || !this.live(dev)) return { retired: [], assigned: [] };
     dev.connection_peer = this.instance;
     dev.online = true;
     return { ...this.retirePending(deviceId), ...this.assignPending(deviceId) };
@@ -538,12 +540,12 @@ export class Backend {
     const wins = held === undefined || compareStamps(ev.stamp, held) > 0;
     if (wins) {
       const was = dev.assigned;
-      dev.assigned = ev.data.user_id;
+      // the stamp is kept, so that the peers converge on it; a device whose credentials are revoked here takes no assignee from it, and owes no identity job
+      dev.assigned = this.live(dev) ? ev.data.user_id : null;
       this.applied.set(ev.entity, ev.stamp);
       this.bump(ev.entity);
-      // an unassignment owes the device a retirement of its identity; the peer that holds the connection makes the job, now or when it gets it
-      // a device whose credentials are revoked here is sent nothing: it owes no identity job
       if (!this.live(dev)) return { received: true, applied: true };
+      // an unassignment owes the device a retirement of its identity; the peer that holds the connection makes the job, now or when it gets it
       if (ev.data.user_id === null && was) { dev.identity_sync = 'pending'; dev.retire = { stamp: ev.stamp, was }; this.retirePending(ev.entity); }
       // an assignment owes the device the assignee's identity, made by the peer that holds the connection in the same way
       if (ev.data.user_id !== null) { dev.identity_sync = 'pending'; dev.grant = { stamp: ev.stamp, user: ev.data.user_id }; this.assignPending(ev.entity); }
@@ -623,6 +625,8 @@ export class Backend {
     if (job.operation === 'device.enrol') return { delivered: false, reason: 'not_deliverable' };
     if (job.state !== 'accepted') return { delivered: false, reason: TERMINAL.includes(job.state) ? 'terminal' : 'already_sent' };
     const dev = this.devices[job.device_id];
+    // nothing is ever sent to a device whose credentials are revoked (none of its jobs waits, but this holds whatever the queue)
+    if (dev && !this.live(dev)) return { delivered: false, reason: 'revoked' };
     const identityJob = job.operation === 'device.assign' || job.operation === 'device.unassign';
     if (!identityJob) {
       const held = this.standing(job.caller, job.device_id).held;
@@ -1308,8 +1312,9 @@ export class Backend {
     const p = this.previews.get(previewId);
     if (!p || p.actor !== actor) return this.fail('preview_not_found');
     // a removal, a revocation and a report of loss end what the next checks look at (the device, or its credentials): their replay is answered first
-    const early = LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' ? this.idem.get(`${actor}|${idem}`) : undefined;
-    if (early && early.preview === previewId) return this.ok(200, early.body);
+    // a key used for a removal, a revocation or a report of loss, or any used key on a removed device, is answered before the right is checked again: the first answer, which holds only the caller's own ids, or a conflict
+    const used = this.idem.get(`${actor}|${idem}`);
+    if (used && (used.early || this.devices[p.device]?.removed === true)) return used.preview === previewId ? this.ok(200, used.body) : this.fail('idempotency_conflict');
     const o = this.open(actor, p.device);
     if (o.err) return o.err;
     if (!this.allowed(p.operation, o.s.held)) return this.fail('forbidden');
@@ -1408,7 +1413,7 @@ export class Backend {
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
     const audit_id = this.writeAudit(actor, action, ids);
     const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: job ? this.jobView(job) : null };
-    this.idem.set(`${actor}|${idem}`, { preview: previewId, body });
+    this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });
     return this.ok(202, body);
   }
   /**
@@ -1485,6 +1490,8 @@ export class Backend {
     this.sweepJobs();
     const job = this.jobs.find((j) => j.id === jobId);
     if (!job || job.caller !== actor) return this.fail('not_found');
+    // nothing is sent to a device whose credentials are revoked, a cancel included; its jobs end without one
+    if (job.device_id && this.devices[job.device_id] && !this.live(this.devices[job.device_id])) return this.fail('device_revoked');
     if (job.cancel_requested_at !== null) return this.fail('not_cancellable');
     if (this.auditDown) return this.fail('unavailable');
     if (job.state === 'accepted') {
@@ -1576,6 +1583,7 @@ export class Backend {
       if (d.removed === true && (d.fleet !== null || d.assigned)) bad.push(`device ${id} was removed and is still in a fleet or assigned`);
       if (d.removed !== true && !Object.hasOwn(this.fleets, d.fleet)) bad.push(`device ${id} is in no fleet of the Deployment`);
       if (!LIFECYCLE_STATES.includes(this.lifecycleOf(d))) bad.push(`device ${id} is ${d.lifecycle}, which is not a lifecycle state`);
+      if (!this.live(d) && (d.assigned || Object.keys(this.users).some((u) => this.standing(u, id).held.has('assigned_user')))) bad.push(`device ${id} is ${this.lifecycleOf(d)} and has an assignee`);
       if ((!this.live(d)) !== Boolean(d.seal)) bad.push(`device ${id} is ${this.lifecycleOf(d)} and its credentials were${d.seal ? '' : ' not'} revoked`);
       if (!d.seal) continue;
       if (this.sealOf(d) !== d.seal.state) bad.push(`device ${id} changed after its credentials were revoked`);

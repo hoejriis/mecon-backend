@@ -334,6 +334,31 @@
    "from_fleet_id": "fl-a",
    "fleet_name": "North fleet"
   },
+  "audit_move_without_the_fleet_left": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "device_moved",
+   "fleet_id": "fl-e",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3"
+  },
+  "audit_fleet_left_on_a_revocation": {
+   "id": "aud-1",
+   "at": 1000000,
+   "actor_id": "u-owner-a",
+   "action": "credentials_revoked",
+   "fleet_id": "fl-a",
+   "device_id": "dev-1",
+   "job_id": "job-1",
+   "preview_id": "prv-1",
+   "release_id": "rel-3",
+   "request_id": "req-3",
+   "from_fleet_id": "fl-a"
+  },
   "audit_lost_with_a_location": {
    "id": "aud-1",
    "at": 1000000,

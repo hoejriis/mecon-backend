@@ -490,7 +490,7 @@ export interface components {
             online: boolean;
             needs_recovery: boolean;
             /**
-             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
+             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
              * @enum {string}
              */
             lifecycle: "active" | "revoked" | "lost";
@@ -787,7 +787,7 @@ export interface components {
             target_user_id?: components["schemas"]["Id"];
             /** @description The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other. */
             revocation_id?: string;
-            /** @description The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets. */
+            /** @description The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets, so each fleet's owners see the other fleet's id: ids only, and only of fleets the mover owns. */
             from_fleet_id?: components["schemas"]["Id"];
             /** @description The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry. */
             config_keys?: components["schemas"]["ConfigKey"][];
@@ -845,7 +845,7 @@ export interface components {
             online: boolean;
             needs_recovery: boolean;
             /**
-             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
+             * @description Whether the device's credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.
              * @enum {string}
              */
             lifecycle: "active" | "revoked" | "lost";

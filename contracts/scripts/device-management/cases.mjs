@@ -1845,7 +1845,7 @@ const MOVE = (fleet_id) => ({ operation: 'device.move', fleet_id });
 const REMOVE = { operation: 'device.remove' };
 const REVOKE = { operation: 'device.revoke' };
 const LOST = { operation: 'device.report_lost' };
-const RV = 'The device\'s credentials are revoked: nothing is sent to it, and it is enrolled again, with a new node key, before it is.';
+const RV = 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.';
 const WEST_NAME = 'West fleet (synthetic)';
 /** A second fleet that owner-a also owns, with u-user-1 as its member: the destination of a move. */
 const WEST = { fleets: { 'fl-e': { name: WEST_NAME, owners: ['u-owner-a'], members: ['u-user-1'] } } };
@@ -1977,6 +1977,7 @@ const lifecycleCases = file('lifecycle', [
     preview('u-owner-a', 'dev-1', MOVE('fl-d'), e(409, 'device_revoked')),
     preview('u-owner-a', 'dev-1', REVOKE, e(409, 'device_revoked')),
     read('u-owner-a', 'dev-1', DIAG, 'k-3', e(409, 'device_revoked')),
+    cancel('u-owner-a', 'job-1', e(409, 'device_revoked')),
     preview('u-user-1', 'dev-1', REVOKE, e(403, 'forbidden')),
     tick(3600),
     sweep({ abandoned: 1 }),
@@ -2084,6 +2085,27 @@ const lifecycleCases = file('lifecycle', [
     at('peer-b', device('u-owner-a', 'dev-1', e(200, null, { body: { assigned_user_id: null, lifecycle: 'active' } }))),
     at('peer-a', device('u-owner-a', 'dev-1', e(200, null, { body: { lifecycle: 'revoked' } }))),
     at('peer-b', peek('jobs', { count: 0 })),
+  ], TWO),
+  c('lc-18', 'A sync never gives a revoked or lost device an assignee back: a put that wins keeps its stamp and assigns nobody, so the account it names has no access and counts nothing', ['dm-revoked', 'dm-peer-receive', 'dm-federate', 'dm-revoke', 'dm-lost'], [
+    at('peer-a', preview('u-owner-a', 'dev-1', REVOKE, e(200), 'p1')),
+    at('peer-a', apply('u-owner-a', '$p1', 'k-1', e(202, null, { body: { job: null } }), '$p1')),
+    at('peer-a', preview('u-owner-a', 'dev-2', LOST, e(200), 'p2')),
+    at('peer-a', apply('u-owner-a', '$p2', 'k-2', e(202, null, { body: { job: null } }), '$p2')),
+    at('peer-b', preview('u-owner-a', 'dev-1', UNASSIGN, e(200), 'q1')),
+    at('peer-b', apply('u-owner-a', '$q1', 'k-3', e(202), '$q1')),
+    at('peer-b', preview('u-owner-a', 'dev-1', ASSIGN('u-user-4'), e(200), 'q2')),
+    at('peer-b', apply('u-owner-a', '$q2', 'k-4', e(202), '$q2')),
+    at('peer-b', preview('u-owner-a', 'dev-2', UNASSIGN, e(200), 'q3')),
+    at('peer-b', apply('u-owner-a', '$q3', 'k-5', e(202), '$q3')),
+    at('peer-b', preview('u-owner-a', 'dev-2', ASSIGN('u-user-4'), e(200), 'q4')),
+    at('peer-b', apply('u-owner-a', '$q4', 'k-6', e(202), '$q4')),
+    sync('peer-b', 'peer-a', { delivered: 4, applied: 4 }),
+    at('peer-a', device('u-user-4', 'dev-1', e(403, 'forbidden'))),
+    at('peer-a', device('u-user-4', 'dev-2', e(403, 'forbidden'))),
+    at('peer-a', device('u-owner-a', 'dev-1', e(200, null, { body: { assigned_user_id: null, lifecycle: 'revoked' } }))),
+    at('peer-a', device('u-owner-a', 'dev-2', e(200, null, { body: { assigned_user_id: null, lifecycle: 'lost' } }))),
+    at('peer-a', caps('u-user-4', e(200, null, { device_ids: [] }))),
+    at('peer-a', peek('jobs', { count: 0 })),
   ], TWO),
 ]);
 

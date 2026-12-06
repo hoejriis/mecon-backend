@@ -30,6 +30,8 @@ const ex = {
     audit_config_key_twice: { ...audit, action: 'config_requested', config_keys: ['tx', 'tx'] },
     audit_move_from_not_an_id: { ...audit, action: 'device_moved', fleet_id: 'fl-e', from_fleet_id: 'the north fleet' },
     audit_move_with_a_fleet_name: { ...audit, action: 'device_moved', fleet_id: 'fl-e', from_fleet_id: 'fl-a', fleet_name: 'North fleet' },
+    audit_move_without_the_fleet_left: { ...audit, action: 'device_moved', fleet_id: 'fl-e' },
+    audit_fleet_left_on_a_revocation: { ...audit, action: 'credentials_revoked', from_fleet_id: 'fl-a' },
     audit_lost_with_a_location: { ...audit, action: 'device_reported_lost', last_location: '1.23,2.34' },
     audit_revoked_with_the_node_key: { ...audit, action: 'credentials_revoked', node_key: '00'.repeat(32) },
   },

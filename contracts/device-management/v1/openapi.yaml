@@ -815,7 +815,7 @@ components:
         firmware_version: { oneOf: [{ $ref: '#/components/schemas/Version' }, { type: 'null' }], description: 'The version the device last reported; null when it never reported one, never a placeholder such as 0.0.0. A version that was not reported is not in `reported`, and no update is offered for such a device.' }
         online: { type: boolean }
         needs_recovery: { type: boolean }
-        lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
+        lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
         device_rev: { type: integer, minimum: 0 }
@@ -1162,6 +1162,9 @@ components:
       type: object
       required: [id, at, actor_id, action, request_id]
       additionalProperties: false
+      if: { properties: { action: { const: device_moved } } }
+      then: { required: [from_fleet_id] }
+      else: { not: { required: [from_fleet_id] } }
       properties:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
@@ -1175,7 +1178,7 @@ components:
         release_id: { $ref: '#/components/schemas/Id' }
         target_user_id: { $ref: '#/components/schemas/Id' }
         revocation_id: { type: string, pattern: '^revocation-[0-9]+$', description: 'The federated revocation of the account disable that made a system unassignment. Present on the entries of actor `system` and on no other.' }
-        from_fleet_id: { $ref: '#/components/schemas/Id', description: 'The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets.' }
+        from_fleet_id: { $ref: '#/components/schemas/Id', description: 'The fleet a moved device left; `fleet_id` is the one it joined. Present on `device_moved` and on no other entry. The entry is in the audit of both fleets, so each fleet''s owners see the other fleet''s id: ids only, and only of fleets the mover owns.' }
         config_keys: { type: array, minItems: 1, maxItems: 16, uniqueItems: true, items: { $ref: '#/components/schemas/ConfigKey' }, description: 'The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
 
@@ -1259,7 +1262,7 @@ components:
         firmware_version: { oneOf: [{ $ref: '#/components/schemas/Version' }, { type: 'null' }], description: 'The version the device last reported; null when it never reported one, never a placeholder such as 0.0.0. A version that was not reported is not in `reported`, and no update is offered for such a device.' }
         online: { type: boolean }
         needs_recovery: { type: boolean }
-        lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted until it is enrolled again); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
+        lifecycle: { type: string, enum: [active, revoked, lost], description: 'Whether the device''s credentials are accepted: `active`; `revoked`, by a revocation (nothing is sent to it and nothing it says is accepted; it comes back only as a new device, after a factory reset by cable and a new enrolment, and the revoked record stays as it is); or `lost`, reported lost, which revokes them. A removed device is in no fleet and in no answer.' }
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
         device_rev: { type: integer, minimum: 0 }

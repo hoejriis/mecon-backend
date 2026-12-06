@@ -278,7 +278,8 @@ export function cellText(row: FleetRow, col: ColumnId): string {
       if (!view) return detailGap(detail);
       const stale = detail.kind === 'stale' ? ' (stale)' : '';
       if (col === 'online') return `${view.online ? 'Online' : 'Offline'} when last known${stale}`;
-      if (col === 'firmware') return `${view.firmware_version ?? 'Not reported'}${stale}`;
+      // a version never reported is not a stale value: it has no age to show
+      if (col === 'firmware') return view.firmware_version === null ? 'Not reported' : `${view.firmware_version}${stale}`;
       return `${view.update ? `In progress: ${view.update.phase}` : 'None open'}${stale}`;
     }
   }

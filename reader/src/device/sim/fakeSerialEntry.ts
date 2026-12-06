@@ -4,10 +4,11 @@
 // window.__SERIAL_SIM ({ device, options }) set earlier by the test.
 import { MockCompanion } from '../../ble/mockCompanion';
 import { installFakeSerial } from './fakeSerial';
+import { EnrolPeer } from './enrolPeer';
 import { CompanionSerialPeer, MockRepeater, MockSilentDevice, type SerialPeer } from './serialPeers';
 
 interface SimSpec {
-  device?: 'companion' | 'stock-companion' | 'repeater' | 'stock-repeater' | 'room' | 'sensor' | 'silent' | 'misleading-board';
+  device?: 'companion' | 'stock-companion' | 'repeater' | 'stock-repeater' | 'room' | 'sensor' | 'silent' | 'misleading-board' | 'enrol';
   options?: Record<string, unknown>;
   companion?: ConstructorParameters<typeof MockCompanion>[0];
 }
@@ -35,6 +36,9 @@ switch (spec.device ?? 'companion') {
     break;
   case 'misleading-board':
     peer = new MockRepeater({ mecon: false, boardName: 'Acme Repeater Board', roleReply: null });
+    break;
+  case 'enrol':
+    peer = new EnrolPeer((spec.options ?? {}) as ConstructorParameters<typeof EnrolPeer>[0]);
     break;
   case 'silent':
     peer = new MockSilentDevice('boot: hello world\r\n');

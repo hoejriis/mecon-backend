@@ -441,6 +441,18 @@ const MUTANTS = [
     edits: [["patch(key, { phase: 'accepted', write: w, req: null });", "patch(key, { phase: 'accepted', write: w });"]] },
   { id: 'ch16', description: 'the invite shows no use limit', file: 'src/routes/ChannelsPage.tsx', tests: T.channels,
     edits: [["{invite.max_uses === 1 ? 'Single use.' : `Up to ${invite.max_uses} uses.`}", ""]] },
+
+  // Composer text budget: a text over a known budget is refused before it is sent, never cut or split
+  { id: 'bud1', description: 'Send stays enabled for a text over the budget', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [[" || !!path.blocked || line.over}", " || !!path.blocked}"]] },
+  { id: 'bud2', description: 'a submit of a text over the budget is not refused', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["if (!path.route || !chosen || line.over) return;", "if (!path.route || !chosen) return;"]] },
+  { id: 'bud3', description: 'the budget counts characters, not UTF-8 bytes', file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["return utf8.encode(text).length;", "return text.length;"]] },
+  { id: 'bud4', description: 'one byte over the budget is let through', file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["if (left >= 0) return", "if (left >= -1) return"]] },
+  { id: 'bud5', description: "a device path uses the Backend's budget instead of the firmware's", file: 'src/messaging/textBudget.ts', tests: T.chats,
+    edits: [["if (i.path === 'backend') {", "if (i.path !== null) {"]] },
   // Fleet tab: shown only for a session role that is available; hidden and unrouted otherwise
   { id: 'flt1', description: 'Fleet shows whatever the session roles say', file: 'src/tabs.ts', tests: T.tabs,
     edits: [["TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'))", "TABS.filter(() => true)"]] },

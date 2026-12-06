@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from '../App';
@@ -742,5 +742,85 @@ describe('sent messages: whether anyone heard them', () => {
     expect(await screen.findByText(/Waiting for airtime on North repeater\. It gives up at /)).toBeInTheDocument();
     expect(screen.getByTestId('attempt-relay')).toHaveTextContent('Going via North repeater.');
     expect(screen.queryByText(/duty_cycle_hold/)).not.toBeInTheDocument();
+  });
+});
+
+describe('composer: the text budget', () => {
+  const optionsPath = () =>
+    `GET /send-options?${new URLSearchParams({ identity_id: dmConversation.identity_id!, target_kind: dmConversation.target.kind, target_id: dmConversation.target.id })}`;
+  const options = (maxBytes: number) => ({
+    identity_id: dmConversation.identity_id,
+    target: dmConversation.target,
+    send_authorization: 'authorized',
+    scope_id: null,
+    scopes: [],
+    budget: { unit: 'bytes', encoding: 'utf-8', max_bytes: maxBytes, native_payload_bytes: maxBytes + 8, overhead: { sender_label_bytes: 4, scope_bytes: 0, framing_bytes: 4 } },
+    paths: { backend: { state: 'available', reason: null }, direct: { state: 'not_permitted', device_id: null, reason: 'identity_device_absent' } },
+    as_of: '2030-01-15T10:00:00Z',
+  });
+  function withExtensions() {
+    routes();
+    b.on('GET /session', json(sessionWith({ messaging: 'available', send: 'available', events: 'unavailable', send_extensions: 'available' })));
+  }
+
+  it('counts UTF-8 bytes down from the budget send-options states, and refuses a text over it without cutting it', async () => {
+    withExtensions();
+    b.on(optionsPath(), json(options(10)));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(await screen.findByText('10 of 10 bytes left')).toBeInTheDocument();
+    const box = screen.getByLabelText('Message');
+    await user.type(box, 'æøå'); // 3 characters, 6 bytes
+    expect(screen.getByText('4 of 10 bytes left')).toBeInTheDocument();
+    await user.type(box, 'abcd');
+    expect(screen.getByText('0 of 10 bytes left')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    // The count is not announced on every key; only the move into "too long" is.
+    expect(screen.getByText('0 of 10 bytes left')).not.toHaveAttribute('aria-live');
+    expect(screen.queryByText('Too long to send.')).toBeNull();
+    await user.type(box, 'e');
+    expect(screen.getByText(/^1 byte too long \(10 at most\)\..*never cut or split/)).toBeInTheDocument();
+    const alert = screen.getByText('Too long to send.');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.submit(box.closest('form')!); // Enter or a script: refused all the same
+    await tick(100);
+    expect(posted()).toHaveLength(0);
+    expect(box).toHaveValue('æøåabcde'); // the draft is kept whole
+    await user.type(box, 'f');
+    expect(screen.getByText('Too long to send.')).toBe(alert); // still the one alert, not a new one per key
+  });
+
+  it('says the budget is unknown, and still sends, where the Backend does not serve send-options', async () => {
+    routes();
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'queued')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(await screen.findByText('Budget unknown: this Backend does not state one.')).toBeInTheDocument();
+    expect(b.calls.filter((c) => c.path.startsWith('/api/reader/v1/send-options'))).toHaveLength(0);
+    await user.type(screen.getByLabelText('Message'), 'x'.repeat(300));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('treats a 404 from send-options as not served, and any other failure as unknown', async () => {
+    withExtensions();
+    b.on(optionsPath(), json({ code: 'not_found', message: 'x', request_id: 'r1', retryable: false }, 404));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(await screen.findByText('Budget unknown: this Backend does not state one.')).toBeInTheDocument();
+  });
+
+  it('says the budget is unknown when send-options fails, and asks again when the box gains focus', async () => {
+    withExtensions();
+    b.on(optionsPath(), json({ code: 'unavailable', message: 'x', request_id: 'r1', retryable: true }, 503), json(options(20)));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(await screen.findByText('Budget unknown: the Backend could not be asked.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled(); // empty draft
+    await user.click(screen.getByLabelText('Message'));
+    expect(await screen.findByText('20 of 20 bytes left')).toBeInTheDocument();
   });
 });

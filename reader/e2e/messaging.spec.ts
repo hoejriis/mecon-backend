@@ -220,6 +220,25 @@ for (const vp of VIEWPORTS) {
       expect(await thread.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     });
 
+    test('the message box is one line that grows with the text up to a limit, and the composer stays in view', async ({ page }) => {
+      await mockMessagingBackend(page, { olderDmMessages: 60 });
+      await page.goto('/chats/c/conv_demo_0001');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      const send = page.getByRole('button', { name: 'Send', exact: true });
+      await expect(box).toBeVisible();
+      const one = (await box.boundingBox())!.height;
+      const sendBox = (await send.boundingBox())!;
+      expect(Math.abs(sendBox.y + sendBox.height - ((await box.boundingBox())!.y + one))).toBeLessThanOrEqual(2); // side by side
+      await box.fill('line 1\nline 2\nline 3');
+      await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(one);
+      await box.fill(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'));
+      const capped = (await box.boundingBox())!.height;
+      expect(capped).toBeLessThan(one * 8); // capped; the box scrolls instead
+      expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await expect(send).toBeInViewport();
+      await expect(page.getByText('Budget unknown: this Backend does not state one.')).toBeInViewport();
+    });
+
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe on the conversation view (${scheme}): 0 serious or critical`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });

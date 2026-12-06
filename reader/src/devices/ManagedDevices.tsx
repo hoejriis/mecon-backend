@@ -39,18 +39,18 @@ type Load =
   | { status: 'error'; message: string; requestId: string | null }
   | { status: 'ready'; caps: DmCapabilities; pendingEnrolments: DmJob[] };
 
-function errorText(e: unknown): { message: string; requestId: string | null } {
+export function errorText(e: unknown): { message: string; requestId: string | null } {
   if (e instanceof ApiError) return { message: e.message || e.code, requestId: e.requestId };
   return { message: e instanceof Error ? e.message : 'Unknown error', requestId: null };
 }
 
-function can(d: DmDeviceCapabilities, op: string): 'available' | 'unsupported' | null {
+export function can(d: DmDeviceCapabilities, op: string): 'available' | 'unsupported' | null {
   const o = d.operations.find((x) => x.operation === op);
   if (!o || !o.allowed) return null;
   return o.availability;
 }
 
-const ROLE_TEXT: Record<DmDevice['role'], string> = { companion: 'Companion', repeater: 'Repeater' };
+export const ROLE_TEXT: Record<DmDevice['role'], string> = { companion: 'Companion', repeater: 'Repeater' };
 
 function relation(d: DmDeviceCapabilities): string {
   const p = new Set(d.principals);

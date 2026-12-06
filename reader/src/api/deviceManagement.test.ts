@@ -20,6 +20,8 @@ import fleetInventory from '../../../contracts/device-management/v1/fixtures/fle
 import errorUnsupported from '../../../contracts/device-management/v1/fixtures/error-unsupported.json';
 import jobUpdateRunning from '../../../contracts/device-management/v1/fixtures/job-update-running.json';
 import readAccepted from '../../../contracts/device-management/v1/fixtures/read-accepted.json';
+import jobLogs from '../../../contracts/device-management/v1/fixtures/job-logs.json';
+import auditPage from '../../../contracts/device-management/v1/fixtures/audit-page.json';
 
 const CSRF = 'csrf-token-1';
 const KEY = 'dm-key-0001';
@@ -256,6 +258,79 @@ describe('device management: health read', () => {
     await expect(dm.startHealthRead('dev-1', KEY)).rejects.toMatchObject({ code: 'forbidden' });
     expect(refreshSession).not.toHaveBeenCalled();
     expect(b.calls).toHaveLength(1);
+  });
+});
+
+describe('device management: diagnostics and log reads', () => {
+  it('sends the operation it is given, and the lines of a log read', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/reads', json(readAccepted, 202));
+    await dm.startRead('dev-1', 'diagnostics.read', KEY);
+    await dm.startRead('dev-1', 'logs.read', KEY, { lines: 200 });
+    await dm.startRead('dev-1', 'logs.read', KEY);
+    expect(b.calls.map((c) => JSON.parse(c.body!))).toEqual([
+      { operation: 'diagnostics.read' },
+      { operation: 'logs.read', lines: 200 },
+      { operation: 'logs.read' },
+    ]);
+    expect(b.calls.every((c) => c.headers.get('Idempotency-Key') === KEY && c.headers.get('X-CSRF-Token') === CSRF)).toBe(true);
+  });
+
+  it('refuses lines outside 1 to 200, lines on another read, and an operation that is not a read', async () => {
+    const { b, dm } = setup();
+    await expect(dm.startRead('dev-1', 'logs.read', KEY, { lines: 0 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.startRead('dev-1', 'logs.read', KEY, { lines: 201 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.startRead('dev-1', 'logs.read', KEY, { lines: 1.5 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.startRead('dev-1', 'health.read', KEY, { lines: 5 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.startRead('dev-1', 'firmware.update' as never, KEY)).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toEqual([]);
+  });
+});
+
+describe('device management: cancel', () => {
+  it('a 200 is cancelled at once; a 202 is a recorded request; neither sends a body', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/jobs/job-1/cancel', json({ ...jobLogs, state: 'cancelled' }, 200), json(jobLogs, 202));
+    await expect(dm.cancelJob('job-1')).resolves.toMatchObject({ answer: 'at_once', job: { state: 'cancelled' } });
+    await expect(dm.cancelJob('job-1')).resolves.toMatchObject({ answer: 'requested' });
+    for (const c of b.calls) {
+      expect(c.body).toBeNull();
+      expect(c.headers.get('Content-Type')).toBeNull();
+      expect(c.headers.get('X-CSRF-Token')).toBe(CSRF);
+    }
+  });
+
+  it('passes not_cancellable through, and never repeats a cancel whose outcome is unknown', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/jobs/job-1/cancel', json({ code: 'not_cancellable', message: 'ended', request_id: 'req-3', retryable: false }, 409));
+    await expect(dm.cancelJob('job-1')).rejects.toMatchObject({ name: 'ApiError', status: 409, code: 'not_cancellable' });
+    route(b, 'POST', '/jobs/job-2/cancel', text(502, 'Bad Gateway'));
+    await expect(dm.cancelJob('job-2')).rejects.toBeInstanceOf(AmbiguousSendError);
+    expect(b.count(`POST ${DM_BASE}/jobs/job-2/cancel`)).toBe(1);
+    await expect(dm.cancelJob('1')).rejects.toBeInstanceOf(DmArgumentError);
+  });
+});
+
+describe('device management: audit', () => {
+  it('reads a device\'s or a fleet\'s audit, after a cursor', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/audit?device_id=dev-1', json(auditPage));
+    route(b, 'GET', '/audit?device_id=dev-1&after=aud-2', json({ entries: [] }));
+    route(b, 'GET', '/audit?fleet_id=fl-a', json(auditPage));
+    await expect(dm.readAudit({ deviceId: 'dev-1' })).resolves.toEqual(auditPage);
+    await expect(dm.readAudit({ deviceId: 'dev-1' }, 'aud-2')).resolves.toEqual({ entries: [] });
+    await expect(dm.readAudit({ fleetId: 'fl-a' })).resolves.toEqual(auditPage);
+  });
+
+  it('refuses a bad cursor or id before anything is sent; a refusal is an ApiError, a 404 without a body not served', async () => {
+    const { b, dm } = setup();
+    await expect(dm.readAudit({ deviceId: 'dev-1' }, 'job-2')).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.readAudit({ deviceId: '..' })).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toEqual([]);
+    route(b, 'GET', '/audit?device_id=dev-1', json(errorForbidden, 403));
+    await expect(dm.readAudit({ deviceId: 'dev-1' })).rejects.toMatchObject({ name: 'ApiError', status: 403 });
+    route(b, 'GET', '/audit?device_id=dev-2', text(404));
+    await expect(dm.readAudit({ deviceId: 'dev-2' })).rejects.toBeInstanceOf(DmNotServedError);
   });
 });
 

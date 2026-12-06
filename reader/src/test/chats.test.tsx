@@ -913,12 +913,12 @@ describe('composer: region scope', () => {
       target_id: dmConversation.target.id,
       ...(scope ? { scope_id: scope } : {}),
     })}`;
-  const opts = (scopeId: string, maxBytes = 80) => ({
+  const opts = (scopeId: string, maxBytes = 80, scopes = [wide, regional, local]) => ({
     identity_id: dmConversation.identity_id,
     target: dmConversation.target,
     send_authorization: 'authorized',
     scope_id: scopeId,
-    scopes: [wide, regional, local],
+    scopes,
     budget: { unit: 'bytes', encoding: 'utf-8', max_bytes: maxBytes, native_payload_bytes: maxBytes + 10, overhead: { sender_label_bytes: 4, scope_bytes: 2, framing_bytes: 4 } },
     paths: { backend: { state: 'available', reason: null }, direct: { state: 'not_permitted', device_id: null, reason: 'identity_device_absent' } },
     as_of: '2030-01-15T10:00:00Z',
@@ -962,6 +962,29 @@ describe('composer: region scope', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await tick(100);
     expect(sentScope()).toBe('scp_local');
+  });
+
+  it('a pick that a later read no longer lists blocks the send; the wider default is not put in its place', async () => {
+    withScopes();
+    // An inconsistent Backend: the scoped read succeeds but stops listing the narrower pick.
+    b.on(q('scp_local'), json(opts('scp_regional', 80, [wide, regional])));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Region' }), 'scp_local');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The region you picked is no longer offered. Choose another; nothing is sent until you do.');
+    const region = screen.getByRole('combobox', { name: 'Region' });
+    expect(region).toHaveValue('');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('Region not chosen');
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.submit(screen.getByRole('button', { name: 'Send' }).closest('form')!); // a forced submit is refused too
+    await tick(100);
+    expect(posted()).toHaveLength(0);
+    // The user picks again, and the send goes in exactly that scope.
+    await user.selectOptions(region, 'scp_regional');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(sentScope()).toBe('scp_regional');
   });
 
   it('a scope wider than the default is sent only after the user confirms it', async () => {

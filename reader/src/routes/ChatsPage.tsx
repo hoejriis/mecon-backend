@@ -544,7 +544,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
   const options = useSendOptions(chosen?.id ?? null, target, pick?.id ?? null);
   const onBackend = path.route?.path === 'backend';
   const scope = scopeChoice(onBackend ? options.scopes : [], pick?.id ?? null);
-  const scopeBlocked = onBackend && ((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused);
+  const scopeBlocked = onBackend && ((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone);
   const budget = budgetFor({
     path: path.route?.path ?? null,
     targetKind: target.kind,
@@ -607,20 +607,25 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
         {chosen ? `${chosen.display_name} (${chosen.public_key_prefix})` : 'nobody chosen yet'}
         <span aria-hidden="true"> · </span>
         <span className="composer-summary-label">Via</span> {via}
-        {onBackend && scope.chosen && (
+        {onBackend && (scope.chosen || scope.pickGone) && (
           <>
             <span aria-hidden="true"> · </span>
-            <span className="composer-summary-label">Region</span> {scope.chosen.label}
+            <span className="composer-summary-label">Region</span> {scope.chosen ? scope.chosen.label : 'not chosen'}
           </>
         )}
       </p>
-      {onBackend && options.scopes.length > 1 && scope.chosen && chosen && (
+      {onBackend && chosen && (scope.pickGone ? options.scopes.length > 0 : options.scopes.length > 1 && scope.chosen) && (
         <label className="composer-field">
           Region
           <select
-            value={scope.chosen.id}
+            value={scope.chosen?.id ?? ''}
             onChange={(e) => setScopePick({ sender: chosen.id, id: e.target.value, widerConfirmed: false })}
           >
+            {!scope.chosen && (
+              <option value="" disabled>
+                Choose a region
+              </option>
+            )}
             {byBreadth(options.scopes).map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
@@ -639,6 +644,19 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
           />{' '}
           Send in {scope.chosen?.label}, wider than the default{scope.fallback ? ` (${scope.fallback.label})` : ''}: more of the mesh carries it.
         </label>
+      )}
+      {onBackend && scope.pickGone && !options.scopeRefused && (
+        <p className="state-meta" role="alert">
+          The region you picked is no longer offered. Choose another; nothing is sent until you do.
+          {options.scopes.length === 0 && (
+            <>
+              {' '}
+              <button type="button" className="btn btn-small btn-secondary" onClick={() => setScopePick(null)}>
+                Clear the region choice
+              </button>
+            </>
+          )}
+        </p>
       )}
       {onBackend && options.scopeRefused && (
         <p className="state-meta" role="alert">

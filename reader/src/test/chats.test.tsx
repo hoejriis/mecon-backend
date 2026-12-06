@@ -799,7 +799,10 @@ describe('composer: the text budget', () => {
     await openDm(user);
     expect(await screen.findByText('Budget unknown: this Backend does not state one.')).toBeInTheDocument();
     expect(b.calls.filter((c) => c.path.startsWith('/api/reader/v1/send-options'))).toHaveLength(0);
-    await user.type(screen.getByLabelText('Message'), 'x'.repeat(300));
+    // Pasted, not typed: 300 keystrokes re-render the composer 300 times and can outrun the test's time on a loaded runner.
+    await user.click(screen.getByLabelText('Message'));
+    await user.paste('x'.repeat(300));
+    expect(screen.getByLabelText('Message')).toHaveValue('x'.repeat(300));
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await tick(100);
     expect(posted()).toHaveLength(1);
@@ -883,5 +886,137 @@ describe('composer: who sends and how', () => {
     await tick(100);
     expect(posted()).toHaveLength(1);
     expect((JSON.parse(posted()[0]!.body!) as SendRequest).identity_id).toBe('ident_demo_0002');
+  });
+});
+
+describe('composer: region scope', () => {
+  const regional = { id: 'scp_regional', label: 'Regional (synthetic)', breadth: 1, default: true, wider_than_default: false };
+  const wide = { id: 'scp_wide', label: 'Wide (synthetic)', breadth: 2, default: false, wider_than_default: true };
+  const local = { id: 'scp_local', label: 'Local (synthetic)', breadth: 0, default: false, wider_than_default: false };
+  const q = (scope?: string) =>
+    `GET /send-options?${new URLSearchParams({
+      identity_id: dmConversation.identity_id!,
+      target_kind: dmConversation.target.kind,
+      target_id: dmConversation.target.id,
+      ...(scope ? { scope_id: scope } : {}),
+    })}`;
+  const opts = (scopeId: string, maxBytes = 80, scopes = [wide, regional, local]) => ({
+    identity_id: dmConversation.identity_id,
+    target: dmConversation.target,
+    send_authorization: 'authorized',
+    scope_id: scopeId,
+    scopes,
+    budget: { unit: 'bytes', encoding: 'utf-8', max_bytes: maxBytes, native_payload_bytes: maxBytes + 10, overhead: { sender_label_bytes: 4, scope_bytes: 2, framing_bytes: 4 } },
+    paths: { backend: { state: 'available', reason: null }, direct: { state: 'not_permitted', device_id: null, reason: 'identity_device_absent' } },
+    as_of: '2030-01-15T10:00:00Z',
+  });
+  function withScopes() {
+    routes();
+    b.on('GET /session', json(sessionWith({ messaging: 'available', send: 'available', events: 'unavailable', send_extensions: 'available' })));
+    b.on(q(), json(opts('scp_regional')));
+    b.on(q('scp_local'), json(opts('scp_local', 90)));
+    b.on(q('scp_wide'), json(opts('scp_wide', 70)));
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'queued')), { status: 201 }));
+  }
+  const sentScope = (i = 0) => (JSON.parse(posted()[i]!.body!) as SendRequest).scope_id;
+
+  it('starts at the default, shows it, and sends in exactly that scope', async () => {
+    withScopes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const region = await screen.findByRole('combobox', { name: 'Region' });
+    expect(within(region).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Local (synthetic)',
+      'Regional (synthetic) (default)',
+      'Wide (synthetic) (wider than the default)',
+    ]);
+    expect(region).toHaveValue('scp_regional');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('Via the Backend · Region Regional (synthetic)');
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(sentScope()).toBe('scp_regional');
+  });
+
+  it('a narrower scope needs no confirmation, and its own budget is counted', async () => {
+    withScopes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Region' }), 'scp_local');
+    expect(await screen.findByText('90 of 90 bytes left')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(sentScope()).toBe('scp_local');
+  });
+
+  it('a pick that a later read no longer lists blocks the send; the wider default is not put in its place', async () => {
+    withScopes();
+    // An inconsistent Backend: the scoped read succeeds but stops listing the narrower pick.
+    b.on(q('scp_local'), json(opts('scp_regional', 80, [wide, regional])));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Region' }), 'scp_local');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The region you picked is no longer offered. Choose another; nothing is sent until you do.');
+    const region = screen.getByRole('combobox', { name: 'Region' });
+    expect(region).toHaveValue('');
+    expect(screen.getByTestId('composer-summary')).toHaveTextContent('Region not chosen');
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.submit(screen.getByRole('button', { name: 'Send' }).closest('form')!); // a forced submit is refused too
+    await tick(100);
+    expect(posted()).toHaveLength(0);
+    // The user picks again, and the send goes in exactly that scope.
+    await user.selectOptions(region, 'scp_regional');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(sentScope()).toBe('scp_regional');
+  });
+
+  it('a scope wider than the default is sent only after the user confirms it', async () => {
+    withScopes();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Region' }), 'scp_wide');
+    expect(await screen.findByText('70 of 70 bytes left')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    const confirm = screen.getByRole('checkbox', { name: /Send in Wide \(synthetic\), wider than the default \(Regional \(synthetic\)\)/ });
+    expect(confirm).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.submit(screen.getByLabelText('Message').closest('form')!);
+    await tick(100);
+    expect(posted()).toHaveLength(0);
+    await user.click(confirm);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect(sentScope()).toBe('scp_wide');
+  });
+
+  it('a scope the Backend will not offer blocks the send instead of falling back to another', async () => {
+    withScopes();
+    b.on(q('scp_local'), json({ code: 'scope_not_available', message: 'x', request_id: 'r1', retryable: false }, 422));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Region' }), 'scp_local');
+    expect(await screen.findByText(/This region is not available for this send\./)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    fireEvent.submit(screen.getByLabelText('Message').closest('form')!);
+    await tick(100);
+    expect(posted()).toHaveLength(0);
+  });
+
+  it('shows no region where the Backend does not serve the extensions, and sends no scope', async () => {
+    routes();
+    b.on('POST /send-attempts', () => new Response(JSON.stringify(attemptFor(b.calls.at(-1)!.body, 'queued')), { status: 201 }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    expect(screen.queryByRole('combobox', { name: 'Region' })).toBeNull();
+    expect(screen.getByTestId('composer-summary')).not.toHaveTextContent('Region');
+    await user.type(screen.getByLabelText('Message'), 'hello');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await tick(100);
+    expect('scope_id' in (JSON.parse(posted()[0]!.body!) as SendRequest)).toBe(false);
   });
 });

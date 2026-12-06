@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
-import type { CapabilityState, Conversation, Message, Target } from '../api/types';
+import type { CapabilityState, Conversation, Message, RegionScope, Target } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { PATH_LABEL, describeAttempt, pathOf, type LocalAttempt } from '../messaging/attemptStatus';
 import { useMessaging } from '../messaging/MessagingContext';
@@ -12,6 +12,7 @@ import { ownsIdentity } from '../messaging/localPath';
 import { isAtBottom, scrollAction, type ThreadShape } from '../messaging/threadScroll';
 import { budgetFor, budgetLine, utf8Bytes, type SendOptionsBudget } from '../messaging/textBudget';
 import { chooseSender, offeredSenders } from '../messaging/sender';
+import { byBreadth, scopeChoice } from '../messaging/regionScope';
 import { SendPathControls, useSendPath, viaLabel } from './SendPathControls';
 
 /*
@@ -464,24 +465,43 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   );
 }
 
-/** The text budget `GET /send-options` states for this identity and target, where the Backend serves it. */
-function useSendOptionsBudget(identityId: string | null, target: Target): SendOptionsBudget & { retry(): void } {
+/** What `GET /send-options` states for this identity, target and scope, where the Backend serves it. */
+type SendOptionsState = SendOptionsBudget & {
+  /** The scopes offered for this identity and target (the last ones read while a new scope is asked). */
+  scopes: RegionScope[];
+  /** The chosen scope is not offered for this identity and target (422 `scope_not_available`). */
+  scopeRefused: boolean;
+  retry(): void;
+};
+
+function useSendOptions(identityId: string | null, target: Target, scopeId: string | null): SendOptionsState {
   const { session, api } = useAuth();
   const served = session?.capabilities.send_extensions === 'available';
-  const key = served && identityId ? `${identityId}\u0000${target.kind}\u0000${target.id}` : null;
-  const [got, setGot] = useState<{ key: string; value: SendOptionsBudget } | null>(null);
+  const base = served && identityId ? `${identityId}\u0000${target.kind}\u0000${target.id}` : null;
+  const key = base ? `${base}\u0000${scopeId ?? ''}` : null;
+  const [got, setGot] = useState<{ key: string; value: SendOptionsBudget; refused: boolean } | null>(null);
+  const [scopes, setScopes] = useState<{ base: string; list: RegionScope[] } | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (!key || !identityId) return;
+    if (!key || !base || !identityId) return;
     let live = true;
-    api.getSendOptions(identityId, target).then(
-      (o) => live && setGot({ key, value: { status: 'ready', budget: o.budget } }),
-      (e: unknown) => live && setGot({ key, value: e instanceof ApiError && e.status === 404 ? { status: 'not_served' } : { status: 'error' } }),
+    api.getSendOptions(identityId, target, scopeId ?? undefined).then(
+      (o) => {
+        if (!live) return;
+        setGot({ key, value: { status: 'ready', budget: o.budget }, refused: false });
+        setScopes({ base, list: o.scopes });
+      },
+      (e: unknown) => {
+        if (!live) return;
+        const notServed = e instanceof ApiError && e.status === 404;
+        const refused = e instanceof ApiError && e.code === 'scope_not_available';
+        setGot({ key, value: notServed ? { status: 'not_served' } : { status: 'error' }, refused });
+      },
     );
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the identity and target
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the identity, target and scope
   }, [key, api, tries]);
   const value: SendOptionsBudget = !key ? { status: 'not_served' } : got?.key === key ? got.value : { status: 'loading' };
   /** Asks again after a failed read (not after a 404, which says the Backend does not serve it). */
@@ -491,7 +511,12 @@ function useSendOptionsBudget(identityId: string | null, target: Target): SendOp
       setTries((n) => n + 1);
     }
   };
-  return { ...value, retry };
+  return {
+    ...value,
+    scopes: base && scopes?.base === base ? scopes.list : [],
+    scopeRefused: Boolean(key && got?.key === key && got.refused),
+    retry,
+  };
 }
 
 function Composer({ target, defaultIdentityId }: { target: Target; defaultIdentityId: string | null }) {
@@ -513,7 +538,13 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
   const chosen = chooseSender({ offered: sendable, all: m.identities.items, picked, ownedByDevice, conversationIdentityId: defaultIdentityId });
   const text = m.draftText(target);
   const path = useSendPath({ identity: chosen, target, online, sendState: m.sendState, directory: directoryOf(m), initial: undefined });
-  const options = useSendOptionsBudget(chosen?.id ?? null, target);
+  // The scope is the user's choice for this sender; a new sender starts again at the default.
+  const [scopePick, setScopePick] = useState<{ sender: string; id: string; widerConfirmed: boolean } | null>(null);
+  const pick = scopePick && scopePick.sender === chosen?.id ? scopePick : null;
+  const options = useSendOptions(chosen?.id ?? null, target, pick?.id ?? null);
+  const onBackend = path.route?.path === 'backend';
+  const scope = scopeChoice(onBackend ? options.scopes : [], pick?.id ?? null);
+  const scopeBlocked = onBackend && ((scope.needsConfirm && !pick?.widerConfirmed) || options.scopeRefused || scope.pickGone);
   const budget = budgetFor({
     path: path.route?.path ?? null,
     targetKind: target.kind,
@@ -544,8 +575,9 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
       onSubmit={(e) => {
         e.preventDefault();
         // Text over a known budget is refused here, never cut or split on the way.
-        if (!path.route || !chosen || line.over) return;
-        const r = m.send(target, chosen.id, path.route);
+        if (!path.route || !chosen || line.over || scopeBlocked) return;
+        // The scope shown is the scope sent, by id: never the default, nor a wider one, in its place.
+        const r = m.send(target, chosen.id, path.route, { scopeId: onBackend ? (scope.chosen?.id ?? null) : null });
         setRefusal(r.ok ? null : r.reason);
       }}
     >
@@ -575,7 +607,69 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
         {chosen ? `${chosen.display_name} (${chosen.public_key_prefix})` : 'nobody chosen yet'}
         <span aria-hidden="true"> · </span>
         <span className="composer-summary-label">Via</span> {via}
+        {onBackend && (scope.chosen || scope.pickGone) && (
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="composer-summary-label">Region</span> {scope.chosen ? scope.chosen.label : 'not chosen'}
+          </>
+        )}
+        {path.route && path.route.path !== 'backend' && (
+          // A device send carries no region scope: the firmware floods in the device's own region settings.
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="composer-summary-label">Region</span> the device’s own setting
+          </>
+        )}
       </p>
+      {onBackend && chosen && (scope.pickGone ? options.scopes.length > 0 : options.scopes.length > 1 && scope.chosen) && (
+        <label className="composer-field">
+          Region
+          <select
+            value={scope.chosen?.id ?? ''}
+            onChange={(e) => setScopePick({ sender: chosen.id, id: e.target.value, widerConfirmed: false })}
+          >
+            {!scope.chosen && (
+              <option value="" disabled>
+                Choose a region
+              </option>
+            )}
+            {byBreadth(options.scopes).map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+                {r.default ? ' (default)' : r.wider_than_default ? ' (wider than the default)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {onBackend && scope.needsConfirm && pick && (
+        <label className="composer-confirm">
+          <input
+            type="checkbox"
+            checked={pick.widerConfirmed}
+            onChange={(e) => setScopePick({ ...pick, widerConfirmed: e.target.checked })}
+          />{' '}
+          Send in {scope.chosen?.label}, wider than the default{scope.fallback ? ` (${scope.fallback.label})` : ''}: more of the mesh carries it.
+        </label>
+      )}
+      {onBackend && scope.pickGone && !options.scopeRefused && (
+        <p className="state-meta" role="alert">
+          The region you picked is no longer offered. Choose another; nothing is sent until you do.
+          {options.scopes.length === 0 && (
+            <>
+              {' '}
+              <button type="button" className="btn btn-small btn-secondary" onClick={() => setScopePick(null)}>
+                Clear the region choice
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {onBackend && options.scopeRefused && (
+        <p className="state-meta" role="alert">
+          This region is not available for this send. Choose another; nothing is sent in a different region.
+        </p>
+      )}
       <div className="composer-row">
         <label className="composer-field composer-text">
           Message
@@ -588,7 +682,7 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
             onFocus={options.retry}
           />
         </label>
-        <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over}>
+        <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over || scopeBlocked}>
           Send
         </button>
       </div>

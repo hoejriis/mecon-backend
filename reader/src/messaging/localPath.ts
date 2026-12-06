@@ -142,8 +142,16 @@ export function identityMismatch(i: PathInput, offered: readonly Identity[]): Id
   return out;
 }
 
-/** Online: Backend if offered, else the first local path. Offline: the first local path. Never a silent switch afterwards. */
-export function defaultPath(avail: readonly SendPath[], online: boolean): SendPath | null {
+/**
+ * The starting choice, nothing more: after it only the user changes the path, and an attempt keeps the
+ * path it started on. A connected device that can send as the chosen identity is preferred over the
+ * Backend, but only one that is `ready`: it found the target outright (a contact with several matches on
+ * the device is offered, not chosen, because the user must pick one first). Otherwise the Backend while
+ * online and offered, else the first local path.
+ */
+export function defaultPath(avail: readonly SendPath[], online: boolean, ready: readonly LocalPath[] = []): SendPath | null {
+  const direct = avail.find((p): p is LocalPath => p !== 'backend' && ready.includes(p));
+  if (direct) return direct;
   if (online && avail.includes('backend')) return 'backend';
   return avail.find((p) => p !== 'backend') ?? avail[0] ?? null;
 }

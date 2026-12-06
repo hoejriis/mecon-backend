@@ -382,6 +382,17 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   useLayoutEffect(() => {
     if (threadRef.current) lastHeight.current = threadRef.current.scrollHeight;
   });
+  // The thread's own height changes (a phone's keyboard opens, the composer grows): a reader at the newest
+  // message stays there; one reading older history keeps their place.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const onScroll = () => {
     const el = threadRef.current;
     if (!el) return;

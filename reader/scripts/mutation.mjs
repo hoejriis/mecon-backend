@@ -106,6 +106,8 @@ const MUTANTS = [
     edits: [["    if (queued.current) return; // the waiting run", "    if (false) return; // the waiting run"]] },
   { id: 'sync3', description: 'a hung previous cache write is never reported', file: 'src/offline/OfflineSync.tsx', tests: T.gate,
     edits: [["if (!settled) console.warn('[reader] draft cache write waiting", "if (false) console.warn('[reader] draft cache write waiting"]] },
+  { id: 'lse1', description: 'a key refresh keeps the keys it had (a revoked key stays trusted)', file: 'src/offline/leaseManager.ts', tests: T.gate,
+    edits: [["await this.cache.putLeaseKeys(keys.keys);", "await this.cache.putLeaseKeys([...(await this.cache.getLeaseKeys<LeaseKey>()), ...keys.keys]);"]] },
   { id: 'gate1', description: 'DeviceSession.authorize ignores the offline guard decision', file: 'src/device/session.ts', tests: T.gate,
     edits: [["if (!decision.allowed) throw new OfflineSendBlocked(decision);", "void decision;"]] },
   { id: 'gate2', description: 'offlineSendGuard allows every send', file: 'src/offline/gate.ts', tests: T.gate,
@@ -157,6 +159,9 @@ const MUTANTS = [
   { id: 'probe12', description: 'the serial write guard does not classify bytes', file: 'src/device/guard.ts', tests: T.probe,
     edits: [["      const c = classifyProbeWrite(bytes);", "      const c = { label: 'unchecked' };"]] },
   // Exchange timers (reply timer after the write, bounded write, named op)
+  // A link that drops mid-send leaves the outcome unknown: never "not sent", which would make a resend look safe
+  { id: 'lnk1', description: 'a send whose link dropped mid-write is marked not sent instead of unknown', file: 'src/ble/adapter.ts', tests: [...T.ble, 'src/messaging/localSend.test.ts'],
+    edits: [["else await this.settleUnknown(a, code);", "else this.touchAttempt(a, { notSent: true, reason: code });"]] },
   { id: 'tmr1', description: 'reply timer started before the write (the old behaviour)', file: 'src/ble/adapter.ts', tests: T.ble,
     edits: [["    try {\n      // The reply timer starts only", "    arm();\n    try {\n      // The reply timer starts only"],
       ["      if (this.inflight === me) arm();", "      if (false as boolean) arm();"]] },
@@ -476,6 +481,11 @@ const MUTANTS = [
     edits: [[" || options.scopeRefused || scope.pickGone);", " || options.scopeRefused);"]] },
   { id: 'scp7', description: 'a pick that is no longer offered falls back to the default', file: 'src/messaging/regionScope.ts', tests: T.chats,
     edits: [["const chosen = scopes.find((s) => s.id === picked) ?? null;", "const chosen = scopes.find((s) => s.id === picked) ?? fallback;"]] },
+  // A thread that changes height (a phone keyboard): at the newest message it stays there; reading older history, it keeps its place
+  { id: 'rsz1', description: 'a reader in older history is moved to the newest message when the thread changes height', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["      if (atBottom.current) el.scrollTop = el.scrollHeight;", "      el.scrollTop = el.scrollHeight;"]] },
+  { id: 'rsz2', description: 'the thread is not watched for height changes', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
+    edits: [["    ro.observe(el);\n", ""]] },
   { id: 'snd1', description: 'Send is enabled before anyone is chosen to send', file: 'src/routes/ChatsPage.tsx', tests: T.chats,
     edits: [["disabled={!chosen || text.trim() === ''", "disabled={text.trim() === ''"]] },
   { id: 'snd2', description: 'a receive-only identity is offered as a sender', file: 'src/messaging/sender.ts', tests: T.chats,

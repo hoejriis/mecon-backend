@@ -175,6 +175,12 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .chats .conv-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .chats .conv-view .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; margin-bottom: var(--space-3); }
 .chats .conv-view > .composer, .chats .conv-view > .conv-heading, .chats .conv-view > .back-link, .chats .conv-view > .jump-latest { flex: none; }
+/* A short screen (a phone with its keyboard open): the composer takes at most part of the height and scrolls in
+   itself, with the row you type in held at its bottom, so its controls never push the message box out of view. */
+.chats .conv-view > .composer { max-height: 55%; overflow-y: auto; overscroll-behavior: contain; }
+.chats .conv-view > .composer .composer-row { position: sticky; bottom: 0; background: var(--surface); }
+/* While typing on a phone the tab bar steps aside, and comes back when the message box loses focus. */
+@media (max-width: 899px) { .shell:has(.chats .composer textarea:focus) .tabbar { display: none; } }
 .jump-latest { align-self: center; margin-bottom: var(--space-3); }
 .thread { margin-bottom: var(--space-4); }
 .msg-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

@@ -248,6 +248,59 @@ describe('conversation view', () => {
   });
 });
 
+describe('conversation view: the thread changes height (a phone keyboard opens)', () => {
+  // jsdom has no layout: a stub ResizeObserver stands in, and the thread's sizes are set by hand.
+  function stubResize() {
+    // Only an observed element reports a resize, as in a browser.
+    const watching = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly cb: () => void) {}
+        observe() {
+          watching.add(this.cb);
+        }
+        disconnect() {
+          watching.delete(this.cb);
+        }
+      },
+    );
+    return () => watching.forEach((f) => f());
+  }
+  function sized(el: HTMLElement, scrollHeight: number, clientHeight: number) {
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight });
+  }
+
+  it('a reader at the newest message stays there when the thread gets shorter', async () => {
+    routes();
+    const resized = stubResize();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const thread = document.querySelector<HTMLElement>('.chats .thread')!;
+    sized(thread, 1000, 600);
+    thread.scrollTop = 400; // at the bottom
+    fireEvent.scroll(thread);
+    sized(thread, 1000, 200); // the keyboard opens: the thread is shorter, its content is not
+    act(() => resized());
+    expect(thread.scrollTop).toBe(1000);
+  });
+
+  it('a reader in older history keeps their place when the thread gets shorter', async () => {
+    routes();
+    const resized = stubResize();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await openDm(user);
+    const thread = document.querySelector<HTMLElement>('.chats .thread')!;
+    sized(thread, 1000, 600);
+    thread.scrollTop = 100; // reading older messages
+    fireEvent.scroll(thread);
+    sized(thread, 1000, 200);
+    act(() => resized());
+    expect(thread.scrollTop).toBe(100);
+  });
+});
+
 describe('deep link to a conversation outside the loaded pages', () => {
   it('fetches it by id and shows its target and composer', async () => {
     routes();

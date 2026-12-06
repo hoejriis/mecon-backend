@@ -2,7 +2,7 @@
 
 > **Normative baseline (17 November 2026):** [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md) governs milestone order, navigation, privacy, map, restricted deployment and acceptance. Real hardware and Backend API conformance still require verification.
 
-**Status:** illustrative reference mockups, **not** implemented UI or an approved pixel-perfect design. Data, device names and counts are fictitious. Any mockup illustrates the approved five-tab Device User navigation and the live packet observation starting point. The separate Fleet Owner/Admin GUI is deferred, web-only work.
+**Status:** illustrative reference mockups, **not** implemented UI or an approved pixel-perfect design. Data, device names and counts are fictitious. Mockups made before 29 November 2026 show the earlier five-tab navigation, which is [superseded](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026) by Chats / Map / Fleet / Settings; they still illustrate the live packet observation starting point.
 
 ## MC1 screen references and MECON branded concept
 
@@ -12,9 +12,9 @@ Primary visual inspiration is [MeshCore One's App Store listing and screenshots]
 
 - **Brand authority:** [MeshContinuum brand specification](https://github.com/hoejriis/MeshContinuum/blob/main/docs/BRAND.md). Use **actual** original SVGs from [MeshContinuum/brand](https://github.com/hoejriis/MeshContinuum/tree/main/brand), especially `lockup-dark.svg` / `lockup-light.svg`. Never approximate or redraw the mark; mockups that use text in place of a logo are not logo references.
 - Colours: navy `#0D1736`, turquoise `#25D6C9`, violet `#8B7CFF`, light `#F5F7FB`; dark surfaces `#0A1230` and `#131D45`. Respect documented contrast requirements.
-- **All viewports:** persistent bottom **Chats / Nodes / Map / Tools / Settings**, with Channels within Chats. MC1's light mobile interface is the primary reference.
+- **All viewports:** persistent bottom **Chats / Map / Fleet / Settings**, under a connectivity top bar, with Channels within Chats and a compact layout. MC1's light mobile interface is the primary reference.
 - **Map starts with live packet observations**, using authorized observation sources and public/role-scoped projections as appropriate. Show reception **at actual observer locations** and truthful RF metadata. Never infer transmitter location or draw a packet route from hearing alone. Respect privacy and observation-source publication rules; show empty/unavailable states.
-- **Fleet/Admin:** management GUI is deferred to later web-only design; not a Device User bottom tab.
+- **Fleet/Admin:** the Fleet tab shows only to Fleet Owners and Instance Admins; an ordinary Device User has no Fleet tab.
 - This mockup is **not** evidence that Bluefy, packet map, RF metrics, fleet device counts or live APIs have been implemented.
 
 ## Related

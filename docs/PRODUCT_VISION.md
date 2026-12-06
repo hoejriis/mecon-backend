@@ -8,7 +8,7 @@ MECON Reader is a familiar, communication-first MeshCore client with MECON's vis
 
 The first deliverable is a **BLE-enabled web Reader targeting iPhone/iPad using Bluefy** (real-hardware testing still pending; Android Chrome simulation is not physical verification), initially for **Device Users**, with an authorized MECON Backend supplying online history, account/authorization and gateway services. The Reader uses a versioned Backend interface and can evolve independently of the Backend implementation.
 
-The Device User GUI follows MC1's **Chats / Nodes / Map / Tools / Settings** bottom navigation, with Channels within Chats. Fleet Owner and Admin management GUIs are later web-only work; there is no Fleet tab on any viewport in the Device User Reader.
+The web Reader's bottom bar is **Chats / Map / Fleet / Settings**, with Channels within Chats ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)). Fleet shows only to Fleet Owners and Instance Admins, each with separately scoped contents. Settings is role-aware. Fleet and Instance Admin management is part of the web Reader, not of a native client.
 
 ## Core experience
 

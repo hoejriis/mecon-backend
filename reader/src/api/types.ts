@@ -22,6 +22,20 @@ export type Contact = S['Contact'];
 export type ContactList = S['ContactList'];
 export type Channel = S['Channel'];
 export type ChannelList = S['ChannelList'];
+// M5 (draft): contact writes, and the device writes they start.
+export type ContactSource = S['ContactSource'];
+export type ContactAdd = S['ContactAdd'];
+export type ContactUpdate = S['ContactUpdate'];
+export type ContactWrite = S['ContactWrite'];
+export type DeviceWrite = S['DeviceWrite'];
+// M5 (draft): channel writes.
+export type ChannelSource = S['ChannelSource'];
+export type ChannelAdd = S['ChannelAdd'];
+export type ChannelWrite = S['ChannelWrite'];
+export type ChannelCatalogue = S['ChannelCatalogue'];
+export type ChannelCatalogueEntry = S['ChannelCatalogueEntry'];
+export type ChannelInvite = S['ChannelInvite'];
+export type ChannelInviteRequest = S['ChannelInviteRequest'];
 export type Target = S['Target'];
 export type SendRequest = S['SendRequest'];
 export type SendAttempt = S['SendAttempt'];
@@ -35,6 +49,14 @@ export type LeaseOperation = S['LeaseOperation'];
 export type LeaseIssued = S['LeaseIssued'];
 export type LeaseKey = S['LeaseKey'];
 export type LeaseKeyList = S['LeaseKeyList'];
+// M6 (draft): Web Push.
+export type PushKey = S['PushKey'];
+export type PushSubscriptionCreate = S['PushSubscriptionCreate'];
+export type PushSubscriptionRecord = S['PushSubscription'];
+export type PushSubscriptionList = S['PushSubscriptionList'];
+export type PushPreferences = S['PushPreferences'];
+export type PushPreferencesUpdate = S['PushPreferencesUpdate'];
+export type PushPayload = S['PushPayload'];
 
 // Live observation API (authorized projection), contracts/observations/v1.
 export type Observer = obs['schemas']['Observer'];

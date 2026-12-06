@@ -15,7 +15,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
-  FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX,
+  FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
 } from './device-management-reference.mjs';
 
 const DIR = 'device-management/v1';
@@ -53,6 +53,7 @@ export function replayCase(c, ctx) {
   const peers = Object.fromEntries((merged.peers ?? ['peer-a']).map((n) => [n, new Backend({ ...merged, instance: n })]));
   let d;
   const vars = {};
+  const bodies = [];
   const at = (i, s) => `${c.id} step ${i + 1} (${s.do})`;
   const val = (v) => (typeof v === 'string' && v.startsWith('$') ? vars[v.slice(1)]?.id : v);
   const token = (v) => (typeof v === 'string' && v.startsWith('$') ? vars[v.slice(1)]?.token : v);
@@ -164,6 +165,17 @@ export function replayCase(c, ctx) {
         for (const job of [r.body.job, r.body.state && r.body.operation ? r.body : null, ...(r.body.jobs ?? [])]) noteJob(job);
       }
       if (e.fixture) ctx.fixtures[e.fixture] = r.error ?? r.body;
+      bodies[i] = r.body;
+      if (e.same_body_as !== undefined && JSON.stringify(r.body) !== JSON.stringify(bodies[e.same_body_as - 1])) errors.push(`${where}: the answer is not byte for byte the answer of step ${e.same_body_as}`);
+      // Every provisioning a bind hands out is the exact text of its object, names the node key the device presented, and fits the device.
+      if (op === 'bindEnrolment' && r.status === 200) {
+        const p = r.body.provisioning;
+        let parsed = null;
+        try { parsed = JSON.parse(p.deployment_text); } catch { /* reported below */ }
+        if (JSON.stringify(parsed) !== JSON.stringify(p.deployment) || p.deployment_text !== JSON.stringify(p.deployment)) errors.push(`${where}: deployment_text is not the exact text of deployment`);
+        if (p.deployment.node_public_key !== st.body.device.node_key) errors.push(`${where}: the provisioning names another node key than the device presented`);
+        if (Buffer.byteLength(p.deployment_text, 'utf8') > PROVISION_MAX_BYTES) errors.push(`${where}: the provisioning is larger than ${PROVISION_MAX_BYTES} bytes`);
+      }
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
       const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];

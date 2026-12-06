@@ -138,6 +138,8 @@ export async function mockMessagingBackend(
     route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   let seq = 0;
 
+  // The reference Backend does not serve the Device Management API: answer as a Backend without the route (404, no error body).
+  await page_.route('**/api/device-management/v1/**', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
   await page_.route('**/api/reader/v1/**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());

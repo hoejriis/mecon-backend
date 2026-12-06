@@ -1,0 +1,660 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { createApiClient } from '../api/client';
+import { DM_BASE, type DmCapabilities, type DmDevice, type DmDeviceCapabilities, type DmJob, type DmPreview } from '../api/deviceManagement';
+import { AuthContext, type AuthValue } from '../auth/AuthContext';
+import { Shell } from '../App';
+import { formatBackendTime } from '../fleet/inventory';
+import { JOB_POLL_LIMIT_MS, JOB_POLL_MS } from '../fleet/reads';
+import device from '../../../contracts/device-management/v1/fixtures/device.json';
+import previewAssign from '../../../contracts/device-management/v1/fixtures/preview-assign.json';
+import previewUpdate from '../../../contracts/device-management/v1/fixtures/preview-update.json';
+import releases from '../../../contracts/device-management/v1/fixtures/releases.json';
+import { createBackend, json, sessionWith, type Backend } from './backend';
+
+/*
+ * The device page's changes (Fleet workspace): assign, unassign and a firmware update, each a
+ * preview, an explicit confirmation and one apply, then its job followed; a stale preview offers a
+ * fresh one and never applies; each section's refusal is its own.
+ */
+
+type Op = DmDeviceCapabilities['operations'][number];
+const op = (operation: Op['operation'], availability: Op['availability'] = 'available', allowed = true, reason?: string): Op =>
+  ({ operation, allowed, availability, ...(reason ? { reason } : {}) }) as Op;
+const ALL_OPS = [op('device.read'), op('health.read'), op('releases.list'), op('firmware.update'), op('device.assign'), op('device.unassign')];
+const DOWNGRADE = { name: 'downgrade', state: 'not_enabled', reason: 'Installing an older release is not enabled in this version.' } as const;
+
+const devCaps = (operations: Op[] = ALL_OPS, needs_recovery = false): DmDeviceCapabilities =>
+  ({ device_id: 'dev-1', fleet_id: 'fl-a', role: 'companion', principals: ['fleet_owner'], needs_recovery, operations }) as DmDeviceCapabilities;
+const capsOf = (devices: DmDeviceCapabilities[], features: DmCapabilities['features'] = [DOWNGRADE]): DmCapabilities =>
+  ({
+    contract: 'mecon-device-management/1.0.0-draft.5',
+    caller: { user_id: 'u-owner-a', is_admin: false, owned_fleets: ['fl-a'] },
+    features,
+    devices,
+  }) as DmCapabilities;
+const view = (over: Partial<DmDevice> = {}): DmDevice => ({ ...(device as unknown as DmDevice), assigned_user_id: null, ...over });
+
+const T0 = 1_000_000;
+function job(id: string, over: Partial<DmJob> = {}): DmJob {
+  return {
+    id,
+    operation: 'device.assign',
+    device_id: 'dev-1',
+    fleet_id: 'fl-a',
+    state: 'accepted',
+    created_at: T0,
+    updated_at: T0,
+    expires_at: T0 + 604800,
+    peer_id: 'peer-a',
+    caller_id: 'u-owner-a',
+    outcome: null,
+    cancel_requested_at: null,
+    args: {},
+    ...over,
+  } as DmJob;
+}
+const outcome = (reason: NonNullable<DmJob['outcome']>['reason'], atS = T0 + 30) => ({ reason, device_status: null, at: atS });
+const updateJob = (id: string, state: DmJob['state'], phase: string, percent: number | null = null, over: Partial<DmJob> = {}) =>
+  job(id, {
+    operation: 'firmware.update',
+    state,
+    args: { release_id: 'rel-3' },
+    update: { release_id: 'rel-3', from_version: '0.3.20', to_version: '0.3.21', method: 'ota', phase, percent, recovery: null },
+    ...over,
+  } as Partial<DmJob>);
+const applied = (j: DmJob, device_rev = 1, status = 202) => json({ preview_id: 'prv-1', device_rev, audit_id: 'aud-1', job: j }, status);
+const err = (status: number, code: string, message: string, request_id = 'req-7') => json({ code, message, request_id, retryable: false }, status);
+const t = formatBackendTime;
+const assignPreview = (over: Partial<DmPreview['change']> = {}, rev = 0) =>
+  ({ ...(previewAssign as DmPreview), device_id: 'dev-1', device_rev: rev, change: { ...previewAssign.change, ...over } }) as DmPreview;
+
+const route = (b: Backend, method: string, path: string, ...r: Array<() => Response>) => b.on(`${method} ${DM_BASE}${path}`, ...r);
+
+function backend(opts: { caps?: DmCapabilities; device?: DmDevice; devices?: DmDevice[] } = {}): Backend {
+  const b = createBackend();
+  route(b, 'GET', '/fleets', () => new Response('Not Found', { status: 404 }));
+  route(b, 'GET', '/capabilities', json(opts.caps ?? capsOf([devCaps()])));
+  route(b, 'GET', '/devices/dev-1', ...(opts.devices ?? [opts.device ?? view()]).map((d) => json(d)));
+  route(b, 'GET', '/jobs?device_id=dev-1', json({ jobs: [] }));
+  route(b, 'GET', '/audit?device_id=dev-1', json({ entries: [] }));
+  route(b, 'GET', '/devices/dev-1/releases', json(releases));
+  return b;
+}
+
+function mount(b: Backend, path = '/fleet/d/dev-1') {
+  const session = sessionWith({ fleet: 'available', admin: 'unavailable' } as never);
+  const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
+  const value = {
+    status: 'signedIn',
+    session,
+    devices: { status: 'idle' },
+    api,
+    refreshSession: async () => null,
+    loadDevices: async () => {},
+  } as unknown as AuthValue;
+  vi.stubGlobal('fetch', b.fetchMock);
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthContext.Provider value={value}>
+        <Shell />
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+const settle = async (ms = 0) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+const region = (name: string) => within(screen.getByRole('region', { name }));
+const count = (b: Backend, key: string) => b.count(`${key.split(' ')[0]} ${DM_BASE}${key.split(' ')[1]}`);
+const calls = (b: Backend, key: string) => b.callsTo(`${key.split(' ')[0]} ${DM_BASE}${key.split(' ')[1]}`);
+const jobsList = () => within(screen.getByRole('list', { name: 'Jobs' }));
+
+const PREVIEWS = 'POST /devices/dev-1/previews';
+const APPLY = 'POST /previews/prv-1/apply';
+
+async function typeAccount(id: string) {
+  fireEvent.change(region('Assignment').getByRole('textbox', { name: 'Account id' }), { target: { value: id } });
+  await settle();
+}
+async function chooseRelease(version: RegExp) {
+  fireEvent.click(region('Firmware update').getByRole('button', { name: 'Show the releases' }));
+  await settle();
+  fireEvent.click(region('Firmware update').getByRole('radio', { name: version }));
+  await settle();
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('device page: assignment', () => {
+  it('assigns through a preview, a confirmation and one apply, then follows the identity job into the job history', async () => {
+    const b = backend({ devices: [view(), view({ assigned_user_id: 'u-user-1', identity_sync: 'pending', device_rev: 1 })] });
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', applied(job('job-1', { args: { user_id: 'u-user-1' } })));
+    route(
+      b,
+      'GET',
+      '/jobs/job-1',
+      json(job('job-1', { state: 'dispatched', updated_at: T0 + 5 })),
+      json(job('job-1', { state: 'succeeded', updated_at: T0 + 30, outcome: outcome('device_final') })),
+    );
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('Assigned to: Nobody.')).toBeInTheDocument();
+    expect(region('Assignment').getByText(/type the account id of an owner or member of this fleet \(yours is u-owner-a\)/)).toBeInTheDocument();
+    const previewButton = () => region('Assignment').getByRole('button', { name: 'Preview the assignment' });
+    // Nothing to preview until the account id is one.
+    expect(previewButton()).toBeDisabled();
+    await typeAccount('..');
+    expect(region('Assignment').getByText('An account id is 1 to 64 letters, digits, dots, hyphens or underscores.')).toBeInTheDocument();
+    expect(previewButton()).toBeDisabled();
+    await typeAccount('u-user-1');
+    fireEvent.click(previewButton());
+    await settle();
+    expect(calls(b, PREVIEWS).map((c) => JSON.parse(c.body!))).toEqual([{ operation: 'device.assign', user_id: 'u-user-1' }]);
+    expect(calls(b, PREVIEWS)[0]!.headers.get('Idempotency-Key')).toBeNull();
+    const shown = within(region('Assignment').getByRole('list', { name: 'What changes' }));
+    expect(shown.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Assigned now Nobody',
+      'Assigned after u-user-1',
+      'Access revoked for Nobody',
+      'Device-side step A job gives the device its identity; the Backend applies the change at once',
+    ]);
+    expect(region('Assignment').getByText(`Preview prv-1 for device revision 0; it lapses at ${t(T0 + 300)}. A preview changes nothing.`)).toBeInTheDocument();
+    // The preview alone applies nothing, however long the page waits.
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, APPLY)).toBe(0);
+
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the assignment' })).getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+    const apply = calls(b, APPLY)[0]!;
+    expect(JSON.parse(apply.body!)).toEqual({ confirm_token: previewAssign.confirm_token });
+    expect(apply.headers.get('Idempotency-Key')).toMatch(/^dm-/);
+    expect(region('Assignment').getByText('Assignment job-1: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
+    expect(region('Assignment').getByText(/The assignment is in force in the Backend; this job is the device-side step/)).toBeInTheDocument();
+    expect(jobsList().getByText('Assignment job-1')).toBeInTheDocument();
+
+    await settle(JOB_POLL_MS);
+    expect(region('Assignment').getByText('Assignment job-1: Sent to the device, no answer yet. Sent is not done.')).toBeInTheDocument();
+    expect(region('Assignment').queryByText(/Succeeded/)).toBeNull();
+    await settle(JOB_POLL_MS);
+    expect(region('Assignment').getByText(`Assignment job-1: Succeeded at ${t(T0 + 30)}.`)).toBeInTheDocument();
+    expect(within(jobsList().getByText('Assignment job-1').closest('li')!).getByText(/· Succeeded$/)).toBeInTheDocument();
+    // The device read again: assigned now, so the next change offered is an unassignment.
+    expect(region('Assignment').getByText('Assigned to: u-user-1.')).toBeInTheDocument();
+    expect(region('Assignment').getByText('The device is assigned to u-user-1. To give it to another account, unassign it first.')).toBeInTheDocument();
+    expect(region('Assignment').queryByRole('button', { name: 'Preview the assignment' })).toBeNull();
+    expect(region('Assignment').getByRole('button', { name: 'Preview the unassignment' })).toBeInTheDocument();
+    expect(count(b, APPLY)).toBe(1);
+  });
+
+  it('unassigns the same way, naming whose access it revokes', async () => {
+    const b = backend({ device: view({ assigned_user_id: 'u-user-1' }) });
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview({ assigned_user_before: 'u-user-1', assigned_user_after: null, authorization_revoked_for: ['u-user-1'] }, 0)));
+    route(b, 'POST', '/previews/prv-1/apply', applied(job('job-2', { operation: 'device.unassign' })));
+    route(b, 'GET', '/jobs/job-2', json(job('job-2', { operation: 'device.unassign', state: 'dispatched' })));
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('The device is assigned to u-user-1. To give it to another account, unassign it first.')).toBeInTheDocument();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the unassignment' }));
+    await settle();
+    expect(JSON.parse(calls(b, PREVIEWS)[0]!.body!)).toEqual({ operation: 'device.unassign' });
+    expect(region('Assignment').getByText('Access revoked for')).toBeInTheDocument();
+    expect(within(region('Assignment').getByRole('list', { name: 'What changes' })).getAllByRole('listitem').map((li) => li.textContent)).toContain(
+      'Access revoked for u-user-1',
+    );
+    expect(count(b, APPLY)).toBe(0);
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the unassignment' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+    expect(region('Assignment').getByText('Unassignment job-2: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
+    expect(region('Assignment').getByText(/The unassignment is in force in the Backend/)).toBeInTheDocument();
+  });
+
+  it('discarding a preview applies nothing', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the assignment' })).getByRole('button', { name: 'Discard' }));
+    await settle(JOB_POLL_MS);
+    expect(count(b, APPLY)).toBe(0);
+    expect(region('Assignment').getByRole('button', { name: 'Preview the assignment' })).toBeInTheDocument();
+  });
+
+  it('a double press gives one preview and one apply', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', applied(job('job-1')));
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'dispatched' })));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    // Two presses before the page renders again: the second lands on the same button.
+    const previewButton = region('Assignment').getByRole('button', { name: 'Preview the assignment' });
+    act(() => {
+      previewButton.click();
+      previewButton.click();
+    });
+    await settle();
+    expect(count(b, PREVIEWS)).toBe(1);
+    const yes = region('Assignment').getByRole('button', { name: 'Apply the assignment' });
+    act(() => {
+      yes.click();
+      yes.click();
+    });
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+  });
+
+  it('an apply whose outcome is unknown is never shown as done, and checking again sends the same key', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', () => new Response('Bad Gateway', { status: 502 }), applied(job('job-1'), 1, 200));
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'dispatched' })));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(region('Assignment').getByText(/It is not known whether the Backend applied the assignment/)).toBeInTheDocument();
+    expect(region('Assignment').queryByText(/Assignment job-1/)).toBeNull();
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, APPLY)).toBe(1);
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Check again' }));
+    await settle();
+    const keys = calls(b, APPLY).map((c) => c.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(region('Assignment').getByText('The Backend had applied this already; this is its first answer.')).toBeInTheDocument();
+    expect(region('Assignment').getByText('Assignment job-1: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
+  });
+});
+
+describe('device page: a stale preview', () => {
+  it('an apply answered stale offers a fresh preview and never applies on its own', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()), json({ ...assignPreview({}, 1), preview_id: 'prv-2' }));
+    route(b, 'POST', '/previews/prv-1/apply', err(409, 'stale_preview', 'The device changed', 'req-21'));
+    route(b, 'POST', '/previews/prv-2/apply', applied(job('job-3')));
+    route(b, 'GET', '/jobs/job-3', json(job('job-3', { state: 'dispatched' })));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(region('Assignment').getByText('The preview is stale (stale_preview): The device changed (request ID req-21). Nothing was applied.')).toBeInTheDocument();
+    expect(region('Assignment').queryByRole('button', { name: /Apply/ })).toBeNull();
+    await settle(JOB_POLL_MS * 5);
+    expect(count(b, APPLY)).toBe(1);
+    expect(count(b, PREVIEWS)).toBe(1);
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Make a fresh preview' }));
+    await settle();
+    expect(calls(b, PREVIEWS).map((c) => JSON.parse(c.body!))).toEqual([
+      { operation: 'device.assign', user_id: 'u-user-1' },
+      { operation: 'device.assign', user_id: 'u-user-1' },
+    ]);
+    expect(region('Assignment').getByText(/Preview prv-2 for device revision 1/)).toBeInTheDocument();
+    // The fresh preview also waits for its own confirmation.
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, 'POST /previews/prv-2/apply')).toBe(0);
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(count(b, 'POST /previews/prv-2/apply')).toBe(1);
+    expect(calls(b, 'POST /previews/prv-2/apply')[0]!.headers.get('Idempotency-Key')).not.toBe(calls(b, APPLY)[0]!.headers.get('Idempotency-Key'));
+  });
+
+  it('a preview made before another change moved the device revision is stale, with no Apply', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate), json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', applied(job('job-1'), 1));
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'dispatched' })));
+    mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(region('Firmware update').getByRole('button', { name: 'Apply the update' })).toBeInTheDocument();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+    expect(region('Firmware update').getByText('This preview is stale: the device changed since it was made (revision 0, now 1). Nothing was applied.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button', { name: 'Apply the update' })).toBeNull();
+    expect(region('Firmware update').getByRole('button', { name: 'Make a fresh preview' })).toBeInTheDocument();
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, APPLY)).toBe(1);
+  });
+});
+
+describe('device page: firmware update', () => {
+  it('offers only newer releases, then previews, applies once and follows the phases to the confirming hello', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-5', 'accepted', 'queued')));
+    route(
+      b,
+      'GET',
+      '/jobs/job-5',
+      json(updateJob('job-5', 'dispatched', 'offered', null, { updated_at: T0 + 2 })),
+      json(updateJob('job-5', 'running', 'transferring', 40, { updated_at: T0 + 4 })),
+      json(updateJob('job-5', 'running', 'rebooting', null, { updated_at: T0 + 6 })),
+      json(updateJob('job-5', 'running', 'installed_pending_hello', null, { updated_at: T0 + 8 })),
+      json(updateJob('job-5', 'succeeded', 'confirmed', null, { updated_at: T0 + 30, outcome: outcome('device_final') })),
+    );
+    mount(b);
+    await settle();
+    expect(count(b, 'GET /devices/dev-1/releases')).toBe(0);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Show the releases' }));
+    await settle();
+    expect(count(b, 'GET /devices/dev-1/releases')).toBe(1);
+    // Newest first; the release it runs and the older one are not offered.
+    expect(region('Firmware update').getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['rel-8', 'rel-3']);
+    expect(region('Firmware update').queryByRole('radio', { name: /0\.3\.19|0\.3\.20/ })).toBeNull();
+    expect(
+      region('Firmware update').getByText(
+        '2 releases are not offered: the one the device runs, or an older one. Installing an older release is not enabled in this version.',
+      ),
+    ).toBeInTheDocument();
+    expect(region('Firmware update').getByRole('button', { name: 'Preview the update' })).toBeDisabled();
+    fireEvent.click(region('Firmware update').getByRole('radio', { name: /^0\.3\.21/ }));
+    await settle();
+    fireEvent.change(region('Firmware update').getByRole('combobox', { name: /Method/ }), { target: { value: 'ota' } });
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(JSON.parse(calls(b, PREVIEWS)[0]!.body!)).toEqual({ operation: 'firmware.update', release_id: 'rel-3', method: 'ota' });
+    expect(within(region('Firmware update').getByRole('list', { name: 'What changes' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Current version 0.3.20',
+      'Target version 0.3.21',
+      'Release rel-3',
+      'Method ota',
+      'Route The broker',
+    ]);
+    await settle(JOB_POLL_MS * 2);
+    expect(count(b, APPLY)).toBe(0);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the update' })).getByRole('button', { name: 'Apply the update' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+    const fw = () => region('Firmware update');
+    expect(fw().getByText('Firmware update job-5: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
+    expect(fw().getByText('Phase: Queued at the Backend')).toBeInTheDocument();
+    expect(jobsList().getByText('Firmware update job-5')).toBeInTheDocument();
+
+    const steps: Array<[string, string]> = [
+      ['Sent to the device, no answer yet. Sent is not done.', 'Offered to the device'],
+      ['The device is working on it, no result yet.', 'Writing the image (40 %)'],
+      ['The device is working on it, no result yet.', 'The device is rebooting'],
+      ['The device is working on it, no result yet.', 'Installed; waiting for the device to say hello with the new version'],
+    ];
+    for (const [state, phase] of steps) {
+      await settle(JOB_POLL_MS);
+      expect(fw().getByText(`Firmware update job-5: ${state}`)).toBeInTheDocument();
+      expect(fw().getByText(`Phase: ${phase}`)).toBeInTheDocument();
+      expect(fw().getByText('Not updated yet: the device has not confirmed the new version.')).toBeInTheDocument();
+      expect(fw().queryByText(/^Updated/)).toBeNull();
+    }
+    await settle(JOB_POLL_MS);
+    expect(fw().getByText(`Firmware update job-5: Succeeded at ${t(T0 + 30)}.`)).toBeInTheDocument();
+    expect(fw().getByText("Phase: Confirmed by the device's hello")).toBeInTheDocument();
+    expect(fw().getByText("Updated: the device's hello names 0.3.21.")).toBeInTheDocument();
+    expect(within(jobsList().getByText('Firmware update job-5').closest('li')!).getByText(/· Succeeded$/)).toBeInTheDocument();
+    const polled = count(b, 'GET /jobs/job-5');
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled);
+    expect(count(b, APPLY)).toBe(1);
+  });
+
+  it('an update that ends unknown is shown as unknown, never as updated', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-6', 'dispatched', 'offered')));
+    route(b, 'GET', '/jobs/job-6', json(updateJob('job-6', 'unknown', 'unknown', null, { outcome: outcome('abandon_deadline', T0 + 3600) })));
+    mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Apply the update' }));
+    await settle();
+    // Sent is not done.
+    expect(region('Firmware update').getByText('Firmware update job-6: Sent to the device, no answer yet. Sent is not done.')).toBeInTheDocument();
+    expect(region('Firmware update').getByText('Not updated yet: the device has not confirmed the new version.')).toBeInTheDocument();
+    await settle(JOB_POLL_MS);
+    expect(
+      region('Firmware update').getByText(
+        `Firmware update job-6: Unknown at ${t(T0 + 3600)} (abandon_deadline): nothing settled it, and what the device did is not known.`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      region('Firmware update').getByText(
+        'Not known whether the device updated: nothing settled the job. The device stays busy until it says hello or its agent reports.',
+      ),
+    ).toBeInTheDocument();
+    expect(region('Firmware update').queryByText(/^Updated|Succeeded/)).toBeNull();
+  });
+
+  it('a device that needs a recovery shows the notice and no update', async () => {
+    const b = backend({ device: view({ needs_recovery: true }) });
+    mount(b);
+    await settle();
+    expect(region('Firmware update').getByText('No update is offered: the device needs a recovery (a UF2 copy), and must say hello again first.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button')).toBeNull();
+    expect(count(b, 'GET /devices/dev-1/releases')).toBe(0);
+  });
+
+  it('a recovery the capabilities report also offers no update', async () => {
+    const b = backend({ caps: capsOf([devCaps(ALL_OPS, true)]) });
+    mount(b);
+    await settle();
+    expect(region('Firmware update').getByText(/No update is offered: the device needs a recovery/)).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button')).toBeNull();
+  });
+
+  it('an update that ends needing a recovery offers no further update', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-7', 'dispatched', 'offered')));
+    route(
+      b,
+      'GET',
+      '/jobs/job-7',
+      json(updateJob('job-7', 'failed', 'needs_recovery', 20, { outcome: { reason: 'agent_reported', device_status: 'needs_recovery', at: T0 + 50 } })),
+    );
+    mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Apply the update' }));
+    await settle(JOB_POLL_MS);
+    expect(region('Firmware update').getByText('Not updated: the device needs a recovery.')).toBeInTheDocument();
+    expect(region('Firmware update').getByText(/No update is offered: the device needs a recovery/)).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button', { name: /Show the releases|Preview the update/ })).toBeNull();
+  });
+
+  it('an open update offers no second one', async () => {
+    const b = backend({ device: view({ update: { job_id: 'job-4', release_id: 'rel-3', phase: 'transferring' } }) });
+    mount(b);
+    await settle();
+    expect(region('Firmware update').getByText('An update is open on this device (job job-4, phase transferring). Only one update runs at a time.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button')).toBeNull();
+  });
+
+  it('stops following the update when the page goes away', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-5', 'dispatched', 'offered')));
+    route(b, 'GET', '/jobs/job-5', json(updateJob('job-5', 'running', 'transferring', 10)));
+    const v = mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Apply the update' }));
+    await settle(JOB_POLL_MS);
+    expect(count(b, 'GET /jobs/job-5')).toBe(1);
+    v.unmount();
+    await settle(JOB_POLL_MS * 5);
+    expect(count(b, 'GET /jobs/job-5')).toBe(1);
+  });
+
+  it('gives up following after the bound and says the outcome is not known yet', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewUpdate));
+    route(b, 'POST', '/previews/prv-1/apply', applied(updateJob('job-5', 'dispatched', 'offered')));
+    route(b, 'GET', '/jobs/job-5', json(updateJob('job-5', 'running', 'transferring', 10)));
+    mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Apply the update' }));
+    await settle(JOB_POLL_LIMIT_MS + JOB_POLL_MS * 2);
+    const polled = count(b, 'GET /jobs/job-5');
+    expect(polled).toBeLessThanOrEqual(JOB_POLL_LIMIT_MS / JOB_POLL_MS + 1);
+    expect(region('Firmware update').getByText('No answer came while the Reader waited. The outcome is not known yet.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByText(/^Updated/)).toBeNull();
+    await settle(JOB_POLL_MS * 5);
+    expect(count(b, 'GET /jobs/job-5')).toBe(polled);
+  });
+});
+
+describe('device page: refusals and offers', () => {
+  it('each refusal is its own section\'s, with its request id; the rest of the page works', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', err(403, 'forbidden', 'Not an owner of this fleet', 'req-31'), err(409, 'device_busy', 'An update is open', 'req-32'));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    expect(region('Assignment').getByText('Refused')).toBeInTheDocument();
+    expect(
+      region('Assignment').getByText('The Backend refused the preview of the assignment (forbidden): Not an owner of this fleet (request ID req-31). Nothing was changed.'),
+    ).toBeInTheDocument();
+    // The update section, the reads and the device header still work.
+    expect(region('Firmware update').queryByText(/refused/)).toBeNull();
+    await chooseRelease(/^0\.3\.21/);
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(region('Firmware update').getByText('The device is busy')).toBeInTheDocument();
+    expect(region('Firmware update').getByText(/\(device_busy\): An update is open \(request ID req-32\)/)).toBeInTheDocument();
+    expect(region('Assignment').getByText(/req-31/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'dev-1' })).toBeInTheDocument();
+    expect(region('Health').getByRole('button', { name: 'Read health' })).toBeInTheDocument();
+    // A refusal offers to start again; nothing was applied.
+    expect(region('Assignment').getByRole('button', { name: 'Preview the assignment' })).toBeInTheDocument();
+    expect(count(b, APPLY)).toBe(0);
+  });
+
+  it('shows the contract\'s refusal of an unpublished release, of a downgrade, and of an unsupported update', async () => {
+    const b = backend();
+    route(
+      b,
+      'POST',
+      '/devices/dev-1/previews',
+      err(422, 'release_not_published', 'No such published release', 'req-41'),
+      err(501, 'not_enabled', 'Installing an older release is not enabled', 'req-42'),
+      err(501, 'unsupported', 'The device does not advertise update.ota', 'req-43'),
+    );
+    mount(b);
+    await settle();
+    await chooseRelease(/^0\.3\.21/);
+    const fw = () => region('Firmware update');
+    fireEvent.click(fw().getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(fw().getByText('Release not published')).toBeInTheDocument();
+    expect(fw().getByText(/\(release_not_published\): No such published release \(request ID req-41\)/)).toBeInTheDocument();
+    fireEvent.click(fw().getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(fw().getByText('Not enabled by this Backend')).toBeInTheDocument();
+    expect(fw().getByText(/\(not_enabled\): Installing an older release is not enabled \(request ID req-42\)/)).toBeInTheDocument();
+    fireEvent.click(fw().getByRole('button', { name: 'Preview the update' }));
+    await settle();
+    expect(fw().getByText('Not supported by this device')).toBeInTheDocument();
+    expect(fw().getByText(/req-43/)).toBeInTheDocument();
+    expect(count(b, APPLY)).toBe(0);
+  });
+
+  it('an apply refused for a busy device says so, with its request id, and applies nothing else', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', err(409, 'device_busy', 'An update is open', 'req-51'));
+    mount(b);
+    await settle();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(region('Assignment').getByText('The Backend refused the assignment (device_busy): An update is open (request ID req-51). Nothing was changed.')).toBeInTheDocument();
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, APPLY)).toBe(1);
+  });
+
+  it('a refused release list is the update section\'s alone', async () => {
+    const b = backend();
+    route(b, 'GET', '/devices/dev-1/releases', err(403, 'forbidden', 'Not an owner', 'req-61'));
+    mount(b);
+    await settle();
+    fireEvent.click(region('Firmware update').getByRole('button', { name: 'Show the releases' }));
+    await settle();
+    expect(region('Firmware update').getByText('Could not read the releases. Refused (forbidden): Not an owner (request ID req-61)')).toBeInTheDocument();
+    expect(region('Assignment').getByRole('textbox', { name: 'Account id' })).toBeInTheDocument();
+  });
+
+  it('offers no change the capabilities do not allow and make available', async () => {
+    const ops = [
+      op('device.read'),
+      op('health.read'),
+      op('releases.list'),
+      op('firmware.update', 'unsupported', true, 'The device does not advertise update.ota.'),
+      op('device.assign', 'available', false),
+    ];
+    const b = backend({ caps: capsOf([devCaps(ops)]) });
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('An assignment is not offered to you for this device.')).toBeInTheDocument();
+    expect(region('Assignment').getByText('An unassignment is not offered to you for this device.')).toBeInTheDocument();
+    expect(region('Assignment').queryByRole('button')).toBeNull();
+    expect(region('Assignment').queryByRole('textbox')).toBeNull();
+    expect(region('Firmware update').getByText('This device does not support a firmware update. The device does not advertise update.ota.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button')).toBeNull();
+  });
+
+  it('a feature this Backend does not enable offers nothing', async () => {
+    const b = backend({ caps: capsOf([devCaps()], [DOWNGRADE, { name: 'assignment', state: 'not_enabled', reason: 'Assignment is off here.' }]) });
+    mount(b);
+    await settle();
+    expect(region('Assignment').getAllByText('Not offered by this Backend: Assignment is off here.')).toHaveLength(2);
+    expect(region('Assignment').queryByRole('button')).toBeNull();
+    expect(region('Firmware update').getByRole('button', { name: 'Show the releases' })).toBeInTheDocument();
+  });
+
+  it('without the right to list releases, no update is offered', async () => {
+    const ops = [op('device.read'), op('firmware.update'), op('releases.list', 'available', false)];
+    const b = backend({ caps: capsOf([devCaps(ops)]) });
+    mount(b);
+    await settle();
+    expect(region('Firmware update').getByText('A list of releases is not offered to you for this device.')).toBeInTheDocument();
+    expect(region('Firmware update').queryByRole('button')).toBeNull();
+  });
+});

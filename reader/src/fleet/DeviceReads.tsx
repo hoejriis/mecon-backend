@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AmbiguousSendError } from '../api/client';
-import { newIdempotencyKey, type DeviceManagementClient, type DmAuditEntry, type DmJob } from '../api/deviceManagement';
+import { newIdempotencyKey, type DeviceManagementClient, type DmAuditEntry, type DmDevice, type DmJob } from '../api/deviceManagement';
 import { errorText } from '../devices/ManagedDevices';
 import { ErrorState, Forbidden, Loading, Unavailable } from '../components/States';
+import { DeviceChanges } from './DeviceChanges';
+import { OfferText, Section } from './parts';
 import {
   at,
   AUDIT_ACTION_TEXT,
@@ -89,39 +91,6 @@ function useJobPoller(dm: DeviceManagementClient): Follow {
     },
     [dm],
   );
-}
-
-/** A section of the device page, with its heading. */
-function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
-  return (
-    <section className="fleet-section" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** What a section says when its operation is not offered: never a control. */
-function OfferText({ offer, noun }: { offer: Exclude<Offer, { kind: 'available' }>; noun: string }) {
-  const a = /^[aeiou]/.test(noun) ? 'an' : 'a';
-  switch (offer.kind) {
-    case 'loading':
-      return <p className="state-body">Learning what this device offers…</p>;
-    case 'unknown':
-      return <p className="state-body">Whether this device offers {a} {noun} is not known: {offer.message}</p>;
-    case 'not_served':
-      return <p className="state-body">Not offered by this Backend{offer.reason ? `: ${offer.reason}` : '.'}</p>;
-    case 'unsupported':
-      return (
-        <p className="state-body">
-          This device does not support {a} {noun}.{offer.reason ? ` ${offer.reason}` : ''}
-        </p>
-      );
-    case 'not_offered':
-      return <p className="state-body">
-          {a === 'an' ? 'An' : 'A'} {noun} is not offered to you for this device.
-        </p>;
-  }
 }
 
 /** A job's result: only what the contract types, never an untyped member or a raw blob. */
@@ -698,11 +667,14 @@ export function DeviceReads({
   dm,
   deviceId,
   offers: given,
+  view = null,
   online,
 }: {
   dm: DeviceManagementClient;
   deviceId: string;
   offers: DeviceOffers | null;
+  /** The device as the page read it, for the changes: its assignee, version, recovery and revision. */
+  view?: DmDevice | null;
   online: boolean;
 }) {
   const follow = useJobPoller(dm);
@@ -814,6 +786,7 @@ export function DeviceReads({
       <Section id="fleet-diagnostics" title="Diagnostics">
         {panel('diagnostics')}
       </Section>
+      <DeviceChanges dm={dm} deviceId={deviceId} offers={offers} view={view} follow={follow} onJob={onJob} online={online} />
       <details className="fleet-later" aria-label="Log">
         <summary>Log</summary>
         <p className="state-body">The result of the last log read. It is one read, not a live tail.</p>

@@ -7,8 +7,9 @@ import type { ApiErrorBody } from './types';
  * Device User calls: what they may do with which device, their device, their jobs, a health
  * read, and the bind and confirmation of an enrolment that names them; and what the Fleet workspace
  * reads: the fleets the caller owns, one fleet's inventory, a device's health, diagnostics and log
- * reads, the cancel of a job, and a device's or a fleet's audit. The Fleet Owner's changes
- * (opening an enrolment, previews and applies, releases) are not built here.
+ * reads, the cancel of a job, and a device's or a fleet's audit; and the Fleet Owner's changes of
+ * one device: the releases it could be updated to, the preview of an assignment, an unassignment or
+ * an update, and the apply of a preview. Opening an enrolment is not built here.
  *
  * Same origin and session as the Reader API: the session cookie, and the Reader API's CSRF token
  * on every POST, refetched once on `csrf_failed`. No request is ever repeated on its own: a POST
@@ -37,6 +38,12 @@ export type DmJobResult = S['JobResult'];
 export type DmReadOperation = S['StartReadRequest']['operation'];
 export type DmAuditEntry = S['AuditEntry'];
 export type DmAuditPage = S['AuditPage'];
+export type DmReleaseList = S['ReleaseList'];
+export type DmRelease = DmReleaseList['releases'][number];
+export type DmPreviewRequest = S['PreviewRequest'];
+export type DmPreview = S['Preview'];
+export type DmApplyResult = S['ApplyResult'];
+export type DmUpdateMethod = S['UpdateMethod'];
 
 export const DM_BASE = '/api/device-management/v1';
 /** The major version this client is written for; any other `contract` is not served to it. */
@@ -47,6 +54,10 @@ const ID = /^[A-Za-z0-9._-]{1,64}$/;
 const JOB_ID = /^job-[0-9]+$/;
 const ENROLMENT_ID = /^enr-[0-9]+$/;
 const AUDIT_ID = /^aud-[0-9]+$/;
+const PREVIEW_ID = /^prv-[0-9]+$/;
+const CONFIRM_TOKEN = /^ct_[0-9a-f]{32}$/;
+const CHANGE_OPERATIONS: ReadonlySet<string> = new Set(['firmware.update', 'device.assign', 'device.unassign']);
+const UPDATE_METHODS: ReadonlySet<string> = new Set(['ota', 'serial_dfu']);
 const READ_OPERATIONS: ReadonlySet<string> = new Set(['health.read', 'diagnostics.read', 'logs.read']);
 /** The contract's bounds on the lines of a log read. */
 const LOG_LINES_MAX = 200;
@@ -124,6 +135,18 @@ export interface DeviceManagementClient {
    * 1 to 200. A 403 or 404 with the contract's error body is that fleet's refusal (an ApiError).
    */
   listFleetDevices(fleetId: string, page?: { cursor?: string; limit?: number }): Promise<DmInventoryPage>;
+  /** The published releases built for this device, with the version it runs now. */
+  listReleases(deviceId: string): Promise<DmReleaseList>;
+  /**
+   * Show an assignment, an unassignment or an update before it is done. Writes nothing in the
+   * Backend, so it needs no key; the answer carries the confirmation token for its apply.
+   */
+  previewOperation(deviceId: string, req: DmPreviewRequest): Promise<DmPreview>;
+  /**
+   * Do what a preview showed, once, with its confirmation token. The key is the caller's, one per
+   * confirmed apply: the same key again is the first answer (200), never a second change.
+   */
+  applyPreview(previewId: string, confirmToken: string, idempotencyKey: string): Promise<{ replayed: boolean; result: DmApplyResult }>;
 }
 
 /** A fresh Idempotency-Key for one user action (1 to 64 characters, as the contract allows). */
@@ -137,6 +160,26 @@ const DOT_SEGMENT = /^\.{1,2}$/;
 function checkId(value: string, re: RegExp, what: string): string {
   if (typeof value !== 'string' || !re.test(value) || DOT_SEGMENT.test(value)) throw new DmArgumentError(`${what} is not a valid id`);
   return encodeURIComponent(value);
+}
+
+function checkKey(key: string): void {
+  if (typeof key !== 'string' || key.length < 1 || key.length > 64) throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
+}
+
+/** A preview body exactly as the contract has it: one of its three shapes, and nothing else. */
+function previewBody(req: DmPreviewRequest): DmPreviewRequest {
+  const r = req as { operation?: unknown; release_id?: unknown; method?: unknown; user_id?: unknown };
+  if (typeof r?.operation !== 'string' || !CHANGE_OPERATIONS.has(r.operation)) throw new DmArgumentError('not a change operation');
+  if (r.operation === 'device.unassign') return { operation: 'device.unassign' };
+  if (r.operation === 'device.assign') {
+    checkId(r.user_id as string, ID, 'user_id');
+    return { operation: 'device.assign', user_id: r.user_id as string };
+  }
+  checkId(r.release_id as string, ID, 'release_id');
+  if (r.method !== undefined && (typeof r.method !== 'string' || !UPDATE_METHODS.has(r.method))) throw new DmArgumentError('not an update method');
+  return r.method === undefined
+    ? { operation: 'firmware.update', release_id: r.release_id as string }
+    : { operation: 'firmware.update', release_id: r.release_id as string, method: r.method as DmUpdateMethod };
 }
 
 function isErrorBody(v: unknown): v is ApiErrorBody {
@@ -236,9 +279,7 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
   async function startRead(deviceId: string, operation: DmReadOperation, idempotencyKey: string, ro: { lines?: number } = {}) {
     const path = `/devices/${checkId(deviceId, ID, 'device_id')}/reads`;
     if (!READ_OPERATIONS.has(operation)) throw new DmArgumentError('not a read operation');
-    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 64) {
-      throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
-    }
+    checkKey(idempotencyKey);
     const body: { operation: DmReadOperation; lines?: number } = { operation };
     if (ro.lines !== undefined) {
       // Only a log read names lines (dm-read-ops).
@@ -321,6 +362,18 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
       }
       const qs = q.toString();
       return get<DmInventoryPage>(`${path}${qs ? `?${qs}` : ''}`);
+    },
+    listReleases: async (deviceId) => get<DmReleaseList>(`/devices/${checkId(deviceId, ID, 'device_id')}/releases`),
+    async previewOperation(deviceId, req) {
+      const path = `/devices/${checkId(deviceId, ID, 'device_id')}/previews`;
+      return (await post<DmPreview>(path, previewBody(req))).body;
+    },
+    async applyPreview(previewId, confirmToken, idempotencyKey) {
+      const path = `/previews/${checkId(previewId, PREVIEW_ID, 'preview_id')}/apply`;
+      if (typeof confirmToken !== 'string' || !CONFIRM_TOKEN.test(confirmToken)) throw new DmArgumentError('not a confirmation token');
+      checkKey(idempotencyKey);
+      const r = await post<DmApplyResult>(path, { confirm_token: confirmToken }, { 'Idempotency-Key': idempotencyKey });
+      return { replayed: r.status === 200, result: r.body };
     },
   };
 }

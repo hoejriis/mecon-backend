@@ -22,6 +22,10 @@ import jobUpdateRunning from '../../../contracts/device-management/v1/fixtures/j
 import readAccepted from '../../../contracts/device-management/v1/fixtures/read-accepted.json';
 import jobLogs from '../../../contracts/device-management/v1/fixtures/job-logs.json';
 import auditPage from '../../../contracts/device-management/v1/fixtures/audit-page.json';
+import releases from '../../../contracts/device-management/v1/fixtures/releases.json';
+import previewAssign from '../../../contracts/device-management/v1/fixtures/preview-assign.json';
+import applyResult from '../../../contracts/device-management/v1/fixtures/apply-result.json';
+import errorStale from '../../../contracts/device-management/v1/fixtures/error-stale-preview.json';
 
 const CSRF = 'csrf-token-1';
 const KEY = 'dm-key-0001';
@@ -474,5 +478,64 @@ describe('device management on the Reader API session', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     api.reset();
     expect(api.csrfToken()).toBeNull();
+  });
+});
+
+describe('device management: changes', () => {
+  const PREVIEW = { preview_id: 'prv-1', confirm_token: 'ct_' + 'a'.repeat(32) };
+  it('lists the releases of a device', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/devices/dev-1/releases', json(releases));
+    await expect(dm.listReleases('dev-1')).resolves.toEqual(releases);
+    expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBeNull();
+  });
+
+  it('previews with the CSRF token and exactly the contract\'s body, and no key', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewAssign));
+    await dm.previewOperation('dev-1', { operation: 'device.assign', user_id: 'u-user-1', extra: 1 } as never);
+    await dm.previewOperation('dev-1', { operation: 'device.unassign', user_id: 'u-x' } as never);
+    await dm.previewOperation('dev-1', { operation: 'firmware.update', release_id: 'rel-3' });
+    await dm.previewOperation('dev-1', { operation: 'firmware.update', release_id: 'rel-3', method: 'serial_dfu' });
+    const sent = b.callsTo(`POST ${DM_BASE}/devices/dev-1/previews`);
+    expect(sent.map((c) => JSON.parse(c.body!))).toEqual([
+      { operation: 'device.assign', user_id: 'u-user-1' },
+      { operation: 'device.unassign' },
+      { operation: 'firmware.update', release_id: 'rel-3' },
+      { operation: 'firmware.update', release_id: 'rel-3', method: 'serial_dfu' },
+    ]);
+    expect(sent.every((c) => c.headers.get('X-CSRF-Token') === CSRF && c.headers.get('Idempotency-Key') === null)).toBe(true);
+  });
+
+  it('refuses a malformed preview before anything is sent', async () => {
+    const { b, dm } = setup();
+    await expect(dm.previewOperation('dev-1', { operation: 'device.assign', user_id: '..' })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'firmware.update', release_id: 'rel 3' })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'firmware.update', release_id: 'rel-3', method: 'usb' as never })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'health.read' } as never)).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toHaveLength(0);
+  });
+
+  it('applies once with the token and the key; the same key again is the first answer', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/previews/prv-1/apply', json(applyResult, 202), json(applyResult, 200));
+    await expect(dm.applyPreview(PREVIEW.preview_id, PREVIEW.confirm_token, KEY)).resolves.toEqual({ replayed: false, result: applyResult });
+    await expect(dm.applyPreview(PREVIEW.preview_id, PREVIEW.confirm_token, KEY)).resolves.toEqual({ replayed: true, result: applyResult });
+    const sent = b.callsTo(`POST ${DM_BASE}/previews/prv-1/apply`);
+    expect(sent.map((c) => JSON.parse(c.body!))).toEqual([{ confirm_token: PREVIEW.confirm_token }, { confirm_token: PREVIEW.confirm_token }]);
+    expect(sent.map((c) => c.headers.get('Idempotency-Key'))).toEqual([KEY, KEY]);
+  });
+
+  it('refuses a malformed preview id, token or key, and never repeats an apply whose outcome is unknown', async () => {
+    const { b, dm } = setup();
+    await expect(dm.applyPreview('job-1', PREVIEW.confirm_token, KEY)).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.applyPreview(PREVIEW.preview_id, 'ct_short', KEY)).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.applyPreview(PREVIEW.preview_id, PREVIEW.confirm_token, '')).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toHaveLength(0);
+    route(b, 'POST', '/previews/prv-1/apply', () => new Response('Bad Gateway', { status: 502 }));
+    await expect(dm.applyPreview(PREVIEW.preview_id, PREVIEW.confirm_token, KEY)).rejects.toBeInstanceOf(AmbiguousSendError);
+    expect(b.calls).toHaveLength(1);
+    route(b, 'POST', '/previews/prv-1/apply', json(errorStale, 409));
+    await expect(dm.applyPreview(PREVIEW.preview_id, PREVIEW.confirm_token, KEY)).rejects.toMatchObject({ name: 'ApiError', status: 409, code: 'stale_preview' });
   });
 });

@@ -1,0 +1,690 @@
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  newIdempotencyKey,
+  type DeviceManagementClient,
+  type DmApplyResult,
+  type DmDevice,
+  type DmJob,
+  type DmPreview,
+  type DmPreviewRequest,
+  type DmRelease,
+  type DmUpdateMethod,
+} from '../api/deviceManagement';
+import { Forbidden, Unavailable } from '../components/States';
+import {
+  changeFailure,
+  isAccountId,
+  needsRecovery,
+  offeredReleases,
+  phaseOf,
+  previewIsStale,
+  updateOutcome,
+  type ChangeFailure,
+} from './changes';
+import { OfferText, Section } from './parts';
+import { at, isTerminal, offerOf, OPERATION_LABEL, stateText, type DeviceOffers, type Offer } from './reads';
+
+/*
+ * The device page's changes: assign, unassign and a firmware update. Each is a preview that writes
+ * nothing, then the person's explicit confirmation, then one apply under one Idempotency-Key, then
+ * its job followed as the device reports it. A stale preview is shown as stale and offers a fresh
+ * one; nothing is ever applied on its own. Each section's refusal is that section's alone.
+ */
+
+type OnJob = (job: DmJob, stale: boolean) => void;
+type Follow = (key: string, first: DmJob, onJob: OnJob) => Promise<void>;
+
+type Flow =
+  | { s: 'idle' }
+  | { s: 'previewing' }
+  | { s: 'preview'; preview: DmPreview }
+  | { s: 'applying'; preview: DmPreview; key: string }
+  /** The apply's outcome is not known: the same key again is the first answer, never a second change. */
+  | { s: 'apply_unknown'; preview: DmPreview; key: string }
+  | { s: 'failed'; step: 'preview' | 'apply'; failure: ChangeFailure }
+  | { s: 'job'; job: DmJob; stale: boolean; replayed: boolean };
+
+interface ChangeSpec {
+  /** The follow key, and the base of the controls' names. */
+  key: string;
+  /** "assignment", "unassignment", "update". */
+  noun: string;
+}
+
+/**
+ * One change, from its preview to its job. `request` is what the form holds now (null while it
+ * is not a valid request); `blocked` says why no new change is offered (the outcome of the last one
+ * stays shown).
+ */
+function ChangeFlow({
+  spec,
+  request,
+  blocked,
+  form,
+  dm,
+  deviceId,
+  follow,
+  onJob,
+  onApplied,
+  online,
+  latestRev,
+  previewDetails,
+  jobDetails,
+}: {
+  spec: ChangeSpec;
+  request: DmPreviewRequest | null;
+  blocked: ReactNode | null;
+  form: ReactNode;
+  dm: DeviceManagementClient;
+  deviceId: string;
+  follow: Follow;
+  onJob: (job: DmJob) => void;
+  onApplied: (result: DmApplyResult) => void;
+  online: boolean;
+  latestRev: number | null;
+  previewDetails: (p: DmPreview) => ReactNode;
+  jobDetails: (job: DmJob) => ReactNode;
+}) {
+  const [flow, setFlow] = useState<Flow>({ s: 'idle' });
+  /** The request the last preview was made for: a fresh preview asks for the same change. */
+  const asked = useRef<DmPreviewRequest | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  // One request at a time, however often a button is pressed before it goes away.
+  const inFlight = useRef(false);
+
+  const track = useCallback(
+    (job: DmJob, replayed: boolean) => {
+      setFlow({ s: 'job', job, stale: false, replayed });
+      void follow(`change:${spec.key}`, job, (j, stale) => {
+        onJob(j);
+        if (alive.current) setFlow((f) => (f.s === 'job' && f.job.id === j.id ? { ...f, job: j, stale } : f));
+      });
+    },
+    [follow, onJob, spec.key],
+  );
+
+  const preview = (req: DmPreviewRequest) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    asked.current = req;
+    setFlow({ s: 'previewing' });
+    dm.previewOperation(deviceId, req).then(
+      (p) => {
+        inFlight.current = false;
+        if (alive.current) setFlow({ s: 'preview', preview: p });
+      },
+      (e: unknown) => {
+        inFlight.current = false;
+        if (alive.current) setFlow({ s: 'failed', step: 'preview', failure: changeFailure(e) });
+      },
+    );
+  };
+
+  /** The confirmed apply: one POST under `key`; "Check again" sends the same key. */
+  const apply = (p: DmPreview, key: string) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setFlow({ s: 'applying', preview: p, key });
+    dm.applyPreview(p.preview_id, p.confirm_token, key).then(
+      ({ replayed, result }) => {
+        inFlight.current = false;
+        onJob(result.job);
+        onApplied(result);
+        if (alive.current) track(result.job, replayed);
+      },
+      (e: unknown) => {
+        inFlight.current = false;
+        if (!alive.current) return;
+        const failure = changeFailure(e);
+        if (failure.kind === 'ambiguous') setFlow({ s: 'apply_unknown', preview: p, key });
+        else setFlow({ s: 'failed', step: 'apply', failure });
+      },
+    );
+  };
+
+  const fresh = (
+    <button type="button" className="btn btn-small btn-secondary" onClick={() => asked.current && preview(asked.current)} disabled={!online}>
+      Make a fresh preview
+    </button>
+  );
+  const start =
+    blocked ?? (
+      <div className="fleet-change-form">
+        {form}
+        <button type="button" className="btn btn-small" onClick={() => request && preview(request)} disabled={!online || request === null}>
+          Preview the {spec.noun}
+        </button>
+      </div>
+    );
+  const discard = (
+    <button type="button" className="btn btn-small btn-secondary" onClick={() => setFlow({ s: 'idle' })}>
+      Discard
+    </button>
+  );
+
+  switch (flow.s) {
+    case 'idle':
+      return start;
+    case 'previewing':
+      return (
+        <p className="state-body" role="status">
+          Asking the Backend for a preview of the {spec.noun}…
+        </p>
+      );
+    case 'preview': {
+      const p = flow.preview;
+      const details = (
+        <div className="fleet-preview" aria-label={`Preview of the ${spec.noun}`} role="group">
+          <p className="state-body">
+            Preview {p.preview_id} for device revision {p.device_rev}; it lapses at {at(p.expires_at)}. A preview changes nothing.
+          </p>
+          {previewDetails(p)}
+        </div>
+      );
+      if (previewIsStale(p, latestRev)) {
+        return (
+          <div className="notice" role="alert">
+            <p>
+              This preview is stale: the device changed since it was made (revision {p.device_rev}, now {latestRev}). Nothing was applied.
+            </p>
+            {fresh}
+            {discard}
+          </div>
+        );
+      }
+      return (
+        <>
+          {details}
+          <div className="confirm" role="group" aria-label={`Confirm the ${spec.noun}`}>
+            <p>Apply this {spec.noun}? It is done once, exactly as the preview shows.</p>
+            <button type="button" className="btn btn-small" onClick={() => apply(p, newIdempotencyKey())} disabled={!online}>
+              Apply the {spec.noun}
+            </button>
+            {discard}
+          </div>
+        </>
+      );
+    }
+    case 'applying':
+      return (
+        <p className="state-body" role="status">
+          Applying the {spec.noun}…
+        </p>
+      );
+    case 'apply_unknown':
+      return (
+        <div className="notice" role="alert">
+          <p>It is not known whether the Backend applied the {spec.noun}. Checking again sends the same request, which the Backend answers once.</p>
+          <button type="button" className="btn btn-small btn-secondary" onClick={() => apply(flow.preview, flow.key)} disabled={!online}>
+            Check again
+          </button>
+        </div>
+      );
+    case 'failed':
+      return <FailureText failure={flow.failure} step={flow.step} noun={spec.noun} fresh={fresh} again={start} discard={discard} />;
+    case 'job': {
+      const { job, stale } = flow;
+      const done = isTerminal(job);
+      return (
+        <>
+          <div className="fleet-read">
+            {flow.replayed && <p className="state-body">The Backend had applied this already; this is its first answer.</p>}
+            <p className="state-body" role="status">
+              {OPERATION_LABEL[job.operation]} {job.id}: {stateText(job)}
+            </p>
+            {jobDetails(job)}
+            {!done && stale && (
+              <>
+                <p className="state-body">No answer came while the Reader waited. The outcome is not known yet.</p>
+                <button type="button" className="btn btn-small btn-secondary" onClick={() => track(job, flow.replayed)} disabled={!online}>
+                  Look again
+                </button>
+              </>
+            )}
+          </div>
+          {done && start}
+        </>
+      );
+    }
+  }
+}
+
+/** A preview or an apply that did not go through, in its own section, with its request id. */
+function FailureText({
+  failure,
+  step,
+  noun,
+  fresh,
+  again,
+  discard,
+}: {
+  failure: ChangeFailure;
+  step: 'preview' | 'apply';
+  noun: string;
+  fresh: ReactNode;
+  again: ReactNode;
+  discard: ReactNode;
+}) {
+  const what = step === 'preview' ? `the preview of the ${noun}` : `the ${noun}`;
+  switch (failure.kind) {
+    case 'stale':
+      return (
+        <div className="notice" role="alert">
+          <p>
+            The preview is stale ({failure.code}): {failure.message}
+            {failure.requestId ? ` (request ID ${failure.requestId})` : ''}. Nothing was applied.
+          </p>
+          {fresh}
+          {discard}
+        </div>
+      );
+    case 'not_served':
+      return (
+        <>
+          <Unavailable title="Not served" body={`This Backend does not serve ${what}.`} />
+          {discard}
+        </>
+      );
+    case 'ambiguous':
+      // Only a preview gets here: it writes nothing, so asking again is safe.
+      return (
+        <div className="notice" role="alert">
+          <p>It is not known whether the Backend answered {what}. A preview changes nothing; ask again.</p>
+          {again}
+        </div>
+      );
+    case 'refused':
+      return (
+        <>
+          <Forbidden
+            title={failure.title}
+            body={`The Backend refused ${what} (${failure.code}): ${failure.message}${failure.requestId ? ` (request ID ${failure.requestId})` : ''}. Nothing was changed.`}
+          />
+          {again}
+        </>
+      );
+    case 'failed':
+      return (
+        <div className="notice" role="alert">
+          <p>
+            Could not make {what}: {failure.message}
+            {failure.requestId ? ` (request ID ${failure.requestId})` : ''}.
+          </p>
+          {again}
+        </div>
+      );
+  }
+}
+
+/** A labelled value of a preview. */
+function Item({ label, value }: { label: string; value: string }) {
+  return (
+    <li>
+      <span>{label}</span> <span>{value}</span>
+    </li>
+  );
+}
+
+const who = (id: string | null | undefined) => (id === null || id === undefined ? 'Nobody' : id);
+
+function assignmentPreview(p: DmPreview): ReactNode {
+  const c = p.change;
+  const revoked = c.authorization_revoked_for ?? [];
+  return (
+    <ul className="cap-list" aria-label="What changes">
+      <Item label="Assigned now" value={who(c.assigned_user_before)} />
+      <Item label="Assigned after" value={who(c.assigned_user_after)} />
+      <Item label="Access revoked for" value={revoked.length ? revoked.join(', ') : 'Nobody'} />
+      <Item
+        label="Device-side step"
+        value={c.identity_job ? 'A job gives the device its identity; the Backend applies the change at once' : 'None named by the preview'}
+      />
+    </ul>
+  );
+}
+
+function updatePreview(p: DmPreview): ReactNode {
+  const c = p.change;
+  return (
+    <ul className="cap-list" aria-label="What changes">
+      <Item label="Current version" value={c.current_version ?? 'Not named'} />
+      <Item label="Target version" value={c.target_version ?? 'Not named'} />
+      <Item label="Release" value={c.release_id ?? 'Not named'} />
+      <Item label="Method" value={c.method ?? 'Not named'} />
+      <Item label="Route" value={c.route === 'hold' ? 'A held connection' : c.route === 'broker' ? 'The broker' : 'Not named'} />
+    </ul>
+  );
+}
+
+function identityJob(job: DmJob): ReactNode {
+  return (
+    <p className="state-body">
+      The {job.operation === 'device.assign' ? 'assignment' : 'unassignment'} is in force in the Backend; this job is the device-side step
+      (its identity) and ends when the device answers.
+    </p>
+  );
+}
+
+function updateJob(job: DmJob): ReactNode {
+  const phase = phaseOf(job);
+  return (
+    <>
+      <p className="state-body">Phase: {phase ?? 'none reported yet'}</p>
+      <p className="state-body">{updateOutcome(job)}</p>
+    </>
+  );
+}
+
+type Releases =
+  | { s: 'idle' }
+  | { s: 'loading' }
+  | { s: 'ready'; current: string; offered: DmRelease[]; notOffered: number }
+  | { s: 'failed'; failure: ChangeFailure };
+
+/** The releases to choose from: asked for on request, the downgrades left out. */
+function ReleasePicker({
+  dm,
+  deviceId,
+  online,
+  downgradeReason,
+  chosen,
+  setChosen,
+  method,
+  setMethod,
+}: {
+  dm: DeviceManagementClient;
+  deviceId: string;
+  online: boolean;
+  downgradeReason: string | null;
+  chosen: DmRelease | null;
+  setChosen: (r: DmRelease | null) => void;
+  method: DmUpdateMethod | '';
+  setMethod: (m: DmUpdateMethod | '') => void;
+}) {
+  const [rel, setRel] = useState<Releases>({ s: 'idle' });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const name = useId();
+  const load = () => {
+    setRel({ s: 'loading' });
+    setChosen(null);
+    dm.listReleases(deviceId).then(
+      (list) => alive.current && setRel({ s: 'ready', current: list.current_version, ...offeredReleases(list) }),
+      (e: unknown) => alive.current && setRel({ s: 'failed', failure: changeFailure(e) }),
+    );
+  };
+  const show = (
+    <button type="button" className="btn btn-small btn-secondary" onClick={load} disabled={!online}>
+      {rel.s === 'idle' ? 'Show the releases' : 'Read the releases again'}
+    </button>
+  );
+  switch (rel.s) {
+    case 'idle':
+      return show;
+    case 'loading':
+      return (
+        <p className="state-body" role="status">
+          Reading the releases…
+        </p>
+      );
+    case 'failed': {
+      const f = rel.failure;
+      const text =
+        f.kind === 'not_served'
+          ? 'This Backend does not serve the releases.'
+          : f.kind === 'refused' || f.kind === 'stale' || f.kind === 'failed'
+            ? `${f.kind === 'refused' ? `${f.title} (${f.code})` : 'Failed'}: ${f.message}${f.requestId ? ` (request ID ${f.requestId})` : ''}`
+            : 'It is not known whether the Backend answered.';
+      return (
+        <div className="notice" role="alert">
+          <p>Could not read the releases. {text}</p>
+          {show}
+        </div>
+      );
+    }
+    case 'ready':
+      return (
+        <div className="fleet-releases">
+          <p className="state-body">The device runs {rel.current}. Only a published release newer than that is offered.</p>
+          {rel.offered.length === 0 ? (
+            <p className="state-body">No newer published release is built for this device.</p>
+          ) : (
+            <fieldset>
+              <legend>Release</legend>
+              {rel.offered.map((r) => (
+                <label key={r.release_id} className="fleet-release">
+                  <input
+                    type="radio"
+                    name={name}
+                    value={r.release_id}
+                    checked={chosen?.release_id === r.release_id}
+                    onChange={() => {
+                      setChosen(r);
+                      setMethod('');
+                    }}
+                  />{' '}
+                  {r.version} ({r.release_id}; {r.methods.join(', ')})
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {rel.notOffered > 0 && (
+            <p className="state-body">
+              {rel.notOffered} {rel.notOffered === 1 ? 'release is' : 'releases are'} not offered: the one the device runs, or an older one.
+              {downgradeReason ? ` ${downgradeReason}` : ' Installing an older release is not enabled.'}
+            </p>
+          )}
+          {chosen && (
+            <label className="fleet-method">
+              Method{' '}
+              <select value={method} onChange={(e) => setMethod(e.target.value as DmUpdateMethod | '')}>
+                <option value="">The Backend chooses</option>
+                {chosen.methods.map((m) => (
+                  <option key={m} value={m}>
+                    {m === 'ota' ? 'Over the air (ota)' : 'Serial DFU (serial_dfu)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {show}
+        </div>
+      );
+  }
+}
+
+/** The newer of two views of the device, by its revision. */
+function newerView(a: DmDevice | null, b: DmDevice | null): DmDevice | null {
+  if (!a) return b;
+  if (!b) return a;
+  return b.device_rev > a.device_rev ? b : a;
+}
+
+/**
+ * The changes of one device page: Assignment and Firmware update. Mount it keyed by device, inside
+ * the page's reads, so that its jobs reach the page's job history and leaving the page stops them.
+ */
+export function DeviceChanges({
+  dm,
+  deviceId,
+  offers,
+  view: given,
+  follow,
+  onJob,
+  online,
+}: {
+  dm: DeviceManagementClient;
+  deviceId: string;
+  offers: DeviceOffers;
+  view: DmDevice | null;
+  follow: Follow;
+  onJob: (job: DmJob) => void;
+  online: boolean;
+}) {
+  // What this page learned of the device after a change: its revision, then a read of it.
+  const [read, setRead] = useState<DmDevice | null>(null);
+  const [appliedRev, setAppliedRev] = useState<number | null>(null);
+  const view = newerView(given, read);
+  const latestRev = Math.max(view?.device_rev ?? -1, appliedRev ?? -1);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const reread = useCallback(() => {
+    dm.getDevice(deviceId).then(
+      (v) => alive.current && setRead((r) => newerView(r, v)),
+      () => {},
+    );
+  }, [dm, deviceId]);
+  const onApplied = useCallback(
+    (r: DmApplyResult) => {
+      if (!alive.current) return;
+      setAppliedRev((n) => Math.max(n ?? -1, r.device_rev));
+      reread();
+    },
+    [reread],
+  );
+  // The device is read again when a change's job ends: its version, assignee and recovery.
+  const [lastUpdate, setLastUpdate] = useState<DmJob | null>(null);
+  const onChangeJob = useCallback(
+    (job: DmJob) => {
+      onJob(job);
+      if (job.operation === 'firmware.update' && alive.current) setLastUpdate((j) => (j && j.id === job.id && isTerminal(j) ? j : job));
+      if (isTerminal(job)) reread();
+    },
+    [onJob, reread],
+  );
+
+  const shared = { dm, deviceId, follow, onJob: onChangeJob, onApplied, online, latestRev: latestRev < 0 ? null : latestRev };
+  const callerId = offers.status === 'ready' ? offers.callerId : null;
+
+  // Assignment
+  const assignOffer = offerOf(offers, 'device.assign', 'assignment');
+  const unassignOffer = offerOf(offers, 'device.unassign', 'assignment');
+  const assignee = view ? view.assigned_user_id : undefined;
+  const [account, setAccount] = useState('');
+  const typed = account.trim();
+  const valid = isAccountId(typed);
+
+  // Firmware update
+  const updateOffer = offerOf(offers, 'firmware.update', 'firmware_update');
+  const releasesOffer = offerOf(offers, 'releases.list');
+  const recovery = needsRecovery(view, offers.status === 'ready' ? offers.device?.needs_recovery : undefined, lastUpdate);
+  const [chosen, setChosen] = useState<DmRelease | null>(null);
+  const [method, setMethod] = useState<DmUpdateMethod | ''>('');
+  const downgrade = offers.status === 'ready' ? offers.features.find((f) => f.name === 'downgrade') : undefined;
+  const downgradeReason = downgrade && downgrade.state !== 'available' ? (downgrade.reason ?? null) : null;
+  const openUpdate = view?.update && !(lastUpdate && lastUpdate.id === view.update.job_id) ? view.update : null;
+
+  const updateBlocked: ReactNode | null = recovery ? (
+    <p className="notice" role="alert">
+      No update is offered: the device needs a recovery (a UF2 copy), and must say hello again first.
+    </p>
+  ) : openUpdate ? (
+    <p className="state-body">
+      An update is open on this device (job {openUpdate.job_id}, phase {openUpdate.phase}). Only one update runs at a time.
+    </p>
+  ) : releasesOffer.kind !== 'available' ? (
+    <OfferText offer={releasesOffer as Exclude<Offer, { kind: 'available' }>} noun="list of releases" />
+  ) : null;
+
+  return (
+    <>
+      <Section id="fleet-assignment" title="Assignment">
+        <p className="state-body">
+          {assignee === undefined
+            ? 'Who the device is assigned to is not known: the device could not be read.'
+            : `Assigned to: ${who(assignee)}.`}
+        </p>
+        <h4>Assign</h4>
+        {assignOffer.kind !== 'available' ? (
+          <OfferText offer={assignOffer} noun="assignment" />
+        ) : (
+          <ChangeFlow
+            spec={{ key: 'assign', noun: 'assignment' }}
+            request={valid ? { operation: 'device.assign', user_id: typed } : null}
+            blocked={
+              typeof assignee === 'string' ? (
+                <p className="state-body">The device is assigned to {assignee}. To give it to another account, unassign it first.</p>
+              ) : null
+            }
+            form={
+              <>
+                <label className="fleet-field">
+                  Account id
+                  <input type="text" value={account} onChange={(e) => setAccount(e.target.value)} autoComplete="off" spellCheck={false} />
+                </label>
+                <p className="state-body">
+                  The Backend gives no list of the fleet&apos;s accounts: type the account id of an owner or member of this fleet
+                  {callerId ? ` (yours is ${callerId})` : ''}.
+                </p>
+                {typed !== '' && !valid && (
+                  <p className="notice" role="alert">
+                    An account id is 1 to 64 letters, digits, dots, hyphens or underscores.
+                  </p>
+                )}
+              </>
+            }
+            previewDetails={assignmentPreview}
+            jobDetails={identityJob}
+            {...shared}
+          />
+        )}
+        <h4>Unassign</h4>
+        {unassignOffer.kind !== 'available' ? (
+          <OfferText offer={unassignOffer} noun="unassignment" />
+        ) : (
+          <ChangeFlow
+            spec={{ key: 'unassign', noun: 'unassignment' }}
+            request={{ operation: 'device.unassign' }}
+            blocked={assignee === null ? <p className="state-body">The device is assigned to nobody: there is nothing to unassign.</p> : null}
+            form={null}
+            previewDetails={assignmentPreview}
+            jobDetails={identityJob}
+            {...shared}
+          />
+        )}
+      </Section>
+      <Section id="fleet-update" title="Firmware update">
+        {updateOffer.kind !== 'available' ? (
+          <OfferText offer={updateOffer} noun="firmware update" />
+        ) : (
+          <ChangeFlow
+            spec={{ key: 'update', noun: 'update' }}
+            request={chosen ? { operation: 'firmware.update', release_id: chosen.release_id, ...(method ? { method } : {}) } : null}
+            blocked={updateBlocked}
+            form={
+              <ReleasePicker
+                dm={dm}
+                deviceId={deviceId}
+                online={online}
+                downgradeReason={downgradeReason}
+                chosen={chosen}
+                setChosen={setChosen}
+                method={method}
+                setMethod={setMethod}
+              />
+            }
+            previewDetails={updatePreview}
+            jobDetails={updateJob}
+            {...shared}
+          />
+        )}
+      </Section>
+    </>
+  );
+}

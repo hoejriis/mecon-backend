@@ -457,7 +457,7 @@ function FleetDevicePage() {
       )}
       {!view && <p className="state-body">Device fields: {detailGap(detail)}.</p>}
       <ReportedFacts row={row} />
-      <DeviceReads key={caps.device_id} dm={dm} deviceId={caps.device_id} offers={offersOf(inventory, row)} online={online} />
+      <DeviceReads key={caps.device_id} dm={dm} deviceId={caps.device_id} offers={offersOf(inventory, row)} view={view} online={online} />
       <Later title="Console">Not offered by this Backend: device management has no console operation.</Later>
       <Later title="Advanced">Not offered by this Backend: device management has no configuration read or write.</Later>
     </div>

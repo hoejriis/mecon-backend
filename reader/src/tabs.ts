@@ -1,15 +1,33 @@
 export interface TabDef {
-  id: 'chats' | 'nodes' | 'map' | 'tools' | 'settings';
+  id: 'chats' | 'map' | 'fleet' | 'settings';
   label: string;
   path: string;
   /** Honest placeholder copy: nothing here is simulated. */
   listTitle: string;
   emptyTitle: string;
   emptyBody: string;
-  /** Session capability that gates this tab's content, when there is one. */
-  capability?: 'messaging' | 'devices' | 'observations';
+  /**
+   * Session capability that gates this tab's content, when there is one.
+   * `devices` is no longer a tab capability: the Nodes tab is gone, and the
+   * session's `devices` capability now gates the devices section in Settings.
+   */
+  capability?: 'messaging' | 'observations';
+  /**
+   * Session roles that show this tab: it is in the bar only when one of these session capabilities is
+   * `available`. Advisory, as the contract says: showing a tab grants nothing, and the server
+   * authorizes every operation as before.
+   */
+  roles?: readonly ('fleet' | 'admin')[];
 }
 
+/**
+ * The bottom bar (decided 29 November 2026): Chats, Map, Fleet, Settings. Nodes is
+ * replaced by Fleet, and the account's own devices are in Settings; Tools is removed.
+ *
+ * Fleet is for Fleet Owners and Instance Admins only. It shows when the session's `fleet` (the
+ * account owns a fleet) or `admin` (an enabled Instance Admin) capability is `available`; a Backend
+ * that does not send them shows it to nobody. That is advisory: it grants nothing.
+ */
 export const TABS: readonly TabDef[] = [
   {
     id: 'chats',
@@ -21,15 +39,6 @@ export const TABS: readonly TabDef[] = [
     emptyBody: 'Conversations will appear here once messaging is available for your account.',
   },
   {
-    id: 'nodes',
-    capability: 'devices',
-    label: 'Nodes',
-    path: '/nodes',
-    listTitle: 'Nodes',
-    emptyTitle: 'No nodes',
-    emptyBody: 'Nodes you are authorized to see will appear here.',
-  },
-  {
     id: 'map',
     capability: 'observations',
     label: 'Map',
@@ -39,12 +48,13 @@ export const TABS: readonly TabDef[] = [
     emptyBody: 'Observer locations will be shown here once connected to a Backend that authorizes them.',
   },
   {
-    id: 'tools',
-    label: 'Tools',
-    path: '/tools',
-    listTitle: 'Tools',
-    emptyTitle: 'No tools available',
-    emptyBody: 'Tools appear only when a connected device or Backend reports a verified capability.',
+    id: 'fleet',
+    roles: ['fleet', 'admin'],
+    label: 'Fleet',
+    path: '/fleet',
+    listTitle: 'Fleet',
+    emptyTitle: 'The Fleet workspace is not built yet',
+    emptyBody: '',
   },
   {
     id: 'settings',
@@ -55,3 +65,8 @@ export const TABS: readonly TabDef[] = [
     emptyBody: '',
   },
 ];
+
+/** The tabs this session shows: a tab with `roles` only when one of them is `available`. */
+export function visibleTabs(capabilities: Readonly<Record<string, string | undefined>> | null | undefined): TabDef[] {
+  return TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'));
+}

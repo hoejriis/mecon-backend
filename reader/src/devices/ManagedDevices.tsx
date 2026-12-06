@@ -11,12 +11,16 @@ import {
   type DmDeviceCapabilities,
   type DmJob,
 } from '../api/deviceManagement';
+import type { Device } from '../api/types';
 import { Empty, ErrorState, Loading, Offline, Unavailable, useOnline } from '../components/States';
 
 /**
- * The devices the signed-in account holds a principal toward, from the Device Management API
- * (contracts/device-management/v1): what the Backend knows of each, and a health read where the
- * contract allows it and the device advertises it. Read-only apart from that read.
+ * Device Settings' one list of the account's devices. Its entries are the devices the Reader API
+ * assigns to the account (`assigned`, when the parent has them), each with the Device Management
+ * API's detail (contracts/device-management/v1) on the same entry where that API is served and
+ * lists a device of the same id, followed by any other device the account holds a principal toward
+ * there: what the Backend knows of each, and a health read where the contract allows it and the
+ * device advertises it. Read-only apart from that read. No second list and no second heading.
  *
  * Truthful UI: a Backend that does not serve the API is shown as unavailable; a control is shown
  * only for an operation the capabilities list as allowed and available (dm-capabilities); nothing
@@ -198,7 +202,12 @@ function HealthRead({ dm, deviceId }: { dm: DeviceManagementClient; deviceId: st
   return start;
 }
 
-function DeviceDetail({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
+function batteryText(pct: number | null | undefined): string {
+  return pct === null || pct === undefined ? 'unknown' : `${pct}%`;
+}
+
+/** The Device Management detail of one device, shown inside its entry. */
+function ManagedFacts({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
   const readable = can(d, 'device.read') === 'available';
   const health = can(d, 'health.read');
   const [view, setView] = useState<{ status: 'loading' } | { status: 'ready'; device: DmDevice } | { status: 'error'; message: string }>({
@@ -217,10 +226,7 @@ function DeviceDetail({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
   }, [dm, d.device_id, readable]);
 
   return (
-    <li className="node">
-      <p className="node-label">
-        {ROLE_TEXT[d.role]} {d.device_id}
-      </p>
+    <>
       <p className="state-body">{relation(d)}</p>
       {d.needs_recovery && (
         <p className="notice" role="alert">
@@ -241,11 +247,36 @@ function DeviceDetail({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
       )}
       {health === 'available' && <HealthRead dm={dm} deviceId={d.device_id} />}
       {health === 'unsupported' && <p className="state-body">This device does not support a health read.</p>}
+    </>
+  );
+}
+
+/** A device the Device Management API lists and the Reader API does not assign to the account. */
+function ManagedOnly({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
+  return (
+    <li className="node">
+      <p className="node-label">
+        {ROLE_TEXT[d.role]} {d.device_id}
+      </p>
+      <ManagedFacts dm={dm} d={d} />
     </li>
   );
 }
 
-export function ManagedDevices() {
+/** A device the Reader API assigns to the account, with its Device Management detail where there is one. */
+function AssignedDevice({ dm, d, managed }: { dm: DeviceManagementClient; d: Device; managed: DmDeviceCapabilities | undefined }) {
+  return (
+    <li className="node">
+      <p className="node-label">{d.label}</p>
+      <p className="state-body">
+        {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
+      </p>
+      {managed && <ManagedFacts dm={dm} d={managed} />}
+    </li>
+  );
+}
+
+export function ManagedDevices({ assigned }: { assigned?: Device[] } = {}) {
   const { api } = useAuth();
   const online = useOnline();
   const dm = useMemo(() => deviceManagementFor(api), [api]);
@@ -275,13 +306,14 @@ export function ManagedDevices() {
     };
   }, [dm, online, attempt]);
 
-  let body;
-  if (!online) body = <Offline />;
-  else if (load.status === 'loading') body = <Loading label="Loading managed devices" />;
-  else if (load.status === 'not_served') body = <Unavailable body="This Backend does not offer device management yet." />;
+  // Device Management's own state, shown above the list; the assigned devices are listed whatever it is.
+  let note = null;
+  if (!online) note = assigned ? null : <Offline />;
+  else if (load.status === 'loading') note = <Loading label="Loading device management" />;
+  else if (load.status === 'not_served') note = <Unavailable body="This Backend does not offer device management yet." />;
   else if (load.status === 'error') {
-    body = (
-      <ErrorState title="Could not load managed devices" body={load.message} requestId={load.requestId}>
+    note = (
+      <ErrorState title="Could not load device management" body={load.message} requestId={load.requestId}>
         <button type="button" className="btn btn-small btn-secondary" onClick={() => {
             setLoad({ status: 'loading' });
             setAttempt((n) => n + 1);
@@ -290,32 +322,36 @@ export function ManagedDevices() {
         </button>
       </ErrorState>
     );
-  } else {
-    const { caps, pendingEnrolments } = load;
-    body = (
-      <>
-        {pendingEnrolments.length > 0 && (
-          <p className="notice">
-            {pendingEnrolments.length === 1 ? 'An enrolment is' : `${pendingEnrolments.length} enrolments are`} waiting for you. Enrolling
-            from the Reader is not available yet.
-          </p>
-        )}
-        {caps.devices.length === 0 ? (
-          <Empty title="No managed devices" body="No device is assigned to you or in a fleet you own." />
-        ) : (
-          <ul className="node-list">
-            {caps.devices.map((d) => (
-              <DeviceDetail key={d.device_id} dm={dm} d={d} />
-            ))}
-          </ul>
-        )}
-      </>
-    );
   }
+  const ready = online && load.status === 'ready' ? load : null;
+  const managed = ready?.caps.devices ?? [];
+  const byId = new Map(managed.map((d) => [d.device_id, d]));
+  const assignedIds = new Set((assigned ?? []).map((d) => d.id));
+  const others = managed.filter((d) => !assignedIds.has(d.device_id));
+  const count = (assigned?.length ?? 0) + others.length;
+  const settled = !online || load.status !== 'loading';
   return (
-    <section aria-labelledby="h-managed-devices">
-      <h2 id="h-managed-devices">Managed devices</h2>
-      {body}
-    </section>
+    <>
+      {ready && ready.pendingEnrolments.length > 0 && (
+        <p className="notice">
+          {ready.pendingEnrolments.length === 1 ? 'An enrolment is' : `${ready.pendingEnrolments.length} enrolments are`} waiting for you.
+          Enrolling from the Reader is not available yet.
+        </p>
+      )}
+      {note}
+      {count > 0 && (
+        <ul className="node-list">
+          {(assigned ?? []).map((d) => (
+            <AssignedDevice key={d.id} dm={dm} d={d} managed={byId.get(d.id)} />
+          ))}
+          {others.map((d) => (
+            <ManagedOnly key={d.device_id} dm={dm} d={d} />
+          ))}
+        </ul>
+      )}
+      {count === 0 && settled && (assigned || ready) && (
+        <Empty title="No devices" body="No device is assigned to you or in a fleet you own." />
+      )}
+    </>
   );
 }

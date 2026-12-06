@@ -25,7 +25,7 @@ from typing import Any, AsyncIterator, Union
 
 import httpx
 
-from .ports import CAPABILITY_NAMES, CAPABILITY_STATES, Caller, Denied, Revocation, Subscribed
+from .ports import CAPABILITY_NAMES, CAPABILITY_STATES, OPTIONAL_CAPABILITY_NAMES, Caller, Denied, Revocation, Subscribed
 
 log = logging.getLogger("mecon_reader_backend.http_lookup")
 
@@ -74,7 +74,7 @@ def parse_caller(obj: Any) -> Caller | None:
     if not CALLER_REQUIRED <= set(obj):
         return None
     caps = obj["capabilities"]
-    if not isinstance(caps, dict) or set(caps) != set(CAPABILITY_NAMES):
+    if not isinstance(caps, dict) or not set(CAPABILITY_NAMES) <= set(caps) <= set(CAPABILITY_NAMES) | set(OPTIONAL_CAPABILITY_NAMES):
         return None
     if not all(_is_str(s) and s in CAPABILITY_STATES for s in caps.values()):
         return None

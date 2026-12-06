@@ -9,6 +9,9 @@
  * only when vitest reports at least one failed test. A crash, a collection or compile error or a
  * timeout is "inconclusive", never a kill. Any survivor, inconclusive mutant or failing baseline
  * makes the exit code non-zero.
+ *
+ * MUTATION_ONLY=fws,flt3 runs only some mutants: a token of letters only is a prefix (fws runs every
+ * fws mutant), any other token is one exact id. The control still runs the whole suite.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +36,8 @@ const T = {
   push: ['src/push', 'src/sw/sw.push.test.ts', 'src/test/push.test.tsx', 'src/api/pushclient.test.ts'],
   contacts: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx'],
   channels: ['src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
-  tabs: ['src/components/TabBar.test.tsx'],
+  tabs: ['src/components/TabBar.test.tsx', 'src/test/fleet.test.tsx'],
+  fleet: ['src/fleet', 'src/test/fleet.test.tsx', 'src/components/TabBar.test.tsx'],
   writes: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx', 'src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
 };
 
@@ -446,9 +450,51 @@ const MUTANTS = [
     edits: [["TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'))", "TABS.filter(() => true)"]] },
   { id: 'flt2', description: 'any role state other than unavailable shows Fleet', file: 'src/tabs.ts', tests: T.tabs,
     edits: [["capabilities?.[r] === 'available'", "capabilities?.[r] !== 'unavailable'"]] },
-  { id: 'flt3', description: 'the Fleet route stays reachable when the tab is hidden', file: 'src/App.tsx', tests: T.tabs,
-    edits: [["{visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats')", "{TABS.filter((t) => t.id !== 'chats')"]] },
+  { id: 'flt3', description: 'a direct /fleet renders the workspace when the session does not show the tab', file: 'src/routes/FleetPage.tsx', tests: T.tabs,
+    edits: [["if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;", "if (false as boolean) return <FleetRefused />;"]] },
+  // Fleet workspace, slice 1: the read-only inventory
+  { id: 'fws1', description: 'the Fleet gate passes for any visible tab, not the Fleet tab', file: 'src/routes/FleetPage.tsx', tests: T.fleet,
+    edits: [["some((t) => t.id === 'fleet')) return <FleetRefused />;", "some((t) => t.id !== 'fleet')) return <FleetRefused />;"]] },
+  { id: 'fws2', description: 'device reads run ten at a time', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [['export const GET_DEVICE_CONCURRENCY = 4;', 'export const GET_DEVICE_CONCURRENCY = 10;']] },
+  { id: 'fws3', description: 'mapBounded ignores its limit', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [['Array.from({ length: Math.min(limit, items.length) }, worker)', 'Array.from({ length: items.length }, worker)']] },
+  { id: 'fws4', description: 'a column the contract does not report shows a value from the device view', file: 'src/routes/FleetPage.tsx', tests: T.fleet,
+    edits: [['<td key={label} className="not-reported">\n                    {NOT_REPORTED}', '<td key={label} className="not-reported">\n                    {cellText(row, \'online\')}']] },
+  { id: 'fws5', description: 'a Backend that does not serve device management is shown as an empty fleet', file: 'src/fleet/useFleetInventory.ts', tests: T.fleet,
+    edits: [["if (e instanceof DmNotServedError) setInventory({ status: 'not_served' });", "if (e instanceof DmNotServedError) setInventory({ status: 'ready', caps: { contract: '', caller: { user_id: '', is_admin: false, owned_fleets: [] }, features: [], devices: [] }, details: {} });"]] },
+  { id: 'fws6', description: 'a refused capabilities read is shown as an empty fleet', file: 'src/fleet/useFleetInventory.ts', tests: T.fleet,
+    edits: [["else if (e instanceof ApiError && e.status === 403) setInventory({ status: 'refused', ...errorText(e) });", "else if (e instanceof ApiError && e.status === 403) setInventory({ status: 'ready', caps: { contract: '', caller: { user_id: '', is_admin: false, owned_fleets: [] }, features: [], devices: [] }, details: {} });"]] },
+  { id: 'fws7', description: 'a refused device read is shown as unknown, not as a refusal', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [['if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {', 'if (false as boolean) {']] },
+  { id: 'fws8', description: 'a descending sort sorts ascending', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["const sign = dir === 'ascending' ? 1 : -1;", 'const sign = 1;']] },
+  { id: 'fws9', description: 'versions are sorted as text, not as numbers', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["{ numeric: true, sensitivity: 'base' }", "{ sensitivity: 'base' }"]] },
+  { id: 'fws10', description: 'the fleet selector does not filter', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [['    if (q.fleet !== null && row.caps.fleet_id !== q.fleet) return false;\n', '']] },
+  { id: 'fws11', description: 'a device assigned to the caller in another fleet is listed as theirs', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["owned.has(d.fleet_id) || d.principals.includes('fleet_owner')", 'true']] },
+  { id: 'fws12', description: 'the fleet selector shows for a single fleet', file: 'src/routes/FleetPage.tsx', tests: T.fleet,
+    edits: [['        {fleets.length > 1 && (', '        {fleets.length > 0 && (']] },
+  { id: 'fws13', description: 'a device read is made when the capabilities do not allow it', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["if (read === 'available') return { kind: 'loading' };", "if (read !== 'unsupported') return { kind: 'loading' };"]] },
+  { id: 'fws14', description: 'a stale value is shown as current', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["const stale = detail.kind === 'stale' ? ' (stale)' : '';", "const stale = '';"]] },
+  { id: 'fws15', description: 'the last known state is shown as current connectivity', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["`${view.online ? 'Online' : 'Offline'} when last known${stale}`", "`${view.online ? 'Online' : 'Offline'}${stale}`"]] },
+  { id: 'fws16', description: 'an Instance Admin who owns no fleet is told the fleets are empty', file: 'src/routes/FleetPage.tsx', tests: T.fleet,
+    edits: [['if (caller.owned_fleets.length === 0) {', 'if (false as boolean) {']] },
+  { id: 'fws17', description: 'one failed device read stops the other reads', file: 'src/fleet/useFleetInventory.ts', tests: T.fleet,
+    edits: [['land(id, failedDetail(e, last.current[id]));', 'throw e;']] },
+  { id: 'fws18', description: 'a device read that failed with no earlier view is shown as not offered, not unknown', file: 'src/fleet/inventory.ts', tests: T.fleet,
+    edits: [["if (previous && (previous.kind === 'ready' || previous.kind === 'stale')) return { kind: 'stale', view: previous.view, message };", "if (previous && (previous.kind === 'ready' || previous.kind === 'stale')) return { kind: 'stale', view: previous.view, message };\n  if (e instanceof ApiError) return { kind: 'not_offered' };"]] },
 ];
+
+const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);
+const SELECTED = ONLY.length
+  ? MUTANTS.filter((m) => ONLY.some((t) => (/^[a-z]+$/i.test(t) ? m.id.startsWith(t) && /^\d+$/.test(m.id.slice(t.length)) : m.id === t)))
+  : MUTANTS;
 
 // ---------------------------------------------------------------------------------------------
 
@@ -526,7 +572,7 @@ if (control.kind !== 'pass') {
 console.log(`control ok (${control.detail})\n`);
 
 try {
-  for (const m of MUTANTS) {
+  for (const m of SELECTED) {
     const path = join(ROOT, m.file);
     const src = readFileSync(path, 'utf8');
     let text = src;

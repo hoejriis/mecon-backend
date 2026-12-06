@@ -53,7 +53,8 @@ export const TABS: readonly TabDef[] = [
     label: 'Fleet',
     path: '/fleet',
     listTitle: 'Fleet',
-    emptyTitle: 'The Fleet workspace is not built yet',
+    // Not shown: the Fleet workspace has its own routes (FleetPage).
+    emptyTitle: 'Fleet',
     emptyBody: '',
   },
   {

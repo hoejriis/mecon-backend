@@ -20,9 +20,10 @@ export const WORLD = {
     'u-gone': { disabled: true },
   },
   fleets: {
-    'fl-a': { owners: ['u-owner-a'], members: ['u-user-1', 'u-user-2', 'u-user-4'] },
-    'fl-b': { owners: ['u-owner-b'], members: ['u-user-3'] },
-    'fl-c': { owners: ['u-both'], members: [] },
+    'fl-a': { name: 'North fleet (synthetic)', owners: ['u-owner-a'], members: ['u-user-1', 'u-user-2', 'u-user-4'] },
+    'fl-b': { name: 'East fleet (synthetic)', owners: ['u-owner-b'], members: ['u-user-3'] },
+    'fl-c': { name: 'Admin fleet (synthetic)', owners: ['u-both'], members: [] },
+    'fl-d': { name: 'Empty fleet (synthetic)', owners: ['u-owner-b'], members: [] },
   },
   devices: {
     'dev-1': { fleet: 'fl-a', role: 'companion', hardware: 'hw-a', assigned: 'u-user-1', fingerprint: 'fp-aaaa-0001', firmware: '0.3.20', capabilities: FULL, online: true, connection_peer: 'peer-a', hold: { serial_dfu: true }, needs_recovery: false, identity_sync: 'none', update: null },
@@ -45,5 +46,15 @@ export const WORLD = {
     'rel-9': { version: '0.3.20', state: 'published', hardware: ['hw-a'], roles: ['companion', 'repeater'], methods: ['ota', 'serial_dfu'] },
   },
 };
+// What some devices last reported, each fact with when (seconds of the world's clock): dev-1 everything, dev-2 some of it, dev-3
+// nothing at all, explicitly; a device without the block reported nothing either. The inventory answers these as they are.
+Object.assign(WORLD.devices['dev-1'], { telemetry: { name: { value: 'Synthetic node one', reported_at: 999000 }, last_heard_at: 999900, battery: { percent: 87, millivolts: 4012, reported_at: 999800 }, uptime: { seconds: 86400, reported_at: 999800 }, packets: { last_24h: 140, last_7d: 910, total: 12034, counted_at: 999950 } } });
+Object.assign(WORLD.devices['dev-2'], { telemetry: { name: null, last_heard_at: 998000, battery: { percent: null, millivolts: 3650, reported_at: 997000 }, uptime: null, packets: { last_24h: 0, last_7d: 12, total: 40, counted_at: 999950 } } });
+Object.assign(WORLD.devices['dev-3'], { telemetry: { name: null, last_heard_at: null, battery: null, uptime: null, packets: null } });
+Object.assign(WORLD.devices['dev-5'], { telemetry: { name: { value: 'Synthetic east node', reported_at: 999100 }, last_heard_at: 999500, battery: null, uptime: { seconds: 3600, reported_at: 999500 }, packets: null } });
+// What the Backend holds of a device and no inventory may show: a secret, a location (consent-controlled elsewhere) and the text
+// of a message the device sent. Synthetic, planted so that the validator can tell when one leaks into an answer.
+Object.assign(WORLD.devices['dev-1'], { secret: 'PLANTED-SECRET-DEV1-K9Q', location: { latitude: 1.2345678, longitude: 2.3456789 }, message: { text: 'PLANTED-MESSAGE-TEXT-M7X' } });
+Object.assign(WORLD.devices['dev-5'], { secret: 'PLANTED-SECRET-DEV5-R2T', location: { latitude: 3.4567891, longitude: 4.5678912 }, message: { text: 'PLANTED-MESSAGE-TEXT-B3Z' } });
 // Each enrolled device carries the identity it was bound with: its own device id and node key (synthetic, derived from its name).
 for (const [id, d] of Object.entries(WORLD.devices)) Object.assign(d, { uid: syntheticUid(id), node_key: syntheticKey(id).public_hex });

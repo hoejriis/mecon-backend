@@ -21,10 +21,15 @@ const signedIn: AuthValue = {
   loadDevices: async () => {},
 };
 
-function renderAt(path: string) {
+function withCaps(caps: Record<string, string>): AuthValue {
+  const session = signedIn.session!;
+  return { ...signedIn, session: { ...session, capabilities: { ...session.capabilities, ...caps } } as AuthValue['session'] };
+}
+
+function renderAt(path: string, auth: AuthValue = signedIn) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthContext.Provider value={signedIn}>
+      <AuthContext.Provider value={auth}>
         <Shell />
       </AuthContext.Provider>
     </MemoryRouter>,
@@ -32,18 +37,52 @@ function renderAt(path: string) {
 }
 
 describe('TabBar', () => {
-  it('is a labelled nav landmark with exactly five tabs in order', () => {
+  it('is a labelled nav landmark with Chats, Map and Settings in order, and no Nodes, Tools or Fleet', () => {
     renderAt('/chats');
     const nav = screen.getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Nodes', 'Map', 'Tools', 'Settings']);
+    // The session fixture names no fleet or admin role, so Fleet is not shown.
+    expect(links.map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Settings']);
+  });
+
+  it.each([
+    ['a Fleet Owner', { fleet: 'available', admin: 'unavailable' }, 'The devices of the fleets you own are listed in Settings, under Your devices.'],
+    ['an Instance Admin who owns no fleet', { fleet: 'unavailable', admin: 'available' }, 'The Deployment view for an Instance Admin is not in this Reader yet.'],
+  ])('shows Fleet, third, to %s, and says what is not built', async (_who, caps, body) => {
+    renderAt('/fleet', withCaps(caps));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Fleet', 'Settings']);
+    expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('The Fleet workspace is not built yet')).toBeInTheDocument();
+    expect(screen.getByText(body)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['both roles unavailable', { fleet: 'unavailable', admin: 'unavailable' }],
+    ['both roles forbidden', { fleet: 'forbidden', admin: 'forbidden' }],
+  ])('hides Fleet, and sends /fleet to Chats, with %s', (_why, caps) => {
+    renderAt('/fleet', withCaps(caps));
+    expect(screen.queryByRole('link', { name: 'Fleet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('sends the retired Nodes path to Settings, where the account\'s devices are', () => {
+    renderAt('/nodes');
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { level: 2, name: 'Your devices' })).toBeInTheDocument();
+    // One list of devices: no second heading for the Device Management API's devices.
+    expect(screen.queryByRole('heading', { name: /managed devices/i })).toBeNull();
+  });
+
+  it.each(['/tools', '/fleet'])('sends %s to Chats', (path) => {
+    renderAt(path);
+    expect(screen.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: /Fleet|Tools|Nodes/ })).not.toBeInTheDocument();
   });
 
   it.each([
     ['/chats', 'Chats'],
-    ['/nodes', 'Nodes'],
     ['/map', 'Map'],
-    ['/tools', 'Tools'],
     ['/settings', 'Settings'],
   ])('marks only %s as aria-current', (path, label) => {
     renderAt(path);
@@ -60,11 +99,11 @@ describe('TabBar', () => {
   it('is keyboard operable', async () => {
     const user = userEvent.setup();
     renderAt('/chats');
-    const nodes = screen.getByRole('link', { name: 'Nodes' });
-    nodes.focus();
+    const settings = screen.getByRole('link', { name: 'Settings' });
+    settings.focus();
     await user.keyboard('{Enter}');
-    expect(nodes).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { level: 1, name: 'Nodes' })).toBeInTheDocument();
+    expect(settings).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
   });
 
   it('shows an honest unavailable state for a capability the Backend lacks', () => {

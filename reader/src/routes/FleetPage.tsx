@@ -441,7 +441,7 @@ function FleetDevicePage() {
       {view && (
         <ul className="cap-list" aria-label="Device">
           <Field label="Hardware" value={asReported('hardware', view.hardware)} />
-          <Field label="Firmware" value={asReported('firmware_version', view.firmware_version)} />
+          <Field label="Firmware" value={view.firmware_version === null ? 'Not reported' : asReported('firmware_version', view.firmware_version)} />
           <Field
             label="Last known state"
             value={`${view.online ? 'Online' : 'Offline'} when the Backend last knew it${row.facts ? '' : '; the time is not reported'}`}

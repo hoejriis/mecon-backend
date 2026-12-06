@@ -11,6 +11,9 @@
  * `node --test device-management-check.test.mjs`. A mutant counts as killed only when the run names at least one failing
  * test; a crash, a syntax error or a timeout is "inconclusive", never a kill. Several copies run at once
  * (MUTATION_WORKERS, default 4). Any survivor, inconclusive mutant or failing control makes the exit code non-zero.
+ * MUTATION_ONLY=lc,vl runs only the mutants whose id is one of those prefixes followed by digits, and an entry that ends in a
+ * digit (lc12) only that mutant; every pattern is still checked to occur once. MUTATION_CHECK_ONLY=1 checks the patterns and
+ * runs nothing.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -42,7 +45,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('s1', 'a member of the fleet has no relation to its device', R, "const related = held.size > 0 || this.isMember(actor, dev.fleet);", "const related = held.size > 0;"),
   M('s2', 'an Instance Admin holds no principal toward a device', R, "if (this.isAdmin(actor)) held.add('instance_admin');\n    const related", "if (false) held.add('instance_admin');\n    const related"),
   M('s3', 'an owner of a fleet does not own its devices', R, "if (this.owns(actor, dev.fleet)) held.add('fleet_owner');", "if (false) held.add('fleet_owner');"),
-  M('s4', 'the assigned user holds no principal', R, "if (dev.assigned === actor) held.add('assigned_user');", "if (false) held.add('assigned_user');"),
+  M('s4', 'the assigned user holds no principal', R, "if (dev.assigned === actor && this.live(dev)) held.add('assigned_user');", "if (false) held.add('assigned_user');"),
   M('s5', 'a stranger is told forbidden', R, "if (!s.exists || !s.related) return { err: this.fail('not_found') };", "if (!s.exists) return { err: this.fail('not_found') };\n    if (!s.related) return { err: this.fail('forbidden') };"),
   M('s6', 'a device that does not exist is told apart', R, "if (!s.exists || !s.related) return { err: this.fail('not_found') };", "if (!s.exists) return { err: this.fail('invalid_value') };\n    if (!s.related) return { err: this.fail('not_found') };"),
   M('s7', 'a member has no relation to a fleet', R, "!(this.owns(actor, fleetId) || this.isMember(actor, fleetId) || this.isAdmin(actor))", "!(this.owns(actor, fleetId) || this.isAdmin(actor))"),
@@ -99,8 +102,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('eb7', "a device known by its node key is enrolled again", R, "Object.values(this.devices).some((x) => x.node_key === nodeKey)", "false"),
   M('eb8', "a device bound to another enrolment is bound again", R, "\n      || [...this.enrolments.values()].some((x) => x.state === 'bound' && x.node_key === nodeKey)", ""),
   M('eb35', "a short or guessable binding nonce is accepted", R, "const NONCE = /^[0-9a-f]{32}$/;", "const NONCE = /^[0-9A-Za-z._-]{1,32}$/;"),
-  M('eb36', "a device's unsigned hello claims are not marked as reported", R, " reported: [...(dev.reported ?? REPORTED)],", ""),
-  M('eb37', "the claims are marked as reported only for a device enrolled here", R, "reported: [...(dev.reported ?? REPORTED)]", "reported: [...(dev.reported ?? [])]"),
+  M('eb36', "a device's unsigned hello claims are not marked as reported", R, " reported: this.reportedOf(dev),", ""),
+  M('eb37', "the claims are marked as reported only for a device enrolled here", R, "(dev.reported ?? REPORTED).filter(", "(dev.reported ?? []).filter("),
   M('eb9', "the provisioning names a node key of the Backend's choosing", R, "node_public_key: en.node_key,", "node_public_key: syntheticKey('chosen').public_hex,"),
   M('eb10', "the provisioning text is not its object", R, "deployment_text: JSON.stringify(deployment),", "deployment_text: JSON.stringify({ ...deployment, provision_revision: 2 }),"),
   M('eb11', "wrong_device leaves the enrolment bound", R, "if (outcome === 'refused' && body.code !== 'wrong_device') {", "if (outcome === 'refused') {"),
@@ -146,8 +149,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('q15', 'a failed enrolment is not audited', R, "const audit_id = this.writeAudit(actor, 'enrolment_failed',", "const audit_id = 'aud-0'; void (actor, 'enrolment_failed',"),
   M('q16', "a failed enrolment ends the job succeeded", R, "this.move(job, 'failed', 'device_final');\n      job.outcome.device_status = outcome === 'refused'", "this.move(job, 'succeeded', 'device_final');\n      job.outcome.device_status = outcome === 'refused'"),
   // preview
-  M('p1', 'a preview is made by a caller who may not', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');\n    if (!this.allowed(op, o.s.held)) return this.fail('forbidden');", "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');"),
-  M('p2', 'an operation outside those of a change is previewed', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');", ""),
+  M('p1', 'a preview is made by a caller who may not', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');\n    if (!this.allowed(op, o.s.held)) return this.fail('forbidden');", "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');"),
+  M('p2', 'an operation outside those of a change is previewed', R, "if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');", ""),
   M('p3', 'an unsupported device is previewed', R, "const av = this.availability(op, dev);\n    if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);", ""),
   M('p4', 'a device that needs a recovery is updated', R, "if (dev.needs_recovery === true) return this.fail('needs_recovery');", ""),
   M('p5', 'two updates are open on one device', R, "if (dev.needs_recovery === true) return this.fail('needs_recovery');\n      if (dev.update) return this.fail('device_busy');", "if (dev.needs_recovery === true) return this.fail('needs_recovery');"),
@@ -195,25 +198,25 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('ap13', 'an apply is made with the audit down', R, "if (this.auditDown) return this.fail('unavailable');\n    const dev = o.dev;", "const dev = o.dev;"),
   M('ap14', 'a preview is not marked used', R, "p.consumed = true;", ""),
   M('ap15', 'an apply does not change the revision', R, "this.bump(p.device);\n    p.consumed = true;", "p.consumed = true;"),
-  M('ap16', 'an answer is not kept for its key', R, "this.idem.set(`${actor}|${idem}`, { preview: previewId, body });", ""),
+  M('ap16', 'an answer is not kept for its key', R, "this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });", ""),
   M('ap17', 'an assignment does not assign', R, "dev.assigned = p.args.user_id;\n      dev.identity_sync = 'pending';", "dev.identity_sync = 'pending';"),
   M('ap18', 'an unassignment does not unassign', R, "dev.assigned = null;\n      dev.identity_sync = 'pending';\n      this.emitAssignment(p.device, null);", "dev.identity_sync = 'pending';\n      this.emitAssignment(p.device, null);"),
   M('ap19', 'an assignment federates nothing', R, "this.emitAssignment(p.device, dev.assigned);", ""),
-  M('ap20', 'an unassignment federates nothing', R, "this.emitAssignment(p.device, null);", ""),
+  M('ap20', 'an unassignment federates nothing', R, "      this.emitAssignment(p.device, null);\n      job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: was }", "      job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: was }"),
   M('ap21', 'an open update is not recorded on the device', R, "dev.update = { job_id: job.id, release_id: p.args.release_id, phase: 'queued' };", ""),
   M('ap22', 'an update lives as long as a read', R, "{ release_id: p.args.release_id, method: p.args.method }, JOB_TTL_S);", "{ release_id: p.args.release_id, method: p.args.method }, READ_TTL_S);"),
   M('ap23', 'an assignment job lives as long as a read', R, "makeJob('device.assign', actor, dev, p.device, { user_id: p.args.user_id }, JOB_TTL_S)", "makeJob('device.assign', actor, dev, p.device, { user_id: p.args.user_id }, READ_TTL_S)"),
   M('ap24', 'an unassignment job lives as long as a read', R, "makeJob('device.unassign', actor, dev, p.device, { user_id: was }, JOB_TTL_S)", "makeJob('device.unassign', actor, dev, p.device, { user_id: was }, READ_TTL_S)"),
   M('ap25', 'an assignment says it is done at once', R, "dev.assigned = p.args.user_id;\n      dev.identity_sync = 'pending';", "dev.assigned = p.args.user_id;\n      dev.identity_sync = 'done';"),
-  M('ap26', 'the audit of an assignment names no preview', R, "const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id, preview_id: p.id };", "const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id };"),
+  M('ap26', 'the audit of an assignment names no preview', R, "const ids = { device_id: p.device, fleet_id: p.operation === 'device.remove' ? fleetBefore : dev.fleet, job_id: job?.id, preview_id: p.id };", "const ids = { device_id: p.device, fleet_id: p.operation === 'device.remove' ? fleetBefore : dev.fleet, job_id: job?.id };"),
   M('ap27', 'the audit of an update names no release', R, "if (p.args.release_id) ids.release_id = p.args.release_id;", ""),
   M('ap28', 'the audit of an assignment names no account', R, "if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id =", "if (false) ids.target_user_id ="),
   M('q17', 'the limit is not checked at the confirmation', R, "return this.fail('proof_invalid');\n      // the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');", "return this.fail('proof_invalid');"),
   M('q18', 'a sixth device is enrolled at the confirmation', R, "// the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER)", "// the limit is checked once more: another device may have been assigned to the account since the bind\n      if (en.role === 'companion' && this.assignedCount(en.enrolee) > MAX_DEVICES_PER_USER)"),
   M('q19', "a Repeater counts against the limit at the confirmation", R, "if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (this.auditDown) return this.fail('unavailable');\n    // a refusal", "if (this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (this.auditDown) return this.fail('unavailable');\n    // a refusal"),
-  M('ap29', 'the limit is not checked again at the apply', R, "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (token === undefined)", "    }\n    if (token === undefined)"),
-  M('ap30', 'a sixth device is assigned at the apply', R, "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (token === undefined)", "      if (this.assignedCount(u) > MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (token === undefined)"),
-  M('ap31', 'the account is not checked to be in the fleet again at the apply', R, "if (!this.enabled(u) || !(this.owns(u, o.dev.fleet) || this.isMember(u, o.dev.fleet))) return this.fail('user_not_in_fleet');\n      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (token", "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (token"),
+  M('ap29', 'the limit is not checked again at the apply', R, "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (p.operation === 'device.move') {", "    }\n    if (p.operation === 'device.move') {"),
+  M('ap30', 'a sixth device is assigned at the apply', R, "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (p.operation === 'device.move') {", "      if (this.assignedCount(u) > MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (p.operation === 'device.move') {"),
+  M('ap31', 'the account is not checked to be in the fleet again at the apply', R, "if (!this.enabled(u) || !(this.owns(u, o.dev.fleet) || this.isMember(u, o.dev.fleet))) return this.fail('user_not_in_fleet');\n      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (p.operation === 'device.move') {", "      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n    }\n    if (p.operation === 'device.move') {"),
   M('ap32', 'an assignment is not rechecked at the apply', R, "if (p.operation === 'device.assign') {\n      // the account and its count", "if (false) {\n      // the account and its count"),
   M('cl1', 'an enrolment of a demoted owner is good', R, "if (this.owns(en.created_by, en.fleet) && this.enabled(en.created_by)) return null;", "return null;"),
   M('cl2', 'an enrolment of a disabled owner is good', R, "if (this.owns(en.created_by, en.fleet) && this.enabled(en.created_by)) return null;", "if (this.owns(en.created_by, en.fleet)) return null;"),
@@ -346,8 +349,8 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('j75', 'the list ignores the device', R, "(deviceId === undefined || j.device_id === deviceId)).map((j) => this.jobView(j))", "true).map((j) => this.jobView(j))"),
   M('j76', 'a job read does not sweep', R, "this.sweepJobs();\n    const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || !this.mayReadJob(actor, job)) return this.fail('not_found');\n    return this.ok(200, this.jobView(job));", "const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || !this.mayReadJob(actor, job)) return this.fail('not_found');\n    return this.ok(200, this.jobView(job));"),
   M('j77', 'a list does not sweep', R, "this.sweepJobs();\n    return this.ok(200, { jobs:", "return this.ok(200, { jobs:"),
-  M('j78', 'a cancel does not sweep', R, "this.sweepJobs();\n    const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || job.caller !== actor) return this.fail('not_found');\n    if (job.cancel_requested_at", "const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || job.caller !== actor) return this.fail('not_found');\n    if (job.cancel_requested_at"),
-  M('j79', 'another caller cancels the job', R, "if (!job || job.caller !== actor) return this.fail('not_found');\n    if (job.cancel_requested_at", "if (!job) return this.fail('not_found');\n    if (job.cancel_requested_at"),
+  M('j78', 'a cancel does not sweep', R, "this.sweepJobs();\n    const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || job.caller !== actor) return this.fail('not_found');\n    // nothing is sent to a device whose credentials are revoked, a cancel included", "const job = this.jobs.find((j) => j.id === jobId);\n    if (!job || job.caller !== actor) return this.fail('not_found');\n    // nothing is sent to a device whose credentials are revoked, a cancel included"),
+  M('j79', 'another caller cancels the job', R, "if (!job || job.caller !== actor) return this.fail('not_found');\n    // nothing is sent to a device whose credentials are revoked, a cancel included", "if (!job) return this.fail('not_found');\n    // nothing is sent to a device whose credentials are revoked, a cancel included"),
   M('j81', 'a cancel is asked twice', R, "if (job.cancel_requested_at !== null) return this.fail('not_cancellable');", ""),
   M('j82', 'a cancel is made with the audit down', R, "if (this.auditDown) return this.fail('unavailable');\n    if (job.state === 'accepted') {", "if (job.state === 'accepted') {"),
   M('j83', 'a cancel before dispatch does not cancel', R, "this.move(job, 'cancelled', 'caller_before_dispatch');", "this.move(job, 'expired', 'expiry');"),
@@ -370,7 +373,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('au1', 'the audit of both a device and a fleet is read', R, "if ((deviceId === undefined) === (fleetId === undefined)) return this.fail('bad_request');", ""),
   M('au2', 'the audit of a device is read by whoever may read the device', R, "if (!this.allowed('audit.read', o.s.held)) return this.fail('forbidden');", ""),
   M('au3', 'the audit of a fleet is read by a member', R, "if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n      fleet = fleetId;", "fleet = fleetId;"),
-  M('au4', 'the audit of a fleet holds every fleet', R, "this.audit.filter((e) => e.fleet_id === fleet && (deviceId", "this.audit.filter((e) => (deviceId"),
+  M('au4', 'the audit of a fleet holds every fleet', R, "this.audit.filter((e) => (e.fleet_id === fleet || (deviceId === undefined && e.from_fleet_id === fleet)) && (deviceId", "this.audit.filter((e) => (deviceId"),
   M('au5', 'the audit of a device holds the fleet', R, "&& (deviceId === undefined || e.device_id === deviceId) &&", "&&"),
   M('au6', 'the cursor is inclusive', R, "Number(e.id.replace('aud-', '')) > from", "Number(e.id.replace('aud-', '')) >= from"),
   M('au7', 'the cursor is ignored', R, "const from = after === undefined ? 0 : Number(after.replace('aud-', ''));", "const from = 0;"),
@@ -381,7 +384,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('fe3', 'a received stamp does not move the clock', R, "this.lamport = Math.max(this.lamport, stampOf(ev.stamp).lamport);", ""),
   M('fe4', 'the earlier stamp wins', R, "const wins = held === undefined || compareStamps(ev.stamp, held) > 0;", "const wins = held === undefined || compareStamps(ev.stamp, held) < 0;"),
   M('fe5', 'a received assignment does not change the revision', R, "this.applied.set(ev.entity, ev.stamp);\n      this.bump(ev.entity);", "this.applied.set(ev.entity, ev.stamp);"),
-  M('fe6', 'a received assignment does not assign', R, "dev.assigned = ev.data.user_id;\n      this.applied.set", "this.applied.set"),
+  M('fe6', 'a received assignment does not assign', R, "dev.assigned = this.live(dev) ? ev.data.user_id : null;\n      this.applied.set", "this.applied.set"),
   M('fe7', 'a put for an unknown device is made up', R, "if (!dev) return { received: true, applied: false, reason: 'unknown_device' };", ""),
   M('fe8', 'an assignment names no fleet', R, "data: { device_id: deviceId, fleet_id: dev.fleet, user_id: userId } });", "data: { device_id: deviceId, fleet_id: '', user_id: userId } });"),
   M('fe9', 'an assignment names its account wrongly', R, "data: { device_id: deviceId, fleet_id: dev.fleet, user_id: userId } });", "data: { device_id: deviceId, fleet_id: dev.fleet, user_id: dev.assigned ?? 'u-nobody' } });"),
@@ -402,7 +405,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('h12', 'a device is read by whoever is related to it', R, "if (!this.allowed('device.read', o.s.held)) return this.fail('forbidden');", ""),
   M('h13', 'the device view hides the assignee from the owner', R, "assigned_user_id: dev.assigned ?? null,", "assigned_user_id: null,"),
   M('h14', 'the device view hides the update', R, "update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null,", "update: null,"),
-  M('h15', 'the device view hides that it needs a recovery', R, "needs_recovery: dev.needs_recovery === true, identity_sync:", "needs_recovery: false, identity_sync:"),
+  M('h15', 'the device view hides that it needs a recovery', R, "needs_recovery: dev.needs_recovery === true, lifecycle: this.lifecycleOf(dev), identity_sync:", "needs_recovery: false, lifecycle: this.lifecycleOf(dev), identity_sync:"),
   M('h16', 'an enrolment job names the wrong fleet', R, "const job = this.makeJob('device.enrol', actor, { fleet: fleetId }, null,", "const job = this.makeJob('device.enrol', actor, { fleet: 'fl-z' }, null,"),
   M('h17', 'a repeater enrolment is a Companion', R, "const en = { id, fleet: fleetId, role,", "const en = { id, fleet: fleetId, role: 'companion',"),
   M('h18', 'an enrolment lives as long as its job does not', R, "state: 'open', expires_at: job.expires_at,", "state: 'open', expires_at: 0,"),
@@ -696,7 +699,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('pv13', 'the inventory leaks the secret in place of a name', R, "name: this.reportedFact(t, 'name', ['value', 'reported_at']),", "name: dev.secret ? { value: dev.secret, reported_at: 0 } : this.reportedFact(t, 'name', ['value', 'reported_at']),"),
   M('vf1', 'the replay does not check an inventory answer', V, "if (op === 'listFleetDevices' && r.status === 200) for", "if (false) for"),
   M('vf2', 'the replay does not check a list of fleets', V, "if (op === 'listFleets' && r.status === 200) for", "if (false) for"),
-  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'],\n  'config.read'", "'fleet.inventory': ['fleet_owner', 'assigned_user'],\n  'config.read'"),
+  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'],\n  'device.move'", "'fleet.inventory': ['fleet_owner', 'assigned_user'],\n  'device.move'"),
   M('vf4', 'the ceiling lets an assigned user list fleets', V, "'fleets.list': ['fleet_owner'], 'fleet.inventory'", "'fleets.list': ['fleet_owner', 'assigned_user'], 'fleet.inventory'"),
   M('vf5', 'a read of a fleet may be of any kind', V, "if (FLEET_OPERATIONS.includes(name) && o.kind !== 'direct') bad.push", "if (false) bad.push"),
   M('vf6', 'the page bounds of the document are not compared', V, "if (lim.minimum !== 1 || lim.maximum !== INVENTORY_LIMIT_MAX || lim.default !== INVENTORY_LIMIT_DEFAULT) fail", "if (false) fail"),
@@ -837,7 +840,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M("vc4", "the validity of a change is not compared", V, "if (!same(S.ConfigChangePreview?.properties?.validity?.enum, CONFIG_VALIDITY)) fail", "if (false) fail"),
   M("vc5", "the outcome of a change is not compared", V, "if (!same(S.ConfigJobChange?.properties?.outcome?.enum, CONFIG_OUTCOMES)) fail", "if (false) fail"),
   M("vc6", "the phases of a reboot are not compared", V, "if (!same(S.RebootView?.properties?.phase?.enum, REBOOT_PHASES)) fail", "if (false) fail"),
-  M("vc7", "the operations a preview shows are not compared", V, "if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot'])) fail", "if (false) fail"),
+  M("vc7", "the operations a preview shows are not compared", V, "if (!same(S.Preview.properties.operation.enum, ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS])) fail", "if (false) fail"),
   M("vc8", "the keys of the profile are not compared", V, "if (!same(cfg.keys, Object.entries(CONFIG_KEYS).map(([key, d]) => ({ key, ...d })))) fail", "if (false) fail"),
   M("vc9", "the kinds of the profile are not compared", V, "if (!same(cfg.kinds, Object.entries(CONFIG_KINDS).map(([kind, d]) => ({ kind, ...d })))) fail", "if (false) fail"),
   M("vc10", "the states of the profile are not compared", V, "if (cfg.reboot_capability !== REBOOT_CAPABILITY || !same(cfg.reboot_phases, REBOOT_PHASES) || !same(cfg.validity, CONFIG_VALIDITY) || !same(cfg.outcomes, CONFIG_OUTCOMES)) fail", "if (false) fail"),
@@ -872,6 +875,106 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M("wh2", "the phase of a reboot is shown after the right is lost", R, "if (job.reboot && mayRead) v.reboot", "if (job.reboot) v.reboot"),
   M("wh3", "withheld outcomes are not said to be withheld", R, "    if ((job.config || job.reboot) && !mayRead) v.result_withheld = true;\n", ""),
   M("wh4", "the outcomes are withheld from a creator who still holds the right", R, "if (job.config && mayRead) v.config = clone(job.config);", "if (job.config && !mayRead) v.config = clone(job.config);"),
+  // the lifecycle of a device: a move, a removal, a revocation and a report of loss (the reference)
+  M('lc1', 'a move does not look up its destination', R, "      const refused = this.destination(actor, to);\n      if (refused) return refused;\n", ""),
+  M('lc2', 'a member of the destination may move a device into it', R, "    if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n    return null;", "    return null;"),
+  M('lc3', 'a destination the caller has no relation to is told forbidden', R, "    if (o.err) return o.err;\n    if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n    return null;", "    if (o.err) return this.fail('forbidden');\n    if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n    return null;"),
+  M('lc4', 'a move to the same fleet is previewed', R, "|| to === dev.fleet) return this.fail('invalid_value');", ") return this.fail('invalid_value');"),
+  M('lc5', 'a job that has not ended does not hold a move', R, "return Boolean(dev.update) || this.jobs.some(", "return Boolean(dev.update) || false && this.jobs.some("),
+  M('lc6', 'an open update does not hold a move', R, "return Boolean(dev.update) || this.jobs.some(", "return this.jobs.some("),
+  M('lc7', 'a pending identity step holds a move', R, " && j.operation !== 'device.assign' && j.operation !== 'device.unassign');", ");"),
+  M('lc8', 'a move keeps any assignee', R, "const keeps = u !== null && this.inFleet(u, to);", "const keeps = u !== null;"),
+  M('lc9', 'a disabled account may hold a device of the destination', R, "inFleet(u, fleetId) { return this.enabled(u) && (", "inFleet(u, fleetId) { return ("),
+  M('lc10', 'a member of the destination does not keep the device', R, "(this.owns(u, fleetId) || this.isMember(u, fleetId)); }", "(this.owns(u, fleetId)); }"),
+  M('lc11', 'the destination is not checked again at the apply', R, "      const refused = this.destination(actor, p.args.fleet_id);\n      if (refused) return refused;\n", ""),
+  M('lc12', 'an assignee the preview kept is not checked again at the apply', R, "      if (p.change.assigned_user_after !== null && !this.inFleet(p.change.assigned_user_after, p.args.fleet_id)) return this.fail('user_not_in_fleet');\n", ""),
+  M('lc13', 'a job opened since the preview does not hold the apply of a move', R, "      if (this.busyForMove(p.device, o.dev)) return this.fail('device_busy');\n", ""),
+  M('lc14', 'a move leaves the device in its fleet', R, "      dev.fleet = p.args.fleet_id;\n", ""),
+  M('lc15', 'a move that ends an assignment federates nothing', R, "        dev.identity_sync = 'pending';\n        this.emitAssignment(p.device, null);\n", "        dev.identity_sync = 'pending';\n"),
+  M('lc16', 'a move that ends an assignment makes no identity job', R, "        job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: cleared }, JOB_TTL_S);\n        job.assignment_stamp = this.applied.get(p.device);\n        dev.retire = { stamp: job.assignment_stamp, was: cleared };", "        dev.retire = { stamp: this.applied.get(p.device), was: cleared };"),
+  M('lc17', 'a move does not end the assignment it says it ends', R, "        cleared = dev.assigned;\n        dev.assigned = null;\n", "        cleared = dev.assigned;\n"),
+  M('lc18', 'a move does not name the fleet it left', R, "    if (p.operation === 'device.move') ids.from_fleet_id = fleetBefore;\n", ""),
+  M('lc19', 'a removal is audited with no fleet', R, "fleet_id: p.operation === 'device.remove' ? fleetBefore : dev.fleet, job_id: job?.id, preview_id: p.id };", "fleet_id: dev.fleet, job_id: job?.id, preview_id: p.id };"),
+  M('lc20', 'a removed device stays in its fleet', R, "if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }", "if (p.operation === 'device.remove') { dev.removed = true; }"),
+  M('lc21', 'a removed device is not marked removed', R, "if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }", "if (p.operation === 'device.remove') { dev.fleet = null; }"),
+  M('lc22', 'a removed device is still told to callers', R, "if (!dev || dev.removed === true) return { exists: false, related: false, held };", "if (!dev) return { exists: false, related: false, held };"),
+  M('lc23', 'a waiting job of a revoked device is not refused', R, "if (j.device_id !== deviceId || j.state !== 'accepted') continue;", "continue;"),
+  M('lc24', 'a waiting update refused at a revocation keeps the device busy', R, "      if (j.operation === 'firmware.update') this.closeUpdate(j, 'cancelled');\n      this.writeAudit(this.instance, 'job_refused', { job_id: j.id, device_id: deviceId", "      this.writeAudit(this.instance, 'job_refused', { job_id: j.id, device_id: deviceId"),
+  M('lc25', 'a job refused at a revocation is not audited', R, "      this.writeAudit(this.instance, 'job_refused', { job_id: j.id, device_id: deviceId, fleet_id: j.fleet_id });\n", ""),
+  M('lc26', 'a revocation keeps the assignment', R, "    if (was) { dev.assigned = null; this.emitAssignment(deviceId, null); }\n", ""),
+  M('lc27', 'a revocation federates nothing', R, "    if (was) { dev.assigned = null; this.emitAssignment(deviceId, null); }", "    if (was) { dev.assigned = null; }"),
+  M('lc28', 'a revocation keeps the identity debts of the device', R, "    dev.retire = null;\n    dev.grant = null;\n    dev.lifecycle", "    dev.lifecycle"),
+  M('lc29', 'a revocation leaves the identity step as it was', R, "    dev.identity_sync = 'none';\n    dev.retire = null;", "    dev.retire = null;"),
+  M('lc30', 'a removal of a lost device forgets that it is lost', R, "dev.lifecycle = lifecycle === 'lost' || this.lifecycleOf(dev) === 'lost' ? 'lost' : 'revoked';", "dev.lifecycle = lifecycle === 'lost' ? 'lost' : 'revoked';"),
+  M('lc31', 'a report of loss only revokes', R, "dev.lifecycle = lifecycle === 'lost' || this.lifecycleOf(dev) === 'lost' ? 'lost' : 'revoked';", "dev.lifecycle = this.lifecycleOf(dev) === 'lost' ? 'lost' : 'revoked';"),
+  M('lc32', 'everything may be asked of a revoked device', R, "    if (this.live(dev)) return true;\n    return OPERATIONS", "    return true;\n    return OPERATIONS"),
+  M('lc33', 'a revoked device cannot be read', R, "return OPERATIONS[operation].kind === 'direct' || operation === 'device.remove' || (", "return operation === 'device.remove' || ("),
+  M('lc34', 'a revoked device cannot be removed', R, "return OPERATIONS[operation].kind === 'direct' || operation === 'device.remove' || (", "return OPERATIONS[operation].kind === 'direct' || ("),
+  M('lc35', 'a lost device is reported lost again', R, "(operation === 'device.report_lost' && this.lifecycleOf(dev) === 'revoked')", "operation === 'device.report_lost'"),
+  M('lc36', 'a revoked device cannot be reported lost', R, "(operation === 'device.report_lost' && this.lifecycleOf(dev) === 'revoked')", "false"),
+  M('lc37', 'a preview of a revoked device is not refused as revoked', R, "    if (!this.stillAllowed(op, dev)) return this.fail('device_revoked');\n    const av = this.availability(op, dev);", "    const av = this.availability(op, dev);"),
+  M('lc38', 'an apply on a revoked device is not refused as revoked', R, "    if (!this.stillAllowed(p.operation, o.dev)) return this.fail('device_revoked');\n", ""),
+  M('lc39', 'a read of a revoked device is not refused as revoked', R, "    if (!this.stillAllowed(op, o.dev)) return this.fail('device_revoked');\n    const av = this.availability(op, o.dev);", "    const av = this.availability(op, o.dev);"),
+  M('lc40', 'the capabilities offer everything of a revoked device', R, "    if (!this.stillAllowed(operation, dev)) return { availability: 'unsupported', reason: REASONS.revoked };\n", ""),
+  M('lc41', 'the keys of a revoked device are writable', R, "    if (!this.live(dev)) return { writable: 'unsupported', reason: REASONS.revoked };\n", ""),
+  M('lc42', 'what a revoked device says about a job is accepted', R, "    if (dev && !this.live(dev)) return ignore('revoked');\n", ""),
+  M('lc43', 'a hello of a revoked device is recorded', R, "if (!dev || !this.live(dev)) return { recorded: false };\n    if (dev.needs_recovery)", "if (!dev) return { recorded: false };\n    if (dev.needs_recovery)"),
+  M('lc44', 'a report of a revoked device is recorded', R, "if (!dev || !this.live(dev)) return { recorded: false };\n    dev.config ??= {};", "if (!dev) return { recorded: false };\n    dev.config ??= {};"),
+  M('lc45', 'a put for a removed device is taken', R, "    if (dev.removed === true) return { received: true, applied: false, reason: 'removed' };\n", ""),
+  M('lc46', 'a put for a revoked device owes it an identity job', R, "      if (!this.live(dev)) return { received: true, applied: true };\n", ""),
+  M('lc47', 'the replay of a removal is not answered first', R, "    if (used && (used.early || this.devices[p.device]?.removed === true)) return used.preview === previewId ? this.ok(200, used.body) : this.fail('idempotency_conflict');\n", ""),
+  M('lc48', 'the replay of a move is answered before the device is looked at', R, "early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });", "early: LIFECYCLE_OPERATIONS.includes(p.operation) });"),
+  M('lc49', 'a change of a revoked device is not named', R, "if (this.sealOf(d) !== d.seal.state) bad.push", "if (false) bad.push"),
+  M('lc50', 'a job made after a revocation is not named', R, "if (k >= d.seal.jobs) bad.push", "if (false) bad.push"),
+  M('lc51', 'a job that moved after a revocation is not named', R, "else if (j.history.slice(j.sealed_at).some((s) => s !== 'unknown') ||", "else if (false ||"),
+  M('lc52', 'a job that ended unknown for another reason after a revocation is not named', R, " || (j.history.length > j.sealed_at && j.outcome?.reason !== 'abandon_deadline')) bad.push", ") bad.push"),
+  M('lc53', 'a removed device in a fleet is not named', R, "if (d.removed === true && (d.fleet !== null || d.assigned)) bad.push", "if (false) bad.push"),
+  M('lc54', 'a device in no fleet is not named', R, "if (d.removed !== true && !Object.hasOwn(this.fleets, d.fleet)) bad.push", "if (false) bad.push"),
+  M('lc55', 'a fleet left on an entry that is not a move is not named', R, "for (const e of this.audit) if ((e.from_fleet_id !== undefined) !== (e.action === 'device_moved')) bad.push", "for (const e of this.audit) if (false) bad.push"),
+  M('lc56', 'the lifecycle is not checked after a step', R, "    bad.push(...this.lifecycleProblems());\n", ""),
+  M('lc57', 'a revoked device that is not sealed is not named', R, "if ((!this.live(d)) !== Boolean(d.seal)) bad.push", "if (false) bad.push"),
+  M('lc58', 'a state that is not a lifecycle state is not named', R, "if (!LIFECYCLE_STATES.includes(this.lifecycleOf(d))) bad.push", "if (false) bad.push"),
+  M('lc59', 'a move is not in the audit of the fleet it left', R, "(e.fleet_id === fleet || (deviceId === undefined && e.from_fleet_id === fleet))", "(e.fleet_id === fleet)"),
+  M('lc60', 'a move preview does not say it makes an identity job', R, ", ...(u !== null && !keeps ? { identity_job: true } : {}) };", " };"),
+  M('lc61', 'a removal preview does not name the fleet it leaves', R, "...(op === 'device.remove' ? { fleet_before: dev.fleet, fleet_after: null } : {})", "...{}"),
+  M('lc62', 'a removal of a lost device is shown as revoked', R, "const after = op === 'device.report_lost' ? 'lost' : before === 'active' ? 'revoked' : before;", "const after = op === 'device.report_lost' ? 'lost' : 'revoked';"),
+  M('lc63', 'the identity job of a move is not answered', R, "audit_id, job: job ? this.jobView(job) : null };", "audit_id, job: null };"),
+  M('lc64', 'the assignee a lifecycle change ended is not audited', R, "    if (cleared) ids.target_user_id = cleared;\n", ""),
+  M('lc65', 'the assigned user moves the device', R, "'device.move': { allow: ['fleet_owner'], kind: 'change' },", "'device.move': { allow: ['fleet_owner', 'assigned_user'], kind: 'change' },"),
+  M('lc66', 'an Instance Admin removes a device', R, "'device.remove': { allow: ['fleet_owner'], kind: 'change' },", "'device.remove': { allow: ['fleet_owner', 'instance_admin'], kind: 'change' },"),
+  M('lc67', 'the assigned user revokes the device', R, "'device.revoke': { allow: ['fleet_owner'], kind: 'change' },", "'device.revoke': { allow: ['fleet_owner', 'assigned_user'], kind: 'change' },"),
+  M('lc68', 'an Instance Admin reports a device lost', R, "'device.report_lost': { allow: ['fleet_owner'], kind: 'change' },", "'device.report_lost': { allow: ['fleet_owner', 'instance_admin'], kind: 'change' },"),
+  M('lc69', 'the settings of a revoked device are not sealed', R, "config: dev.config ?? null, ", ""),
+  M('lc70', 'the jobs of a revoked device are not marked', R, "      for (const j of this.jobs) if (j.device_id === deviceId) j.sealed_at = j.history.length;\n", ""),
+  M('lc71', 'a lifecycle change is not previewed', R, "'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');", "'device.reboot'].includes(op)) return this.fail('invalid_value');"),
+  // the lifecycle: the validator
+  M('vl1', 'the lifecycle states of a device view are not compared', V, "if (!same(S.DeviceView.properties.lifecycle?.enum, LIFECYCLE_STATES)) fail", "if (false) fail"),
+  M('vl2', 'the lifecycle states a preview names are not compared', V, "if (!same(S.Preview.properties.change.properties.lifecycle_after?.enum, LIFECYCLE_STATES) || !same(S.Preview.properties.change.properties.lifecycle_before?.enum, LIFECYCLE_STATES)) fail", "if (false) fail"),
+  M('vl3', 'the lifecycle of the profile is not compared', V, "if (!same(profile.lifecycle, { states: LIFECYCLE_STATES, operations: LIFECYCLE_OPERATIONS, audit_actions: LIFECYCLE_ACTIONS })) fail", "if (false) fail"),
+  M('vl4', 'the golden move entry is not checked', V, "if (!check.AuditStandalone(ex.audit_entry_move) || !check.AuditEntry(ex.audit_entry_move)) fail", "if (false) fail"),
+  M('vl5', 'no case need show an answer of a revoked device ignored', V, "if (!seen.ignored.has('revoked')) gaps.push", "if (false) gaps.push"),
+  M('vl6', 'no case need show each lifecycle state', V, "for (const s of LIFECYCLE_STATES) if (!seen.lifecycle.has(s)) gaps.push", "for (const s of LIFECYCLE_STATES) if (false) gaps.push"),
+  M('vl7', 'no case need apply each lifecycle operation', V, "for (const o of LIFECYCLE_OPERATIONS) if (!seen.lifecycleApplied.has(o)) gaps.push", "for (const o of LIFECYCLE_OPERATIONS) if (false) gaps.push"),
+  M('vl8', 'the lifecycle a case shows is not collected', V, "        for (const v of [op === 'getDevice' ? r.body : null, ...(op === 'listFleetDevices' ? r.body.items : [])]) if (v) seen.lifecycle.add(v.lifecycle);\n", ""),
+  M('vl9', 'the lifecycle operation a case applies is not collected', V, "        if (op === 'applyPreview' && LIFECYCLE_OPERATIONS.includes(d.previews.get(r.body.preview_id)?.operation)) seen.lifecycleApplied.add(d.previews.get(r.body.preview_id).operation);\n", ""),
+  M('vl10', 'the ceiling lets an assigned user move a device', V, "'device.move': ['fleet_owner'], 'device.remove'", "'device.move': ['fleet_owner', 'assigned_user'], 'device.remove'"),
+  // review of draft.7: a revoked device takes no assignee from a sync, and nothing is cancelled, connected or delivered for it
+  M('rv1', 'a sync gives a revoked device its assignee back', R, "dev.assigned = this.live(dev) ? ev.data.user_id : null;", "dev.assigned = ev.data.user_id;"),
+  M('rv2', 'the assignee of a revoked device holds it', R, "if (dev.assigned === actor && this.live(dev)) held.add('assigned_user');", "if (dev.assigned === actor) held.add('assigned_user');"),
+  M('rv3', 'a revoked device with an assignee is not named', R, "if (!this.live(d) && (d.assigned ||", "if (false && (d.assigned ||"),
+  M('rv4', 'a revoked device is taken as connected', R, "if (!dev || !this.live(dev)) return { retired: [], assigned: [] };\n    dev.connection_peer", "if (!dev) return { retired: [], assigned: [] };\n    dev.connection_peer"),
+  M('rv5', 'a job of a revoked device is cancelled', R, "    if (job.device_id && this.devices[job.device_id] && !this.live(this.devices[job.device_id])) return this.fail('device_revoked');\n", ""),
+  M('rv6', 'a job of a revoked device is delivered', R, "    if (dev && !this.live(dev)) return { delivered: false, reason: 'revoked' };\n", ""),
+  M('rv7', 'a used key on a removed device is told not_found', R, "used.early || this.devices[p.device]?.removed === true", "used.early"),
+  M('rv8', 'another preview under a key used for a removal is answered as its replay', R, "? this.ok(200, used.body) : this.fail('idempotency_conflict');", "? this.ok(200, used.body) : this.ok(200, used.body);"),
+  // a version that was never reported
+  M('nv1', 'a version never reported is listed as reported', R, "return (dev.reported ?? REPORTED).filter((x) => x !== 'firmware_version' || this.versionOf(dev) !== null); }", "return [...(dev.reported ?? REPORTED)]; }"),
+  M('nv2', 'a version never reported is shown as a placeholder', R, "versionOf(dev) { return typeof dev.firmware === 'string' ? dev.firmware : null; }", "versionOf(dev) { return typeof dev.firmware === 'string' ? dev.firmware : '0.0.0'; }"),
+  M('nv3', 'an update is offered for a device that reported no version', R, "      if (this.versionOf(dev) === null) return { availability: 'unsupported', reason: REASONS.no_version };\n", ""),
+  M('nv4', 'the releases name the current version as stored', R, "current_version: this.versionOf(o.dev), releases: out });", "current_version: o.dev.firmware ?? '0.0.0', releases: out });"),
+  M('nv5', 'the replay lets an unreported version be listed as reported', V, "if (v.firmware_version === null && v.reported.includes('firmware_version')) errors.push", "if (false) errors.push"),
+  M('nv6', 'no case need show a device that never reported its version', V, "if (!seen.noVersion) gaps.push", "if (false) gaps.push"),
+  M('vl11', 'the ceiling lets an Instance Admin revoke a device', V, "'device.revoke': ['fleet_owner'], 'device.report_lost'", "'device.revoke': ['fleet_owner', 'instance_admin'], 'device.report_lost'"),
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
@@ -902,11 +1005,14 @@ for (const m of MUTANTS) {
 }
 if (bad.length) { console.error(bad.join('\n')); process.exit(2); }
 if (process.env.MUTATION_CHECK_ONLY) { console.log(`${MUTANTS.length} mutants, every pattern occurs once`); process.exit(0); }
+const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const SELECTED = ONLY.length ? MUTANTS.filter((m) => ONLY.some((p) => (/[0-9]$/.test(p) ? m.id === p : new RegExp(`^${p.replace(/[^a-z]/g, '')}[0-9]+$`).test(m.id)))) : MUTANTS;
+if (!SELECTED.length) { console.error(`MUTATION_ONLY=${ONLY.join(',')} selects no mutant`); process.exit(2); }
 
 // MUTATION_SHARD=i/n runs only every n-th mutant from the i-th (1-based), so a long set can be run in parts.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
 if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
-const RUN = MUTANTS.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+const RUN = SELECTED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -961,5 +1067,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (shard ${shard[1]}/${shard[2]} of ${MUTANTS.length})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
 process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);

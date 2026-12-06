@@ -49,10 +49,11 @@ jobs:
           path: reader/e2e-artifacts/*.png
           if-no-files-found: warn
 
-  # Node only, and the longest job most pull requests run, so it runs on the project's own runner
-  # (no keys, no Docker) and leaves the hosted runners to the jobs that need them.
+  # Node only, and the longest job most pull requests run. Hosted by default; when the hosted queue
+  # is starved, setting the repository variable SELF_HOSTED_OVERFLOW to `on` sends it to the
+  # project's own runner (no keys, no Docker), which is slower but starts at once.
   reader-mutation:
-    runs-on: [self-hosted, mecon-public]
+    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: reader

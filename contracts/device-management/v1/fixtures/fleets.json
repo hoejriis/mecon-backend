@@ -1,0 +1,16 @@
+{
+ "items": [
+  {
+   "fleet_id": "fl-b",
+   "name": "East fleet (synthetic)",
+   "device_count": 1,
+   "owner_count": 1
+  },
+  {
+   "fleet_id": "fl-d",
+   "name": "Empty fleet (synthetic)",
+   "device_count": 0,
+   "owner_count": 1
+  }
+ ]
+}

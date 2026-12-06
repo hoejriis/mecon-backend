@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.4",
+ "contract": "mecon-device-management/1.0.0-draft.5",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -29,6 +29,7 @@
   },
   "fleets": {
    "fl-a": {
+    "name": "North fleet (synthetic)",
     "owners": [
      "u-owner-a"
     ],
@@ -39,6 +40,7 @@
     ]
    },
    "fl-b": {
+    "name": "East fleet (synthetic)",
     "owners": [
      "u-owner-b"
     ],
@@ -47,8 +49,16 @@
     ]
    },
    "fl-c": {
+    "name": "Admin fleet (synthetic)",
     "owners": [
      "u-both"
+    ],
+    "members": []
+   },
+   "fl-d": {
+    "name": "Empty fleet (synthetic)",
+    "owners": [
+     "u-owner-b"
     ],
     "members": []
    }
@@ -76,6 +86,36 @@
     "needs_recovery": false,
     "identity_sync": "none",
     "update": null,
+    "telemetry": {
+     "name": {
+      "value": "Synthetic node one",
+      "reported_at": 999000
+     },
+     "last_heard_at": 999900,
+     "battery": {
+      "percent": 87,
+      "millivolts": 4012,
+      "reported_at": 999800
+     },
+     "uptime": {
+      "seconds": 86400,
+      "reported_at": 999800
+     },
+     "packets": {
+      "last_24h": 140,
+      "last_7d": 910,
+      "total": 12034,
+      "counted_at": 999950
+     }
+    },
+    "secret": "PLANTED-SECRET-DEV1-K9Q",
+    "location": {
+     "latitude": 1.2345678,
+     "longitude": 2.3456789
+    },
+    "message": {
+     "text": "PLANTED-MESSAGE-TEXT-M7X"
+    },
     "uid": "401e4f1c672eda82f48c9c67f7e992b5",
     "node_key": "bfe15a8d219c1d227e69eb7ee895c391a4db60bc85190ab8d4dd7c6d41d1df3e"
    },
@@ -96,6 +136,22 @@
     "needs_recovery": false,
     "identity_sync": "none",
     "update": null,
+    "telemetry": {
+     "name": null,
+     "last_heard_at": 998000,
+     "battery": {
+      "percent": null,
+      "millivolts": 3650,
+      "reported_at": 997000
+     },
+     "uptime": null,
+     "packets": {
+      "last_24h": 0,
+      "last_7d": 12,
+      "total": 40,
+      "counted_at": 999950
+     }
+    },
     "uid": "f7827bc4fb69410448b0260736ee1ed0",
     "node_key": "c712640086d1eb3e13addc99985c1ec29010fa607888ca226da91575022d8dd8"
    },
@@ -116,6 +172,13 @@
     "needs_recovery": false,
     "identity_sync": "none",
     "update": null,
+    "telemetry": {
+     "name": null,
+     "last_heard_at": null,
+     "battery": null,
+     "uptime": null,
+     "packets": null
+    },
     "uid": "ef0a30d2603ba0fbe66af15b6f8b7c42",
     "node_key": "f38204d7fe0c29d4fa091d36c815ee9d7cd4e1fd4f75f82e88e47ecd06195bd7"
    },
@@ -156,6 +219,27 @@
     "needs_recovery": false,
     "identity_sync": "none",
     "update": null,
+    "telemetry": {
+     "name": {
+      "value": "Synthetic east node",
+      "reported_at": 999100
+     },
+     "last_heard_at": 999500,
+     "battery": null,
+     "uptime": {
+      "seconds": 3600,
+      "reported_at": 999500
+     },
+     "packets": null
+    },
+    "secret": "PLANTED-SECRET-DEV5-R2T",
+    "location": {
+     "latitude": 3.4567891,
+     "longitude": 4.5678912
+    },
+    "message": {
+     "text": "PLANTED-MESSAGE-TEXT-B3Z"
+    },
     "uid": "72aa253a7e977a9cce3f0df723e26ec0",
     "node_key": "a4a7804990f3d93e9e3c716c9628da83494e0b29d323b91eaed69ed878c9574e"
    },

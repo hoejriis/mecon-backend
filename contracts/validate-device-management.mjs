@@ -16,6 +16,7 @@ import addFormats from 'ajv-formats';
 import {
   Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
+  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS,
 } from './device-management-reference.mjs';
 
 const DIR = 'device-management/v1';
@@ -25,8 +26,8 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage' };
 const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
@@ -84,6 +85,8 @@ export function replayCase(c, ctx) {
       case 'jobs': op = 'listJobs'; r = d.listJobs(st.actor, { device_id: st.device }); break;
       case 'cancel': op = 'cancelJob'; r = d.cancelJob(st.actor, st.job); break;
       case 'audit': op = 'readAudit'; r = d.readAudit(st.actor, { device_id: st.device, fleet_id: st.fleet, after: st.after }); break;
+      case 'fleets': op = 'listFleets'; r = d.listFleets(st.actor); break;
+      case 'inventory': op = 'listFleetDevices'; r = d.listFleetDevices(st.actor, st.fleet, { cursor: val(st.cursor), limit: st.limit }); if (st.as && r.body) vars[st.as] = { id: r.body.next_cursor ?? undefined }; break;
       case 'tick': for (const p of Object.values(peers)) p.now += st.seconds; break;
       case 'sweep': { const got = d.sweepJobs(); if (!st.expect) errors.push(`${where}: a sweep that asserts nothing`); else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`); break; }
       case 'sync': {
@@ -176,6 +179,9 @@ export function replayCase(c, ctx) {
         if (p.deployment.node_public_key !== st.body.device.node_key) errors.push(`${where}: the provisioning names another node key than the device presented`);
         if (Buffer.byteLength(p.deployment_text, 'utf8') > PROVISION_MAX_BYTES) errors.push(`${where}: the provisioning is larger than ${PROVISION_MAX_BYTES} bytes`);
       }
+      // No list of fleets or inventory ever carries a key, a secret, a location or a message text of the world, a fleet the caller does not own, or a device of another fleet.
+      if (op === 'listFleets' && r.status === 200) for (const m of d.fleetListProblems(st.actor, r.body)) errors.push(`${where}: ${m}`);
+      if (op === 'listFleetDevices' && r.status === 200) for (const m of d.inventoryProblems(st.fleet, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
       const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];
@@ -200,6 +206,7 @@ export function replayCase(c, ctx) {
 export const CEILING = {
   'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
   'health.read': ['assigned_user', 'fleet_owner'], 'diagnostics.read': ['fleet_owner'], 'logs.read': ['fleet_owner'], 'firmware.update': ['fleet_owner'], 'device.assign': ['fleet_owner'], 'device.unassign': ['fleet_owner'],
+  'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'],
 };
 /** Rules about the allowlist that keep a permission from widening, checked on the data and not through the cases. */
 export function allowlistProblems(ops = OPERATIONS) {
@@ -219,6 +226,7 @@ export function allowlistProblems(ops = OPERATIONS) {
     if (o.kind !== 'read' && o.capability) bad.push(`${name}: only a read names a capability here`);
     if (o.kind === 'change' && o.allow.some((p) => p !== 'fleet_owner')) bad.push(`${name}: a change is the Fleet Owner's alone`);
     if (!['enrol', 'direct', 'read', 'change'].includes(o.kind)) bad.push(`${name}: kind ${o.kind}`);
+    if (FLEET_OPERATIONS.includes(name) && o.kind !== 'direct') bad.push(`${name}: a read of a fleet is a direct read of the Backend's records`);
   }
   for (const name of Object.keys(CEILING)) if (!(name in ops)) bad.push(`${name}: missing from the table`);
   return bad;
@@ -326,6 +334,11 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.EnrolmentView.properties.state.enum, ENROLMENT_STATES)) fail('openapi.yaml enrolment states differ from the reference');
   if (S.CreateEnrolmentRequest.properties.ttl_s.maximum !== ENROLMENT_TTL_S) fail('openapi.yaml: an enrolment may live longer than its default lifetime');
   if (S.StartReadRequest.properties.lines.maximum !== LOG_LINES_MAX) fail('openapi.yaml: the log bound differs from the reference');
+  const lim = (doc.components.parameters.InventoryLimit ?? {}).schema ?? {};
+  if (lim.minimum !== 1 || lim.maximum !== INVENTORY_LIMIT_MAX || lim.default !== INVENTORY_LIMIT_DEFAULT) fail('openapi.yaml: the page bounds of an inventory differ from the reference');
+  // an inventory item is the device view, member for member, and the facts the device reported
+  const item = S.InventoryItem ?? { properties: {}, required: [] };
+  for (const [k, v] of Object.entries(S.DeviceView.properties)) if (!same(item.properties[k], v) || !item.required.includes(k)) fail(`openapi.yaml: an inventory item's ${k} is not the device view's`);
   if (!same(S.StartReadRequest.properties.operation.enum, Object.entries(OPERATIONS).filter(([, o]) => o.kind === 'read').map(([n]) => n))) fail('openapi.yaml reads differ from the reference');
   for (const [name, o] of Object.entries(ops)) if (!o.op.responses['401'] && name !== 'x') fail(`${name}: no 401 declared`);
   ok(`openapi.yaml (${Object.keys(ops).length} operations; error codes, job states, operations, principals, phases, reasons, audit actions and features equal the reference's)`);
@@ -336,7 +349,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (profile.version !== CONTRACT_VERSION) fail(`profile.json version ${profile.version} is not the reference's ${CONTRACT_VERSION}`);
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
-  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX })) fail('profile.json parameters differ from the reference');
   if (!same(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })))) fail('profile.json system_operations differ from the reference');
   for (const m of systemOperationProblems(SYSTEM_OPERATIONS, OPERATIONS, doc)) fail(m);
   if (profile.operations.length !== Object.keys(OPERATIONS).length) fail('profile.json has another number of operations than the reference');

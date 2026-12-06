@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.4",
+ "version": "1.0.0-draft.5",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -100,6 +100,20 @@
     "fleet_owner"
    ],
    "kind": "change"
+  },
+  {
+   "operation": "fleets.list",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "direct"
+  },
+  {
+   "operation": "fleet.inventory",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "direct"
   }
  ],
  "system_operations": [
@@ -296,7 +310,9 @@
   "max_devices_per_user": 5,
   "max_open_reads": 3,
   "log_lines_default": 50,
-  "log_lines_max": 200
+  "log_lines_max": 200,
+  "inventory_limit_default": 50,
+  "inventory_limit_max": 200
  },
  "rules": [
   {
@@ -309,11 +325,11 @@
   },
   {
    "id": "dm-allowlist",
-   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment and the audit are the Fleet Owner's; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
+   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment, the audit and the inventory of a fleet are the Fleet Owner's; the list of fleets holds only the fleets where the caller is a Fleet Owner; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
   },
   {
    "id": "dm-no-widen",
-   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
+   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
   },
   {
    "id": "dm-co-equal",
@@ -457,7 +473,7 @@
   },
   {
    "id": "dm-capabilities",
-   "text": "The capabilities list the devices the caller holds a principal toward, the operations of the allowlist those principals allow with whether each is `available` or `unsupported`, whether the device needs a recovery, and the features of this version with their state. For one device they say the same of it. A client shows no control for an operation that is not listed or is unsupported."
+   "text": "The capabilities list the devices the caller holds a principal toward, the operations of the allowlist those principals allow with whether each is `available` or `unsupported`, whether the device needs a recovery, and the features of this version with their state. For one device they say the same of it. The two reads of a fleet (`fleets.list`, `fleet.inventory`) are in the allowlist and not about one device, so no device lists them. A client shows no control for an operation that is not listed or is unsupported."
   },
   {
    "id": "dm-unsupported",
@@ -514,6 +530,22 @@
   {
    "id": "dm-peer-receive",
    "text": "An assignment received from another peer changes the state of its device on the receiving peer exactly as a local change does: the revision rises, so a preview made there before it is stale, and the assignee reads the device there from then. A put received again changes nothing, and one for a device the peer does not know changes nothing."
+  },
+  {
+   "id": "dm-fleets-list",
+   "text": "Any signed-in account may ask for the list of its fleets; the answer holds only the fleets the caller is a Fleet Owner of, each once. Being a member of a fleet, or an Instance Admin, adds no fleet, and an account that owns none gets an empty list (`items: []`), never a refusal: the question is which fleets the caller owns. Each fleet is its id, its display name (the value of the settings contract's `fleet.name`), the number of devices enrolled in it (0 for an empty fleet) and the number of its owners, and nothing else: no member, no assigned user, no device id. The list is ordered by name, then by id, and is not paged. It is answered with `Cache-Control: no-store`."
+  },
+  {
+   "id": "dm-inventory",
+   "text": "A Fleet Owner of a fleet reads its inventory: its devices, each as the device view has it, and what the device last reported: the name it reported, the last time any peer of the Deployment heard anything from it (never proof that it is reachable now), its battery (a percentage and a voltage, each null when the device did not report it), its uptime and the counts of the packets the Deployment observed from it in the last 24 hours, the last 7 days and in all. Each fact carries when it was reported or counted, in seconds of the Backend's clock as every time of this contract, and is null when it was never reported: the Backend never estimates. The fleet is looked up as for an enrolment or its audit: a fleet that does not exist, and one the caller has no relation to (the owner of another fleet included), is `not_found`; a member of the fleet, a Device User of one of its devices and an Instance Admin who does not own it are `forbidden`. The answer is `Cache-Control: no-store`."
+  },
+  {
+   "id": "dm-inventory-page",
+   "text": "The inventory is read a page at a time, in the order of the device ids (by code unit): `limit` is 1 to 200 (50 when it is not named), `cursor` is the `next_cursor` of the page before, and `next_cursor` is null on the last page. Walking the pages gives every device of the fleet once, none twice and none left out. A `limit` outside its bounds, one that is not a whole number and a malformed `cursor` are `invalid_value`, answered only to a caller who owns the fleet: anyone else is told what the fleet rule tells them."
+  },
+  {
+   "id": "dm-inventory-private",
+   "text": "An inventory item carries no message content, no key or secret, no location (a position is consent-controlled elsewhere) and no device of another fleet: every item's `fleet_id` is the fleet asked for. The validator plants a secret, a location and a message text on devices of the world and fails when any of them, or a device's node key, is in an inventory or a list of fleets, or in the audit, an event or a preview; and when an item is of another fleet, a device is on a page twice, or a list of fleets holds one the caller does not own."
   }
  ],
  "decisions": [
@@ -750,6 +782,17 @@
     "dm-federate",
     "dm-peer-receive"
    ]
+  },
+  {
+   "id": "dc-fleet-reads",
+   "by": "decided by the coder, from the fleet owner document (a fleet overview with battery, last-heard and honest telemetry freshness) and the settings and fleet scopes contract",
+   "decision": "The Fleet workspace needs to choose a fleet and to see its devices. The list of fleets answers which fleets the caller owns, so a caller who owns none is answered, not refused; it carries counts and no member, assignee or device id, the narrowest list that lets a fleet be chosen. The inventory is a direct read of the Backend's records, refused as the fleet audit is, and every reported fact carries its own time and is null when unreported, so that nothing stale or estimated passes for current. Times are seconds of the Backend's clock, as every other time of this contract. The inventory is paged with the Reader API's list shape (`items`, `next_cursor`, `cursor`, `limit` of 1 to 200) because the audit page of this contract has no limit to copy. A location is left out because a position is consent-controlled elsewhere.",
+   "rules": [
+    "dm-fleets-list",
+    "dm-inventory",
+    "dm-inventory-page",
+    "dm-inventory-private"
+   ]
   }
  ],
  "unchanged": {
@@ -872,6 +915,38 @@
    "question": "May the Fleet Owner who opened an enrolment for another account bind and confirm it themselves, when it is the owner who holds the device?",
    "answer": "No, only the named account completes an enrolment",
    "effect": "Decided by the owner, 2026-12-03. Only the account the enrolment names binds or confirms it, its creator included; the owner who holds the device opens the enrolment for themselves and assigns the device afterwards (`dm-enrol-bind`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-fleets-empty-not-refused",
+   "date": "2026-12-05",
+   "question": "Is an account that owns no fleet refused when it asks for its fleets, or answered?",
+   "answer": "Answered with an empty list",
+   "effect": "Decided by the coder, 2026-12-05, not asked of the owner. The question is which fleets the caller owns, and for a Device User or an Instance Admin who owns none the true answer is none; a refusal would say no more and would make a client handle an error for an ordinary account. Membership and the admin role add no fleet (`dm-fleets-list`, `dm-no-widen`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-fleets-not-paged",
+   "date": "2026-12-05",
+   "question": "Is the list of the caller's fleets paged?",
+   "answer": "Not paged",
+   "effect": "Decided by the coder, 2026-12-05, not asked of the owner. An account owns few fleets, and the list carries four small members per fleet; a page would add a cursor no client needs. A later version that needs one adds it (`dm-fleets-list`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-null-is-not-reported",
+   "date": "2026-12-05",
+   "question": "What does the inventory show for a fact a device never reported?",
+   "answer": "Null, never an estimate",
+   "effect": "Decided by the coder, 2026-12-05, not asked of the owner, following the fleet owner document's honest telemetry freshness. Null means not reported, and every reported fact carries when it was reported, so a stale value is never shown as current and nothing is inferred (`dm-inventory`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-inventory-no-location",
+   "date": "2026-12-05",
+   "question": "Does the inventory carry a device's location?",
+   "answer": "No location",
+   "effect": "Decided by the coder, 2026-12-05, not asked of the owner. A position is consent-controlled elsewhere, and a list a Fleet Owner reads to manage devices is not where consent is checked; the validator plants a location in the world and fails when it shows up in an answer (`dm-inventory-private`)."
   }
  ],
  "open_choices": []

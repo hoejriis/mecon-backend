@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads - with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -46,6 +46,8 @@ tags:
     description: The jobs the caller made.
   - name: audit
     description: The audit of device operations, ids only.
+  - name: fleets
+    description: The fleets the caller owns, and the inventory of one of them.
 
 paths:
   /capabilities:
@@ -467,12 +469,74 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /fleets:
+    get:
+      tags: [fleets]
+      operationId: listFleets
+      summary: The fleets the caller owns, for choosing one
+      description: |
+        Any signed-in account may ask; the answer lists only the fleets the caller is a Fleet Owner of. Being a member of a
+        fleet, or an Instance Admin, adds no fleet: an account that owns none gets an empty list, not a refusal, because the
+        question is which fleets the caller owns. Each fleet is its id, its display name (the settings contract's
+        `fleet.name`), the number of devices enrolled in it and the number of its owners, and nothing else: no member, no
+        assigned user, no device id. Ordered by name, then by id. Not paged: an account owns few fleets.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'The fleets the caller owns; empty when they own none.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetList' }
+              examples:
+                owner: { externalValue: fixtures/fleets.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /fleets/{fleet_id}/devices:
+    get:
+      tags: [fleets]
+      operationId: listFleetDevices
+      summary: The devices of one fleet, with what each last reported
+      description: |
+        A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+        a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. A page of the fleet's devices in the
+        order of their ids, after `cursor`: each is the device view and what the device last reported, each fact with the time
+        it was reported (seconds of the Backend's clock, as every other time of this contract), or null when it was never
+        reported: the Backend never estimates. An item never carries the content of a message, a key or a secret, a location,
+        or a device of another fleet.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/FleetId' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/InventoryLimit' }
+      responses:
+        '200':
+          description: 'A page of the fleet''s devices; `next_cursor` is null on the last.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryPage' }
+              examples:
+                page: { externalValue: fixtures/fleet-inventory.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: __Host-mecon_session
+
+  headers:
+    NoStore:
+      schema: { type: string, const: no-store }
 
   parameters:
     Csrf:
@@ -511,6 +575,18 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^job-[0-9]+$' }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: 'The `next_cursor` of the previous page; absent for the first page. Opaque to the caller.'
+      schema: { type: string, maxLength: 512 }
+    InventoryLimit:
+      name: limit
+      in: query
+      required: false
+      description: 'The most devices on a page. Anything outside 1 to 200 is `invalid_value`.'
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
 
   responses:
     BadRequest:
@@ -532,7 +608,7 @@ components:
         `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-stale-preview.json } } } }
     Unprocessable:
-      description: 'The value is refused: `invalid_value`, `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
+      description: 'The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, or a malformed `cursor`), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ConfirmationRequired:
       description: 'The preview needs the confirmation token and the request carried none (`confirmation_required`).'
@@ -566,7 +642,7 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign]
+      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory]
     JobOperation:
       type: string
       enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read]
@@ -994,3 +1070,93 @@ components:
       additionalProperties: false
       properties:
         entries: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+
+    FleetSummary:
+      type: object
+      required: [fleet_id, name, device_count, owner_count]
+      additionalProperties: false
+      properties:
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        name: { type: string, minLength: 1, maxLength: 120, description: 'The fleet''s display name: the same value as `fleet.name` of the settings and fleet scopes contract.' }
+        device_count: { type: integer, minimum: 0, description: 'The devices enrolled in the fleet; 0 for an empty fleet.' }
+        owner_count: { type: integer, minimum: 1 }
+
+    FleetList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      description: 'The fleets the caller owns, by name and then id. Not paged. No member, assigned user or device id.'
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/FleetSummary' } }
+
+    ReportedName:
+      type: object
+      required: [value, reported_at]
+      additionalProperties: false
+      properties:
+        value: { type: string, maxLength: 64 }
+        reported_at: { type: integer, minimum: 0 }
+
+    ReportedBattery:
+      type: object
+      required: [percent, millivolts, reported_at]
+      additionalProperties: false
+      properties:
+        percent: { type: [integer, 'null'], minimum: 0, maximum: 100, description: 'Null when the device reported no percentage.' }
+        millivolts: { type: [integer, 'null'], minimum: 0, description: 'Null when the device reported no voltage.' }
+        reported_at: { type: integer, minimum: 0 }
+
+    ReportedUptime:
+      type: object
+      required: [seconds, reported_at]
+      additionalProperties: false
+      properties:
+        seconds: { type: integer, minimum: 0 }
+        reported_at: { type: integer, minimum: 0 }
+
+    PacketCounts:
+      type: object
+      required: [last_24h, last_7d, total, counted_at]
+      additionalProperties: false
+      description: 'Counts of the packets the Deployment observed from the device, and when they were counted. Counts only: never a packet, its content or where it was heard.'
+      properties:
+        last_24h: { type: integer, minimum: 0 }
+        last_7d: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }
+        counted_at: { type: integer, minimum: 0 }
+
+    InventoryItem:
+      type: object
+      description: 'One device of the inventory: every member of `DeviceView`, as it is there, and what the device last reported, each with when. Null always means not reported: the Backend never estimates. Never the content of a message, a key or a secret, or a location.'
+      required: [device_id, fleet_id, role, hardware, reported, assigned_user_id, firmware_version, online, needs_recovery, identity_sync, update, device_rev, name, last_heard_at, battery, uptime, packets]
+      additionalProperties: false
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        hardware: { $ref: '#/components/schemas/Id' }
+        reported:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [hardware, firmware_version, capabilities] }
+          description: 'The facts that hold what the device claimed in an unsigned `hello`, as it reported them: `capabilities` is what the availability of each operation is computed from. Nothing is authorized on them; a release chosen by a reported `hardware` is a proposal, and the device checks the image it is offered. A later signed answer from the device that states one may correct it and take it off this list.'
+        assigned_user_id: { type: [string, 'null'] }
+        firmware_version: { $ref: '#/components/schemas/Version' }
+        online: { type: boolean }
+        needs_recovery: { type: boolean }
+        identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
+        update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
+        device_rev: { type: integer, minimum: 0 }
+        name: { oneOf: [{ $ref: '#/components/schemas/ReportedName' }, { type: 'null' }], description: 'The name the device last reported, or null.' }
+        last_heard_at: { type: [integer, 'null'], minimum: 0, description: 'The last time any peer of the Deployment heard anything from the device, or null. It is never proof that the device is reachable now.' }
+        battery: { oneOf: [{ $ref: '#/components/schemas/ReportedBattery' }, { type: 'null' }] }
+        uptime: { oneOf: [{ $ref: '#/components/schemas/ReportedUptime' }, { type: 'null' }] }
+        packets: { oneOf: [{ $ref: '#/components/schemas/PacketCounts' }, { type: 'null' }] }
+
+    InventoryPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/InventoryItem' } }
+        next_cursor: { type: [string, 'null'], maxLength: 512, description: 'Pass it back as `cursor` for the next page; null on the last.' }

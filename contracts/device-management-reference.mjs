@@ -8,7 +8,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.4';
+export const CONTRACT_VERSION = '1.0.0-draft.5';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -26,6 +26,11 @@ export const MAX_DEVICES_PER_USER = 5;
 export const MAX_OPEN_READS = 3;
 export const LOG_LINES_DEFAULT = 50;
 export const LOG_LINES_MAX = 200;
+/** The page of a fleet's inventory: `limit` is 1 to 200, 50 when it is not named (the Reader API's list bounds). */
+export const INVENTORY_LIMIT_DEFAULT = 50;
+export const INVENTORY_LIMIT_MAX = 200;
+/** The operations that are about a fleet and not about one device: they are in the allowlist, and the capabilities of a device do not list them. */
+export const FLEET_OPERATIONS = ['fleets.list', 'fleet.inventory'];
 export const JOB_STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 /** The moves of the job lifecycle contract. A terminal state never changes. */
@@ -87,6 +92,8 @@ export const OPERATIONS = {
   'firmware.update': { allow: ['fleet_owner'], kind: 'change' },
   'device.assign': { allow: ['fleet_owner'], kind: 'change' },
   'device.unassign': { allow: ['fleet_owner'], kind: 'change' },
+  'fleets.list': { allow: ['fleet_owner'], kind: 'direct' },
+  'fleet.inventory': { allow: ['fleet_owner'], kind: 'direct' },
 };
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -254,6 +261,13 @@ export class Backend {
     const f = this.fleets[fleetId];
     if (!f || !(this.owns(actor, fleetId) || this.isMember(actor, fleetId) || this.isAdmin(actor))) return { err: this.fail('not_found') };
     return { fleet: f };
+  }
+  /** The principals a caller holds toward a fleet: `fleet_owner` when they own it, `instance_admin` when they are one. Being a member holds none. */
+  fleetHeld(actor, fleetId) {
+    const held = new Set();
+    if (this.owns(actor, fleetId)) held.add('fleet_owner');
+    if (this.isAdmin(actor)) held.add('instance_admin');
+    return held;
   }
   availability(operation, dev) {
     if (READ_OPS[operation]) return dev.capabilities.includes(READ_OPS[operation]) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
@@ -621,7 +635,7 @@ export class Backend {
     if (!this.session(actor)) return this.fail('unauthenticated');
     const entry = (id, dev, held) => ({
       device_id: id, fleet_id: dev.fleet, role: dev.role, principals: PRINCIPALS.filter((p) => held.has(p)), needs_recovery: dev.needs_recovery === true,
-      operations: Object.keys(OPERATIONS).filter((op) => OPERATIONS[op].kind !== 'enrol' && this.allowed(op, held)).map((op) => ({ operation: op, allowed: true, ...this.availability(op, dev) })),
+      operations: Object.keys(OPERATIONS).filter((op) => OPERATIONS[op].kind !== 'enrol' && !FLEET_OPERATIONS.includes(op) && this.allowed(op, held)).map((op) => ({ operation: op, allowed: true, ...this.availability(op, dev) })),
     });
     const devices = [];
     if (deviceId !== undefined) {
@@ -636,6 +650,91 @@ export class Backend {
     }
     const features = FEATURES.map((name) => (name === 'downgrade' && !this.features.downgrade ? { name, state: 'not_enabled', reason: REASONS.downgrade } : { name, state: 'available' }));
     return this.ok(200, { contract: `mecon-device-management/${CONTRACT_VERSION}`, caller: { user_id: actor, is_admin: this.isAdmin(actor), owned_fleets: this.ownedFleets(actor) }, features, devices });
+  }
+
+  /**
+   * The fleets the caller owns, for choosing one: any account may ask, and the answer holds only the fleets where it holds
+   * `fleet_owner`. Being a member, or an Instance Admin, adds none; an account that owns nothing gets an empty list, not a
+   * refusal. Each fleet is its id, its display name, the number of its enrolled devices and the number of its owners, and
+   * nothing else: no member, no assignee, no device id. Ordered by name, then id. Not paged.
+   */
+  listFleets(actor) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    const items = Object.keys(this.fleets)
+      .filter((id) => this.allowed('fleets.list', this.fleetHeld(actor, id)))
+      .map((id) => ({ fleet_id: id, name: this.fleets[id].name, device_count: Object.values(this.devices).filter((d) => d.fleet === id).length, owner_count: this.fleets[id].owners.length }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.fleet_id < b.fleet_id ? -1 : a.fleet_id > b.fleet_id ? 1 : 0));
+    return this.ok(200, { items });
+  }
+  /** One reported fact as the device last reported it, with the members the contract names and no other; null when it was never reported. */
+  reportedFact(t, key, members) {
+    const v = t?.[key];
+    if (v === null || v === undefined) return null;
+    return Object.fromEntries(members.map((m) => [m, v[m] ?? null]));
+  }
+  /** A device of the inventory: the device view and what the device last reported, each with when, or null. Never content, keys, secrets or a location. */
+  inventoryItem(dev, deviceId) {
+    const t = dev.telemetry;
+    return {
+      ...this.deviceView(dev, deviceId),
+      name: this.reportedFact(t, 'name', ['value', 'reported_at']),
+      last_heard_at: t?.last_heard_at ?? null,
+      battery: this.reportedFact(t, 'battery', ['percent', 'millivolts', 'reported_at']),
+      uptime: this.reportedFact(t, 'uptime', ['seconds', 'reported_at']),
+      packets: this.reportedFact(t, 'packets', ['last_24h', 'last_7d', 'total', 'counted_at']),
+    };
+  }
+  /**
+   * The devices of one fleet, for its owners: the fleet is looked up as for an enrolment or its audit (no relation is
+   * `not_found`, a member or an Instance Admin who does not own it is `forbidden`), then a page of its devices in the order of
+   * their ids, after `cursor`, at most `limit` (1 to 200, 50 by default; anything else is `invalid_value`).
+   */
+  listFleetDevices(actor, fleetId, { cursor, limit } = {}) {
+    const o = this.openFleet(actor, fleetId);
+    if (o.err) return o.err;
+    if (!this.allowed('fleet.inventory', this.fleetHeld(actor, fleetId))) return this.fail('forbidden');
+    const n = limit ?? INVENTORY_LIMIT_DEFAULT;
+    if (!Number.isInteger(n) || n < 1 || n > INVENTORY_LIMIT_MAX) return this.fail('invalid_value');
+    if (cursor !== undefined && (typeof cursor !== 'string' || !ID.test(cursor))) return this.fail('invalid_value');
+    const ids = Object.keys(this.devices).filter((id) => this.devices[id].fleet === fleetId).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const rest = cursor === undefined ? ids : ids.filter((id) => id > cursor);
+    const page = rest.slice(0, n);
+    return this.ok(200, { items: page.map((id) => this.inventoryItem(this.devices[id], id)), next_cursor: rest.length > n ? page[page.length - 1] : null });
+  }
+  /** What no inventory answer may carry, read from the world: every key, secret, location and message text a device holds. */
+  privateLiterals() {
+    const out = [];
+    for (const d of Object.values(this.devices)) {
+      for (const k of [d.node_key, d.secret, d.message?.text]) if (typeof k === 'string' && k.length >= 8) out.push(k);
+      if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
+    }
+    return out;
+  }
+  /** What must hold of every answer of an inventory: no private literal, every item of the fleet asked for and in it, and no device twice. */
+  inventoryProblems(fleetId, body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('an inventory answer carries a key, a secret, a location or a message text');
+    const seen = new Set();
+    for (const it of body.items ?? []) {
+      if (it.fleet_id !== fleetId || this.devices[it.device_id]?.fleet !== fleetId) bad.push(`an inventory of ${fleetId} holds ${it.device_id} of another fleet`);
+      if (seen.has(it.device_id)) bad.push(`an inventory page holds ${it.device_id} twice`);
+      seen.add(it.device_id);
+    }
+    return bad;
+  }
+  /** What must hold of every list of fleets: only fleets the caller owns, each once, and no private literal. */
+  fleetListProblems(actor, body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a list of fleets carries a key, a secret, a location or a message text');
+    const seen = new Set();
+    for (const it of body.items ?? []) {
+      if (!this.owns(actor, it.fleet_id)) bad.push(`the fleets of ${actor} list ${it.fleet_id}, which they do not own`);
+      if (seen.has(it.fleet_id)) bad.push(`the fleets of ${actor} list ${it.fleet_id} twice`);
+      seen.add(it.fleet_id);
+    }
+    return bad;
   }
 
   // ---- enrolment: a Fleet Owner opens it, the person who holds the device over the USB cable binds it, the device's own signed answer confirms it
@@ -1025,6 +1124,7 @@ export class Backend {
     const bad = [];
     const visible = JSON.stringify([this.audit, this.events, [...this.previews.values()]]);
     for (const s of planted) if (visible.includes(s)) bad.push('a device-reported literal is in the audit, an event or a preview');
+    for (const s of this.privateLiterals()) if (visible.includes(s)) bad.push('a key, a secret, a location or a message text of a device is in the audit, an event or a preview');
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
     const nonces = [...this.enrolments.values()].map((en) => en.nonce);

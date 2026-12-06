@@ -45,7 +45,7 @@ interface Fake {
 }
 function fakeDriver(): Fake {
   const opened: EnrolTransport[] = [];
-  const hello = vi.fn(async (_nonce: string) => DEVICE);
+  const hello = vi.fn(async (nonce: string) => (nonce ? DEVICE : DEVICE));
   const provision = vi.fn(async () => ({ outcome: 'provisioned' as const, read_back: '{"signed":"readback"}' }));
   const close = vi.fn(async () => {});
   const session: EnrolDeviceSession = { hello, provision, close };
@@ -314,6 +314,7 @@ describe('add device: the flow', () => {
     mountAdd(b, { driver: fakeDriver().driver });
     await click('Open an enrolment');
     await click('Connect over Bluetooth');
+    expect(bindBody(b).connection).toEqual({ transport: 'ble' });
     const t = sec().getByRole('alert').textContent!;
     expect(t).toContain('cable_required');
     expect(t).toContain('req-55');

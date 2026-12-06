@@ -115,7 +115,7 @@ export function replayCase(c, ctx) {
         else { if (got.reason) seen.ignored.add(got.reason); seen.events.add(st.ev.kind); }
         break;
       }
-      case 'hello': d.deviceHello(st.device, { firmware_version: st.version }); break;
+      case 'hello': d.deviceHello(st.device, { firmware_version: st.version, boot: st.boot }); break;
       case 'world': {
         if (st.op === 'fleet') Object.assign(d.fleets[st.fleet], st.set);
         else if (st.op === 'device') { Object.assign(d.devices[st.device], st.set); d.bump(st.device); } else if (st.op === 'user') Object.assign(d.users[st.user], st.set);
@@ -270,7 +270,7 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const s of ['available', 'not_enabled']) if (!seen.featureStates.has(s)) gaps.push(`no case shows a feature as ${s}`);
   for (const s of ['available', 'unsupported']) if (!seen.availability.has(s)) gaps.push(`no case shows an operation as ${s}`);
   for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) if (!seen.deliveries.has(r)) gaps.push(`no case asserts the delivery refusal ${r}`);
-  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
+  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned', 'no_boot_evidence']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
   for (const v of CONFIG_VALIDITY) if (!seen.validity.has(v)) gaps.push(`no case previews a change that is ${v}`);
   for (const o of CONFIG_OUTCOMES) if (!seen.outcomes.has(o)) gaps.push(`no case shows a change ${o}`);
   for (const p of REBOOT_PHASES) if (!seen.reboot.has(p)) gaps.push(`no case shows a reboot ${p}`);

@@ -537,7 +537,10 @@ export interface components {
             reboot?: components["schemas"]["RebootView"];
             enrolment_id?: string;
             result?: components["schemas"]["JobResult"] | null;
-            /** @constant */
+            /**
+             * @description The result, and the outcomes of a change of settings or a reboot, are withheld: the creator no longer holds the right to the device.
+             * @constant
+             */
             result_withheld?: true;
         };
         JobList: {
@@ -885,7 +888,7 @@ export interface components {
         };
         RebootView: {
             /**
-             * @description `confirmed` only when the device returned and said hello; `not_confirmed` when the job ended any other way.
+             * @description `confirmed` only when the device returned: a hello after its acknowledgement whose boot counter is higher than at dispatch, never a reconnect; `not_confirmed` when the job ended any other way.
              * @enum {string}
              */
             phase: "requested" | "rebooting" | "confirmed" | "not_confirmed";

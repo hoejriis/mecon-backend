@@ -161,7 +161,7 @@ Every enrolment step, assignment, update, read request, cancellation, expiry, re
 - **Outcomes:** the job shows each change as \`pending\`, then \`applied\` (only on the device's signed result naming the job, which sets the acknowledged value), \`refused\` (with the device's reason, or \`not_delivered\` when it never left) or \`unknown\`. An unknown outcome is never shown as applied (\`dm-config-outcome\`).
 - **Position:** \`lat\` and \`lon\` are a Repeater's keys. On a Companion they are absent: its position is its user's and belongs to the consent rules elsewhere (\`dm-config-location\`; decided by the owner, see Decided).
 - **No secret:** a Wi-Fi password, broker credentials and channel keys are the settings contract's write-only secrets and never keys here; a change that names one is \`invalid_value\` (\`dm-config-no-secret\`).
-- **Reboot:** \`previewOperation\` with \`device.reboot\` states the consequence (\`offline_until_return\`); the job is \`succeeded\`, its reboot \`confirmed\`, only when the device returns and says hello, and it ends \`unknown\` when it is never seen to (\`dm-reboot\`).
+- **Reboot:** \`previewOperation\` with \`device.reboot\` states the consequence (\`offline_until_return\`); the job is \`succeeded\`, its reboot \`confirmed\`, only on a hello after the device's acknowledgement whose boot counter is higher than at dispatch (a reconnect is not a reboot), and it ends \`unknown\` when it is never seen to (\`dm-reboot\`). One change of settings or reboot is open on a device at a time: another is \`device_busy\` until it ends.
 
 | Kind | The device must advertise | Roles | Device request |
 | --- | --- | --- | --- |

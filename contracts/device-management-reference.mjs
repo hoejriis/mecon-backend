@@ -534,8 +534,10 @@ export class Backend {
     };
     if (job.progress) v.progress = clone(job.progress);
     if (job.update) v.update = clone(job.update);
-    if (job.config) v.config = clone(job.config);
-    if (job.reboot) v.reboot = clone(job.reboot);
+    // the outcome of each change and of a reboot is the creator's while they still hold the right to the device, as a result is; after that it is withheld
+    if (job.config && mayRead) v.config = clone(job.config);
+    if (job.reboot && mayRead) v.reboot = clone(job.reboot);
+    if ((job.config || job.reboot) && !mayRead) v.result_withheld = true;
     if (job.enrolment_id) v.enrolment_id = job.enrolment_id;
     if (job.result !== null) { v.result = mayRead ? clone(job.result) : null; if (!mayRead) v.result_withheld = true; }
     return v;
@@ -595,6 +597,8 @@ export class Backend {
     if (job.operation === 'firmware.update' && job.args.method === 'serial_dfu' && dev.hold?.serial_dfu !== true) return { delivered: false, reason: 'no_route' };
     job.deliveries++;
     job.dispatched_at = this.now;
+    // a reboot is proven by a boot counter higher than the one the device had when the request left
+    if (job.reboot) job.boot_at_dispatch = Number.isInteger(dev.boot) ? dev.boot : null;
     this.move(job, 'dispatched');
     return { delivered: true };
   }
@@ -671,9 +675,13 @@ export class Backend {
       }
       case 'hello': {
         if (job.operation === 'device.reboot') {
-          // the device is back: the only thing that confirms a reboot
+          // before the device acknowledged the request a hello says nothing about it: a reconnect after a blip is not a reboot
+          if (job.reboot.phase !== 'rebooting') return ignore('out_of_order');
+          // after it, only a hello whose boot counter is higher than at dispatch proves the device started again
+          if (!Number.isInteger(ev.boot) || !Number.isInteger(job.boot_at_dispatch) || ev.boot <= job.boot_at_dispatch) return ignore('no_boot_evidence');
           settle('succeeded', 'device_final');
           job.reboot.phase = 'confirmed';
+          dev.boot = ev.boot;
           dev.online = true;
           this.bump(job.device_id);
           return { applied: true, state: job.state };
@@ -712,18 +720,21 @@ export class Backend {
       default: return ignore('unknown_event');
     }
   }
-  /** A device says hello outside any job, with the version it runs. A device that needed a recovery and says hello is recovered. */
-  deviceHello(deviceId, { firmware_version: version }) {
+  /** A device says hello outside any job, with the version it runs and its boot counter. A device that needed a recovery and says hello is recovered. */
+  deviceHello(deviceId, { firmware_version: version, boot }) {
     const dev = this.devices[deviceId];
     if (!dev) return { recorded: false };
     if (dev.needs_recovery) { dev.needs_recovery = false; this.writeAudit(this.instance, 'recovery_cleared', { device_id: deviceId, fleet_id: dev.fleet }); }
     if (dev.update && this.jobs.find((j) => j.id === dev.update.job_id)?.state === 'unknown') dev.update = null;
     dev.firmware = version;
+    if (Number.isInteger(boot)) dev.boot = boot;
     dev.online = true;
     this.bump(deviceId);
     return { recorded: true };
   }
 
+  /** Whether a change of settings or a reboot is still open on the device: one at a time, so that an older job's answer never overwrites a newer one and a reboot never cuts a change that waits for its confirmation. */
+  changeOpen(deviceId) { return this.jobs.some((j) => j.device_id === deviceId && (j.config || j.reboot) && !TERMINAL.includes(j.state)); }
   /** Every change of a config job that is still pending takes this outcome. */
   closeConfig(job, outcome, reason) {
     for (const ch of job.config.changes) if (ch.outcome === 'pending') { ch.outcome = outcome; if (reason !== undefined) ch.reason = reason; }
@@ -1137,7 +1148,7 @@ export class Backend {
     const h = en.hello;
     // the hardware, the firmware version and the capabilities are the device's unsigned `hello` claims: stored as reported and
     // marked so (`reported`); nothing is authorized on them, and a later signed answer that states one may correct it
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
     en.state = 'completed';
     en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
@@ -1190,12 +1201,12 @@ export class Backend {
       args = { release_id: body.release_id, method: r.method };
       change = { current_version: dev.firmware, target_version: r.rel.version, release_id: body.release_id, method: r.method, route: r.route, direction: 'upgrade' };
     } else if (CONFIG_KINDS[op]) {
-      if (dev.update) return this.fail('device_busy');
+      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
       const r = this.previewConfig(op, dev, body);
       if (r.err) return r.err;
       ({ args, change } = r);
     } else if (op === 'device.reboot') {
-      if (dev.update) return this.fail('device_busy');
+      if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
       args = {};
       change = { consequence: 'offline_until_return' };
     } else if (op === 'device.assign') {

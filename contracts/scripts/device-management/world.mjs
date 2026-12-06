@@ -58,6 +58,8 @@ Object.assign(WORLD.devices['dev-1'], { secret: 'PLANTED-SECRET-DEV1-K9Q', locat
 Object.assign(WORLD.devices['dev-5'], { secret: 'PLANTED-SECRET-DEV5-R2T', location: { latitude: 3.4567891, longitude: 4.5678912 }, message: { text: 'PLANTED-MESSAGE-TEXT-B3Z' } });
 // Each enrolled device carries the identity it was bound with: its own device id and node key (synthetic, derived from its name).
 for (const [id, d] of Object.entries(WORLD.devices)) Object.assign(d, { uid: syntheticUid(id), node_key: syntheticKey(id).public_hex });
+// Each device's boot counter as its last hello named it: it counts up at each start, and a reboot is proven by a higher one.
+for (const d of Object.values(WORLD.devices)) d.boot = 4;
 // The settings the Backend holds of some devices, each key in three states that need not agree: what the Backend last asked for
 // (`desired`, with the job that asked), what the device last confirmed in a signed answer (`acknowledged`) and what it last
 // reported unsigned (`observed`). On dev-6, a Repeater, some keys agree in all three, some differ, some are null and some were

@@ -60,10 +60,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 142 cases', () => {
+test('the Device Management API contract validates, with 145 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 142);
+  assert.equal(r.cases, 145);
   assert.ok(r.cases >= 40);
 });
 
@@ -983,7 +983,7 @@ test('the coverage of the cases: each thing the cases must show is named when it
   gap((g) => g.seen.availability.delete('unsupported'), /no case shows an operation as unsupported/);
   gap((g) => g.seen.availability.delete('available'), /no case shows an operation as available/);
   for (const r of ['not_owner', 'no_connection', 'no_route', 'already_sent', 'expired', 'terminal', 'authority', 'superseded']) gap((g) => g.seen.deliveries.delete(r), new RegExp(`delivery refusal ${r}`));
-  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
+  for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned', 'no_boot_evidence']) gap((g) => g.seen.ignored.delete(r), new RegExp(`ignored answer ${r}`));
   for (const v of ['valid', 'unchanged', 'invalid', 'unsupported']) gap((g) => g.seen.validity.delete(v), new RegExp(`previews a change that is ${v}`));
   for (const o of ['pending', 'applied', 'refused', 'unknown']) gap((g) => g.seen.outcomes.delete(o), new RegExp(`shows a change ${o}`));
   for (const p of ['requested', 'rebooting', 'confirmed', 'not_confirmed']) gap((g) => g.seen.reboot.delete(p), new RegExp(`shows a reboot ${p}`));
@@ -1350,11 +1350,18 @@ test('no choice is open; nine questions are decided by the owner (five on 3 Dece
   // The three answered on 6 December carry the option's own words, quoted, and name the later draft they shape.
   const later = owner.filter((d) => d.date === '2026-12-06');
   assert.deepEqual(later.map((d) => [d.id, d.answer]), [['dd-lifecycle-co-owners', 'Co-owners, previewed'], ['dd-console-cli-run', 'Any line via cli.run'], ['dd-live-log-owner-only', 'Fleet Owner only'], ['dd-config-location-narrow', 'Repeater only']]);
-  for (const d of later) assert.match(d.effect, /the option worded "/);
-  for (const d of later.slice(0, 3)) assert.match(d.effect, /later draft/);
-  assert.match(later[0].effect, /An Instance Admin acts only through disabling an account/);
-  assert.match(later[2].effect, /no message text or packet contents/);
-  assert.match(later[3].effect, /never leaves the Backend through device management/);
+  // Each carries exactly the option's text as it was shown, and nothing of the coder's in the owner's sentence: a coder's reading follows, marked as such.
+  const shown = {
+    'dd-lifecycle-co-owners': 'Any co-owner of the device\'s fleet, each act previewed, confirmed and audited. An Instance Admin acts only through disabling an account in the Admin API.',
+    'dd-console-cli-run': 'Any console line, sent as the firmware\'s signed cli.run once that ships, under the firmware\'s own privilege table.',
+    'dd-live-log-owner-only': 'The Fleet Owner only. It shows the device\'s own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.',
+    'dd-config-location-narrow': 'No. Position keys are a Repeater\'s only; a Companion\'s stored position never leaves the Backend through device management. Position stays under the existing consent rules, and the firmware\'s Companion settings table has no position key either.',
+  };
+  for (const d of later) {
+    const owners = `Decided by the owner, 2026-12-06, the option worded "${shown[d.id]}".`;
+    assert.ok(d.effect === owners || d.effect.startsWith(`${owners} Coder's note: `), `${d.id}: ${d.effect}`);
+  }
+  for (const d of later.slice(0, 3)) assert.match(d.effect, /Coder's note: .*later draft/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
   assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
@@ -1379,11 +1386,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: a hundred and forty-two cases, in ten files', () => {
+test('the case files are what the README says: a hundred and forty-five cases, in ten files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 10);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 142);
-  assert.equal(ctx.files['config.json'].cases.length, 29);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 145);
+  assert.equal(ctx.files['config.json'].cases.length, 32);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -2380,12 +2387,31 @@ test('a reboot is confirmed only by the device\'s return: an acknowledgement, a 
   t.w.deviceReport('dev-6', { tx: 17 });
   t.w.deviceHello('dev-6', { firmware_version: '0.3.20' });
   assert.deepEqual([t.job().state, t.job().reboot.phase], ['running', 'rebooting']);
-  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }), { applied: true, state: 'succeeded' });
-  assert.deepEqual([t.job().state, t.job().outcome.reason, t.job().reboot.phase], ['succeeded', 'device_final', 'confirmed']);
-  // a return before the acknowledgement is a return all the same
+  // a hello without a boot counter higher than at dispatch is no return, the device's own hello outside the job included
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }), { applied: false, reason: 'no_boot_evidence' });
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 4 }), { applied: false, reason: 'no_boot_evidence' });
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: '5' }), { applied: false, reason: 'no_boot_evidence' });
+  assert.deepEqual([t.job().state, t.job().reboot.phase], ['running', 'rebooting']);
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 5 }), { applied: true, state: 'succeeded' });
+  assert.deepEqual([t.job().state, t.job().outcome.reason, t.job().reboot.phase, t.w.devices['dev-6'].boot], ['succeeded', 'device_final', 'confirmed', 5]);
+  // before the acknowledgement a hello, even with a higher counter, leaves the job as it is: a reconnect after a blip is not a reboot
   t = start();
   t.w.deliver(t.j);
-  assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20' }).state, 'succeeded');
+  assert.deepEqual(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 9 }), { applied: false, reason: 'out_of_order' });
+  assert.deepEqual([t.job().state, t.job().reboot.phase], ['dispatched', 'requested']);
+  // the counter compared is the one the device had when the request left, not a later one
+  t = start();
+  t.w.deviceHello('dev-6', { firmware_version: '0.3.20', boot: 7 });
+  t.w.deliver(t.j);
+  t.w.deviceHello('dev-6', { firmware_version: '0.3.20', boot: 8 });
+  t.w.deviceEvent(t.j, { kind: 'open' });
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 7 }).reason, 'no_boot_evidence');
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 8 }).state, 'succeeded');
+  // a device whose boot counter is not known cannot prove a reboot
+  t = start({ devices: { 'dev-6': { boot: null } } });
+  t.w.deliver(t.j);
+  t.w.deviceEvent(t.j, { kind: 'open' });
+  assert.equal(t.w.deviceEvent(t.j, { kind: 'hello', firmware_version: '0.3.20', boot: 1 }).reason, 'no_boot_evidence');
   // never seen to return; refused; failed; cancelled: not confirmed
   for (const end of [(x) => { x.w.deviceEvent(x.j, { kind: 'open' }); x.w.now += ABANDON_S; x.w.sweepJobs(); }, (x) => x.w.deviceEvent(x.j, { kind: 'refused' }), (x) => x.w.deviceEvent(x.j, { kind: 'failed' }), (x) => x.w.deviceEvent(x.j, { kind: 'unknown' })]) {
     t = start();
@@ -2432,6 +2458,7 @@ test('the kinds of a change: each needs its capability, region and power saving 
   assert.equal(a.body.device_rev, 1);
   assert.equal(w.jobs.length, 1);
   // the confirmation token is bound to what the preview names
+  w.cancelJob('u-owner-a', a.body.job.id);
   const p1 = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 23]])).body;
   const p2 = w.previewOperation('u-owner-a', 'dev-6', cfgBody('config.apply', [['tx', 24]])).body;
   assert.notEqual(p1.confirm_token, p2.confirm_token);
@@ -2505,7 +2532,7 @@ test('no secret is in any answer, preview, job or audit entry: stored or reporte
 test('the invariants name a change applied in a job that did not succeed, a pending change in a job that ended, a settled change in one that has not, a reboot confirmed without success, and keys on an entry that is not a configuration request', () => {
   const broken = (op, edit, re) => { const w = world(); const j = cfgApply(w, 'dev-6', op === 'device.reboot' ? { operation: op } : cfgBody(op, [['tx', 22]])).body.job.id; edit(w, w.jobs.find((x) => x.id === j)); const m = w.invariants([]); assert.ok(m.some((s) => re.test(s)), `${re}: ${JSON.stringify(m)}`); };
   const fine = world();
-  cfgApply(fine, 'dev-6', cfgBody('config.apply', [['tx', 22]]));
+  fine.cancelJob('u-owner-a', cfgApply(fine, 'dev-6', cfgBody('config.apply', [['tx', 22]])).body.job.id);
   cfgApply(fine, 'dev-6', { operation: 'device.reboot' });
   assert.deepEqual(fine.invariants([]), []);
   broken('config.apply', (w, j) => { j.config.changes[0].outcome = 'applied'; }, /shows tx applied while it is accepted/);
@@ -2513,7 +2540,7 @@ test('the invariants name a change applied in a job that did not succeed, a pend
   broken('config.apply', (w, j) => { j.config.changes[0].outcome = 'refused'; }, /shows tx refused while it is accepted/);
   broken('config.apply', (w, j) => { j.state = 'cancelled'; j.history.push('cancelled'); j.outcome = { reason: 'caller_before_dispatch' }; }, /shows tx pending while it is cancelled/);
   broken('device.reboot', (w, j) => { j.reboot.phase = 'confirmed'; }, /shows a reboot confirmed while it is accepted/);
-  broken('device.reboot', (w, j) => { w.deliver(j.id); w.deviceEvent(j.id, { kind: 'hello' }); j.reboot.phase = 'rebooting'; }, /shows a reboot rebooting while it is succeeded/);
+  broken('device.reboot', (w, j) => { w.deliver(j.id); w.deviceEvent(j.id, { kind: 'open' }); w.deviceEvent(j.id, { kind: 'hello', boot: 5 }); j.reboot.phase = 'rebooting'; }, /shows a reboot rebooting while it is succeeded/);
   broken('device.reboot', (w, j) => { w.move(j, 'cancelled', 'caller_before_dispatch'); j.reboot.phase = 'requested'; }, /ended cancelled and its reboot is requested/);
   broken('device.reboot', (w) => { w.audit.at(-1).config_keys = ['tx']; }, /names keys without being a configuration request/);
   broken('config.apply', (w) => { delete w.audit.at(-1).config_keys; }, /names keys without being a configuration request, or is one that names none/);
@@ -2612,9 +2639,9 @@ test('a random walk of changes of settings and reboots never breaks an invariant
       } else if (roll < 0.52 && w.jobs.length) w.deliver(pick(w.jobs).id);
       else if (roll < 0.80 && w.jobs.length) {
         const job = pick(w.jobs);
-        const kind = pick(['open', 'result', 'result', 'result', 'refused', 'failed', 'unknown', 'hello']);
+        const kind = job.reboot && job.state === 'running' && r() < 0.5 ? 'hello' : pick(['open', 'result', 'result', 'result', 'refused', 'failed', 'unknown', 'hello']);
         const results = Object.fromEntries((job.args?.changes ?? []).map((ch) => [ch.key, pick([{ ok: true }, { ok: true }, { ok: false, error: 'remote-limited' }, {}])]));
-        const ev = kind === 'result' ? (r() < 0.85 ? { kind, signed: signResult(syntheticKey(r() < 0.9 ? job.device_id : 'dev-1'), job.operation, { job_id: r() < 0.9 ? job.id : 'job-99', results }) } : { kind, data: { kind: 'config' } }) : kind === 'hello' ? { kind, firmware_version: '0.3.20' } : kind === 'refused' ? { kind, code: pick(['confirm-required', undefined]) } : { kind };
+        const ev = kind === 'result' ? (r() < 0.85 ? { kind, signed: signResult(syntheticKey(r() < 0.9 ? job.device_id : 'dev-1'), job.operation, { job_id: r() < 0.9 ? job.id : 'job-99', results }) } : { kind, data: { kind: 'config' } }) : kind === 'hello' ? { kind, firmware_version: '0.3.20', boot: pick([undefined, 4, 5, 6]) } : kind === 'refused' ? { kind, code: pick(['confirm-required', undefined]) } : { kind };
         w.deviceEvent(job.id, ev);
       } else if (roll < 0.86) w.deviceReport(dev, pick([{ tx: 18 }, { lat: dev === 'dev-1' ? 6.1234567 : 11.5 }, { 'wifi.profile.1.pwd': `PLANTED-CFG-WALK-${dev}` }]));
       else if (roll < 0.90 && w.jobs.length) w.cancelJob(pick(['u-owner-a', 'u-owner-a2']), pick(w.jobs).id);
@@ -2638,4 +2665,27 @@ test('a random walk of changes of settings and reboots never breaks an invariant
   for (const o of CONFIG_OUTCOMES) assert.ok(seen.outcomes.has(o), `the walk never showed a change ${o}`);
   for (const p of REBOOT_PHASES) assert.ok(seen.reboot.has(p), `the walk never showed a reboot ${p}`);
   for (const v of CONFIG_VALIDITY) assert.ok(seen.validity.has(v), `the walk never previewed a change that is ${v}`);
+});
+
+test('the outcomes of a change and the phase of a reboot are the creator\'s while they hold the right to the device, and withheld after, as a result is', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  const c = cfgApply(w, 'dev-6', cfgBody('config.apply', [['tx', 22]])).body.job.id;
+  w.deliver(c);
+  w.deviceEvent(c, { kind: 'result', signed: signedFor('dev-6', 'config.apply', c, { tx: { ok: true } }) });
+  const r = cfgApply(w, 'dev-6', { operation: 'device.reboot' }).body.job.id;
+  for (const [id, member] of [[c, 'config'], [r, 'reboot']]) {
+    const v = w.getJob('u-owner-a', id).body;
+    assert.ok(member in v, `${id} shows its ${member}`);
+    assert.equal(v.result_withheld, undefined);
+  }
+  w.fleets['fl-a'].owners = ['u-owner-a2'];
+  for (const [id, member] of [[c, 'config'], [r, 'reboot']]) {
+    const v = w.getJob('u-owner-a', id).body;
+    assert.ok(!(member in v), `${id} withholds its ${member}: ${JSON.stringify(v)}`);
+    assert.equal(v.result_withheld, true);
+    assert.ok(!JSON.stringify(v).includes('"outcome":"applied"') && !JSON.stringify(v).includes('"phase"'), id);
+  }
+  for (const v of w.listJobs('u-owner-a').body.jobs) { assert.ok(!('config' in v) && !('reboot' in v)); assert.equal(v.result_withheld, true); }
+  w.fleets['fl-a'].owners = ['u-owner-a', 'u-owner-a2'];
+  assert.ok('config' in w.getJob('u-owner-a', c).body, 'the right back, the outcome is shown again');
 });

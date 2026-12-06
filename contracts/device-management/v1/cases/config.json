@@ -4572,7 +4572,7 @@
   },
   {
    "id": "cfg-16",
-   "title": "A preview is for the device as it was: an apply or a signed result since makes it stale, a used one is consumed and an old one expired; an unsigned report changes nothing a preview shows as valid and stales none",
+   "title": "A preview is for the device as it was: an apply since makes it stale and a used one is consumed; a signed result moves the revision, an unsigned report does not, and an old preview is expired",
    "rules": [
     "dm-stale",
     "dm-config-apply",
@@ -4622,7 +4622,10 @@
      "idem": "k-1",
      "confirm": "$p1",
      "expect": {
-      "status": 202
+      "status": 202,
+      "body": {
+       "device_rev": 1
+      }
      }
     },
     {
@@ -4648,6 +4651,26 @@
      }
     },
     {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
      "do": "preview",
      "actor": "u-owner-a",
      "device": "dev-6",
@@ -4664,7 +4687,7 @@
      "expect": {
       "status": 200,
       "body": {
-       "device_rev": 1
+       "device_rev": 2
       }
      }
     },
@@ -4686,57 +4709,16 @@
      "expect": {
       "status": 202,
       "body": {
-       "device_rev": 2
+       "device_rev": 3
       }
      }
     },
     {
-     "do": "preview",
+     "do": "cancel",
      "actor": "u-owner-a",
-     "device": "dev-6",
-     "body": {
-      "operation": "config.apply",
-      "changes": [
-       {
-        "key": "name",
-        "value": "Hilltop repeater"
-       }
-      ]
-     },
-     "as": "p5",
+     "job": "job-2",
      "expect": {
       "status": 200
-     }
-    },
-    {
-     "do": "deliver",
-     "peer": "peer-a",
-     "job": "job-1",
-     "expect": {
-      "delivered": true
-     }
-    },
-    {
-     "do": "event",
-     "job": "job-1",
-     "ev": {
-      "kind": "result",
-      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
-     },
-     "expect": {
-      "applied": true,
-      "state": "succeeded"
-     }
-    },
-    {
-     "do": "apply",
-     "actor": "u-owner-a",
-     "preview": "$p5",
-     "idem": "k-5",
-     "confirm": "$p5",
-     "expect": {
-      "status": 409,
-      "code": "stale_preview"
      }
     },
     {
@@ -4754,7 +4736,10 @@
      },
      "as": "p6",
      "expect": {
-      "status": 200
+      "status": 200,
+      "body": {
+       "device_rev": 3
+      }
      }
     },
     {
@@ -5406,16 +5391,36 @@
       "status": 200,
       "body": {
        "state": "refused",
-       "config": {
-        "changes": [
-         {
-          "key": "name",
-          "outcome": "refused",
-          "reason": "not_delivered"
-         }
-        ]
-       }
+       "result_withheld": true
       }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "id": "job-1"
+       },
+       {
+        "id": "job-2"
+       },
+       {
+        "id": "job-3",
+        "state": "refused",
+        "config": {
+         "changes": [
+          {
+           "key": "name",
+           "outcome": "refused",
+           "reason": "not_delivered"
+          }
+         ]
+        }
+       }
+      ]
      }
     },
     {
@@ -6685,7 +6690,8 @@
      "job": "job-1",
      "ev": {
       "kind": "hello",
-      "firmware_version": "0.3.20"
+      "firmware_version": "0.3.20",
+      "boot": 5
      },
      "expect": {
       "applied": true,
@@ -6805,7 +6811,8 @@
      "job": "job-1",
      "ev": {
       "kind": "hello",
-      "firmware_version": "0.3.20"
+      "firmware_version": "0.3.20",
+      "boot": 5
      },
      "expect": {
       "applied": false,
@@ -7740,6 +7747,26 @@
      }
     },
     {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true},\"name\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"JRZSSHz1vGs0DEdbIeEipDDIg0WvdCHalEWDkLI1y592BVfRKsIoltGHpE9QewX3ie3/GSbzvbGws1QBvYr2DA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
      "do": "preview",
      "actor": "u-owner-a",
      "device": "dev-6",
@@ -7765,6 +7792,26 @@
      "confirm": "$p2",
      "expect": {
       "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"region.set\",\"job_id\":\"job-2\",\"results\":{\"region.default\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"1xaSs0uL3WJpdbs/4NWxi4dM2PAVgXfK7R0f4P4iZDL9UTo+S+IbRF3Cbh56CaSBIRHI7rxlPw91KhYYYQomCQ==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
      }
     },
     {
@@ -7796,6 +7843,26 @@
      }
     },
     {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-3",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-3",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"power.saving\",\"job_id\":\"job-3\",\"results\":{\"power.saving.set\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ZOBLIqS/SdbB67unv8cgNUOMZjssPoZMJJOQDaWYs+Xhd+r8evKfN+HiHz2DSOwgCj7LfMCASg/fRaN57CMwAw==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
      "do": "preview",
      "actor": "u-owner-a",
      "device": "dev-6",
@@ -7815,6 +7882,38 @@
      "confirm": "$p4",
      "expect": {
       "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-4",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-4",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-4",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 5
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
      }
     },
     {
@@ -8206,6 +8305,689 @@
          "reason": "USB console only: the device takes this setting over its cable console and offers no remote form of it."
         }
        ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-30",
+   "title": "One change of settings or reboot is open on a device at a time: while one has not ended, another change of any kind and a reboot are busy; once it ends, the next is previewed",
+   "rules": [
+    "dm-config-apply",
+    "dm-reboot"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "region.set",
+      "changes": [
+       {
+        "key": "region.default",
+        "value": "south"
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "power.saving",
+      "changes": [
+       {
+        "key": "power.saving.set",
+        "value": true
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 20
+       }
+      ]
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "af",
+        "value": 8
+       }
+      ]
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-r",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "consequence": "offline_until_return"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-31",
+   "title": "The outcome of each change and of a reboot is its creator's while they hold the right to the device, and withheld after, as a result is",
+   "rules": [
+    "dm-config-outcome",
+    "dm-revoke-now",
+    "dm-job-scope"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "config.apply",
+      "changes": [
+       {
+        "key": "tx",
+        "value": 22
+       }
+      ]
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "signed": "{\"op\":\"config.apply\",\"job_id\":\"job-1\",\"results\":{\"tx\":{\"ok\":true}},\"usig_boot\":1,\"usig_seq\":7,\"usig\":\"ODX29O1P8TbuRW2Kt8RjI9q9zY5hXixZMQHORsLM7g1VqIsVVP6Aw54EteH+Ji6qN6gg+exVLxXjblj/Q5keCA==\"}"
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "config": {
+        "changes": [
+         {
+          "key": "tx",
+          "outcome": "applied"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "reboot": {
+        "phase": "requested"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "result_withheld": true
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "accepted",
+       "result_withheld": true
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a2",
+     "job": "job-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "cfg-32",
+   "title": "A hello is a return only after the device acknowledged the reboot and only with a higher boot counter than at dispatch: before it the job is as it was, without the counter it stays running and ends unknown",
+   "rules": [
+    "dm-reboot",
+    "dm-job-abandon"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 5
+     },
+     "expect": {
+      "applied": false,
+      "reason": "out_of_order"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "dispatched",
+       "reboot": {
+        "phase": "requested"
+       }
+      }
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20"
+     },
+     "expect": {
+      "applied": false,
+      "reason": "no_boot_evidence"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 4
+     },
+     "expect": {
+      "applied": false,
+      "reason": "no_boot_evidence"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 3
+     },
+     "expect": {
+      "applied": false,
+      "reason": "no_boot_evidence"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "running",
+       "reboot": {
+        "phase": "rebooting"
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 3600
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "abandoned": 1
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "unknown",
+       "outcome": {
+        "reason": "abandon_deadline"
+       },
+       "reboot": {
+        "phase": "not_confirmed"
+       }
+      }
+     }
+    },
+    {
+     "do": "hello",
+     "device": "dev-6",
+     "version": "0.3.20",
+     "boot": 6
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-2",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "open"
+     },
+     "expect": {
+      "applied": true,
+      "state": "running"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 6
+     },
+     "expect": {
+      "applied": false,
+      "reason": "no_boot_evidence"
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-2",
+     "ev": {
+      "kind": "hello",
+      "firmware_version": "0.3.20",
+      "boot": 7
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "succeeded",
+       "reboot": {
+        "phase": "confirmed"
+       }
       }
      }
     }

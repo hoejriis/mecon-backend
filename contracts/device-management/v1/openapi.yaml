@@ -869,7 +869,7 @@ components:
         reboot: { $ref: '#/components/schemas/RebootView' }
         enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
         result: { oneOf: [{ $ref: '#/components/schemas/JobResult' }, { type: 'null' }] }
-        result_withheld: { const: true }
+        result_withheld: { const: true, description: 'The result, and the outcomes of a change of settings or a reboot, are withheld: the creator no longer holds the right to the device.' }
 
     JobList:
       type: object
@@ -1346,4 +1346,4 @@ components:
       required: [phase]
       additionalProperties: false
       properties:
-        phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed], description: '`confirmed` only when the device returned and said hello; `not_confirmed` when the job ended any other way.' }
+        phase: { type: string, enum: [requested, rebooting, confirmed, not_confirmed], description: '`confirmed` only when the device returned: a hello after its acknowledgement whose boot counter is higher than at dispatch, never a reconnect; `not_confirmed` when the job ended any other way.' }

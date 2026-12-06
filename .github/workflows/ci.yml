@@ -49,8 +49,10 @@ jobs:
           path: reader/e2e-artifacts/*.png
           if-no-files-found: warn
 
+  # Node only, and the longest job most pull requests run, so it runs on the project's own runner
+  # (no keys, no Docker) and leaves the hosted runners to the jobs that need them.
   reader-mutation:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, mecon-public]
     defaults:
       run:
         working-directory: reader

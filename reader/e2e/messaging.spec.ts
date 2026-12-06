@@ -242,7 +242,8 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByText('Hello from the peer')).toBeInViewport();
       expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.querySelector('.content')!.scrollTop])).toEqual([0, 0]);
       await send(page, 'typed with the keyboard open');
-      await expect(page.getByText('typed with the keyboard open')).toBeInViewport();
+      await expect(page.getByText('typed with the keyboard open')).toBeAttached();
+      await expect.poll(gap).toBeLessThanOrEqual(2); // the send is shown at the bottom (it can be taller than the thread here)
       await expect(box).toBeInViewport();
       await page.setViewportSize({ width: vp.width, height: vp.height }); // the keyboard closes
       await expect.poll(gap).toBeLessThanOrEqual(2);

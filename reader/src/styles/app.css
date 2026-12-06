@@ -176,11 +176,10 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .chats .conv-view .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; margin-bottom: var(--space-3); }
 .chats .conv-view > .composer, .chats .conv-view > .conv-heading, .chats .conv-view > .back-link, .chats .conv-view > .jump-latest { flex: none; }
 /* A short screen (a phone with its keyboard open): the composer takes at most part of the height and scrolls in
-   itself, with the row you type in held at its bottom, so its controls never push the message box out of view. */
-.chats .conv-view > .composer { max-height: 55%; overflow-y: auto; overscroll-behavior: contain; }
-.chats .conv-view > .composer .composer-row { position: sticky; bottom: 0; background: var(--surface); }
-/* While typing on a phone the tab bar steps aside, and comes back when the message box loses focus. */
-@media (max-width: 899px) { .shell:has(.chats .composer textarea:focus) .tabbar { display: none; } }
+   itself, with the box you type in, its byte count and any refusal held at its bottom, so its controls never push the message box out of view. */
+.chats .conv-view > .composer { max-height: 40%; overflow-y: auto; overscroll-behavior: contain; }
+.chats .conv-view .thread { min-height: 3.5rem; }
+.chats .conv-view > .composer .composer-entry { position: sticky; bottom: 0; background: var(--surface); }
 .jump-latest { align-self: center; margin-bottom: var(--space-3); }
 .thread { margin-bottom: var(--space-4); }
 .msg-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
@@ -207,6 +206,7 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-4); }
 .composer select { min-height: var(--tap-min); }
 /* One line that grows with the text, up to a few lines, then scrolls. */
 .composer-row { display: flex; align-items: flex-end; gap: var(--space-2); }
+.composer-entry { display: flex; flex-direction: column; gap: var(--space-3); }
 .composer-row > .btn { flex: none; min-height: var(--tap-min); margin-top: 0; }
 .composer-text { flex: 1; min-width: 0; }
 .composer-text textarea { field-sizing: content; min-height: var(--tap-min); max-height: 9em; resize: none; overflow-y: auto; }

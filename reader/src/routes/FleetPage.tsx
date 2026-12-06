@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { adminApiFor, type AdminApiClient } from '../api/adminApi';
 import { deviceManagementFor, type DeviceManagementClient, type DmDevice } from '../api/deviceManagement';
 import { ROLE_TEXT } from '../devices/ManagedDevices';
 import { DeviceReads } from '../fleet/DeviceReads';
 import { AddDevice } from '../fleet/AddDevice';
 import { FleetActions } from '../fleet/FleetActions';
+import { InfraGroup, InfraNodePage, InfraOverview, InfraRefused } from '../fleet/Infra';
+import { useInfra, type Infra } from '../fleet/useInfra';
 import type { DeviceOffers } from '../fleet/reads';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { visibleTabs } from '../tabs';
@@ -58,6 +61,10 @@ interface FleetCtx {
   scopeFleet: string | null;
   /** Read the whole inventory again (a device was added). */
   reload: () => void;
+  /** The Infrastructure group, apart from the devices: its client, its reads, and whether the session shows it. */
+  admin: AdminApiClient;
+  infra: Infra;
+  adminOn: boolean;
 }
 
 type Ready = Extract<Inventory, { status: 'ready' }>;
@@ -123,7 +130,7 @@ function NoDevices({ inventory }: { inventory: Ready }) {
         title="You own no fleet"
         body={
           isAdmin
-            ? 'As an Instance Admin you have no right over fleet devices. The Deployment\'s infrastructure is not in this Reader yet.'
+            ? 'As an Instance Admin you have no right over fleet devices. The Deployment\'s infrastructure is in the Infrastructure group.'
             : 'Devices appear here once you own a fleet.'
         }
       />
@@ -513,7 +520,14 @@ function FleetLayout() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterId>('all');
   const { pathname } = useLocation();
-  const hasDetail = /^\/fleet\/d\/[^/]+\/?$/.test(pathname);
+  const hasDetail = /^\/fleet\/d\/[^/]+\/?$/.test(pathname) || /^\/fleet\/infra(\/[^/]+)?\/?$/.test(pathname);
+  const { session } = useAuth();
+  const adminOn = session?.capabilities?.admin === 'available';
+  const admin = useMemo(() => adminApiFor(api), [api]);
+  const onInfra = /^\/fleet\/infra(\/|$)/.test(pathname);
+  const infra = useInfra(admin, adminOn, online, onInfra);
+  const openNode = /^\/fleet\/infra\/([^/]+)\/?$/.exec(pathname);
+  const currentNode = onInfra ? (openNode ? safeDecode(openNode[1]!) : '') : null;
 
   const ready = inventory.status === 'ready' ? inventory : null;
   const fleets = useMemo(() => (ready ? fleetOptions(ready) : []), [ready]);
@@ -522,7 +536,7 @@ function FleetLayout() {
   const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
   const scopeFleet = chosen ?? (fleets.length === 1 ? fleets[0]!.id : null);
-  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown, scopeFleet, reload };
+  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown, scopeFleet, reload, admin, infra, adminOn };
 
   return (
     <section className={hasDetail ? 'split fleet has-detail' : 'split fleet'} aria-labelledby="h-fleet">
@@ -541,12 +555,27 @@ function FleetLayout() {
           filter={filter}
           setFilter={setFilter}
         />
+        {adminOn && <InfraGroup infra={infra} online={online} current={currentNode} />}
       </div>
       <section className="pane pane-detail" aria-label="Fleet detail">
         <Outlet context={ctx} />
       </section>
     </section>
   );
+}
+
+/** The overview of the Infrastructure group; refused, with no request made, for a session that is not an admin. */
+function InfraOverviewRoute() {
+  const { adminOn, infra } = useOutletContext<FleetCtx>();
+  const online = useOnline();
+  return adminOn ? <InfraOverview infra={infra} online={online} /> : <InfraRefused />;
+}
+
+function InfraNodeRoute() {
+  const { nodeId = '' } = useParams();
+  const { adminOn, admin, infra } = useOutletContext<FleetCtx>();
+  const online = useOnline();
+  return adminOn ? <InfraNodePage key={nodeId} nodeId={nodeId} admin={admin} infra={infra} online={online} /> : <InfraRefused />;
 }
 
 /** A direct link to Fleet from a session that does not show it: refused, never an empty workspace. */
@@ -575,6 +604,8 @@ export function FleetRoutes() {
       <Route element={<FleetLayout />}>
         <Route index element={<FleetOverview />} />
         <Route path="d/:deviceId" element={<FleetDevicePage />} />
+        <Route path="infra" element={<InfraOverviewRoute />} />
+        <Route path="infra/:nodeId" element={<InfraNodeRoute />} />
         <Route path="*" element={<p className="state-body">Nothing selected.</p>} />
       </Route>
     </Routes>

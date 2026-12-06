@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { createApiClient } from '../api/client';
-import { DM_BASE, type DmCapabilities, type DmDevice, type DmDeviceCapabilities, type DmJob, type DmPreview } from '../api/deviceManagement';
+import { DM_BASE, type DmCapabilities, type DmDevice, type DmDeviceCapabilities, type DmFleetSummary, type DmJob, type DmPreview } from '../api/deviceManagement';
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { Shell } from '../App';
 import { formatBackendTime } from '../fleet/inventory';
@@ -10,6 +10,7 @@ import device from '../../../contracts/device-management/v1/fixtures/device.json
 import previewAssign from '../../../contracts/device-management/v1/fixtures/preview-assign.json';
 import previewUpdate from '../../../contracts/device-management/v1/fixtures/preview-update.json';
 import releases from '../../../contracts/device-management/v1/fixtures/releases.json';
+import fleetInventory from '../../../contracts/device-management/v1/fixtures/fleet-inventory.json';
 import { createBackend, json, sessionWith, type Backend } from './backend';
 
 /*
@@ -21,7 +22,7 @@ import { createBackend, json, sessionWith, type Backend } from './backend';
 type Op = DmDeviceCapabilities['operations'][number];
 const op = (operation: Op['operation'], availability: Op['availability'] = 'available', allowed = true, reason?: string): Op =>
   ({ operation, allowed, availability, ...(reason ? { reason } : {}) }) as Op;
-const ALL_OPS = [op('device.read'), op('health.read'), op('releases.list'), op('firmware.update'), op('device.assign'), op('device.unassign')];
+const ALL_OPS = [op('device.read'), op('health.read'), op('audit.read'), op('releases.list'), op('firmware.update'), op('device.assign'), op('device.unassign')];
 const DOWNGRADE = { name: 'downgrade', state: 'not_enabled', reason: 'Installing an older release is not enabled in this version.' } as const;
 
 const devCaps = (operations: Op[] = ALL_OPS, needs_recovery = false): DmDeviceCapabilities =>
@@ -137,6 +138,8 @@ afterEach(() => {
 describe('device page: assignment', () => {
   it('assigns through a preview, a confirmation and one apply, then follows the identity job into the job history', async () => {
     const b = backend({ devices: [view(), view({ assigned_user_id: 'u-user-1', identity_sync: 'pending', device_rev: 1 })] });
+    const entry = { id: 'aud-5', at: T0, actor_id: 'u-owner-a', action: 'device_assigned', device_id: 'dev-1', fleet_id: 'fl-a', job_id: 'job-1', target_user_id: 'u-user-1', request_id: 'req-5' };
+    route(b, 'GET', '/audit?device_id=dev-1', json({ entries: [] }), json({ entries: [entry] }));
     route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
     route(b, 'POST', '/previews/prv-1/apply', applied(job('job-1', { args: { user_id: 'u-user-1' } })));
     route(
@@ -149,7 +152,7 @@ describe('device page: assignment', () => {
     mount(b);
     await settle();
     expect(region('Assignment').getByText('Assigned to: Nobody.')).toBeInTheDocument();
-    expect(region('Assignment').getByText(/type the account id of an owner or member of this fleet \(yours is u-owner-a\)/)).toBeInTheDocument();
+    expect(region('Assignment').getByText(/This version of the device management contract lists no accounts of a fleet, so the account id is typed: the id of an owner or member of this fleet \(yours is u-owner-a\)\./)).toBeInTheDocument();
     const previewButton = () => region('Assignment').getByRole('button', { name: 'Preview the assignment' });
     // Nothing to preview until the account id is one.
     expect(previewButton()).toBeDisabled();
@@ -182,6 +185,17 @@ describe('device page: assignment', () => {
     expect(region('Assignment').getByText('Assignment job-1: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
     expect(region('Assignment').getByText(/The assignment is in force in the Backend; this job is the device-side step/)).toBeInTheDocument();
     expect(jobsList().getByText('Assignment job-1')).toBeInTheDocument();
+    // Right after the apply the whole page reads the device again: the header list and the audit.
+    expect(count(b, 'GET /devices/dev-1')).toBe(2);
+    const header = within(screen.getByRole('list', { name: 'Device' }));
+    expect(header.getByText('u-user-1')).toBeInTheDocument();
+    expect(header.getByText('pending')).toBeInTheDocument();
+    expect(header.queryByText('Nobody')).toBeNull();
+    expect(region('Assignment').getByText('Assigned to: u-user-1.')).toBeInTheDocument();
+    expect(count(b, 'GET /audit?device_id=dev-1')).toBe(2);
+    expect(
+      within(region('Audit').getByRole('list', { name: 'Audit entries' })).getByText('Device assigned', { exact: false }),
+    ).toBeInTheDocument();
 
     await settle(JOB_POLL_MS);
     expect(region('Assignment').getByText('Assignment job-1: Sent to the device, no answer yet. Sent is not done.')).toBeInTheDocument();
@@ -189,7 +203,9 @@ describe('device page: assignment', () => {
     await settle(JOB_POLL_MS);
     expect(region('Assignment').getByText(`Assignment job-1: Succeeded at ${t(T0 + 30)}.`)).toBeInTheDocument();
     expect(within(jobsList().getByText('Assignment job-1').closest('li')!).getByText(/· Succeeded$/)).toBeInTheDocument();
-    // The device read again: assigned now, so the next change offered is an unassignment.
+    // The job's end reads the device and the audit again too; assigned, so the next change offered is an unassignment.
+    expect(count(b, 'GET /devices/dev-1')).toBe(3);
+    expect(count(b, 'GET /audit?device_id=dev-1')).toBe(3);
     expect(region('Assignment').getByText('Assigned to: u-user-1.')).toBeInTheDocument();
     expect(region('Assignment').getByText('The device is assigned to u-user-1. To give it to another account, unassign it first.')).toBeInTheDocument();
     expect(region('Assignment').queryByRole('button', { name: 'Preview the assignment' })).toBeNull();
@@ -218,6 +234,43 @@ describe('device page: assignment', () => {
     expect(count(b, APPLY)).toBe(1);
     expect(region('Assignment').getByText('Unassignment job-2: Accepted by the Backend, not yet sent to the device.')).toBeInTheDocument();
     expect(region('Assignment').getByText(/The unassignment is in force in the Backend/)).toBeInTheDocument();
+  });
+
+  it('offers neither Assign nor Unassign while the assignee is not known', async () => {
+    const b = backend();
+    route(b, 'GET', '/devices/dev-1', err(503, 'unavailable', 'Device read busy'));
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('Who the device is assigned to is not known: the device could not be read.')).toBeInTheDocument();
+    expect(region('Assignment').getAllByText('No change of assignment is offered while the assignee is not known.')).toHaveLength(2);
+    expect(region('Assignment').queryByRole('button')).toBeNull();
+    expect(region('Assignment').queryByRole('textbox')).toBeNull();
+  });
+
+  it('on the inventory path, an applied assignment shows in the device list at once', async () => {
+    const b = createBackend();
+    const fleet: DmFleetSummary = { fleet_id: 'fl-a', name: 'North fleet', device_count: 1, owner_count: 1 };
+    const item = { ...fleetInventory.items[0], assigned_user_id: null, device_rev: 0 };
+    route(b, 'GET', '/fleets', json({ items: [fleet] }));
+    route(b, 'GET', '/fleets/fl-a/devices?limit=200', json({ items: [item], next_cursor: null }));
+    route(b, 'GET', '/capabilities?device_id=dev-1', json(capsOf([devCaps()])));
+    route(b, 'GET', '/jobs?device_id=dev-1', json({ jobs: [] }));
+    route(b, 'GET', '/audit?device_id=dev-1', json({ entries: [] }));
+    route(b, 'GET', '/devices/dev-1', json(view({ assigned_user_id: 'u-user-1', device_rev: 1 })));
+    route(b, 'POST', '/devices/dev-1/previews', json(assignPreview()));
+    route(b, 'POST', '/previews/prv-1/apply', applied(job('job-1')));
+    route(b, 'GET', '/jobs/job-1', json(job('job-1', { state: 'dispatched' })));
+    mount(b);
+    await settle();
+    expect(within(screen.getByRole('list', { name: 'Device' })).getByText('Nobody')).toBeInTheDocument();
+    await typeAccount('u-user-1');
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the assignment' }));
+    await settle();
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Apply the assignment' }));
+    await settle();
+    expect(count(b, 'GET /devices/dev-1')).toBe(1);
+    expect(within(screen.getByRole('list', { name: 'Device' })).getByText('u-user-1')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Device' })).getByText('1')).toBeInTheDocument();
   });
 
   it('discarding a preview applies nothing', async () => {
@@ -416,6 +469,9 @@ describe('device page: firmware update', () => {
     expect(fw().getByText("Phase: Confirmed by the device's hello")).toBeInTheDocument();
     expect(fw().getByText("Updated: the device's hello names 0.3.21.")).toBeInTheDocument();
     expect(within(jobsList().getByText('Firmware update job-5').closest('li')!).getByText(/· Succeeded$/)).toBeInTheDocument();
+    // The release chosen for the update is cleared: nothing is previewed again until a release is chosen anew.
+    expect(fw().getByRole('button', { name: 'Preview the update' })).toBeDisabled();
+    expect(fw().getByRole('button', { name: 'Show the releases' })).toBeInTheDocument();
     const polled = count(b, 'GET /jobs/job-5');
     await settle(JOB_POLL_MS * 3);
     expect(count(b, 'GET /jobs/job-5')).toBe(polled);

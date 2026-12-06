@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { deviceManagementFor, type DeviceManagementClient } from '../api/deviceManagement';
+import { deviceManagementFor, type DeviceManagementClient, type DmDevice } from '../api/deviceManagement';
 import { ROLE_TEXT } from '../devices/ManagedDevices';
 import { DeviceReads } from '../fleet/DeviceReads';
 import type { DeviceOffers } from '../fleet/reads';
@@ -47,6 +47,8 @@ function safeDecode(s: string): string {
 
 interface FleetCtx {
   dm: DeviceManagementClient;
+  /** A device read again after a change on its page: its row everywhere takes the new view. */
+  landDevice: (view: DmDevice) => void;
   inventory: Inventory;
   rows: FleetRow[];
   shown: FleetRow[];
@@ -383,8 +385,13 @@ function offersOf(inventory: Ready, row: FleetRow): DeviceOffers | null {
 
 function FleetDevicePage() {
   const { deviceId = '' } = useParams();
-  const { dm, inventory, rows } = useOutletContext<FleetCtx>();
+  const { dm, inventory, rows, landDevice } = useOutletContext<FleetCtx>();
   const online = useOnline();
+  // After a change is applied, and when its job ends, the device is read again for the whole page.
+  const readAgain = useCallback(() => {
+    if (!deviceId) return;
+    dm.getDevice(deviceId).then(landDevice, () => {});
+  }, [dm, deviceId, landDevice]);
   const back = (
     <p className="secondary-link back-link">
       <Link to="/fleet">Back to fleet</Link>
@@ -457,7 +464,7 @@ function FleetDevicePage() {
       )}
       {!view && <p className="state-body">Device fields: {detailGap(detail)}.</p>}
       <ReportedFacts row={row} />
-      <DeviceReads key={caps.device_id} dm={dm} deviceId={caps.device_id} offers={offersOf(inventory, row)} view={view} online={online} />
+      <DeviceReads key={caps.device_id} dm={dm} deviceId={caps.device_id} offers={offersOf(inventory, row)} view={view} online={online} onChanged={readAgain} />
       <Later title="Console">Not offered by this Backend: device management has no console operation.</Later>
       <Later title="Advanced">Not offered by this Backend: device management has no configuration read or write.</Later>
     </div>
@@ -468,7 +475,7 @@ function FleetLayout() {
   const { api } = useAuth();
   const online = useOnline();
   const dm = useMemo(() => deviceManagementFor(api), [api]);
-  const { inventory, reload } = useFleetInventory(dm, online);
+  const { inventory, reload, landDevice } = useFleetInventory(dm, online);
   const [fleet, setFleet] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterId>('all');
@@ -481,7 +488,7 @@ function FleetLayout() {
   // A fleet chosen before a reload that no longer lists it shows every fleet.
   const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
-  const ctx: FleetCtx = { dm, inventory, rows, shown };
+  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown };
 
   return (
     <section className={hasDetail ? 'split fleet has-detail' : 'split fleet'} aria-labelledby="h-fleet">

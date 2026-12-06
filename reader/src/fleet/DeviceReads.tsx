@@ -529,13 +529,31 @@ function auditFailure(e: unknown): AuditLoad {
 }
 
 /** The device's audit: ids only, read after a cursor (the last entry's id), in the Backend's order. */
-function Audit({ dm, deviceId, offer, online }: { dm: DeviceManagementClient; deviceId: string; offer: Offer; online: boolean }) {
+function Audit({
+  dm,
+  deviceId,
+  offer,
+  online,
+  refresh,
+}: {
+  dm: DeviceManagementClient;
+  deviceId: string;
+  offer: Offer;
+  online: boolean;
+  /** Changes on this page: each one reads the audit again, so that its entry shows. */
+  refresh: number;
+}) {
   const [load, setLoad] = useState<AuditLoad>({ status: 'idle' });
   const [attempt, setAttempt] = useState(0);
   const offered = offer.kind === 'available';
-  // Read once (and again only on Try again): a reconnect keeps the entries already read.
+  // Read once (and again on Try again, or after a change on this page): a reconnect keeps the entries already read.
   const loaded = useRef(false);
+  const readFor = useRef(refresh);
   useEffect(() => {
+    if (readFor.current !== refresh) {
+      readFor.current = refresh;
+      loaded.current = false;
+    }
     if (!offered || !online || loaded.current) return;
     let live = true;
     dm.readAudit({ deviceId }).then(
@@ -549,7 +567,7 @@ function Audit({ dm, deviceId, offer, online }: { dm: DeviceManagementClient; de
     return () => {
       live = false;
     };
-  }, [dm, deviceId, offered, online, attempt]);
+  }, [dm, deviceId, offered, online, attempt, refresh]);
 
   const alive = useRef(true);
   useEffect(() => {
@@ -669,6 +687,7 @@ export function DeviceReads({
   offers: given,
   view = null,
   online,
+  onChanged,
 }: {
   dm: DeviceManagementClient;
   deviceId: string;
@@ -676,6 +695,8 @@ export function DeviceReads({
   /** The device as the page read it, for the changes: its assignee, version, recovery and revision. */
   view?: DmDevice | null;
   online: boolean;
+  /** A change was applied, or its job ended: the page reads the device again. */
+  onChanged?: () => void;
 }) {
   const follow = useJobPoller(dm);
   const [fetched, setFetched] = useState<DeviceOffers>({ status: 'loading' });
@@ -752,6 +773,13 @@ export function DeviceReads({
     [deviceId],
   );
 
+  // A change applied here, or its job's end: the audit and the page's device view are read again.
+  const [changes, setChanges] = useState(0);
+  const changed = useCallback(() => {
+    setChanges((n) => n + 1);
+    onChanged?.();
+  }, [onChanged]);
+
   const seed = (kind: ReadKind) => (firstJobs ? lastOf(firstJobs, deviceId, READS[kind].operation) : null);
   const callerId = offers.status === 'ready' ? offers.callerId : null;
 
@@ -786,7 +814,7 @@ export function DeviceReads({
       <Section id="fleet-diagnostics" title="Diagnostics">
         {panel('diagnostics')}
       </Section>
-      <DeviceChanges dm={dm} deviceId={deviceId} offers={offers} view={view} follow={follow} onJob={onJob} online={online} />
+      <DeviceChanges dm={dm} deviceId={deviceId} offers={offers} view={view} follow={follow} onJob={onJob} online={online} onChanged={changed} />
       <details className="fleet-later" aria-label="Log">
         <summary>Log</summary>
         <p className="state-body">The result of the last log read. It is one read, not a live tail.</p>
@@ -796,7 +824,7 @@ export function DeviceReads({
         <JobHistory load={jobs} reload={reloadJobs} callerId={callerId} dm={dm} follow={follow} onJob={onJob} online={online} />
       </Section>
       <Section id="fleet-audit" title="Audit">
-        <Audit dm={dm} deviceId={deviceId} offer={offerOf(offers, 'audit.read')} online={online} />
+        <Audit dm={dm} deviceId={deviceId} offer={offerOf(offers, 'audit.read')} online={online} refresh={changes} />
       </Section>
     </>
   );

@@ -504,13 +504,6 @@ function ReleasePicker({
   }
 }
 
-/** The newer of two views of the device, by its revision. */
-function newerView(a: DmDevice | null, b: DmDevice | null): DmDevice | null {
-  if (!a) return b;
-  if (!b) return a;
-  return b.device_rev > a.device_rev ? b : a;
-}
-
 /**
  * The changes of one device page: Assignment and Firmware update. Mount it keyed by device, inside
  * the page's reads, so that its jobs reach the page's job history and leaving the page stops them.
@@ -519,10 +512,11 @@ export function DeviceChanges({
   dm,
   deviceId,
   offers,
-  view: given,
+  view,
   follow,
   onJob,
   online,
+  onChanged,
 }: {
   dm: DeviceManagementClient;
   deviceId: string;
@@ -531,11 +525,11 @@ export function DeviceChanges({
   follow: Follow;
   onJob: (job: DmJob) => void;
   online: boolean;
+  /** A change was applied, or its job ended: the page reads the device and the audit again. */
+  onChanged: () => void;
 }) {
-  // What this page learned of the device after a change: its revision, then a read of it.
-  const [read, setRead] = useState<DmDevice | null>(null);
+  // The revision an apply answered with: a preview older than it is stale before the device is read again.
   const [appliedRev, setAppliedRev] = useState<number | null>(null);
-  const view = newerView(given, read);
   const latestRev = Math.max(view?.device_rev ?? -1, appliedRev ?? -1);
   const alive = useRef(true);
   useEffect(() => {
@@ -544,29 +538,32 @@ export function DeviceChanges({
       alive.current = false;
     };
   }, []);
-  const reread = useCallback(() => {
-    dm.getDevice(deviceId).then(
-      (v) => alive.current && setRead((r) => newerView(r, v)),
-      () => {},
-    );
-  }, [dm, deviceId]);
   const onApplied = useCallback(
     (r: DmApplyResult) => {
-      if (!alive.current) return;
-      setAppliedRev((n) => Math.max(n ?? -1, r.device_rev));
-      reread();
+      if (alive.current) setAppliedRev((n) => Math.max(n ?? -1, r.device_rev));
+      onChanged();
     },
-    [reread],
+    [onChanged],
   );
-  // The device is read again when a change's job ends: its version, assignee and recovery.
+  // When a change's job ends the page reads the device again (its version, assignee and recovery)
+  // and the audit; an ended update also clears the release chosen for it, which may be no newer now.
   const [lastUpdate, setLastUpdate] = useState<DmJob | null>(null);
+  const [chosen, setChosen] = useState<DmRelease | null>(null);
+  const [method, setMethod] = useState<DmUpdateMethod | ''>('');
   const onChangeJob = useCallback(
     (job: DmJob) => {
       onJob(job);
-      if (job.operation === 'firmware.update' && alive.current) setLastUpdate((j) => (j && j.id === job.id && isTerminal(j) ? j : job));
-      if (isTerminal(job)) reread();
+      const ended = isTerminal(job);
+      if (job.operation === 'firmware.update' && alive.current) {
+        setLastUpdate((j) => (j && j.id === job.id && isTerminal(j) ? j : job));
+        if (ended) {
+          setChosen(null);
+          setMethod('');
+        }
+      }
+      if (ended) onChanged();
     },
-    [onJob, reread],
+    [onJob, onChanged],
   );
 
   const shared = { dm, deviceId, follow, onJob: onChangeJob, onApplied, online, latestRev: latestRev < 0 ? null : latestRev };
@@ -576,6 +573,8 @@ export function DeviceChanges({
   const assignOffer = offerOf(offers, 'device.assign', 'assignment');
   const unassignOffer = offerOf(offers, 'device.unassign', 'assignment');
   const assignee = view ? view.assigned_user_id : undefined;
+  // Neither change is offered while the assignee is not known: the page cannot say what it changes.
+  const unknownAssignee = <p className="state-body">No change of assignment is offered while the assignee is not known.</p>;
   const [account, setAccount] = useState('');
   const typed = account.trim();
   const valid = isAccountId(typed);
@@ -584,8 +583,6 @@ export function DeviceChanges({
   const updateOffer = offerOf(offers, 'firmware.update', 'firmware_update');
   const releasesOffer = offerOf(offers, 'releases.list');
   const recovery = needsRecovery(view, offers.status === 'ready' ? offers.device?.needs_recovery : undefined, lastUpdate);
-  const [chosen, setChosen] = useState<DmRelease | null>(null);
-  const [method, setMethod] = useState<DmUpdateMethod | ''>('');
   const downgrade = offers.status === 'ready' ? offers.features.find((f) => f.name === 'downgrade') : undefined;
   const downgradeReason = downgrade && downgrade.state !== 'available' ? (downgrade.reason ?? null) : null;
   const openUpdate = view?.update && !(lastUpdate && lastUpdate.id === view.update.job_id) ? view.update : null;
@@ -618,7 +615,9 @@ export function DeviceChanges({
             spec={{ key: 'assign', noun: 'assignment' }}
             request={valid ? { operation: 'device.assign', user_id: typed } : null}
             blocked={
-              typeof assignee === 'string' ? (
+              assignee === undefined ? (
+                unknownAssignee
+              ) : typeof assignee === 'string' ? (
                 <p className="state-body">The device is assigned to {assignee}. To give it to another account, unassign it first.</p>
               ) : null
             }
@@ -629,8 +628,8 @@ export function DeviceChanges({
                   <input type="text" value={account} onChange={(e) => setAccount(e.target.value)} autoComplete="off" spellCheck={false} />
                 </label>
                 <p className="state-body">
-                  The Backend gives no list of the fleet&apos;s accounts: type the account id of an owner or member of this fleet
-                  {callerId ? ` (yours is ${callerId})` : ''}.
+                  This version of the device management contract lists no accounts of a fleet, so the account id is typed: the id of an
+                  owner or member of this fleet{callerId ? ` (yours is ${callerId})` : ''}.
                 </p>
                 {typed !== '' && !valid && (
                   <p className="notice" role="alert">
@@ -651,7 +650,15 @@ export function DeviceChanges({
           <ChangeFlow
             spec={{ key: 'unassign', noun: 'unassignment' }}
             request={{ operation: 'device.unassign' }}
-            blocked={assignee === null ? <p className="state-body">The device is assigned to nobody: there is nothing to unassign.</p> : null}
+            blocked={
+              typeof assignee !== 'string' ? (
+                assignee === null ? (
+                  <p className="state-body">The device is assigned to nobody: there is nothing to unassign.</p>
+                ) : (
+                  unknownAssignee
+                )
+              ) : null
+            }
             form={null}
             previewDetails={assignmentPreview}
             jobDetails={identityJob}

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.3",
+ "contract": "mecon-device-management/1.0.0-draft.4",
  "synthetic": true,
  "group": "jobs",
  "cases": [
@@ -732,11 +732,14 @@
      "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0020",
+       "device_uid": "513c4cce601c34b7ef784db9e5e92ddb",
+       "node_key": "42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b",
+       "device_id_sig_nonce": "b/IbHvx+7s3QiwAX33oFZywwnuc7JJtRRoKM5vbn8BOOEwtnmIxbMP0CFWz60VMAlRFHhI3aiGVsoMiLdMuSDg==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -811,11 +814,14 @@
      "enrolment": "enr-2",
      "body": {
       "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
       "connection": {
-       "transport": "ble"
+       "transport": "usb"
       },
       "device": {
-       "identity_fingerprint": "fp-new-0021",
+       "device_uid": "8e5ba1d13a30f415bae773105967b03b",
+       "node_key": "3d8958422a5a91c5ae8c5a7958231b1861e430a0ff85cffdc61f985949a28c96",
+       "device_id_sig_nonce": "n77MlBs1zXWWPkg2O23qJjB7reHvVJio1U7JVeUQH5+Fnp0yan7MLQB7HbnbO0I3LVllCylPuYfam2lcflQJAw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -836,9 +842,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0020",
-      "proof": "pf_5ffd6a15e040ee812bbb003e"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"RZYctO5fpO6BZAaV/ViR1Nwp9Kgtq9vMk+bOKG9n5kdGqeNGuJ9yqgMoPEns2e/NQMIYkq9DFJog8BkrR3guCg==\"}"
      },
      "expect": {
       "status": 503,
@@ -923,9 +928,8 @@
      "actor": "u-owner-a",
      "enrolment": "enr-1",
      "body": {
-      "deployment_state": "provisioned",
-      "identity_fingerprint": "fp-new-0020",
-      "proof": "pf_5ffd6a15e040ee812bbb003e"
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"RZYctO5fpO6BZAaV/ViR1Nwp9Kgtq9vMk+bOKG9n5kdGqeNGuJ9yqgMoPEns2e/NQMIYkq9DFJog8BkrR3guCg==\"}"
      },
      "expect": {
       "status": 200,

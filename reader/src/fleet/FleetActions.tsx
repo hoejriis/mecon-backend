@@ -441,7 +441,10 @@ export function FleetActions({
             <button
               type="button"
               className="btn btn-small btn-secondary"
-              onClick={() => (row.step === 'apply' && row.preview && row.release ? void applyOne(id, row.preview, row.release, row.key) : void startOne(id, row.key))}
+              onClick={() => {
+                if (row.step === 'start') void startOne(id, row.key);
+                else if (row.preview && row.release) void applyOne(id, row.preview, row.release, row.key);
+              }}
               disabled={!online}
             >
               Check again

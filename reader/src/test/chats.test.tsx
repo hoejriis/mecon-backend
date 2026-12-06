@@ -891,7 +891,7 @@ describe('composer: location share', () => {
     routes();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await openDm(user);
-    expect(await screen.findByTestId('location-unavailable')).toHaveTextContent('Share location: not available yet. The Reader never sends your location.');
+    expect(await screen.findByTestId('location-unavailable')).toHaveTextContent('Share location: not available yet. Messages from here never include your location.');
     expect(screen.queryByRole('button', { name: /location/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /location/i })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Message'), 'hi');

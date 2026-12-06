@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Union
 
-from .ports import CAPABILITY_NAMES, CAPABILITY_STATES, DENIAL_REASONS, Caller, Denied, Revocation, SessionLookup, Subscribed
+from .ports import CAPABILITY_NAMES, CAPABILITY_STATES, DENIAL_REASONS, OPTIONAL_CAPABILITY_NAMES, Caller, Denied, Revocation, SessionLookup, Subscribed
 
 log = logging.getLogger("mecon_reader_backend.sessions")
 
@@ -24,7 +24,9 @@ def caller_is_well_formed(c: object) -> bool:
                 and c.role in ("instance_admin", "user") and isinstance(c.break_glass, bool)
                 and (c.csrf_token is None or (isinstance(c.csrf_token, str) and len(c.csrf_token) >= 16))
                 and isinstance(c.expires_at, datetime) and c.expires_at.tzinfo is not None
-                and all(c.capabilities.get(n) in CAPABILITY_STATES for n in CAPABILITY_NAMES))
+                and all(c.capabilities.get(n) in CAPABILITY_STATES for n in CAPABILITY_NAMES)
+                and set(c.capabilities) <= set(CAPABILITY_NAMES) | set(OPTIONAL_CAPABILITY_NAMES)
+                and all(c.capabilities[n] in CAPABILITY_STATES for n in OPTIONAL_CAPABILITY_NAMES if n in c.capabilities))
     except Exception:  # noqa: BLE001 - any surprise in the answer is a malformed answer
         return False
 

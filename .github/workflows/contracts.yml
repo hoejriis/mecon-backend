@@ -7,12 +7,13 @@ on:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
 permissions:
   contents: read
-# A new push to a pull request cancels that pull request's older run, so the
-# mutation matrix does not spend runners on a superseded head. Every push to
-# main keeps its own group and runs to the end, because a merge is judged by
-# main's latest run.
+# One group per ref. A new push to a pull request cancels that pull request's
+# older run, so the mutation matrix does not spend runners on a superseded head.
+# On main a running run is never cancelled; a newer push replaces only a run
+# that is still waiting, so at most one runs and one waits, and the waiting one
+# is always the newest commit, which covers every merge before it.
 concurrency:
-  group: contracts-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: contracts-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   validate:

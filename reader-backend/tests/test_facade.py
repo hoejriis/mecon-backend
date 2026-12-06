@@ -144,6 +144,36 @@ def test_lookup_failures_fail_closed(kind):
     run(go())
 
 
+def _with_caps(**extra):
+    return lambda inner: Raising(inner, answer=lambda a: replace(a, capabilities={**a.capabilities, **extra}))
+
+
+@pytest.mark.parametrize("extra", [{"fleet": "maybe"}, {"admin": None}, {"fleets": "available"}, {"fleet": 1}])
+def test_a_caller_with_a_bad_session_role_fails_closed(extra):
+    async def go():
+        rig = Rig(lookup_wrap=_with_caps(**extra))
+        async with rig.client("alice") as c:
+            assert_error(await c.get(PREFIX + "/session"), 503, "unavailable", True)
+    run(go())
+
+
+def test_the_session_relays_the_roles_the_core_reports_and_omits_those_it_does_not():
+    async def go():
+        rig = Rig(lookup_wrap=_with_caps(fleet="available", admin="forbidden"))
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            assert (caps["fleet"], caps["admin"]) == ("available", "forbidden")
+        rig = Rig(lookup_wrap=_with_caps(admin="available"))
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            assert caps["admin"] == "available" and "fleet" not in caps
+        rig = Rig()  # the two-fleets world names no role: the core omits both, and so does the facade
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            assert not {"fleet", "admin"} & set(caps)
+    run(go())
+
+
 def test_an_expired_caller_is_never_served_and_the_cookie_is_cleared():
     past = datetime.now(timezone.utc) - timedelta(seconds=1)
 

@@ -117,6 +117,41 @@ for (const vp of VIEWPORTS) {
       expect(new Set(be.posts.map((p) => p.body.client_draft_id)).size).toBe(1);
     });
 
+    test('the list and the open conversation scroll on their own; the composer stays in view and the list keeps its place', async ({ page }) => {
+      await mockMessagingBackend(page, { moreConversations: 40, olderDmMessages: 60 });
+      await page.goto('/chats');
+      const list = page.getByTestId('chats-list-pane');
+      await expect(page.getByRole('link', { name: /Synthetic Peer 40/ })).toBeAttached();
+      const peer20 = page.getByRole('link', { name: /Synthetic Peer 20(?!\d)/ });
+      await peer20.scrollIntoViewIfNeeded();
+      const top = await list.evaluate((el) => el.scrollTop);
+      expect(top).toBeGreaterThan(0); // the list scrolls in its own pane
+      const pageScroll = () => page.evaluate(() => [document.scrollingElement!.scrollTop, document.querySelector('.content')!.scrollTop]);
+      expect(await pageScroll()).toEqual([0, 0]);
+
+      await peer20.click();
+      await expect(page.getByRole('heading', { name: 'Synthetic Peer 20' })).toBeVisible();
+      if (vp.name === 'desktop') {
+        expect(await list.evaluate((el) => el.scrollTop)).toBe(top); // open beside it, the list did not move
+      } else {
+        await page.getByRole('link', { name: 'Back to conversations' }).click();
+        await expect(list).toBeVisible();
+        await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top); // back where it was
+      }
+
+      await page.goto('/chats/c/conv_demo_0001');
+      await expect(page.getByText('Older synthetic message 60')).toBeAttached();
+      const thread = page.locator('.chats .thread');
+      const { scrollable, moved } = await thread.evaluate((el) => {
+        el.scrollTop = 0;
+        return { scrollable: el.scrollHeight > el.clientHeight, moved: el.scrollTop === 0 };
+      });
+      expect(scrollable && moved).toBe(true); // the history scrolls in its own region
+      expect(await pageScroll()).toEqual([0, 0]); // and the page itself does not
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeInViewport();
+      await expect(page.getByRole('heading', { name: /Demo Peer/ })).toBeInViewport();
+    });
+
     for (const scheme of ['light', 'dark'] as const) {
       test(`axe on the conversation view (${scheme}): 0 serious or critical`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });

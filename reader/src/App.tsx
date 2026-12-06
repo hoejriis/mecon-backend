@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import { DeviceProvider } from './device/DeviceContext';
+import { Connectivity } from './components/Connectivity';
 import { BUILD_COMMIT } from './buildInfo';
 import { Header } from './components/Header';
 import { LoginScreen } from './components/LoginScreen';
@@ -38,7 +39,9 @@ export function Shell() {
   return (
     <div className="shell">
       <SkipLink />
-      <Header />
+      <Header>
+        <Connectivity />
+      </Header>
       <main className="content" id="main" tabIndex={-1}>
         <MessagingProvider>
         <OfflineSync />

@@ -17,6 +17,7 @@ import {
   Backend, SYSTEM, SYSTEM_OPERATIONS, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
   MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
   syntheticKey, syntheticUid, signDeviceId, verifyDeviceId, signResult, openSignedResult, nonceFor, fingerprintOf, PROVISION_MAX_BYTES, deviceIdMessage, resultMessage,
+  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS,
 } from './device-management-reference.mjs';
 import { WORLD } from './scripts/device-management/world.mjs';
 
@@ -58,10 +59,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 96 cases', () => {
+test('the Device Management API contract validates, with 113 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 96);
+  assert.equal(r.cases, 113);
   assert.ok(r.cases >= 40);
 });
 
@@ -168,6 +169,11 @@ test('the allowlist: no row grants more than the documents allow, and a widened 
   bad((t) => { t['device.read'].kind = 'weird'; }, /kind weird/);
   bad((t) => { delete t['audit.read']; }, /missing from the table/);
   bad((t) => { t['made.up'] = { allow: ['fleet_owner'], kind: 'direct' }; }, /not an operation of the contract/);
+  bad((t) => { t['fleets.list'].allow.push('instance_admin'); }, /Instance Admin who does not own the fleet operates no device/);
+  bad((t) => { t['fleet.inventory'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['fleets.list'].allow.push('assigned_user'); }, /wider than the documents allow/);
+  bad((t) => { t['fleet.inventory'].kind = 'change'; }, /a read of a fleet is a direct read/);
+  bad((t) => { delete t['fleet.inventory']; }, /missing from the table/);
   assert.deepEqual(Object.keys(CEILING).sort(), Object.keys(OPERATIONS).sort());
 });
 
@@ -1206,7 +1212,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.4', 'version: 1.0.0-draft.5')), /version 1\.0\.0-draft\.5 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.5', 'version: 1.0.0-draft.6')), /version 1\.0\.0-draft\.6 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1214,6 +1220,10 @@ test('the validator refuses a document that differs from the reference', () => {
   refuses(yaml((t) => t.replace('enum: [health.read, diagnostics.read, logs.read]', 'enum: [health.read, diagnostics.read]')), /reads differ/, 'reads');
   refuses(yaml((t) => t.replace('maximum: 900 }', 'maximum: 901 }')), /longer than its default lifetime/, 'a longer enrolment');
   refuses(yaml((t) => t.replace('maximum: 200 }', 'maximum: 201 }')), /log bound differs/, 'the log bound');
+  refuses(yaml((t) => t.replace('maximum: 200, default: 50 }', 'maximum: 500, default: 50 }')), /page bounds of an inventory differ/, 'the page bound');
+  refuses(yaml((t) => t.replace('maximum: 200, default: 50 }', 'maximum: 200, default: 20 }')), /page bounds of an inventory differ/, 'the page default');
+  refuses(yaml((t) => t.replace('minimum: 1, maximum: 200, default: 50 }', 'minimum: 0, maximum: 200, default: 50 }')), /page bounds of an inventory differ/, 'the page minimum');
+  refuses(yaml((t) => t.replace(/(    InventoryItem:[\s\S]*?)device_rev: \{ type: integer, minimum: 0 \}/, '$1device_rev: { type: integer, minimum: 1 }')), /inventory item's device_rev is not the device view's/, 'an item that is not the device view');
   refuses(yaml((t) => t.replace('enum: [enrolment_created,', 'enum: [enrolment_made,')), /audit actions differ/, 'audit actions');
   refuses(yaml((t) => t.replace('enum: [enrolment, assignment,', 'enum: [enrol, assignment,')), /features differ/, 'features');
   refuses(yaml((t) => t.replace('enum: [available, not_enabled, unsupported]', 'enum: [available, unsupported]')), /feature states differ/, 'feature states');
@@ -1303,11 +1313,17 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
   refuses((read, write) => { const f = read('cases/access.json'); f.cases[0].title += ` ${names.l}`; write('cases/access.json', f); }, /private name/, 'a board in a case file');
 });
 
-test('no choice is open: the five questions are decided by the owner, and the README says so', () => {
+test('no choice is open: the five questions are decided by the owner, the four readings of the fleet reads are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.deepEqual(profile.open_choices, []);
-  assert.equal(profile.decided.length, 5);
-  for (const d of profile.decided) { assert.equal(d.by, 'owner'); assert.equal(d.date, '2026-12-03'); assert.match(d.effect, /^Decided by the owner, 2026-12-03\./); }
+  assert.equal(profile.decided.length, 9);
+  const owner = profile.decided.filter((d) => d.by === 'owner');
+  const coder = profile.decided.filter((d) => d.by === 'coder');
+  assert.equal(owner.length, 5);
+  assert.equal(coder.length, 4);
+  for (const d of owner) { assert.equal(d.date, '2026-12-03'); assert.match(d.effect, /^Decided by the owner, 2026-12-03\./); }
+  for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   for (const d of profile.decided) assert.ok(readme.includes(d.question) && readme.includes(`"${d.answer}"`));
@@ -1327,10 +1343,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: ninety-six cases, in eight files', () => {
+test('the case files are what the README says: a hundred and thirteen cases, in nine files', () => {
   const ctx = buildContext();
-  assert.equal(ctx.caseFiles.length, 8);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 96);
+  assert.equal(ctx.caseFiles.length, 9);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 113);
   for (const f of Object.values(ctx.files)) for (const c of f.cases) assert.ok(c.steps.length >= 1 && c.rules.length >= 1);
   assert.ok(ERRORS.forbidden === 403 && ERRORS.not_found === 404 && ERRORS.unsupported === 501);
   assert.deepEqual(PRINCIPALS, ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin']);
@@ -1828,4 +1844,190 @@ test('a job that is not an identity job is delivered whatever the assignment doe
   assert.equal(r.status, 202);
   a.emitAssignment('dev-1', null);
   assert.equal(a.deliver(r.body.job.id).delivered, true);
+});
+
+// ---- the fleets the caller owns, and the inventory of one of them
+const FLEET_WORLD = mergeWorld(WORLD, { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] }, 'fl-b': { members: ['u-user-3', 'u-owner-a', 'u-admin'] } } });
+const byNameThenId = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.fleet_id < b.fleet_id ? -1 : a.fleet_id > b.fleet_id ? 1 : 0);
+const sortedIds = (ids) => [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+test('for every account, the fleets listed are exactly the ones it owns, with their names and counts, by name; membership and the admin role add none', () => {
+  let combos = 0;
+  for (const actor of [...Object.keys(FLEET_WORLD.users), null, 'u-nobody']) {
+    const w = new Backend(FLEET_WORLD);
+    const r = w.listFleets(actor);
+    if (actor === null || actor === 'u-nobody' || FLEET_WORLD.users[actor].disabled) { assert.equal(r.status, 401, String(actor)); assert.equal(r.error.code, 'unauthenticated'); continue; }
+    assert.equal(r.status, 200, actor);
+    const want = Object.entries(FLEET_WORLD.fleets).filter(([, f]) => f.owners.includes(actor))
+      .map(([id, f]) => ({ fleet_id: id, name: f.name, device_count: Object.values(FLEET_WORLD.devices).filter((d) => d.fleet === id).length, owner_count: f.owners.length })).sort(byNameThenId);
+    assert.deepEqual(r.body, { items: want }, actor);
+    for (const it of r.body.items) assert.deepEqual(Object.keys(it).sort(), ['device_count', 'fleet_id', 'name', 'owner_count'], `${actor}: only the four members`);
+    assert.deepEqual(w.fleetListProblems(actor, r.body), [], actor);
+    combos++;
+  }
+  assert.ok(combos >= 10, `${combos} accounts`);
+  // an owner who is a member of another fleet, and an admin who is a member of one, list no more than they own
+  assert.deepEqual(new Backend(FLEET_WORLD).listFleets('u-owner-a').body.items.map((x) => x.fleet_id), ['fl-a']);
+  assert.deepEqual(new Backend(FLEET_WORLD).listFleets('u-admin').body.items, []);
+  assert.deepEqual(new Backend(FLEET_WORLD).listFleets('u-both').body.items.map((x) => x.fleet_id), ['fl-c']);
+  // an empty fleet is listed with 0, and a device moved into it is counted there
+  const w = new Backend(FLEET_WORLD);
+  assert.deepEqual(w.listFleets('u-owner-b').body.items.map((x) => [x.fleet_id, x.device_count]), [['fl-b', 1], ['fl-d', 0]]);
+  w.devices['dev-5'].fleet = 'fl-d';
+  assert.deepEqual(w.listFleets('u-owner-b').body.items.map((x) => [x.fleet_id, x.device_count]), [['fl-b', 0], ['fl-d', 1]]);
+});
+
+test('for every account and every fleet, the inventory answers what the fleet rule says: 401, not_found, forbidden or the fleet\'s own devices', () => {
+  let combos = 0;
+  for (const actor of [...Object.keys(FLEET_WORLD.users), null]) {
+    for (const fleetId of [...Object.keys(FLEET_WORLD.fleets), 'fl-nobody']) {
+      const w = new Backend(FLEET_WORLD);
+      const r = w.listFleetDevices(actor, fleetId);
+      const label = `${actor} on ${fleetId}`;
+      const f = FLEET_WORLD.fleets[fleetId];
+      const u = FLEET_WORLD.users[actor];
+      if (actor === null || u.disabled) { assert.equal(r.status, 401, label); continue; }
+      const owner = f?.owners.includes(actor) === true;
+      const related = f !== undefined && (owner || f.members.includes(actor) || u.admin === true);
+      if (!related) { assert.equal(r.status, 404, label); assert.equal(r.error.code, 'not_found', label); continue; }
+      if (!owner) { assert.equal(r.status, 403, label); assert.equal(r.error.code, 'forbidden', label); continue; }
+      assert.equal(r.status, 200, label);
+      assert.deepEqual(r.body.items.map((x) => x.device_id), sortedIds(Object.keys(FLEET_WORLD.devices).filter((id) => FLEET_WORLD.devices[id].fleet === fleetId)), label);
+      assert.equal(r.body.next_cursor, null, label);
+      for (const it of r.body.items) assert.deepEqual(Object.fromEntries(Object.entries(it).filter(([k]) => k in w.deviceView(w.devices[it.device_id], it.device_id))), w.deviceView(w.devices[it.device_id], it.device_id), `${label}: ${it.device_id} is its device view`);
+      assert.deepEqual(w.inventoryProblems(fleetId, r.body), [], label);
+      combos++;
+    }
+  }
+  assert.ok(combos >= 5, `${combos} owner and fleet pairs`);
+});
+
+test('the inventory pages: every limit walks every fleet once, with no device twice and none left out, and the bounds are exact', () => {
+  // a fleet of 61 devices, added after the others and out of order, so that the order is the reference's own and not the world's
+  const many = Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`dev-m${String(60 - i).padStart(2, '0')}`, { ...WORLD.devices['dev-3'], fleet: 'fl-d', assigned: null }]));
+  const base = mergeWorld(WORLD, { devices: { ...many, 'dev-0': { ...WORLD.devices['dev-3'], fleet: 'fl-a' } } });
+  const w = new Backend(base);
+  for (const fleetId of ['fl-a', 'fl-d']) {
+    const owner = base.fleets[fleetId].owners[0];
+    const all = sortedIds(Object.keys(base.devices).filter((id) => base.devices[id].fleet === fleetId));
+    for (const limit of [1, 2, 3, 6, 7, 8, 49, 50, 51, 60, 61, 62, 200]) {
+      const got = [];
+      let cursor;
+      let pages = 0;
+      for (;;) {
+        const r = w.listFleetDevices(owner, fleetId, { cursor, limit });
+        assert.equal(r.status, 200, `${fleetId} limit ${limit}`);
+        assert.ok(r.body.items.length <= limit && r.body.items.length >= (r.body.next_cursor === null ? 0 : limit), `${fleetId} limit ${limit}: page of ${r.body.items.length}`);
+        assert.deepEqual(w.inventoryProblems(fleetId, r.body), []);
+        got.push(...r.body.items.map((x) => x.device_id));
+        pages++;
+        if (r.body.next_cursor === null) break;
+        assert.equal(r.body.next_cursor, r.body.items.at(-1).device_id);
+        cursor = r.body.next_cursor;
+        assert.ok(pages <= all.length + 1, 'the walk ends');
+      }
+      assert.deepEqual(got, all, `${fleetId} limit ${limit}: every device once, in order`);
+      assert.equal(pages, Math.max(1, Math.ceil(all.length / limit)), `${fleetId} limit ${limit}: pages`);
+    }
+  }
+  assert.equal(w.listFleetDevices('u-owner-a', 'fl-a').body.items[0].device_id, 'dev-0', 'the order is by id, not by when a device was added');
+  assert.equal(w.listFleetDevices('u-owner-b', 'fl-d').body.items.length, INVENTORY_LIMIT_DEFAULT, 'fifty by default');
+  assert.equal(w.listFleetDevices('u-owner-b', 'fl-d').body.next_cursor, 'dev-m49');
+  assert.equal(w.listFleetDevices('u-owner-b', 'fl-d', { limit: INVENTORY_LIMIT_MAX }).body.items.length, 61);
+  assert.equal(INVENTORY_LIMIT_DEFAULT, 50);
+  assert.equal(INVENTORY_LIMIT_MAX, 200);
+  for (const limit of [0, -1, 201, 1.5, '5', NaN, Infinity]) assert.equal(w.listFleetDevices('u-owner-a', 'fl-a', { limit }).error?.code, 'invalid_value', `limit ${limit}`);
+  for (const limit of [1, 200]) assert.equal(w.listFleetDevices('u-owner-a', 'fl-a', { limit }).status, 200, `limit ${limit}`);
+  for (const cursor of ['..', '.', '', 'a/b', 'x'.repeat(65), 5]) assert.equal(w.listFleetDevices('u-owner-a', 'fl-a', { cursor }).error?.code, 'invalid_value', `cursor ${cursor}`);
+  // the bounds are told only to an owner
+  assert.equal(w.listFleetDevices('u-user-1', 'fl-a', { limit: 0 }).error.code, 'forbidden');
+  assert.equal(w.listFleetDevices('u-outsider', 'fl-a', { limit: 0 }).error.code, 'not_found');
+});
+
+test('each reported fact is null when it was not reported, kept as reported when it was, zero included, and carries only its own members', () => {
+  const t = (telemetry) => new Backend(mergeWorld(WORLD, { devices: { 'dev-3': { telemetry } } })).listFleetDevices('u-owner-a', 'fl-a').body.items.find((x) => x.device_id === 'dev-3');
+  const NONE = { name: null, last_heard_at: null, battery: null, uptime: null, packets: null };
+  const pick = (it) => ({ name: it.name, last_heard_at: it.last_heard_at, battery: it.battery, uptime: it.uptime, packets: it.packets });
+  assert.deepEqual(pick(new Backend(WORLD).listFleetDevices('u-owner-a', 'fl-a').body.items.find((x) => x.device_id === 'dev-4')), NONE, 'no block at all');
+  assert.deepEqual(pick(t(null)), NONE, 'a block that is null');
+  assert.deepEqual(pick(t({})), NONE, 'an empty block');
+  assert.deepEqual(pick(t({ name: { value: 'n', reported_at: 5 } })), { ...NONE, name: { value: 'n', reported_at: 5 } }, 'the name alone');
+  assert.deepEqual(pick(t({ last_heard_at: 7 })), { ...NONE, last_heard_at: 7 }, 'last heard alone');
+  assert.deepEqual(pick(t({ last_heard_at: 0 })), { ...NONE, last_heard_at: 0 }, 'last heard at zero');
+  assert.deepEqual(pick(t({ battery: { millivolts: 3300, reported_at: 9 } })), { ...NONE, battery: { percent: null, millivolts: 3300, reported_at: 9 } }, 'a voltage and no percentage');
+  assert.deepEqual(pick(t({ battery: { percent: 0, millivolts: null, reported_at: 9 } })), { ...NONE, battery: { percent: 0, millivolts: null, reported_at: 9 } }, 'an empty battery is 0, not null');
+  assert.deepEqual(pick(t({ uptime: { seconds: 0, reported_at: 3 } })), { ...NONE, uptime: { seconds: 0, reported_at: 3 } }, 'the uptime alone, zero');
+  assert.deepEqual(pick(t({ packets: { last_24h: 0, last_7d: 0, total: 0, counted_at: 4 } })), { ...NONE, packets: { last_24h: 0, last_7d: 0, total: 0, counted_at: 4 } }, 'no packets is 0, not null');
+  // a member the contract does not name is never passed on, whatever the Backend keeps beside a fact
+  const extra = t({ battery: { percent: 50, millivolts: 3700, reported_at: 1, cell_serial: 'PLANTED-SERIAL-Q1' }, name: { value: 'n', reported_at: 1, raw: 'PLANTED-RAW-Q2' }, uptime: { seconds: 1, reported_at: 1, boot_reason: 'PLANTED-BOOT-Q3' }, packets: { last_24h: 1, last_7d: 1, total: 1, counted_at: 1, last_text: 'PLANTED-TEXT-Q4' } });
+  assert.ok(!JSON.stringify(extra).includes('PLANTED'), JSON.stringify(extra));
+  assert.deepEqual(Object.keys(extra.battery), ['percent', 'millivolts', 'reported_at']);
+  assert.deepEqual(Object.keys(extra.packets), ['last_24h', 'last_7d', 'total', 'counted_at']);
+  // the reference does not invent a time: last heard is never the clock, and a device that was never heard is null however late it is
+  const w = new Backend(WORLD);
+  w.now += 999999;
+  assert.equal(w.listFleetDevices('u-owner-a', 'fl-a').body.items.find((x) => x.device_id === 'dev-3').last_heard_at, null);
+});
+
+test('no inventory and no list of fleets carries a key, a secret, a location or a message text, and the checks name each leak', () => {
+  const w = new Backend(WORLD);
+  const lits = w.privateLiterals();
+  for (const s of ['PLANTED-SECRET-DEV1-K9Q', 'PLANTED-SECRET-DEV5-R2T', 'PLANTED-MESSAGE-TEXT-M7X', 'PLANTED-MESSAGE-TEXT-B3Z', '1.2345678', '2.3456789', '3.4567891', '4.5678912', WORLD.devices['dev-1'].node_key]) assert.ok(lits.includes(s), `planted: ${s}`);
+  for (const [actor, fleetId] of [['u-owner-a', 'fl-a'], ['u-owner-b', 'fl-b'], ['u-both', 'fl-c'], ['u-owner-b', 'fl-d']]) {
+    const r = w.listFleetDevices(actor, fleetId, { limit: 200 });
+    for (const s of lits) assert.ok(!JSON.stringify(r.body).includes(s), `${fleetId}: ${s}`);
+    assert.deepEqual(w.inventoryProblems(fleetId, r.body), []);
+  }
+  const good = w.listFleetDevices('u-owner-a', 'fl-a', { limit: 2 }).body;
+  const leak = (edit, re) => { const b = clone(good); edit(b); const m = w.inventoryProblems('fl-a', b); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  leak((b) => { b.items[0].name.value = 'PLANTED-SECRET-DEV1-K9Q'; }, /carries a key, a secret, a location or a message text/);
+  leak((b) => { b.items[0].name.value = 'PLANTED-MESSAGE-TEXT-M7X'; }, /carries a key, a secret, a location or a message text/);
+  leak((b) => { b.items[0].location = { latitude: 1.2345678, longitude: 2.3456789 }; }, /carries a key, a secret, a location or a message text/);
+  leak((b) => { b.items[1].note = 'near 3.4567891'; }, /carries a key, a secret, a location or a message text/);
+  leak((b) => { b.items[0].name.value = WORLD.devices['dev-4'].node_key; }, /carries a key, a secret, a location or a message text/);
+  leak((b) => { b.items[1] = { ...b.items[1], device_id: 'dev-5', fleet_id: 'fl-b' }; }, /holds dev-5 of another fleet/);
+  leak((b) => { b.items[1] = { ...b.items[1], device_id: 'dev-5' }; }, /holds dev-5 of another fleet/);
+  leak((b) => { b.items[1].fleet_id = 'fl-b'; }, /holds dev-2 of another fleet/);
+  leak((b) => { b.items[1] = clone(b.items[0]); }, /holds dev-1 twice/);
+  const list = w.listFleets('u-owner-b').body;
+  assert.deepEqual(w.fleetListProblems('u-owner-b', list), []);
+  const bad = (edit, re) => { const b = clone(list); edit(b); const m = w.fleetListProblems('u-owner-b', b); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  bad((b) => { b.items.push({ fleet_id: 'fl-a', name: 'x', device_count: 0, owner_count: 1 }); }, /list fl-a, which they do not own/);
+  bad((b) => { b.items.push(clone(b.items[0])); }, /list fl-b twice/);
+  bad((b) => { b.items[0].name = 'PLANTED-SECRET-DEV5-R2T'; }, /carries a key, a secret, a location or a message text/);
+  // the state invariants name a private literal in the audit too
+  const x = new Backend(WORLD);
+  x.audit.push({ id: 'aud-99', at: 0, actor_id: 'u-owner-a', action: 'job_requested', note: 'PLANTED-MESSAGE-TEXT-M7X', request_id: 'req-99' });
+  assert.ok(x.invariants([]).some((m) => /a key, a secret, a location or a message text of a device is in the audit/.test(m)));
+});
+
+test('the replay checks every inventory and every list of fleets: a leak, another fleet\'s device and a fleet not owned are refused', () => {
+  const run = (method, impl, caseFile, id, re) => {
+    const orig = Backend.prototype[method];
+    Backend.prototype[method] = impl(orig);
+    try {
+      const m = replayCase(findCase(clone(doc(caseFile)), id), buildContext());
+      assert.ok(m.some((x) => re.test(x)), `${method} ${re}: ${JSON.stringify(m).slice(0, 600)}`);
+    } finally { Backend.prototype[method] = orig; }
+  };
+  assert.deepEqual(replayCase(findCase(clone(doc('fleets')), 'inv-01'), buildContext()), []);
+  assert.deepEqual(replayCase(findCase(clone(doc('fleets')), 'flt-01'), buildContext()), []);
+  run('inventoryItem', (orig) => function inventoryItem(dev, id) { const it = orig.call(this, dev, id); return dev.secret ? { ...it, name: { value: dev.secret, reported_at: 1 } } : it; }, 'fleets', 'inv-09', /carries a key, a secret, a location or a message text/);
+  run('listFleetDevices', (orig) => function listFleetDevices(actor, fleetId, o) { const r = orig.call(this, actor, fleetId, o); if (r.body?.items?.length) r.body.items[0] = { ...r.body.items[0], fleet_id: 'fl-z' }; return r; }, 'fleets', 'inv-01', /holds dev-1 of another fleet/);
+  run('listFleetDevices', (orig) => function listFleetDevices(actor, fleetId, o) { const r = orig.call(this, actor, fleetId, o); if (r.body?.items) r.body.items.push(this.inventoryItem(this.devices['dev-5'], 'dev-5')); return r; }, 'fleets', 'inv-02', /holds dev-5 of another fleet/);
+  run('listFleets', (orig) => function listFleets(actor) { const r = orig.call(this, actor); if (r.body) r.body.items.push({ fleet_id: 'fl-a', name: 'North fleet (synthetic)', device_count: 7, owner_count: 1 }); return r; }, 'fleets', 'flt-04', /list fl-a, which they do not own/);
+});
+
+test('the reads of a fleet are rows of the allowlist that no device lists, and the profile and README name both', () => {
+  assert.deepEqual(FLEET_OPERATIONS, ['fleets.list', 'fleet.inventory']);
+  for (const op of FLEET_OPERATIONS) { assert.equal(OPERATIONS[op].kind, 'direct'); assert.deepEqual(OPERATIONS[op].allow, ['fleet_owner']); }
+  const w = world();
+  for (const actor of ['u-owner-a', 'u-owner-b', 'u-both', 'u-user-1']) for (const d of w.capabilities(actor).body.devices) for (const op of FLEET_OPERATIONS) assert.ok(!d.operations.some((x) => x.operation === op), `${actor} ${d.device_id} lists ${op}`);
+  const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
+  assert.deepEqual(profile.parameters.inventory_limit_max, 200);
+  for (const r of ['dm-fleets-list', 'dm-inventory', 'dm-inventory-page', 'dm-inventory-private']) assert.ok(profile.rules.some((x) => x.id === r), r);
+  const readme = readFileSync('device-management/v1/README.md', 'utf8');
+  assert.match(readme, /\| `fleets\.list` \| direct \| fleet owner \|/);
+  assert.match(readme, /\| `fleet\.inventory` \| direct \| fleet owner \|/);
+  assert.match(readme, /Not paged/);
 });

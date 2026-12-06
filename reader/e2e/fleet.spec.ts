@@ -63,12 +63,39 @@ async function fleetOwner(page: Page) {
     const f = /^\/fleets\/(fl-[a-z])\/devices$/.exec(path);
     if (f && inventory[f[1]!]) return j(inventory[f[1]!]);
     if (path === '/capabilities') return j(caps);
+    // The device page: the caller's jobs on the device, and a health read followed to its result.
+    if (path === '/jobs') return j({ jobs: [] });
+    if (path === '/devices/dev-1/reads' && route.request().method() === 'POST') {
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ audit_id: 'aud-1', job: readJob('accepted') }) });
+    }
+    if (path === '/jobs/job-1') return j(readJob('succeeded'));
     const m = /^\/devices\/(dev-[0-9])$/.exec(path);
     const d = m ? caps.devices.find((x: { device_id: string }) => x.device_id === m[1]) : undefined;
     if (d) return j({ ...device, device_id: d.device_id, fleet_id: d.fleet_id, role: d.role });
     return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'not_found', message: 'x', request_id: 'r', retryable: false }) });
   });
 }
+
+const readJob = (state: string) => ({
+  ...dmFixture('read-accepted').job,
+  caller_id: 'u-owner-a',
+  state,
+  ...(state === 'succeeded' ? { outcome: { reason: 'device_final', device_status: 'result', at: 1000030 }, result: { kind: 'health' } } : {}),
+});
+
+test('device page: a health read is followed to its result', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fleetOwner(page);
+  await page.goto('/fleet/d/dev-1');
+  await expect(page.getByRole('heading', { level: 2, name: 'dev-1' })).toBeVisible();
+  const health = page.getByRole('region', { name: 'Health' });
+  await health.getByRole('button', { name: 'Read health' }).click();
+  await expect(health.getByText(/^Health read job-1: Succeeded at /)).toBeVisible({ timeout: 10_000 });
+  await expect(health.getByText(/^Result of .*, as the device reported it\.$/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Diagnostics' }).getByText('A diagnostics read is not offered to you for this device.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Audit' }).getByText('An audit read is not offered to you for this device.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: 'Read jobs again' })).toBeVisible();
+});
 
 for (const vp of VIEWPORTS) {
   test(`fleet inventory at ${vp.width}x${vp.height}`, async ({ page }) => {

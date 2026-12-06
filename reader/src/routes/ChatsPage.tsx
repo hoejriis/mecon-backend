@@ -575,6 +575,13 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
         {chosen ? `${chosen.display_name} (${chosen.public_key_prefix})` : 'nobody chosen yet'}
         <span aria-hidden="true"> · </span>
         <span className="composer-summary-label">Via</span> {via}
+        {path.route && path.route.path !== 'backend' && (
+          // A device send carries no region scope: the firmware floods in the device's own region settings.
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="composer-summary-label">Region</span> the device’s own setting
+          </>
+        )}
       </p>
       <div className="composer-row">
         <label className="composer-field composer-text">

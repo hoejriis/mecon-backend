@@ -31,6 +31,8 @@ const sweep = (expect) => ({ do: 'sweep', expect });
 const tick = (seconds) => ({ do: 'tick', seconds });
 const world = (op, o = {}) => ({ do: 'world', op, ...o });
 const peek = (what, expect) => ({ do: 'peek', what, expect });
+const fleets = (actor, expect) => ({ do: 'fleets', actor, expect });
+const inventory = (actor, fleet, expect, o = {}) => ({ do: 'inventory', actor, fleet, ...o, expect });
 const disable = (user, revocation, expect) => world('account-disabled', { user, revocation, expect });
 const ids = (...k) => k;
 
@@ -1294,6 +1296,118 @@ const auditCases = file('audit', [
   ]),
 ]);
 
+// ---- the fleets the caller owns, and the inventory of one of them
+const fl = (fleet_id, name, device_count, owner_count) => ({ fleet_id, name, device_count, owner_count });
+const NORTH = 'North fleet (synthetic)';
+const EAST = 'East fleet (synthetic)';
+const EMPTY = 'Empty fleet (synthetic)';
+const ADMINF = 'Admin fleet (synthetic)';
+const NOTHING = { name: null, last_heard_at: null, battery: null, uptime: null, packets: null };
+const DEV1_REPORTED = { name: { value: 'Synthetic node one', reported_at: 999000 }, last_heard_at: 999900, battery: { percent: 87, millivolts: 4012, reported_at: 999800 }, uptime: { seconds: 86400, reported_at: 999800 }, packets: { last_24h: 140, last_7d: 910, total: 12034, counted_at: 999950 } };
+const DEV2_REPORTED = { name: null, last_heard_at: 998000, battery: { percent: null, millivolts: 3650, reported_at: 997000 }, uptime: null, packets: { last_24h: 0, last_7d: 12, total: 40, counted_at: 999950 } };
+const DEV5_REPORTED = { name: { value: 'Synthetic east node', reported_at: 999100 }, last_heard_at: 999500, battery: null, uptime: { seconds: 3600, reported_at: 999500 }, packets: null };
+const devIds = (...ids) => ids.map((device_id) => ({ device_id }));
+const fleetCases = file('fleets', [
+  c('flt-01', 'A Fleet Owner lists exactly the fleets they own, each with its name, its number of devices and of owners, an empty fleet with 0', ['dm-fleets-list'], [
+    fleets('u-owner-b', e(200, null, { fixture: 'fleets', body: { items: [fl('fl-b', EAST, 1, 1), fl('fl-d', EMPTY, 0, 1)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+  ]),
+  c('flt-02', 'Every owner of a fleet lists it alike, and the number of owners counts them all', ['dm-fleets-list', 'dm-co-equal'], [
+    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
+  ], COOWNERS),
+  c('flt-03', 'A Device User, a member and an outsider own no fleet and are told so with an empty list, not a refusal', ['dm-fleets-list', 'dm-no-widen'], [
+    fleets('u-user-1', e(200, null, { body: { items: [] } })),
+    fleets('u-user-3', e(200, null, { body: { items: [] } })),
+    fleets('u-outsider', e(200, null, { body: { items: [] } })),
+  ]),
+  c('flt-04', 'An Instance Admin who owns no fleet gets an empty list; one who owns a fleet gets that fleet and no other', ['dm-fleets-list', 'dm-no-widen'], [
+    fleets('u-admin', e(200, null, { body: { items: [] } })),
+    fleets('u-both', e(200, null, { body: { items: [fl('fl-c', ADMINF, 1, 1)] } })),
+  ]),
+  c('flt-05', 'Being a member of another fleet adds nothing to the fleets an owner lists', ['dm-fleets-list', 'dm-no-widen'], [
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+  ], { fleets: { 'fl-b': { members: ['u-user-3', 'u-owner-a'] } } }),
+  c('flt-06', 'Without a session, or with the session of a disabled account, the fleets are not listed', ['dm-session', 'dm-fleets-list'], [
+    fleets(null, e(401, 'unauthenticated')),
+    fleets('u-gone', e(401, 'unauthenticated')),
+  ]),
+  c('flt-07', 'The fleets are ordered by name, then by id when two have the same name', ['dm-fleets-list'], [
+    fleets('u-owner-b', e(200, null, { body: { items: [fl('fl-d', EMPTY, 0, 1), fl('fl-b', 'Zulu fleet (synthetic)', 1, 1)] } })),
+    world('fleet', { fleet: 'fl-b', set: { name: EMPTY } }),
+    fleets('u-owner-b', e(200, null, { body: { items: [fl('fl-b', EMPTY, 1, 1), fl('fl-d', EMPTY, 0, 1)] } })),
+  ], { fleets: { 'fl-b': { name: 'Zulu fleet (synthetic)' } } }),
+  c('flt-08', 'An owner who was demoted lists the fleet no more, from that request on', ['dm-fleets-list', 'dm-revoke-now'], [
+    fleets('u-owner-a', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 2)] } })),
+    world('fleet', DEMOTE_A),
+    fleets('u-owner-a', e(200, null, { body: { items: [] } })),
+    fleets('u-owner-a2', e(200, null, { body: { items: [fl('fl-a', NORTH, 7, 1)] } })),
+  ], COOWNERS),
+  c('inv-01', 'The inventory of an owned fleet holds its devices and no other, in the order of their ids, each with what it reported and null where it reported nothing', ['dm-inventory', 'dm-inventory-private'], [
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { next_cursor: null, items: [
+      { device_id: 'dev-1', fleet_id: 'fl-a', role: 'companion', assigned_user_id: 'u-user-1', firmware_version: '0.3.20', online: true, ...DEV1_REPORTED },
+      { device_id: 'dev-2', fleet_id: 'fl-a', assigned_user_id: 'u-user-2', ...DEV2_REPORTED },
+      { device_id: 'dev-3', fleet_id: 'fl-a', assigned_user_id: null, ...NOTHING },
+      { device_id: 'dev-4', fleet_id: 'fl-a', ...NOTHING },
+      { device_id: 'dev-6', fleet_id: 'fl-a', role: 'repeater', ...NOTHING },
+      { device_id: 'dev-7', fleet_id: 'fl-a', ...NOTHING },
+      { device_id: 'dev-8', fleet_id: 'fl-a', online: false, ...NOTHING },
+    ] } })),
+    inventory('u-owner-b', 'fl-b', e(200, null, { body: { next_cursor: null, items: [{ device_id: 'dev-5', fleet_id: 'fl-b', ...DEV5_REPORTED }] } })),
+  ]),
+  c('inv-02', 'A page of two and its cursor walk the fleet with no device twice and none left out', ['dm-inventory-page'], [
+    inventory('u-owner-a', 'fl-a', e(200, null, { fixture: 'fleet-inventory', body: { items: [{ device_id: 'dev-1', ...DEV1_REPORTED }, { device_id: 'dev-2', ...DEV2_REPORTED }], next_cursor: 'dev-2' } }), { limit: 2, as: 'c1' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-3', 'dev-4'), next_cursor: 'dev-4' } }), { limit: 2, cursor: '$c1', as: 'c2' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-6', 'dev-7'), next_cursor: 'dev-7' } }), { limit: 2, cursor: '$c2', as: 'c3' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-8'), next_cursor: null } }), { limit: 2, cursor: '$c3' }),
+  ]),
+  c('inv-03', 'A page exactly as long as what is left is the last: its cursor is null, and a cursor past the end gives an empty page', ['dm-inventory-page'], [
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7', 'dev-8'), next_cursor: null } }), { limit: 7 }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2', 'dev-3', 'dev-4', 'dev-6', 'dev-7'), next_cursor: 'dev-7' } }), { limit: 6 }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [], next_cursor: null } }), { cursor: 'dev-8' }),
+  ]),
+  c('inv-04', 'An empty fleet has an empty inventory', ['dm-inventory'], [
+    inventory('u-owner-b', 'fl-d', e(200, null, { body: { items: [], next_cursor: null } })),
+  ]),
+  c('inv-05', 'A member, a Device User and an Instance Admin who does not own the fleet are refused; another fleet\'s owner, an outsider and a fleet that does not exist are not found', ['dm-inventory', 'dm-hide', 'dm-no-widen'], [
+    inventory('u-user-1', 'fl-a', e(403, 'forbidden')),
+    inventory('u-user-3', 'fl-b', e(403, 'forbidden')),
+    inventory('u-admin', 'fl-a', e(403, 'forbidden')),
+    inventory('u-both', 'fl-a', e(403, 'forbidden')),
+    inventory('u-owner-b', 'fl-a', e(404, 'not_found')),
+    inventory('u-outsider', 'fl-a', e(404, 'not_found')),
+    inventory('u-owner-a', 'fl-nobody', e(404, 'not_found')),
+    inventory('u-both', 'fl-c', e(200, null, { body: { items: devIds('dev-9'), next_cursor: null } })),
+  ]),
+  c('inv-06', 'Every owner reads the inventory alike, and an owner who was demoted is refused from that request on', ['dm-inventory', 'dm-co-equal', 'dm-revoke-now'], [
+    inventory('u-owner-a2', 'fl-a', e(200, null, { body: { items: devIds('dev-1', 'dev-2'), next_cursor: 'dev-2' } }), { limit: 2 }),
+    world('fleet', DEMOTE_A),
+    inventory('u-owner-a', 'fl-a', e(403, 'forbidden')),
+    inventory('u-owner-a2', 'fl-a', e(200, null, { body: { items: devIds('dev-1'), next_cursor: 'dev-1' } }), { limit: 1 }),
+  ], COOWNERS),
+  c('inv-07', 'Without a session, or with the session of a disabled account, no inventory is read', ['dm-session', 'dm-inventory'], [
+    inventory(null, 'fl-a', e(401, 'unauthenticated')),
+    inventory('u-gone', 'fl-a', e(401, 'unauthenticated')),
+  ]),
+  c('inv-08', 'A page of 1 to 200 devices may be asked for; 0, 201, a fraction and a malformed cursor are invalid values, and only once the caller is known to own the fleet', ['dm-inventory-page', 'dm-hide'], [
+    inventory('u-owner-a', 'fl-a', e(422, 'invalid_value'), { limit: 0 }),
+    inventory('u-owner-a', 'fl-a', e(422, 'invalid_value'), { limit: 201 }),
+    inventory('u-owner-a', 'fl-a', e(422, 'invalid_value'), { limit: 1.5 }),
+    inventory('u-owner-a', 'fl-a', e(422, 'invalid_value'), { cursor: '..' }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: devIds('dev-1'), next_cursor: 'dev-1' } }), { limit: 1 }),
+    inventory('u-owner-a', 'fl-a', e(200, null, { body: { next_cursor: null } }), { limit: 200 }),
+    inventory('u-outsider', 'fl-a', e(404, 'not_found'), { limit: 0 }),
+    inventory('u-user-1', 'fl-a', e(403, 'forbidden'), { limit: 0 }),
+  ]),
+  c('inv-09', 'The inventory carries no key, secret, location or message text of a device, and a device that moved to another fleet is in that fleet\'s inventory and the counts, and not in the old one\'s', ['dm-inventory-private', 'dm-inventory'], [
+    inventory('u-owner-b', 'fl-b', e(200, null, { body: { items: [{ device_id: 'dev-5', ...DEV5_REPORTED }] } })),
+    world('device', { device: 'dev-5', set: { fleet: 'fl-d' } }),
+    inventory('u-owner-b', 'fl-b', e(200, null, { body: { items: [], next_cursor: null } })),
+    inventory('u-owner-b', 'fl-d', e(200, null, { body: { items: [{ device_id: 'dev-5', fleet_id: 'fl-d' }], next_cursor: null } })),
+    fleets('u-owner-b', e(200, null, { body: { items: [fl('fl-b', EAST, 0, 1), fl('fl-d', EMPTY, 1, 1)] } })),
+  ]),
+]);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

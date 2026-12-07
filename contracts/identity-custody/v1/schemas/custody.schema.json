@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mecon.example/contracts/identity-custody/v1/custody.schema.json",
+  "title": "Custody record, status view and refusal",
+  "description": "What a custodian records about one identity's custody, what a Fleet Owner, an Instance Admin or the assigned user reads of it, and a refusal. None of them has a field that can carry key material: the wrapped copy is stored apart, under the KEK (ic-at-rest, ic-status-view, ic-audit-no-material).",
+  "oneOf": [{"$ref": "#/$defs/record"}, {"$ref": "#/$defs/status_view"}, {"$ref": "#/$defs/refusal"}],
+  "$defs": {
+    "identity_id": {"type": "string", "pattern": "^idn_[A-Za-z0-9_-]{8,64}$"},
+    "state": {"enum": ["pending", "held", "suspended", "unavailable", "ended"]},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "identity_id", "identity_public_key", "device_id", "user_id", "assignment", "may_send", "state", "custodians", "state_changed_at"],
+      "properties": {
+        "kind": {"const": "custody_record"},
+        "identity_id": {"$ref": "#/$defs/identity_id"},
+        "identity_public_key": {"anyOf": [{"$ref": "export.schema.json#/$defs/ed25519_public"}, {"type": "null"}], "description": "Null while pending."},
+        "device_id": {"$ref": "export.schema.json#/$defs/device_id"},
+        "user_id": {"type": "string", "minLength": 1},
+        "assignment": {"$ref": "export.schema.json#/$defs/assignment"},
+        "may_send": {"type": "boolean", "description": "False for a delegated receive identity (ic-send-as)."},
+        "state": {"$ref": "#/$defs/state"},
+        "custodians": {"type": "array", "uniqueItems": true, "items": {"$ref": "export.schema.json#/$defs/instance_id"}, "description": "The peers known to hold a copy."},
+        "accepted_job_id": {"type": "string", "pattern": "^job-[0-9]+$"},
+        "state_changed_at": {"type": "integer", "minimum": 0}
+      }
+    },
+    "status_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "identity_id", "identity_public_key_fingerprint", "device_id", "user_id", "state", "custodian_count", "state_changed_at", "limits"],
+      "properties": {
+        "kind": {"const": "custody_status"},
+        "identity_id": {"$ref": "#/$defs/identity_id"},
+        "identity_public_key_fingerprint": {"anyOf": [{"$ref": "export.schema.json#/$defs/fingerprint"}, {"type": "null"}]},
+        "device_id": {"$ref": "export.schema.json#/$defs/device_id"},
+        "user_id": {"type": "string", "minLength": 1},
+        "state": {"$ref": "#/$defs/state"},
+        "custodian_count": {"type": "integer", "minimum": 0},
+        "state_changed_at": {"type": "integer", "minimum": 0},
+        "limits": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "What an end cannot undo, named for whoever reads the view (ic-end-limits).",
+          "items": {"enum": ["history_kept", "companion_copy_until_retired", "operator_copy_unrecallable", "isolated_peer_until_it_hears"]}
+        }
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code"],
+      "properties": {
+        "kind": {"const": "custody_refusal"},
+        "code": {"enum": ["malformed", "foreign_deployment", "wrong_recipient", "unknown_device", "device_revoked", "bad_signature", "unknown_job", "stale_assignment", "replayed_nonce", "seal_failed", "key_mismatch", "custody_exists", "custody_unavailable", "identity_ended", "custody_suspended", "send_not_allowed", "not_assigned_user"]}
+      }
+    }
+  }
+}

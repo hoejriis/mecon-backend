@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mecon.example/contracts/identity-custody/v1/audit.schema.json",
+  "title": "Custody audit entry",
+  "description": "One custody event, by ids only (ic-audit). No field can carry a private key, a sealed value, a KEK, a nonce or message content (ic-audit-no-material).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "at", "instance_id", "actor"],
+  "properties": {
+    "kind": {"enum": ["export_accepted", "export_refused", "custody_held", "copy_sealed", "copy_received", "custody_ended", "custody_suspended", "custody_restored", "custody_unavailable", "kek_rotated", "use_counted"]},
+    "at": {"type": "integer", "minimum": 0},
+    "instance_id": {"$ref": "export.schema.json#/$defs/instance_id"},
+    "actor": {"type": "string", "pattern": "^(system|usr_[A-Za-z0-9_-]{1,64})$"},
+    "identity_id": {"$ref": "custody.schema.json#/$defs/identity_id"},
+    "identity_public_key_fingerprint": {"$ref": "export.schema.json#/$defs/fingerprint"},
+    "device_id": {"$ref": "export.schema.json#/$defs/device_id"},
+    "assignment": {"$ref": "export.schema.json#/$defs/assignment"},
+    "job_id": {"type": "string", "pattern": "^job-[0-9]+$"},
+    "peer_instance_id": {"$ref": "export.schema.json#/$defs/instance_id", "description": "For copy_sealed and copy_received: the other peer."},
+    "code": {"$ref": "custody.schema.json#/$defs/refusal/properties/code"},
+    "ended_by": {"enum": ["unassign", "remove", "revoke", "report_lost", "system_unassign", "no_assignment_after_recovery", "node_key_revoked"]},
+    "use": {"enum": ["decrypt", "send"]},
+    "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "kek_generation": {"$ref": "#/$defs/kek_generation", "description": "For kek_rotated: the generation now in force. An id, never a key."},
+    "retired_kek_generation": {"$ref": "#/$defs/kek_generation", "description": "For kek_rotated: the generation retired, kept apart from the backups until no retained backup needs it (ic-kek-rotate)."}
+  },
+  "$defs": {"kek_generation": {"type": "string", "pattern": "^kek-[1-9][0-9]*$"}},
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "export_refused"}}}, "then": {"required": ["code", "device_id"]}},
+    {"if": {"properties": {"kind": {"const": "custody_ended"}}}, "then": {"required": ["identity_id", "ended_by"]}},
+    {"if": {"properties": {"kind": {"const": "use_counted"}}}, "then": {"required": ["identity_id", "use", "day", "count"]}},
+    {"if": {"properties": {"kind": {"enum": ["copy_sealed", "copy_received"]}}}, "then": {"required": ["identity_id", "peer_instance_id"]}},
+    {"if": {"properties": {"kind": {"const": "kek_rotated"}}}, "then": {"required": ["kek_generation", "retired_kek_generation"]}}
+  ]
+}

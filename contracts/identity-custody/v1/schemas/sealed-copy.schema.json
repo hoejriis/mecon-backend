@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mecon.example/contracts/identity-custody/v1/sealed-copy.schema.json",
+  "title": "Sealed custody copy",
+  "description": "The data of a federated custody event: one identity's private key sealed separately to each active full peer's instance key (ic-federate, ic-seal). A peer opens only the copy sealed to it. A tombstone of the event ends custody everywhere (ic-end).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["identity_id", "identity_public_key", "device_id", "user_id", "assignment", "may_send", "copies"],
+  "properties": {
+    "identity_id": {"$ref": "custody.schema.json#/$defs/identity_id"},
+    "identity_public_key": {"$ref": "export.schema.json#/$defs/ed25519_public"},
+    "device_id": {"$ref": "export.schema.json#/$defs/device_id"},
+    "user_id": {"type": "string", "minLength": 1},
+    "assignment": {"$ref": "export.schema.json#/$defs/assignment"},
+    "may_send": {"type": "boolean"},
+    "copies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["instance_id", "instance_key_fingerprint", "sealed_key"],
+        "properties": {
+          "instance_id": {"$ref": "export.schema.json#/$defs/instance_id"},
+          "instance_key_fingerprint": {"$ref": "export.schema.json#/$defs/fingerprint"},
+          "sealed_key": {"$ref": "export.schema.json#/$defs/sealed"}
+        }
+      }
+    }
+  }
+}

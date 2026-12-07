@@ -297,7 +297,7 @@ test('infrastructure: an Instance Admin reads the nodes and a node page, read-on
   await expect(group.getByRole('list', { name: 'Nodes' }).getByRole('link')).toHaveCount(7);
   await group.getByRole('link', { name: /Broker secondary/ }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Broker secondary' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Node' })).toContainText('Down');
+  await expect(page.getByRole('list', { name: 'Node', exact: true })).toContainText('Down');
   // Its actions are controls of this node alone, and no device bulk action is on the page.
   await expect(page.getByRole('list', { name: 'Node actions' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Upgrade All|Health Ping/ })).toHaveCount(0);

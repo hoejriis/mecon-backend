@@ -97,6 +97,19 @@ describe('conversation list', () => {
     expect(screen.getAllByRole('link', { name: /Demo Peer/ })).toHaveLength(1);
   });
 
+  it('puts each conversation on one row line: the whole title in the name, its kind and time beside it', async () => {
+    routes();
+    b.on('GET /conversations?limit=50', json(page([{ ...dmConversation, title: 'A synthetic peer whose name is far too long to fit on one phone-width row' }])));
+    mount();
+    const row = await screen.findByRole('link', { name: /far too long/ });
+    expect(row).toHaveClass('row-line');
+    const name = row.querySelector('.row-title');
+    // Truncation is visual only: the full title stays in the document, and in the link's accessible name.
+    expect(name?.textContent).toBe('A synthetic peer whose name is far too long to fit on one phone-width row');
+    expect(row.querySelector('.row-meta')?.textContent).toMatch(/^Direct · /);
+    expect(row.querySelectorAll('.row-title, .row-meta')).toHaveLength(2);
+  });
+
   it('keeps one list element when a conversation opens and closes, so the list never loses its place', async () => {
     routes();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

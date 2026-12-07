@@ -42,6 +42,7 @@ const T = {
   contacts: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx'],
   channels: ['src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
   settings: ['src/test/settingsMenu.test.tsx'],
+  compact: ['src/styles/compact.test.ts', 'src/devices/ManagedDevices.test.tsx', 'src/test/chats.test.tsx'],
   tabs: ['src/components/TabBar.test.tsx', 'src/test/fleet.test.tsx'],
   fleet: ['src/fleet', 'src/test/fleet.test.tsx', 'src/components/TabBar.test.tsx'],
   fleetInv: ['src/fleet', 'src/test/fleet.test.tsx', 'src/api/deviceManagement.test.ts'],
@@ -531,6 +532,16 @@ const MUTANTS = [
     edits: [["return roles.some((r) => capabilities?.[r] === 'available');", "return roles.some((r) => capabilities?.[r] === 'available' || capabilities?.[r] === 'forbidden');"]] },
   { id: 'set4', description: 'a gated Settings route renders instead of redirecting', file: 'src/routes/SettingsPage.tsx', tests: T.settings,
     edits: [["if (!section || (section.roles && !hasRole(session?.capabilities, section.roles))) return <Navigate to=\"/settings\" replace />;", "if (!section) return <Navigate to=\"/settings\" replace />;"]] },
+  // Compact rows (Issue #182, UX-25). jsdom does no layout: these are caught by the stylesheet and row tests, and
+  // e2e/compact.spec.ts measures the same rows in a browser.
+  { id: 'cmp1', description: 'a row name is not truncated with an ellipsis', file: 'src/styles/app.css', tests: T.compact,
+    edits: [['.row-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight', '.row-title { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight']] },
+  { id: 'cmp2', description: 'a row line may wrap', file: 'src/styles/app.css', tests: T.compact,
+    edits: [['gap: var(--space-2); white-space: nowrap; min-width: 0; margin: 0; }', 'gap: var(--space-2); min-width: 0; margin: 0; }']] },
+  { id: 'cmp3', description: 'a conversation row drops the single-line rule', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
+    edits: [['className="conv row-line">\n              <span className="conv-title row-title">{c.title}', 'className="conv">\n              <span className="conv-title row-title">{c.title}']] },
+  { id: 'cmp4', description: "a device's further facts go back to a line each", file: 'src/devices/ManagedDevices.tsx', tests: T.compact,
+    edits: [['<p className="row-sub">', '<p className="state-body">']] },
   { id: 'flt3', description: 'a direct /fleet renders the workspace when the session does not show the tab', file: 'src/routes/FleetPage.tsx', tests: T.tabs,
     edits: [["if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;", "if (false as boolean) return <FleetRefused />;"]] },
   // Fleet workspace, slice 1: the read-only inventory

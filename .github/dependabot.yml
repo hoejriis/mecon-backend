@@ -1,0 +1,22 @@
+# Security updates only: open-pull-requests-limit 0 turns version updates off, and security updates
+# are grouped, so each round opens one pull request per ecosystem and its CI runs once.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/contracts", "/reader"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directories: ["/capture", "/connector", "/processing", "/reader-backend"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns: ["*"]

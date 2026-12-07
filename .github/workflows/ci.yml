@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Every mutant, nightly and on demand. Pull requests run only the mutants in the code they change.
+  schedule:
+    - cron: '30 22 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,18 +57,37 @@ jobs:
   # is starved, setting the repository variable SELF_HOSTED_OVERFLOW to `on` sends it to the
   # project's own runner (no keys, no Docker), which is slower but starts at once.
   reader-mutation:
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: reader
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: reader/package-lock.json
       - run: npm ci
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
+        # (add the label, then re-run the jobs). Pushes to main, the nightly run and a manual run select every mutant.
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          base=$(git rev-parse HEAD^1)
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
         run: node scripts/mutation.mjs
 

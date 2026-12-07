@@ -1,0 +1,586 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DmNotServedError, type DeviceManagementClient, type DmCapabilities, type DmJob } from '../api/deviceManagement';
+import { useAuth } from '../auth/AuthContext';
+import { errorText } from '../devices/ManagedDevices';
+import { changeFailure, type ChangeFailure } from './changes';
+import {
+  confirmVerdict,
+  createBody,
+  detectTransports,
+  ENDING_CODES,
+  enrolOffer,
+  jobVerdict,
+  publicOf,
+  SecretBox,
+  useEnrolDriver,
+  type EnrolRole,
+  type EnrolTransport,
+  type PublicEnrolment,
+} from './enrol';
+import { isAccountId } from './changes';
+import { Section } from './parts';
+import { ApiError } from '../api/client';
+
+/*
+ * Add Device, for the selected fleet: the Fleet Owner opens an enrolment (createEnrolment), and
+ * the Reader then runs the device's side over a direct connection (bind, write, confirm). The
+ * contract gives createEnrolment no Idempotency-Key, so a press is one request, guarded against a
+ * double press, and an unknown outcome is checked by reading the caller's jobs, never by sending
+ * it again. A device is shown as added only when the Backend says so. The enrolment's secrets are
+ * held in a SecretBox, never rendered, and emptied when the flow ends or the component goes.
+ */
+
+type Phase =
+  | { k: 'form' }
+  | { k: 'creating' }
+  | { k: 'create_unknown'; checking: boolean; found: DmJob[] | null; error: string | null }
+  | { k: 'open'; busy: string | null }
+  | { k: 'bind_unknown'; checking: boolean }
+  | { k: 'confirm_unknown'; checking: boolean; still: boolean }
+  | { k: 'added' }
+  | { k: 'over'; why: 'expired' | 'cancelled' | 'failed' | 'gone'; text: string };
+
+interface State {
+  phase: Phase;
+  enrolment: PublicEnrolment | null;
+  /** The Backend has bound a device to this enrolment (it is not added until confirmed). */
+  bound: boolean;
+  transport: EnrolTransport | null;
+  failure: ChangeFailure | null;
+  /** The device's own refusal code of the provisioning, while the enrolment stays bound. */
+  deviceRefusal: string | null;
+  note: string | null;
+  /** A connection to the device is held (for a write again). */
+  sessionOpen: boolean;
+}
+
+const START: State = { phase: { k: 'form' }, enrolment: null, bound: false, transport: null, failure: null, deviceRefusal: null, note: null, sessionOpen: false };
+
+function Failure({ failure }: { failure: ChangeFailure }) {
+  switch (failure.kind) {
+    case 'refused':
+    case 'stale':
+      return (
+        <div className="notice" role="alert">
+          <p>
+            {failure.kind === 'refused' ? failure.title : 'Refused'} ({failure.code}): {failure.message}
+            {failure.requestId ? ` Request ID: ${failure.requestId}.` : ''}
+          </p>
+        </div>
+      );
+    case 'not_served':
+      return (
+        <div className="notice" role="alert">
+          <p>Not served: this Backend does not serve enrolment.</p>
+        </div>
+      );
+    case 'ambiguous':
+      return (
+        <div className="notice" role="alert">
+          <p>It is not known whether the Backend answered.</p>
+        </div>
+      );
+    case 'failed':
+      return (
+        <div className="notice" role="alert">
+          <p>
+            Could not do it: {failure.message}
+            {failure.requestId ? ` Request ID: ${failure.requestId}.` : ''}
+          </p>
+        </div>
+      );
+  }
+}
+
+export function AddDevice({
+  dm,
+  fleetId,
+  capsSource,
+  online,
+  onAdded,
+  secrets,
+}: {
+  dm: DeviceManagementClient;
+  fleetId: string;
+  /** The capabilities the inventory was read with (an older Backend), else null: they are read here. */
+  capsSource: DmCapabilities | null;
+  online: boolean;
+  /** The device is added: read the inventory again. */
+  onAdded: () => void;
+  /** For tests: the box the enrolment's secrets are held in. */
+  secrets?: SecretBox;
+}) {
+  const { session } = useAuth();
+  const driver = useEnrolDriver();
+  const [box] = useState(() => secrets ?? new SecretBox());
+  const alive = useRef(true);
+  const lock = useRef(false);
+  const added = useRef(false);
+  const [st, setSt] = useState<State>(START);
+  const stRef = useRef(START);
+  const set = useCallback((patch: Partial<State>) => {
+    if (!alive.current) return;
+    stRef.current = { ...stRef.current, ...patch };
+    setSt(stRef.current);
+  }, []);
+  const [role, setRole] = useState<EnrolRole>('companion');
+  const [assignee, setAssignee] = useState('');
+  const transports = useMemo(() => detectTransports(), []);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      box.clear();
+    };
+  }, [box]);
+
+  // The Backend's own word on enrolment, when the inventory did not carry the capabilities.
+  const [fetched, setFetched] = useState<{ caps: DmCapabilities | null; error: string | null; notServed: boolean }>({ caps: null, error: null, notServed: false });
+  useEffect(() => {
+    if (capsSource || !online || fetched.caps || fetched.notServed) return;
+    let live = true;
+    dm.getCapabilities().then(
+      (caps) => live && setFetched({ caps, error: null, notServed: false }),
+      (e: unknown) => live && setFetched({ caps: null, error: e instanceof DmNotServedError ? null : errorText(e).message, notServed: e instanceof DmNotServedError }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [dm, capsSource, online, fetched.caps, fetched.notServed]);
+
+  const sessionFleet = session?.capabilities.fleet === 'available';
+  const caps = capsSource ?? fetched.caps;
+  const offer = fetched.notServed && !capsSource ? ({ kind: 'not_served' } as const) : fetched.error && !caps ? ({ kind: 'unknown', message: fetched.error } as const) : enrolOffer({ sessionFleet, caps, fleetId });
+
+  const finishAdded = () => {
+    box.clear();
+    set({ phase: { k: 'added' }, bound: false });
+    if (!added.current && alive.current) {
+      added.current = true;
+      onAdded();
+    }
+  };
+  const over = (why: 'expired' | 'cancelled' | 'failed' | 'gone', text: string) => {
+    box.clear();
+    set({ phase: { k: 'over', why, text }, bound: false });
+  };
+
+  /** What the enrolment's job says now, applied to the page. Returns the verdict. */
+  const readJob = async (): Promise<ReturnType<typeof jobVerdict> | null> => {
+    const e = stRef.current.enrolment;
+    if (!e) return null;
+    let job: DmJob;
+    try {
+      job = await dm.getJob(e.job_id);
+    } catch (err) {
+      set({ failure: changeFailure(err) });
+      return null;
+    }
+    const v = jobVerdict(job);
+    if (v === 'completed') finishAdded();
+    else if (v === 'expired') over('expired', 'This enrolment has expired. Nothing was added.');
+    else if (v === 'cancelled') over('cancelled', 'This enrolment was cancelled. Nothing was added.');
+    else if (v === 'failed') over('failed', `The enrolment ended ${job.state}. Nothing was added.`);
+    return v;
+  };
+
+  const guarded = async (fn: () => Promise<void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    try {
+      await fn();
+    } finally {
+      lock.current = false;
+    }
+  };
+
+  // ---- Step 1: createEnrolment ----
+  const create = () =>
+    guarded(async () => {
+      const body = createBody(role, assignee);
+      if (!body) return;
+      added.current = false;
+      box.clear();
+      set({ ...START, phase: { k: 'creating' } });
+      try {
+        const r = await dm.createEnrolment(fleetId, body);
+        if (!alive.current) return;
+        if (r.state !== 'open' || typeof r.binding_nonce !== 'string') {
+          set({ phase: { k: 'form' }, failure: { kind: 'failed', message: `The Backend answered with an enrolment that is ${r.state}.`, requestId: null } });
+          return;
+        }
+        box.hold({ nonce: r.binding_nonce });
+        set({ phase: { k: 'open', busy: null }, enrolment: publicOf(r) });
+      } catch (e) {
+        const f = changeFailure(e);
+        if (f.kind === 'ambiguous') set({ phase: { k: 'create_unknown', checking: false, found: null, error: null } });
+        else set({ phase: { k: 'form' }, failure: f });
+      }
+    });
+
+  /** After an unknown create: read the caller's jobs for open enrolments of this fleet. Nothing is sent again. */
+  const lookAgain = () =>
+    guarded(async () => {
+      set({ phase: { k: 'create_unknown', checking: true, found: null, error: null } });
+      try {
+        const { jobs } = await dm.listJobs();
+        const found = jobs.filter((j) => j.operation === 'device.enrol' && j.fleet_id === fleetId && j.state === 'accepted');
+        set({ phase: { k: 'create_unknown', checking: false, found, error: null } });
+      } catch (e) {
+        set({ phase: { k: 'create_unknown', checking: false, found: null, error: errorText(e).message } });
+      }
+    });
+
+  const cancelJob = (jobId: string) =>
+    guarded(async () => {
+      try {
+        const r = await dm.cancelJob(jobId);
+        if (stRef.current.phase.k === 'create_unknown') {
+          set({ phase: { k: 'create_unknown', checking: false, found: (stRef.current.phase as { found: DmJob[] | null }).found?.filter((j) => j.id !== jobId) ?? null, error: null }, note: r.answer === 'at_once' ? `Enrolment job ${jobId} cancelled.` : `A cancel of ${jobId} is requested; it is not cancelled yet.` });
+        } else if (r.answer === 'at_once') over('cancelled', 'The enrolment was cancelled. Nothing was added.');
+        else set({ note: 'A cancel is requested; the enrolment is not cancelled yet.' });
+      } catch (e) {
+        set({ failure: changeFailure(e) });
+      }
+    });
+
+  // ---- Steps 2 and 3: the device, the bind and the confirmation ----
+  const endsOn = async (e: unknown): Promise<boolean> => {
+    if (!(e instanceof ApiError) || !ENDING_CODES.has(e.code)) return false;
+    const f = changeFailure(e);
+    if (e.code === 'enrolment_state') {
+      const v = await readJob();
+      if (v === null) over('gone', 'The Backend says the enrolment is not open any more. Nothing was added.');
+      else if (v === 'open' || v === 'bound') over('gone', 'The Backend says the enrolment is not in a state to take this step.');
+    } else over('gone', 'The enrolment is not yours to continue any more. Nothing was added.');
+    set({ failure: f });
+    return true;
+  };
+
+  const doBind = async (): Promise<boolean> => {
+    const e = stRef.current.enrolment!;
+    try {
+      const r = await dm.bindEnrolment(e.enrolment_id, box.bindRequest!);
+      if (!alive.current) return false;
+      if (r.state !== 'bound' || !r.provisioning) {
+        set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The Backend answered the bind with an enrolment that is ${r.state}.`, requestId: null } });
+        return false;
+      }
+      box.hold({ provisioning: r.provisioning });
+      set({ bound: true, enrolment: { ...e, device_id: r.device_id } });
+      return true;
+    } catch (err) {
+      if (!alive.current) return false;
+      if (await endsOn(err)) return false;
+      const f = changeFailure(err);
+      if (f.kind === 'ambiguous') set({ phase: { k: 'bind_unknown', checking: false } });
+      else set({ phase: { k: 'open', busy: null }, failure: f });
+      return false;
+    }
+  };
+
+  const doWriteAndConfirm = async (): Promise<void> => {
+    const e = stRef.current.enrolment!;
+    const sess = box.session;
+    if (!sess || !box.provisioning) {
+      set({ phase: { k: 'open', busy: null }, note: 'The connection to the device is closed. Connect again to continue.' });
+      return;
+    }
+    set({ phase: { k: 'open', busy: 'Writing the provisioning to the device' } });
+    try {
+      box.hold({ confirmRequest: await sess.provision(box.provisioning) });
+    } catch (err) {
+      if (!alive.current) return;
+      set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'}`, requestId: null } });
+      return;
+    }
+    await doConfirm(e);
+  };
+
+  const doConfirm = async (e: PublicEnrolment) => {
+    set({ phase: { k: 'open', busy: 'Asking the Backend to confirm' } });
+    try {
+      const r = await dm.confirmEnrolment(e.enrolment_id, box.confirmRequest!);
+      if (!alive.current) return;
+      const v = confirmVerdict(r);
+      if (v.kind === 'added') finishAdded();
+      else if (v.kind === 'failed') over('failed', `${v.why} Nothing was added.`);
+      else if (v.kind === 'device_refused') set({ phase: { k: 'open', busy: null }, deviceRefusal: v.code });
+      else set({ phase: { k: 'open', busy: null }, note: `${v.why} The device is not shown as added.` });
+    } catch (err) {
+      if (!alive.current) return;
+      if (await endsOn(err)) return;
+      const f = changeFailure(err);
+      if (f.kind === 'ambiguous') set({ phase: { k: 'confirm_unknown', checking: false, still: false } });
+      else set({ phase: { k: 'open', busy: null }, failure: f });
+    }
+  };
+
+  /** The press that chooses a transport. `open` runs before anything is awaited: the chooser needs the gesture. */
+  const connect = (transport: EnrolTransport) => {
+    if (lock.current || !driver || stRef.current.enrolment === null || box.nonce === null) return;
+    lock.current = true;
+    const opening = driver.open(transport);
+    void (async () => {
+      const nonce = box.nonce!;
+      const e = stRef.current.enrolment!;
+      set({ transport, failure: null, note: null, deviceRefusal: null, phase: { k: 'open', busy: 'Connecting to the device' } });
+      try {
+        const sess = await opening;
+        if (!alive.current) {
+          void sess.close().catch(() => {});
+          return;
+        }
+        if (box.session) void box.session.close().catch(() => {});
+        box.hold({ session: sess });
+        set({ sessionOpen: true });
+        set({ phase: { k: 'open', busy: 'Asking the device to answer with the enrolment’s code' } });
+        const device = await sess.hello(nonce);
+        if (!alive.current) return;
+        box.hold({ bindRequest: { fleet_id: e.fleet_id, binding_nonce: nonce, connection: { transport }, device } });
+        set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
+        if (await doBind()) await doWriteAndConfirm();
+      } catch (err) {
+        if (alive.current) set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'}`, requestId: null } });
+      } finally {
+        lock.current = false;
+      }
+    })();
+  };
+
+  const writeAgain = () =>
+    guarded(async () => {
+      set({ failure: null, note: null, deviceRefusal: null });
+      await doWriteAndConfirm();
+    });
+
+  const bindCheckAgain = () =>
+    guarded(async () => {
+      // A bind repeated with the same signed answer gets the same answer (the contract's rule), so it is sent as it was.
+      set({ phase: { k: 'bind_unknown', checking: true }, failure: null });
+      if (await doBind()) await doWriteAndConfirm();
+    });
+
+  const confirmCheckAgain = () =>
+    guarded(async () => {
+      set({ phase: { k: 'confirm_unknown', checking: true, still: false } });
+      const v = await readJob();
+      if (v === 'open' || v === 'bound' || v === 'unknown') set({ phase: { k: 'confirm_unknown', checking: false, still: true } });
+      else if (v === null) set({ phase: { k: 'confirm_unknown', checking: false, still: false } });
+    });
+
+  const confirmSendAgain = () =>
+    guarded(async () => {
+      const e = stRef.current.enrolment;
+      if (e && box.confirmRequest) await doConfirm(e);
+    });
+
+  const checkStatus = () =>
+    guarded(async () => {
+      set({ failure: null, note: null });
+      const v = await readJob();
+      if (v === 'open' || v === 'bound') set({ note: v === 'open' ? 'The Backend says the enrolment is still open.' : 'The Backend says a device is bound and the enrolment is not confirmed yet.' });
+    });
+
+  const again = () => {
+    box.clear();
+    added.current = false;
+    set({ ...START });
+  };
+
+  // ---- Rendering ----
+  const e = st.enrolment;
+  const ph = st.phase;
+  const typedAssignee = assignee.trim();
+  const body = createBody(role, assignee);
+  let content: ReactNode;
+  if (offer.kind === 'loading') content = <p className="state-body">Learning whether enrolment is offered…</p>;
+  else if (offer.kind === 'not_served') content = <p className="state-body">Not served: this Backend does not serve device management, so no device can be added here.</p>;
+  else if (offer.kind === 'unknown') content = <p className="state-body">Whether enrolment is offered is not known: {offer.message}</p>;
+  else if (offer.kind === 'not_offered') content = <p className="state-body">Not offered: {offer.reason}</p>;
+  else if (ph.k === 'form' || ph.k === 'creating') {
+    content = (
+      <>
+        {st.failure && <Failure failure={st.failure} />}
+        <fieldset className="fleet-field" disabled={ph.k === 'creating'}>
+          <legend>Role of the new device</legend>
+          <label>
+            <input type="radio" name="enrol-role" checked={role === 'companion'} onChange={() => setRole('companion')} /> Companion
+          </label>
+          <label>
+            <input type="radio" name="enrol-role" checked={role === 'repeater'} onChange={() => setRole('repeater')} /> Repeater
+          </label>
+        </fieldset>
+        <label className="fleet-field">
+          Account that is to have it
+          <input type="text" value={assignee} onChange={(ev) => setAssignee(ev.target.value)} disabled={role === 'repeater' || ph.k === 'creating'} autoComplete="off" spellCheck={false} />
+        </label>
+        <p className="state-body">
+          {role === 'repeater'
+            ? 'A Repeater is assigned to nobody.'
+            : 'Blank is your own account. This version of the device management contract lists no accounts of a fleet, so an account id is typed.'}
+        </p>
+        {role === 'companion' && typedAssignee !== '' && !isAccountId(typedAssignee) && (
+          <p className="notice" role="alert">
+            An account id is 1 to 64 letters, digits, dots, hyphens or underscores.
+          </p>
+        )}
+        <button type="button" className="btn btn-small" onClick={create} disabled={!online || body === null || ph.k === 'creating'}>
+          Open an enrolment
+        </button>
+        <p className="state-body">An enrolment lives at most 15 minutes, and a person holding the device has to finish it in that time.</p>
+      </>
+    );
+  } else if (ph.k === 'create_unknown') {
+    content = (
+      <>
+        <div className="notice" role="alert">
+          <p>
+            It is not known whether the Backend opened the enrolment. The contract gives this request no key, so it is not sent again on its
+            own, and an enrolment opened without an answer cannot be continued from here.
+          </p>
+        </div>
+        <button type="button" className="btn btn-small btn-secondary" onClick={lookAgain} disabled={!online || ph.checking}>
+          Check again
+        </button>
+        {ph.error && <p className="notice" role="alert">Could not read your jobs: {ph.error}</p>}
+        {ph.found && ph.found.length === 0 && <p className="state-body">No open enrolment of this fleet was found.</p>}
+        {ph.found && ph.found.length > 0 && (
+          <ul aria-label="Open enrolments of this fleet">
+            {ph.found.map((j) => (
+              <li key={j.id}>
+                Enrolment job {j.id}, open.{' '}
+                <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(j.id)} disabled={!online}>
+                  Cancel {j.id}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" className="btn btn-small btn-secondary" onClick={again}>
+          Start again
+        </button>
+      </>
+    );
+  } else if (ph.k === 'added') {
+    content = (
+      <>
+        <p className="state-body" role="status">
+          Added: the Backend confirmed the enrolment{e?.device_id ? ` of device ${e.device_id}` : ''}. The fleet is being read again.
+        </p>
+        <button type="button" className="btn btn-small btn-secondary" onClick={again}>
+          Add another device
+        </button>
+      </>
+    );
+  } else if (ph.k === 'over') {
+    content = (
+      <>
+        <p className="notice" role="alert">
+          {ph.text}
+        </p>
+        {st.failure && <Failure failure={st.failure} />}
+        <button type="button" className="btn btn-small" onClick={again}>
+          Open a new enrolment
+        </button>
+      </>
+    );
+  } else {
+    // open, bind_unknown, confirm_unknown
+    const busy = ph.k === 'open' ? ph.busy : null;
+    const options = transports.filter((t) => t.available && driver);
+    content = (
+      <>
+        <p className="state-body">
+          Enrolment {e!.enrolment_id} is open for a {e!.role === 'repeater' ? 'Repeater' : 'Companion'}
+          {e!.role === 'companion' ? ` of account ${e!.enrolee_id}` : ''}, until {new Date(e!.expires_at * 1000).toUTCString()} (the Backend&apos;s clock). Its code is held
+          by this page for the device and is not shown.
+        </p>
+        <p className="state-body">
+          {st.bound
+            ? 'A device is bound at the Backend. It is not added until the Backend confirms what the device says.'
+            : 'No device is bound yet. Nothing is added.'}
+        </p>
+        <p role="status" aria-live="polite" className="state-body">
+          {busy ?? ''}
+        </p>
+        {st.failure && <Failure failure={st.failure} />}
+        {st.note && <p className="notice" role="status">{st.note}</p>}
+        {st.deviceRefusal && (
+          <div className="notice" role="alert">
+            <p>The device refused the provisioning ({st.deviceRefusal}). The enrolment stays open.</p>
+            <button type="button" className="btn btn-small btn-secondary" onClick={writeAgain} disabled={!online || !st.sessionOpen}>
+              Write again
+            </button>
+          </div>
+        )}
+        {ph.k === 'bind_unknown' && (
+          <div className="notice" role="alert">
+            <p>It is not known whether the Backend bound the device. Sending the same signed answer again gets the same answer.</p>
+            <button type="button" className="btn btn-small btn-secondary" onClick={bindCheckAgain} disabled={!online || ph.checking}>
+              Check again
+            </button>
+          </div>
+        )}
+        {ph.k === 'confirm_unknown' && (
+          <div className="notice" role="alert">
+            <p>It is not known whether the Backend confirmed the enrolment. The device is not shown as added.</p>
+            <button type="button" className="btn btn-small btn-secondary" onClick={confirmCheckAgain} disabled={!online || ph.checking}>
+              Check again
+            </button>
+            {ph.still && (
+              <button type="button" className="btn btn-small btn-secondary" onClick={confirmSendAgain} disabled={!online}>
+                Send the same confirmation again
+              </button>
+            )}
+          </div>
+        )}
+        {ph.k === 'open' && (
+          <>
+            <h4>Connect to the device</h4>
+            {!driver ? (
+              <p className="state-body">
+                This Reader cannot yet run the device&apos;s steps of an enrolment (the signed hello with the enrolment&apos;s code and the
+                provisioning writes): its device layer is read-only. No connection is offered; the enrolment can be cancelled or left to
+                expire.
+              </p>
+            ) : (
+              <>
+                {options.length === 0 && <p className="state-body">This browser has neither Web Serial nor Web Bluetooth, so it cannot reach a device.</p>}
+                <div role="group" aria-label="Connect over">
+                  {options.map((t) => (
+                    <button key={t.id} type="button" className="btn btn-small" onClick={() => connect(t.id)} disabled={!online || busy !== null}>
+                      Connect over {t.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <ul className="cap-list" aria-label="Transports of this browser">
+              {transports.map((t) => (
+                <li key={t.id}>
+                  <span>{t.label}</span> <span>{t.available ? 'in this browser. ' : 'not in this browser. '}{t.note}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {(ph.k === 'open' || ph.k === 'bind_unknown') && !st.bound && (
+          <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online || busy !== null}>
+            Cancel the enrolment
+          </button>
+        )}
+        <button type="button" className="btn btn-small btn-secondary" onClick={checkStatus} disabled={!online || busy !== null}>
+          Check the enrolment
+        </button>
+      </>
+    );
+  }
+
+  return (
+    <Section id="fleet-add-h" title="Add device">
+      {content}
+    </Section>
+  );
+}

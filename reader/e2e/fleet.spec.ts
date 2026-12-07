@@ -143,14 +143,21 @@ test('device page: a health read is followed to its result', async ({ page }) =>
 });
 
 test('add device: an enrolment is opened once for the chosen fleet, and nothing is offered that the Reader or the browser lacks', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Add Device sits in the overview pane, which a phone does not show yet (Issue #306); a wide viewport reaches it.
+  await page.setViewportSize({ width: 1440, height: 900 });
   // The browser has Web Serial and no Web Bluetooth; the transport itself is not run.
-  await page.addInitScript(() => Object.defineProperty(navigator, 'serial', { value: {}, configurable: true }));
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as unknown as Record<string, unknown>).bluetooth;
+    Object.defineProperty(navigator, 'serial', { value: {}, configurable: true });
+  });
   await fleetOwner(page);
   const opened: string[] = [];
   await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => {
-    opened.push(route.request().postData() ?? '');
-    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(dmFixture('enrolment-open')) });
+    const asked = route.request().postData() ?? '';
+    opened.push(asked);
+    // The Backend opens the enrolment for the role asked for.
+    const body = { ...dmFixture('enrolment-open'), role: (JSON.parse(asked) as { role: string }).role };
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto('/fleet');
   await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');

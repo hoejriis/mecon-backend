@@ -93,6 +93,7 @@ test('linked from Settings only, not from the tab bar', async ({ page }) => {
   await page.goto('/chats');
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /diagnostics|probe/i })).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'App Settings' }).click();
   await page.getByRole('link', { name: 'Bluetooth diagnostics' }).click();
   await expect(page).toHaveURL(/\/probe\/ble$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Bluetooth diagnostics' })).toBeVisible();

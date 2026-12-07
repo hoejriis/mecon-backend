@@ -1,6 +1,6 @@
 // Reference model of the Device Management API contract (contracts/device-management/v1): the caller-facing operations on a
 // device (enrolment and first pairing, assignment and unassignment, a firmware update, health, diagnostics and log reads,
-// capability discovery), the per-role allowlist of those operations, the preview and apply with a confirmation token, every
+// capability discovery, a move to another fleet, a removal, a revocation of credentials and a report of loss), the per-role allowlist of those operations, the preview and apply with a confirmation token, every
 // operation as a job in the states of the job lifecycle contract, owned by the peer that accepted it and expiring after the
 // job lifetime of the settings and fleet scopes contract, the audit with ids only, and the one federated fact (an assignment).
 // The validator replays every case against it; a future implementation replays the same case files through its own adapter.
@@ -8,7 +8,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.6';
+export const CONTRACT_VERSION = '1.0.0-draft.7';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -54,11 +54,11 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
-  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409,
+  device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
   invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
   confirmation_required: 428, unsupported: 501, not_enabled: 501, unavailable: 503,
@@ -68,6 +68,8 @@ export const REASONS = {
   no_capability: 'The device does not advertise that it can do this.',
   role: 'This operation does not apply to a device of this role.',
   console: 'USB console only: the device takes this setting over its cable console and offers no remote form of it.',
+  no_version: 'The device has not reported the version it runs, so no release can be shown to be newer.',
+  revoked: 'The device\'s credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment.',
 };
 /** The actor of a change the contract makes by itself. It is not an account and holds no session: no request is ever made as `system`. */
 export const SYSTEM = 'system';
@@ -100,7 +102,19 @@ export const OPERATIONS = {
   'region.set': { allow: ['fleet_owner'], kind: 'change' },
   'power.saving': { allow: ['fleet_owner'], kind: 'change' },
   'device.reboot': { allow: ['fleet_owner'], kind: 'change' },
+  'device.move': { allow: ['fleet_owner'], kind: 'change' },
+  'device.remove': { allow: ['fleet_owner'], kind: 'change' },
+  'device.revoke': { allow: ['fleet_owner'], kind: 'change' },
+  'device.report_lost': { allow: ['fleet_owner'], kind: 'change' },
 };
+
+// ---- the lifecycle of a device: moved to another fleet, removed from its fleet, its credentials revoked, reported lost
+/** The operations that change where a device belongs or whether its credentials are accepted. Each is a change of a Fleet Owner of its fleet, previewed, confirmed and audited, in force at the apply, and makes no job: a move that ends an assignment makes the unassignment's identity job. */
+export const LIFECYCLE_OPERATIONS = ['device.move', 'device.remove', 'device.revoke', 'device.report_lost'];
+/** Whether a device's credentials are accepted: `active`, `revoked` (by a revocation or a removal) or `lost` (reported lost, which revokes them). A removed device is in no fleet and no caller is told of it. */
+export const LIFECYCLE_STATES = ['active', 'revoked', 'lost'];
+/** The audit action of each lifecycle operation. */
+export const LIFECYCLE_ACTIONS = { 'device.move': 'device_moved', 'device.remove': 'device_removed', 'device.revoke': 'credentials_revoked', 'device.report_lost': 'device_reported_lost' };
 
 // ---- device configuration: the key catalogue, read from the public firmware's own tables and handlers
 /** The most changes one configuration preview may carry: the firmware's `config.apply` takes at most 16 keys in one request (`GET_MAX_KEYS`). */
@@ -328,13 +342,37 @@ export class Backend {
   session(actor) { return this.enabled(actor) ? actor : null; }
   assignedCount(user) { return Object.values(this.devices).filter((d) => d.assigned === user).length; }
   allowed(operation, held) { return OPERATIONS[operation].allow.some((p) => held.has(p)); }
+  /** The lifecycle state of a device: `active` unless its credentials were revoked or it was reported lost. */
+  lifecycleOf(dev) { return dev.lifecycle ?? 'active'; }
+  /** Whether a device's credentials are accepted: it is not revoked, not lost and not removed. */
+  live(dev) { return this.lifecycleOf(dev) === 'active' && dev.removed !== true; }
+  /** Whether an operation may still be asked of a device whose credentials are revoked: a read of the Backend's own records, its removal, and a report that a revoked device is lost. Anything that would send to it, or treat it as live, may not. */
+  stillAllowed(operation, dev) {
+    if (this.live(dev)) return true;
+    return OPERATIONS[operation].kind === 'direct' || operation === 'device.remove' || (operation === 'device.report_lost' && this.lifecycleOf(dev) === 'revoked');
+  }
+  /** Whether an account may hold a device of this fleet: an enabled owner or member of it. */
+  inFleet(u, fleetId) { return this.enabled(u) && (this.owns(u, fleetId) || this.isMember(u, fleetId)); }
+  /** The destination of a move, looked up as any fleet is: no relation is `not_found`, a relation without owning it is `forbidden`. */
+  destination(actor, fleetId) {
+    const o = this.openFleet(actor, fleetId);
+    if (o.err) return o.err;
+    if (!this.owns(actor, fleetId)) return this.fail('forbidden');
+    return null;
+  }
+  /** Whether a device is busy for a move: an update is open on it, or a job that has not ended, other than the device-side step of an assignment, waits or runs. */
+  busyForMove(deviceId, dev) {
+    return Boolean(dev.update) || this.jobs.some((j) => j.device_id === deviceId && !TERMINAL.includes(j.state) && j.operation !== 'device.assign' && j.operation !== 'device.unassign');
+  }
 
   /** Whether the device exists, whether the caller has any relation to it, and which principals the caller holds toward it. */
   standing(actor, deviceId) {
     const dev = this.devices[deviceId];
     const held = new Set();
-    if (!dev) return { exists: false, related: false, held };
-    if (dev.assigned === actor) held.add('assigned_user');
+    // a removed device is in no fleet: no caller, an Instance Admin included, is told it exists
+    if (!dev || dev.removed === true) return { exists: false, related: false, held };
+    // a device whose credentials are revoked has no assignee: nothing, a federated put included, gives one back
+    if (dev.assigned === actor && this.live(dev)) held.add('assigned_user');
     if (this.owns(actor, dev.fleet)) held.add('fleet_owner');
     if (this.isAdmin(actor)) held.add('instance_admin');
     const related = held.size > 0 || this.isMember(actor, dev.fleet);
@@ -362,8 +400,13 @@ export class Backend {
     return held;
   }
   availability(operation, dev) {
+    if (!this.stillAllowed(operation, dev)) return { availability: 'unsupported', reason: REASONS.revoked };
     if (READ_OPS[operation]) return dev.capabilities.includes(READ_OPS[operation]) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
-    if (operation === 'firmware.update') return dev.capabilities.some((c) => c === 'update.ota' || c === 'update.serial_dfu') ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
+    if (operation === 'firmware.update') {
+      // with no version reported, no release can be shown to be newer than the one it runs: no update is offered
+      if (this.versionOf(dev) === null) return { availability: 'unsupported', reason: REASONS.no_version };
+      return dev.capabilities.some((c) => c === 'update.ota' || c === 'update.serial_dfu') ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
+    }
     if (operation === 'device.assign' || operation === 'device.unassign') return dev.role === 'companion' ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.role };
     if (CONFIG_KINDS[operation]) {
       if (!CONFIG_KINDS[operation].roles.includes(dev.role)) return { availability: 'unsupported', reason: REASONS.role };
@@ -478,7 +521,8 @@ export class Backend {
   /** The device is now connected to this peer. It may owe the identity job of an assignment or an unassignment made while no peer held the connection. */
   deviceConnected(deviceId) {
     const dev = this.devices[deviceId];
-    if (!dev) return { retired: [], assigned: [] };
+    // a device whose credentials are revoked is not taken as connected, as its hello is not
+    if (!dev || !this.live(dev)) return { retired: [], assigned: [] };
     dev.connection_peer = this.instance;
     dev.online = true;
     return { ...this.retirePending(deviceId), ...this.assignPending(deviceId) };
@@ -490,13 +534,17 @@ export class Backend {
     this.lamport = Math.max(this.lamport, stampOf(ev.stamp).lamport);
     const dev = this.devices[ev.entity];
     if (!dev) return { received: true, applied: false, reason: 'unknown_device' };
+    // a device removed at this peer is no device here any more: a put for it changes nothing
+    if (dev.removed === true) return { received: true, applied: false, reason: 'removed' };
     const held = this.applied.get(ev.entity);
     const wins = held === undefined || compareStamps(ev.stamp, held) > 0;
     if (wins) {
       const was = dev.assigned;
-      dev.assigned = ev.data.user_id;
+      // the stamp is kept, so that the peers converge on it; a device whose credentials are revoked here takes no assignee from it, and owes no identity job
+      dev.assigned = this.live(dev) ? ev.data.user_id : null;
       this.applied.set(ev.entity, ev.stamp);
       this.bump(ev.entity);
+      if (!this.live(dev)) return { received: true, applied: true };
       // an unassignment owes the device a retirement of its identity; the peer that holds the connection makes the job, now or when it gets it
       if (ev.data.user_id === null && was) { dev.identity_sync = 'pending'; dev.retire = { stamp: ev.stamp, was }; this.retirePending(ev.entity); }
       // an assignment owes the device the assignee's identity, made by the peer that holds the connection in the same way
@@ -577,6 +625,8 @@ export class Backend {
     if (job.operation === 'device.enrol') return { delivered: false, reason: 'not_deliverable' };
     if (job.state !== 'accepted') return { delivered: false, reason: TERMINAL.includes(job.state) ? 'terminal' : 'already_sent' };
     const dev = this.devices[job.device_id];
+    // nothing is ever sent to a device whose credentials are revoked (none of its jobs waits, but this holds whatever the queue)
+    if (dev && !this.live(dev)) return { delivered: false, reason: 'revoked' };
     const identityJob = job.operation === 'device.assign' || job.operation === 'device.unassign';
     if (!identityJob) {
       const held = this.standing(job.caller, job.device_id).held;
@@ -611,6 +661,8 @@ export class Backend {
     if (!job) return { applied: false, reason: 'not_owner' };
     const ignore = (reason) => { this.ignored++; return { applied: false, reason }; };
     const dev = this.devices[job.device_id];
+    // nothing a device whose credentials are revoked says is accepted, nor what its agent reports of it
+    if (dev && !this.live(dev)) return ignore('revoked');
     if (job.state === 'unknown' && job.operation === 'firmware.update' && dev.update?.job_id === job.id && ev.kind === 'needs_recovery') {
       // an agent's report that the transfer was cut after the erase: the job stays unknown, the device is marked and is no longer waited for
       job.update.recovery = { required: true, method: 'uf2_copy' };
@@ -723,7 +775,7 @@ export class Backend {
   /** A device says hello outside any job, with the version it runs and its boot counter. A device that needed a recovery and says hello is recovered. */
   deviceHello(deviceId, { firmware_version: version, boot }) {
     const dev = this.devices[deviceId];
-    if (!dev) return { recorded: false };
+    if (!dev || !this.live(dev)) return { recorded: false };
     if (dev.needs_recovery) { dev.needs_recovery = false; this.writeAudit(this.instance, 'recovery_cleared', { device_id: deviceId, fleet_id: dev.fleet }); }
     if (dev.update && this.jobs.find((j) => j.id === dev.update.job_id)?.state === 'unknown') dev.update = null;
     dev.firmware = version;
@@ -767,7 +819,7 @@ export class Backend {
   /** What a device reports of its settings, unsigned: each becomes the observed value of its key, as reported and when. It is never an acknowledgement. */
   deviceReport(deviceId, values = {}) {
     const dev = this.devices[deviceId];
-    if (!dev) return { recorded: false };
+    if (!dev || !this.live(dev)) return { recorded: false };
     dev.config ??= {};
     for (const [key, value] of Object.entries(values)) dev.config[key] = { ...(dev.config[key] ?? {}), observed: { value: clone(value), reported_at: this.now } };
     return { recorded: true };
@@ -776,10 +828,14 @@ export class Backend {
   // ---- reads
   deviceView(dev, deviceId) {
     return {
-      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, reported: [...(dev.reported ?? REPORTED)], assigned_user_id: dev.assigned ?? null, firmware_version: dev.firmware, online: dev.online === true,
-      needs_recovery: dev.needs_recovery === true, identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
+      device_id: deviceId, fleet_id: dev.fleet, role: dev.role, hardware: dev.hardware, reported: this.reportedOf(dev), assigned_user_id: dev.assigned ?? null, firmware_version: this.versionOf(dev), online: dev.online === true,
+      needs_recovery: dev.needs_recovery === true, lifecycle: this.lifecycleOf(dev), identity_sync: dev.identity_sync ?? 'none', update: dev.update ? { job_id: dev.update.job_id, release_id: dev.update.release_id, phase: dev.update.phase } : null, device_rev: this.revOf(deviceId),
     };
   }
+  /** The version a device runs as it last reported it; null when it never reported one, never a placeholder. */
+  versionOf(dev) { return typeof dev.firmware === 'string' ? dev.firmware : null; }
+  /** The facts a device claimed unsigned; a version it never reported is not among them. */
+  reportedOf(dev) { return (dev.reported ?? REPORTED).filter((x) => x !== 'firmware_version' || this.versionOf(dev) !== null); }
   getDevice(actor, deviceId) {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
@@ -793,7 +849,7 @@ export class Backend {
     const out = Object.entries(this.releases)
       .filter(([, r]) => r.state === 'published' && r.hardware.includes(o.dev.hardware) && r.roles.includes(o.dev.role))
       .map(([id, r]) => ({ release_id: id, version: r.version, methods: [...r.methods] }));
-    return this.ok(200, { device_id: deviceId, current_version: o.dev.firmware, releases: out });
+    return this.ok(200, { device_id: deviceId, current_version: this.versionOf(o.dev), releases: out });
   }
   capabilities(actor, { device_id: deviceId } = {}) {
     if (!this.session(actor)) return this.fail('unauthenticated');
@@ -870,6 +926,7 @@ export class Backend {
   writable(key, dev) {
     const d = CONFIG_KEYS[key];
     if (!d.remote) return { writable: 'unsupported', reason: REASONS.console };
+    if (!this.live(dev)) return { writable: 'unsupported', reason: REASONS.revoked };
     const kind = CONFIG_KINDS[d.kind];
     return dev.capabilities.includes(kind.capability) ? { writable: 'available' } : { writable: 'unsupported', reason: REASONS.no_capability };
   }
@@ -1148,7 +1205,7 @@ export class Backend {
     const h = en.hello;
     // the hardware, the firmware version and the capabilities are the device's unsigned `hello` claims: stored as reported and
     // marked so (`reported`); nothing is authorized on them, and a later signed answer that states one may correct it
-    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, identity_sync: 'none', update: null };
+    this.devices[en.device_id] = { fleet: en.fleet, role: en.role, reported: [...REPORTED], hardware: h.hardware, assigned: en.role === 'companion' ? en.enrolee : null, fingerprint: en.fingerprint, uid: en.uid, node_key: en.node_key, provision_revision: en.revision, usig: { boot: rb.usig_boot, seq: rb.usig_seq }, boot: rb.usig_boot, firmware: h.firmware_version, capabilities: h.capabilities, online: true, connection_peer: this.instance, hold: null, needs_recovery: false, lifecycle: 'active', identity_sync: 'none', update: null };
     en.state = 'completed';
     en.refusal = null;
     this.move(job, 'succeeded', 'device_final');
@@ -1184,9 +1241,10 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     const op = body?.operation;
-    if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot'].includes(op)) return this.fail('invalid_value');
+    if (!['device.assign', 'device.unassign', 'firmware.update', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS].includes(op)) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
     const dev = o.dev;
+    if (!this.stillAllowed(op, dev)) return this.fail('device_revoked');
     const av = this.availability(op, dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     let args;
@@ -1209,6 +1267,24 @@ export class Backend {
       if (dev.update || this.changeOpen(deviceId)) return this.fail('device_busy');
       args = {};
       change = { consequence: 'offline_until_return' };
+    } else if (op === 'device.move') {
+      const to = body.fleet_id;
+      if (typeof to !== 'string' || !ID.test(to) || to === dev.fleet) return this.fail('invalid_value');
+      const refused = this.destination(actor, to);
+      if (refused) return refused;
+      if (this.busyForMove(deviceId, dev)) return this.fail('device_busy');
+      // the assignee stays only when they may hold a device of the destination; anyone else loses it, as by an unassignment
+      const u = dev.assigned ?? null;
+      const keeps = u !== null && this.inFleet(u, to);
+      args = { fleet_id: to };
+      change = { fleet_before: dev.fleet, fleet_after: to, assigned_user_before: u, assigned_user_after: keeps ? u : null, authorization_revoked_for: u !== null && !keeps ? [u] : [], ...(u !== null && !keeps ? { identity_job: true } : {}) };
+    } else if (LIFECYCLE_OPERATIONS.includes(op)) {
+      // a removal, a revocation and a report of loss each end the device's credentials and its assignment; a removal also takes it out of its fleet
+      const u = dev.assigned ?? null;
+      const before = this.lifecycleOf(dev);
+      const after = op === 'device.report_lost' ? 'lost' : before === 'active' ? 'revoked' : before;
+      args = {};
+      change = { lifecycle_before: before, lifecycle_after: after, assigned_user_before: u, assigned_user_after: null, authorization_revoked_for: u !== null ? [u] : [], ...(op === 'device.remove' ? { fleet_before: dev.fleet, fleet_after: null } : {}) };
     } else if (op === 'device.assign') {
       const u = body.user_id;
       if (typeof u !== 'string' || !ID.test(u)) return this.fail('invalid_value');
@@ -1235,9 +1311,14 @@ export class Backend {
     if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');
     const p = this.previews.get(previewId);
     if (!p || p.actor !== actor) return this.fail('preview_not_found');
+    // a removal, a revocation and a report of loss end what the next checks look at (the device, or its credentials): their replay is answered first
+    // a key used for a removal, a revocation or a report of loss, or any used key on a removed device, is answered before the right is checked again: the first answer, which holds only the caller's own ids, or a conflict
+    const used = this.idem.get(`${actor}|${idem}`);
+    if (used && (used.early || this.devices[p.device]?.removed === true)) return used.preview === previewId ? this.ok(200, used.body) : this.fail('idempotency_conflict');
     const o = this.open(actor, p.device);
     if (o.err) return o.err;
     if (!this.allowed(p.operation, o.s.held)) return this.fail('forbidden');
+    if (!this.stillAllowed(p.operation, o.dev)) return this.fail('device_revoked');
     const av = this.availability(p.operation, o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     const seen = this.idem.get(`${actor}|${idem}`);
@@ -1255,12 +1336,21 @@ export class Backend {
       if (!this.enabled(u) || !(this.owns(u, o.dev.fleet) || this.isMember(u, o.dev.fleet))) return this.fail('user_not_in_fleet');
       if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     }
+    if (p.operation === 'device.move') {
+      // the destination, the assignee's place in it and the jobs of the device are not the device's revision: checked again as they are now
+      const refused = this.destination(actor, p.args.fleet_id);
+      if (refused) return refused;
+      if (p.change.assigned_user_after !== null && !this.inFleet(p.change.assigned_user_after, p.args.fleet_id)) return this.fail('user_not_in_fleet');
+      if (this.busyForMove(p.device, o.dev)) return this.fail('device_busy');
+    }
     if (token === undefined) return this.fail('confirmation_required');
     if (token !== p.confirm_token) return this.fail('confirmation_invalid');
     if (this.auditDown) return this.fail('unavailable');
     const dev = o.dev;
-    let job;
+    const fleetBefore = dev.fleet;
+    let job = null;
     let action;
+    let cleared;
     if (p.operation === 'firmware.update') {
       const r = now;
       job = this.makeJob('firmware.update', actor, dev, p.device, { release_id: p.args.release_id, method: p.args.method }, JOB_TTL_S);
@@ -1286,7 +1376,7 @@ export class Backend {
       job.assignment_stamp = this.applied.get(p.device);
       dev.grant = { stamp: job.assignment_stamp, user: p.args.user_id };
       action = 'device_assigned';
-    } else {
+    } else if (p.operation === 'device.unassign') {
       const was = dev.assigned;
       dev.assigned = null;
       dev.identity_sync = 'pending';
@@ -1295,18 +1385,64 @@ export class Backend {
       job.assignment_stamp = this.applied.get(p.device);
       dev.retire = { stamp: job.assignment_stamp, was };
       action = 'device_unassigned';
+    } else if (p.operation === 'device.move') {
+      dev.fleet = p.args.fleet_id;
+      if (p.change.assigned_user_after === null && dev.assigned) {
+        // the assignee may not hold a device of the destination: the same unassignment as an owner's, with its put and its identity job
+        cleared = dev.assigned;
+        dev.assigned = null;
+        dev.identity_sync = 'pending';
+        this.emitAssignment(p.device, null);
+        job = this.makeJob('device.unassign', actor, dev, p.device, { user_id: cleared }, JOB_TTL_S);
+        job.assignment_stamp = this.applied.get(p.device);
+        dev.retire = { stamp: job.assignment_stamp, was: cleared };
+      }
+      action = 'device_moved';
+    } else {
+      cleared = this.revokeDevice(p.device, dev, p.operation === 'device.report_lost' ? 'lost' : 'revoked');
+      if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }
+      action = LIFECYCLE_ACTIONS[p.operation];
     }
     this.bump(p.device);
     p.consumed = true;
-    const ids = { device_id: p.device, fleet_id: dev.fleet, job_id: job.id, preview_id: p.id };
+    const ids = { device_id: p.device, fleet_id: p.operation === 'device.remove' ? fleetBefore : dev.fleet, job_id: job?.id, preview_id: p.id };
+    if (p.operation === 'device.move') ids.from_fleet_id = fleetBefore;
+    if (cleared) ids.target_user_id = cleared;
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
     const audit_id = this.writeAudit(actor, action, ids);
-    const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: this.jobView(job) };
-    this.idem.set(`${actor}|${idem}`, { preview: previewId, body });
+    const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: job ? this.jobView(job) : null };
+    this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });
     return this.ok(202, body);
   }
+  /**
+   * The credentials of a device stop being accepted: every job of it that still waits is refused, since nothing is sent to it
+   * now, and a job already sent ends at its abandon deadline, because nothing it answers is accepted. Its assignee loses it at
+   * once (one federated put, and no identity job: the device is sent nothing). What it holds is sealed: nothing it reports
+   * changes the Backend's record of it. Returns the account whose assignment ended, if any.
+   */
+  revokeDevice(deviceId, dev, lifecycle) {
+    for (const j of this.jobs) {
+      if (j.device_id !== deviceId || j.state !== 'accepted') continue;
+      this.move(j, 'refused', 'nothing_ran');
+      if (j.operation === 'firmware.update') this.closeUpdate(j, 'cancelled');
+      this.writeAudit(this.instance, 'job_refused', { job_id: j.id, device_id: deviceId, fleet_id: j.fleet_id });
+    }
+    const was = dev.assigned ?? null;
+    if (was) { dev.assigned = null; this.emitAssignment(deviceId, null); }
+    dev.identity_sync = 'none';
+    dev.retire = null;
+    dev.grant = null;
+    dev.lifecycle = lifecycle === 'lost' || this.lifecycleOf(dev) === 'lost' ? 'lost' : 'revoked';
+    if (!dev.seal) {
+      dev.seal = { state: this.sealOf(dev), jobs: this.jobs.length };
+      for (const j of this.jobs) if (j.device_id === deviceId) j.sealed_at = j.history.length;
+    }
+    return was;
+  }
+  /** What a device holds that only its own word may change: sealed when its credentials are revoked, never to change after. */
+  sealOf(dev) { return canon({ firmware: dev.firmware, needs_recovery: dev.needs_recovery === true, config: dev.config ?? null, usig: dev.usig ?? null }); }
   /** A health, diagnostics or log read is a job, made at once: it changes nothing on the device. */
   startRead(actor, deviceId, body, { idempotency_key: idem } = {}) {
     if (!this.session(actor)) return this.fail('unauthenticated');
@@ -1316,6 +1452,7 @@ export class Backend {
     const op = body?.operation;
     if (!READ_OPS[op]) return this.fail('invalid_value');
     if (!this.allowed(op, o.s.held)) return this.fail('forbidden');
+    if (!this.stillAllowed(op, o.dev)) return this.fail('device_revoked');
     const av = this.availability(op, o.dev);
     if (av.availability === 'unsupported') return this.fail('unsupported', av.reason);
     if (body.lines !== undefined && (op !== 'logs.read' || !Number.isInteger(body.lines) || body.lines < 1 || body.lines > LOG_LINES_MAX)) return this.fail('invalid_value');
@@ -1353,6 +1490,8 @@ export class Backend {
     this.sweepJobs();
     const job = this.jobs.find((j) => j.id === jobId);
     if (!job || job.caller !== actor) return this.fail('not_found');
+    // nothing is sent to a device whose credentials are revoked, a cancel included; its jobs end without one
+    if (job.device_id && this.devices[job.device_id] && !this.live(this.devices[job.device_id])) return this.fail('device_revoked');
     if (job.cancel_requested_at !== null) return this.fail('not_cancellable');
     if (this.auditDown) return this.fail('unavailable');
     if (job.state === 'accepted') {
@@ -1385,7 +1524,8 @@ export class Backend {
       fleet = fleetId;
     }
     const from = after === undefined ? 0 : Number(after.replace('aud-', ''));
-    const entries = this.audit.filter((e) => e.fleet_id === fleet && (deviceId === undefined || e.device_id === deviceId) && Number(e.id.replace('aud-', '')) > from);
+    // a move is in the audit of the fleet it left as well as of the one it joined; what came before it stays with the fleet it left
+    const entries = this.audit.filter((e) => (e.fleet_id === fleet || (deviceId === undefined && e.from_fleet_id === fleet)) && (deviceId === undefined || e.device_id === deviceId) && Number(e.id.replace('aud-', '')) > from);
     return this.ok(200, { entries: entries.map((e) => ({ ...e })) });
   }
 
@@ -1428,6 +1568,32 @@ export class Backend {
       if ((d.update === null || d.update === undefined) !== (open.length === 0 && !waited)) bad.push(`device ${id} disagrees with its jobs about an open update`);
       for (const j of this.jobs.filter((x) => x.device_id === id && x.operation === 'firmware.update' && x.state === 'succeeded')) if (d.firmware !== j.update.to_version && !this.jobs.some((y) => y.device_id === id && y.operation === 'firmware.update' && y.state === 'succeeded' && y.created_at > j.created_at)) bad.push(`device ${id} did not confirm the version of its succeeded update`);
     }
+    bad.push(...this.lifecycleProblems());
+    return bad;
+  }
+  /**
+   * What must hold of the lifecycle of every device: a device that is not removed is in exactly one fleet of the Deployment, and
+   * a removed one is in none and assigned to nobody; a device whose credentials are revoked is never acted on as live: no job
+   * is made for it afterwards, a job it had only ends at its abandon deadline, and nothing it holds changes; and only a move
+   * names the fleet it left.
+   */
+  lifecycleProblems() {
+    const bad = [];
+    for (const [id, d] of Object.entries(this.devices)) {
+      if (d.removed === true && (d.fleet !== null || d.assigned)) bad.push(`device ${id} was removed and is still in a fleet or assigned`);
+      if (d.removed !== true && !Object.hasOwn(this.fleets, d.fleet)) bad.push(`device ${id} is in no fleet of the Deployment`);
+      if (!LIFECYCLE_STATES.includes(this.lifecycleOf(d))) bad.push(`device ${id} is ${d.lifecycle}, which is not a lifecycle state`);
+      if (!this.live(d) && (d.assigned || Object.keys(this.users).some((u) => this.standing(u, id).held.has('assigned_user')))) bad.push(`device ${id} is ${this.lifecycleOf(d)} and has an assignee`);
+      if ((!this.live(d)) !== Boolean(d.seal)) bad.push(`device ${id} is ${this.lifecycleOf(d)} and its credentials were${d.seal ? '' : ' not'} revoked`);
+      if (!d.seal) continue;
+      if (this.sealOf(d) !== d.seal.state) bad.push(`device ${id} changed after its credentials were revoked`);
+      this.jobs.forEach((j, k) => {
+        if (j.device_id !== id) return;
+        if (k >= d.seal.jobs) bad.push(`job ${j.id} was made for ${id} after its credentials were revoked`);
+        else if (j.history.slice(j.sealed_at).some((s) => s !== 'unknown') || (j.history.length > j.sealed_at && j.outcome?.reason !== 'abandon_deadline')) bad.push(`job ${j.id} of ${id} moved after its credentials were revoked, other than at its abandon deadline`);
+      });
+    }
+    for (const e of this.audit) if ((e.from_fleet_id !== undefined) !== (e.action === 'device_moved')) bad.push(`audit entry ${e.id} names a fleet left without being a move, or is a move that names none`);
     return bad;
   }
 }

@@ -27,10 +27,13 @@ test('login -> signed in -> sign out at phone viewport', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('mecon.reader.pending-login'))).toBeNull();
 
   await nav.getByRole('link', { name: 'Settings' }).click();
-  await expect(page.getByText('Alice (synthetic)')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Device Settings' }).click();
   await expect(page.getByText('Synthetic Companion')).toBeVisible();
   await page.screenshot({ path: 'e2e-artifacts/phone-settings.png' });
 
+  await page.getByRole('link', { name: 'Back to settings' }).click();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'User Settings' }).click();
+  await expect(page.getByText('Alice (synthetic)')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(state.logoutCsrf).toEqual([fixture('session-device-user').csrf_token]);

@@ -111,6 +111,7 @@ test(T('linked from Settings, not from the tab bar'), async ({ page }) => {
   state.signedIn = true;
   await page.goto('/chats');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'App Settings' }).click();
   await page.getByRole('link', { name: 'USB diagnostics' }).click();
   await expect(page).toHaveURL(/\/probe\/usb$/);
 });

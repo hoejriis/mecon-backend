@@ -47,7 +47,11 @@ describe('console line', () => {
     expect(parseMeconLine('mecon> not json')).toBeNull();
     expect(parseMeconLine('mecon> {broken')).toBeNull();
   });
-  it('refuses a line over 1600 bytes', () => expect(() => encodeMeconLine('x'.repeat(1700))).toThrow());
+  it('refuses a line over 1600 bytes, or over the limit the device reported', () => {
+    expect(() => encodeMeconLine('x'.repeat(1700))).toThrow();
+    expect(encodeMeconLine('x'.repeat(1700), 4103).length).toBe(1700 + 7 + 1);
+    expect(() => encodeMeconLine('x'.repeat(1700), 1650)).toThrow();
+  });
 });
 
 describe('hello', () => {

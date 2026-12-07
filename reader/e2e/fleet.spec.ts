@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { fixture, mockBackend } from './backend';
+import { installUsbSim } from './usbSim';
 
 const DM_FIX = resolve(process.cwd(), '../contracts/device-management/v1/fixtures');
 const dmFixture = (name: string) => JSON.parse(readFileSync(resolve(DM_FIX, `${name}.json`), 'utf8'));
@@ -142,10 +143,10 @@ test('device page: a health read is followed to its result', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: 'Read jobs again' })).toBeVisible();
 });
 
-test('add device: an enrolment is opened once for the chosen fleet, and nothing is offered that the Reader or the browser lacks', async ({ page }) => {
+test('add device: an enrolment is opened once for the chosen fleet, and only the transport the browser has and the driver supports is offered', async ({ page }) => {
   // Add Device sits in the overview pane, which a phone does not show yet (Issue #306); a wide viewport reaches it.
   await page.setViewportSize({ width: 1440, height: 900 });
-  // The browser has Web Serial and no Web Bluetooth; the transport itself is not run.
+  // The browser has Web Serial and no Web Bluetooth; the transport itself is not run here.
   await page.addInitScript(() => {
     delete (Navigator.prototype as unknown as Record<string, unknown>).bluetooth;
     Object.defineProperty(navigator, 'serial', { value: {}, configurable: true });
@@ -167,8 +168,43 @@ test('add device: an enrolment is opened once for the chosen fleet, and nothing 
   await expect(add.getByText(/Enrolment enr-1 is open for a Repeater/)).toBeVisible();
   expect(opened).toEqual([JSON.stringify({ role: 'repeater' })]);
   await expect(add.getByRole('list', { name: 'Transports of this browser' })).toContainText('This browser has no Web Bluetooth');
-  await expect(add.getByRole('button', { name: /Connect over/ })).toHaveCount(0);
+  await expect(add.getByRole('button', { name: 'Connect over USB cable' })).toHaveCount(1);
+  await expect(add.getByRole('button', { name: /Bluetooth/ })).toHaveCount(0);
   await expect(add.getByText(/not shown/)).toBeVisible();
+});
+
+test('add device: a simulated device on a simulated USB cable is enrolled, and shown added only after the Backend confirms', async ({ page }) => {
+  // A wide viewport, as above: a phone does not show Add Device yet (Issue #306).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installUsbSim(page, { device: 'enrol' });
+  await fleetOwner(page);
+  const open = dmFixture('enrolment-open');
+  const bound = dmFixture('enrolment-bound');
+  // The simulated device's own key (synthetic), no steps before the provisioning.
+  const NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+  bound.provisioning.before = [];
+  bound.provisioning.deployment.node_public_key = NODE_KEY;
+  bound.provisioning.deployment_text = JSON.stringify({ ...JSON.parse(bound.provisioning.deployment_text), node_public_key: NODE_KEY });
+  const seen: Record<string, string> = {};
+  const fulfil = (route: import('@playwright/test').Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => fulfil(route, 201, open));
+  await page.route('**/api/device-management/v1/enrolments/enr-1/bind', (route) => {
+    seen.bind = route.request().postData() ?? '';
+    return fulfil(route, 200, bound);
+  });
+  await page.route('**/api/device-management/v1/enrolments/enr-1/confirm', (route) => {
+    seen.confirm = route.request().postData() ?? '';
+    return fulfil(route, 200, dmFixture('enrolment-completed'));
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = page.getByRole('region', { name: 'Add device' });
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await add.getByRole('button', { name: 'Connect over USB cable' }).click();
+  await expect(add.getByText(/^Added: the Backend confirmed/)).toBeVisible({ timeout: 20000 });
+  expect(JSON.parse(seen.bind!)).toMatchObject({ connection: { transport: 'usb' }, device: { node_key: NODE_KEY, deployment_state: 'none' } });
+  expect(JSON.parse(seen.confirm!)).toMatchObject({ outcome: 'provisioned' });
+  await expect(page.getByText(open.binding_nonce)).toHaveCount(0);
 });
 
 for (const vp of VIEWPORTS) {

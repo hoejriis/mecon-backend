@@ -55,9 +55,9 @@ export function buildRequest(id: string, op: 'hello' | 'status.get' | 'clock.get
 }
 
 /** `mecon> {json}` plus CR. One write. */
-export function encodeMeconLine(json: string): Uint8Array {
+export function encodeMeconLine(json: string, maxLine: number = MECON_MAX_LINE): Uint8Array {
   const line = `${MECON_LINE_PREFIX}${json}`;
-  if (line.length > MECON_MAX_LINE) throw new RangeError('interface line too long');
+  if (line.length > maxLine) throw new RangeError('interface line too long');
   return utf8.encode(`${line}\r`);
 }
 

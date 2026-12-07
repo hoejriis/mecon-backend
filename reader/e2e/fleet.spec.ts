@@ -260,3 +260,51 @@ test('a Device User reaching /fleet directly is refused', async ({ page }) => {
   await expect(page.getByText('Fleet is not available to your account')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Fleet' })).toHaveCount(0);
 });
+
+const ADMIN_FIX = resolve(process.cwd(), '../contracts/admin-api/v1/fixtures');
+const adminFixture = (name: string) => JSON.parse(readFileSync(resolve(ADMIN_FIX, `${name}.json`), 'utf8'));
+
+/** An Instance Admin on a Backend that serves the Admin API (mocked), who owns no fleet. */
+async function instanceAdmin(page: Page, roles: { fleet: string; admin: string } = { fleet: 'unavailable', admin: 'available' }) {
+  const state = await mockBackend(page);
+  state.signedIn = true;
+  const session = fixture('session-device-user');
+  session.capabilities = { ...session.capabilities, ...roles };
+  await page.route('**/api/reader/v1/session', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }));
+  await page.route('**/api/device-management/v1/**', (route) =>
+    route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }),
+  );
+  const nodes = adminFixture('nodes');
+  await page.route('**/api/admin/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/admin/v1', '');
+    const j = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/nodes') return j(nodes);
+    const n = /^\/nodes\/(node-[0-9])$/.exec(path);
+    if (n) return j(nodes.nodes.find((x: { id: string }) => x.id === n[1]));
+    if (path === '/status/federation') return j(adminFixture('status-federation'));
+    if (path === '/status/brokers') return j({ brokers: [] });
+    if (path === '/status/proxy') return j({ proxies: [] });
+    if (path === '/capabilities') return j(adminFixture('capabilities'));
+    return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
+  });
+}
+
+test('infrastructure: an Instance Admin reads the nodes and a node page, read-only, and a Fleet Owner is refused a direct link', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await instanceAdmin(page);
+  await page.goto('/fleet');
+  const group = page.getByRole('navigation', { name: 'Infrastructure' });
+  await expect(group.getByRole('list', { name: 'Nodes' }).getByRole('link')).toHaveCount(7);
+  await group.getByRole('link', { name: /Broker secondary/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Broker secondary' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Node', exact: true })).toContainText('Down');
+  await expect(page.getByRole('region', { name: 'Fleet detail' }).getByRole('button')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to fleet' }).click();
+  await expect(group).toBeVisible();
+
+  const owner = await page.context().newPage();
+  await instanceAdmin(owner, { fleet: 'available', admin: 'unavailable' });
+  await owner.goto('/fleet/infra');
+  await expect(owner.getByText('Infrastructure is not available to your account')).toBeVisible();
+  await expect(owner.getByRole('navigation', { name: 'Infrastructure' })).toHaveCount(0);
+});

@@ -56,7 +56,9 @@ describe('TabBar', () => {
     expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Chats', 'Map', 'Fleet', 'Settings']);
     expect(screen.getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 1, name: 'Fleet' })).toBeInTheDocument();
-    expect(await screen.findByText('Not served')).toBeInTheDocument();
+    // The devices are not served; an Instance Admin's Infrastructure group is not served either.
+    const notServed = await screen.findAllByText('Not served');
+    expect(notServed).toHaveLength(caps.admin === 'available' ? 2 : 1);
     vi.unstubAllGlobals();
   });
 

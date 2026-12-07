@@ -1,10 +1,10 @@
 name: processing
 on:
   pull_request:
-    paths: ['processing/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
   push:
     branches: [main, 'processing/**']
-    paths: ['processing/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
+    paths: ['processing/**', 'capture/src/**', 'contracts/observation-processing/**', '.github/workflows/processing.yml']
 permissions:
   contents: read
 concurrency:

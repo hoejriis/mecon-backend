@@ -69,6 +69,18 @@ test('a refusal in the README and not the schema, or the reverse, is refused', (
   fails(run({ readme: README.replace('| `key_mismatch` |', '| `key_mismatched` |') }), /refusal schema's key_mismatch is not in the README/);
 });
 
+test('the export refusals must check the KEK right before opening the seal', () => {
+  const kekRow = "| `custody_unavailable` | This peer has no usable KEK (`ic-kek-missing`). |\n";
+  const moved = README.replace(kekRow, '').replace('| `custody_exists` |', `${kekRow}| \`custody_exists\` |`);
+  assert.notEqual(moved, README);
+  fails(run({ readme: moved }), /custody_unavailable must come right before seal_failed/);
+  const kmRow = README.match(/^\| `key_mismatch` \|.*\n/m)[0];
+  const early = README.replace(kmRow, '').replace(kekRow, `${kmRow}${kekRow}`);
+  const r = run({ readme: early });
+  fails(r, /key_mismatch must come after seal_failed/);
+  assert.ok(!r.errors.some((e) => /right before seal_failed/.test(e)));
+});
+
 test('the README facts are read from the right sections', () => {
   const f = readmeFacts(README);
   assert.ok(f.defined.includes('ic-seal') && f.defined.includes('ic-origin'));

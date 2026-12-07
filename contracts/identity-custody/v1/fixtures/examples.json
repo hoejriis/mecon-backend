@@ -164,7 +164,9 @@
       "at": 1700000005,
       "instance_id": "peer-a",
       "actor": "usr_instance_admin_1",
-      "kind": "kek_rotated"
+      "kind": "kek_rotated",
+      "kek_generation": "kek-3",
+      "retired_kek_generation": "kek-2"
     }
   },
   "invalid": [
@@ -294,6 +296,60 @@
           "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
           "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8",
           "plaintext": "x"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a sealed 32-byte seed rather than the 64-byte expanded key",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "VPQ_t-3xr5JFzRX809IxVl35du6biefrZXMTZRdTXBfMKlgEiyen3X3Z3VWzg0-T"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a sealed key longer than the expanded key",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "fS4xUy_7vLECiC9Uy5ZCAJQl0ZtDO2yq_nhyQEBmGXKwY13Ab8ytCBw7vKdeKKm5H-su0KlmhOuKTMa8MtsDm1N-GJBAeqKasvEEgJ-XER6DHefghlssUPlkxCSGuwtp"
         },
         "nonce": "BqufoNGWKIdPHhDHa_vCXw",
         "created_at": 1700000000,
@@ -663,12 +719,38 @@
     },
     {
       "schema": "audit",
+      "why": "a KEK rotation that does not name the generations",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "usr_instance_admin_1",
+        "kind": "kek_rotated",
+        "kek_generation": "kek-3"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "a KEK rotation that carries the key itself",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "usr_instance_admin_1",
+        "kind": "kek_rotated",
+        "kek_generation": "kek-3",
+        "retired_kek_generation": "kek-2",
+        "kek": "eHMB9QChrYij2ltHluiFgnp6GkX6l9BqTMPSxgcVGXg"
+      }
+    },
+    {
+      "schema": "audit",
       "why": "an actor that is neither an account nor the system",
       "doc": {
         "at": 1700000005,
         "instance_id": "peer-a",
         "actor": "operator",
-        "kind": "kek_rotated"
+        "kind": "kek_rotated",
+        "kek_generation": "kek-3",
+        "retired_kek_generation": "kek-2"
       }
     }
   ]

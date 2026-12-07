@@ -4,6 +4,7 @@
 //   (fd-no-secrets), so a custody event can travel as federated data and an audit entry or a view cannot be read as one
 //   (ic-audit-no-material, ic-federate);
 // - every refusal code the README's table lists is in the refusal schema, and the reverse;
+// - the export refusals keep the order of ic-export-accept: the KEK check right before the seal is opened;
 // - every rule id the README cites is defined once in its Rules list, and every defined rule is cited outside that list.
 // The cases and the reference model are the next part of the draft. Called from validate.mjs.
 import { readFileSync } from 'node:fs';
@@ -52,9 +53,11 @@ export function readmeFacts(text) {
   const cited = new Set([...outside.matchAll(/`(ic-[a-z0-9-]+)`/g)].map((m) => m[1]));
   const refAt = text.indexOf('\n## Refusals\n');
   const refBlock = text.slice(refAt, text.indexOf('\n## ', refAt + 1));
+  const exportTable = refBlock.slice(0, refBlock.indexOf('A use of a copy'));
+  const exportOrder = [...exportTable.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
   const codes = new Set([...refBlock.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]));
   for (const m of refBlock.matchAll(/with `([a-z_]+)`/g)) codes.add(m[1]);
-  return { defined, cited, codes };
+  return { defined, cited, codes, exportOrder };
 }
 
 export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(dir, 'README.md'), 'utf8'), examples = read(join(dir, 'fixtures/examples.json')), patchSchemas = null } = {}) {
@@ -86,7 +89,12 @@ export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(
     if (v(x.doc)) errors.push(`identity-custody invalid ${i} (${x.why}): accepted by the ${x.schema} schema`);
   }
 
-  const { defined, cited, codes } = readmeFacts(readme);
+  const { defined, cited, codes, exportOrder } = readmeFacts(readme);
+  // ic-export-accept: the KEK check comes after every check that needs no private material and right before the seal is opened.
+  const ku = exportOrder.indexOf('custody_unavailable');
+  const sf = exportOrder.indexOf('seal_failed');
+  if (ku < 0 || sf !== ku + 1) errors.push('identity-custody README: custody_unavailable must come right before seal_failed in the export refusals (ic-export-accept)');
+  for (const late of ['key_mismatch', 'custody_exists']) if (exportOrder.indexOf(late) < sf) errors.push(`identity-custody README: ${late} must come after seal_failed in the export refusals`);
   const seen = new Set();
   for (const id of defined) { if (seen.has(id)) errors.push(`identity-custody README: the rule ${id} is defined twice`); seen.add(id); }
   for (const id of cited) if (!seen.has(id)) errors.push(`identity-custody README: the rule ${id} is cited and not defined`);

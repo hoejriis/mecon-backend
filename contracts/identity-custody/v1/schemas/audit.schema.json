@@ -21,12 +21,16 @@
     "ended_by": {"enum": ["unassign", "remove", "revoke", "report_lost", "system_unassign", "no_assignment_after_recovery", "node_key_revoked"]},
     "use": {"enum": ["decrypt", "send"]},
     "day": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
-    "count": {"type": "integer", "minimum": 0}
+    "count": {"type": "integer", "minimum": 0},
+    "kek_generation": {"$ref": "#/$defs/kek_generation", "description": "For kek_rotated: the generation now in force. An id, never a key."},
+    "retired_kek_generation": {"$ref": "#/$defs/kek_generation", "description": "For kek_rotated: the generation retired, kept apart from the backups until no retained backup needs it (ic-kek-rotate)."}
   },
+  "$defs": {"kek_generation": {"type": "string", "pattern": "^kek-[1-9][0-9]*$"}},
   "allOf": [
     {"if": {"properties": {"kind": {"const": "export_refused"}}}, "then": {"required": ["code", "device_id"]}},
     {"if": {"properties": {"kind": {"const": "custody_ended"}}}, "then": {"required": ["identity_id", "ended_by"]}},
     {"if": {"properties": {"kind": {"const": "use_counted"}}}, "then": {"required": ["identity_id", "use", "day", "count"]}},
-    {"if": {"properties": {"kind": {"enum": ["copy_sealed", "copy_received"]}}}, "then": {"required": ["identity_id", "peer_instance_id"]}}
+    {"if": {"properties": {"kind": {"enum": ["copy_sealed", "copy_received"]}}}, "then": {"required": ["identity_id", "peer_instance_id"]}},
+    {"if": {"properties": {"kind": {"const": "kek_rotated"}}}, "then": {"required": ["kek_generation", "retired_kek_generation"]}}
   ]
 }

@@ -87,8 +87,9 @@ An Instance Admin or a Fleet Owner reads the **status view** only (`ic-status-vi
 
 - **Wrapped** (`ic-at-rest`): a custodian stores a copy only wrapped under its KEK, with an authenticated cipher bound to the identity id and the instance id. The KEK is in a file outside the database, or in the OS keystore, readable only by the Backend's process. A copy of the database, of a backup or of a federation log alone reveals no key.
 - **Unattended restart:** a restart reads the KEK and needs no person. A missing or wrong KEK stops custody on that peer: every copy there is `unavailable` and no use happens. The rest of the Backend keeps running (`ic-kek-missing`).
-- **Rotation** (`ic-kek-rotate`): a new KEK re-wraps every copy in one transaction, and the old KEK is destroyed after it. The rotation is audited without either key.
-- **Backups** (`ic-backup`): a backup (join and recovery) carries wrapped copies only. It never carries a KEK. An operator who wants a restore that keeps custody keeps a copy of the KEK apart from every backup, as the owner keeps the recovery key apart from them.
+- **Generations:** every KEK has a generation id, such as `kek-3`, which is not secret, and every wrap names the generation it was made under.
+- **Rotation** (`ic-kek-rotate`): a new KEK generation re-wraps every live copy in one transaction. The old generation is then **retired**: it wraps nothing new and opens nothing live. It is kept apart from every backup until the last retained backup wrapped under it has aged out, and only then destroyed. The rotation is audited with both generation ids and never a key.
+- **Backups** (`ic-backup`): a backup (join and recovery) carries wrapped copies only, and names the KEK generation each copy needs. It never carries a KEK. A restore of a backup whose generation was destroyed restores every copy of that generation `unavailable`: custody of those assignments has ended in effect, and each assignment needs a new identity (unassign, then assign). An operator who wants a restore that keeps custody keeps a copy of the KEK apart from every backup, as the owner keeps the recovery key apart from them.
 
 ## How custody ends
 
@@ -120,6 +121,8 @@ A backup restored by a cold recovery holds custody records and wrapped copies as
 - it becomes `held` again only when its device answers a new identity-confirm request, signed by its node key, naming the current stamp of its assignment;
 - a device whose assignment the restored state does not hold, or whose node key is revoked, has its copy destroyed.
 
+A device that never comes back online keeps its user's copy `suspended` for good, and online messaging stays stopped for that user until the Fleet Owner reassigns the device or gives the user another. That is the rule working as intended, not a fault.
+
 A recovery does not restore KEKs. With no KEK copy, every restored copy is `unavailable`, and each assignment needs a new identity: unassign, then assign.
 
 ## Peers joining and leaving
@@ -130,7 +133,7 @@ A recovery does not restore KEKs. With no KEK copy, every restored copy is `unav
 
 ## Refusals
 
-An export is refused, with nothing stored, by the first failing check of `ic-export-accept`, in this order:
+An export is refused, with nothing stored, by the first failing check of `ic-export-accept`, in this order. Every check that needs no private material comes first. Then comes whether this peer can keep a key at all. Only then is the seal opened, so a peer never holds a plaintext key it could not store:
 
 | Code | When |
 | --- | --- |
@@ -143,10 +146,10 @@ An export is refused, with nothing stored, by the first failing check of `ic-exp
 | `unknown_job` | No identity job of this device has that job id. |
 | `stale_assignment` | The stamp is not the device's current assignment, or a later one overtook it. |
 | `replayed_nonce` | The nonce was used by another export of this device. |
+| `custody_unavailable` | This peer has no usable KEK (`ic-kek-missing`). |
 | `seal_failed` | The sealed part does not open with the recipient's key. |
 | `key_mismatch` | The opened private key does not derive the stated public key. |
 | `custody_exists` | The assignment already has a copy of another key. |
-| `custody_unavailable` | This peer has no usable KEK (`ic-kek-missing`). |
 
 A use of a copy is refused, with nothing decrypted and nothing sent, as follows:
 
@@ -168,7 +171,18 @@ A use of a copy is refused, with nothing decrypted and nothing sent, as follows:
 - recipient key: the X25519 key derived from the recipient's Ed25519 instance key, as RFC 7748 and libsodium's conversion define it;
 - info: the string `mecon-identity-custody/1` followed by the Deployment id, the identity's public key and the recipient's instance id, so a sealed key cannot be replayed to another identity, peer or Deployment.
 
-The sealed value is the encapsulated key and the ciphertext, each base64url without padding. The plaintext is the identity's private key as MeshCore stores it.
+The sealed value is the encapsulated key and the ciphertext, each base64url without padding. Opening the seal gives exactly 64 bytes, and only this layout (`ic-plaintext`):
+
+| Bytes | What |
+| --- | --- |
+| 0 to 31 | The clamped Ed25519 secret scalar, little-endian: bits 0, 1 and 2 of byte 0 are clear, bit 7 of byte 31 is clear, and bit 6 of byte 31 is set. |
+| 32 to 63 | The prefix: the second half of the SHA-512 of the seed, used for deterministic signing nonces. |
+
+This is the expanded form MeshCore keeps, not a 32-byte seed. The seed is not carried, and is not needed to decrypt or to sign. The ciphertext is therefore 80 bytes: 64 of plaintext and a 16-byte tag.
+
+`ic-key-matches` derives the public key as the scalar times the Ed25519 base point, encoded as RFC 8032 encodes a point. It does not hash a seed. A plaintext of another length, or a scalar that is not clamped as above, is `key_mismatch`.
+
+**Why the assignment's stamp is not in `info`:** the `info` string binds the Deployment, the identity's public key and the recipient. That is enough, because a key is never reused across assignments (`ic-one-key-per-assignment`): a new assignment always has a new public key, so a sealed key cannot be replayed into another assignment either.
 
 This draft fixes the construction; it has not run against the firmware. Whether the Companion's firmware can seal with HPKE, or needs another construction, is in [needs from other contracts](#needs-from-other-contracts).
 
@@ -176,7 +190,7 @@ This draft fixes the construction; it has not run against the firmware. Whether 
 
 Every custody event is audited by ids (`ic-audit`). An entry names:
 - the kind: `export_accepted`, `export_refused`, `custody_held`, `copy_sealed`, `copy_received`, `custody_ended`, `custody_suspended`, `custody_restored`, `custody_unavailable`, `kek_rotated` or `use_counted`;
-- the identity id and its public key's fingerprint, the device id, the assignment stamp, the instance id, the refusal code where there is one, and the actor (an account id or `system`);
+- the identity id and its public key's fingerprint, the device id, the assignment stamp, the instance id, the refusal code where there is one, and the actor (an account id or `system`); for `kek_rotated`, the new and the retired KEK generation ids;
 - the time.
 
 No entry carries a private key, a sealed value, a KEK, a nonce or any message content. The audit schema has no field that could (`ic-audit-no-material`).
@@ -188,14 +202,15 @@ No entry carries a private key, a sealed value, a KEK, a nonce or any message co
 - `ic-recipient-from-job`: The Companion seals only to the recipient the signed identity job names. It never seals to a key it was not given in an authenticated request.
 - `ic-export-signed`: An export is signed by the device's node key over every field but the signature.
 - `ic-carriers-blind`: The broker, a Connector, a Reader and a Proxy relay an export or a copy byte for byte and cannot open it.
-- `ic-export-accept`: A recipient accepts an export only after every check of [refusals](#refusals) passes, in that order.
-- `ic-key-matches`: The opened private key must derive the export's public key.
+- `ic-export-accept`: A recipient accepts an export only after every check of [refusals](#refusals) passes, in that order: the checks that need no private material, then a usable KEK, and only then opening the seal. No peer opens a seal it could not store.
+- `ic-key-matches`: The opened private key must derive the export's public key, as the scalar times the base point.
+- `ic-plaintext`: The sealed plaintext is the 64-byte expanded key of [sealing](#sealing): a clamped scalar, then the prefix.
 - `ic-export-replay`: The same export delivered again is answered as the first time and changes nothing.
 - `ic-one-key-per-assignment`: An assignment has at most one identity key. A new key needs a new assignment.
 - `ic-at-rest`: A custodian stores a copy only wrapped under its KEK, which is outside the database.
 - `ic-kek-missing`: Without a usable KEK, custody on that peer is `unavailable` and no use happens; the rest of the Backend runs.
-- `ic-kek-rotate`: A KEK rotation re-wraps every copy in one transaction and destroys the old KEK.
-- `ic-backup`: A backup carries wrapped copies and never a KEK.
+- `ic-kek-rotate`: A KEK rotation re-wraps every live copy in one transaction under a new generation. The old generation is kept, apart from the backups, until no retained backup needs it, and is then destroyed.
+- `ic-backup`: A backup carries wrapped copies with the KEK generation each needs, and never a KEK.
 - `ic-federate`: Every active full peer of the catalogue holds a copy, sealed to its own instance key and given as a federated `custody` event; a joining peer gets one after it converges.
 - `ic-no-seal-to-retiring`: No copy is sealed to a peer that is retiring, retired or removed.
 - `ic-use`: A copy is used only to decrypt for, and send as, the assigned user, while custody is `held`.
@@ -233,6 +248,7 @@ No entry carries a private key, a sealed value, a KEK, a nonce or any message co
 ## Residual risks
 
 - A Backend's operator can read every key that Backend holds while it runs. Custody is protected by the application's rules and by sealing in transit and at rest, not against the operator. ADR-006 says so; the documents shown to users must say it too.
+- Sealing uses the X25519 conversion of each peer's Ed25519 instance key, so one secret serves both signing and sealing, and rotating one rotates the other. This draft keeps the conversion because the catalogue lists one key per instance today, and the conversion is sound and widely used. A separate X25519 sealing key beside the instance key would decouple them; it would be a change to endpoint discovery.
 - Every full peer holds every copy (owner, 2026-12-07). One compromised peer exposes every identity of the Deployment, where a single custodian would have exposed only its own.
 - A peer cut off from federation keeps using a copy whose assignment has ended, until it hears of the end.
 - A lost Companion keeps its own copy and can decrypt what it hears over the radio. No Backend action changes that.

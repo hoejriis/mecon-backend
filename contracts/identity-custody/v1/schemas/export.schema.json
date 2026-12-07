@@ -52,7 +52,7 @@
       "properties": {
         "suite": {"const": "hpke-base-x25519-hkdfsha256-chacha20poly1305"},
         "enc": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The encapsulated key, 32 bytes."},
-        "ciphertext": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86,200}$", "description": "The sealed private key with its 16-byte tag."}
+        "ciphertext": {"type": "string", "pattern": "^[A-Za-z0-9_-]{107}$", "description": "80 bytes: the 64-byte expanded key of ic-plaintext and the 16-byte tag."}
       }
     }
   }

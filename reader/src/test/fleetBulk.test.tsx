@@ -311,6 +311,29 @@ describe('fleet actions: Upgrade All', () => {
     expect(calls(b, 'POST', '/previews/prv-2/apply')).toHaveLength(1);
   });
 
+  it('shows an apply accepted with no job as accepted, follows nothing, offers no fresh preview, and reads the device again', async () => {
+    const b = backend();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewFor('dev-1', 1)));
+    route(b, 'POST', '/devices/dev-2/previews', json(previewFor('dev-2', 2)));
+    route(b, 'POST', '/previews/prv-1/apply', applied(1, updJob('job-1', 'dev-1')));
+    route(b, 'POST', '/previews/prv-2/apply', json({ preview_id: 'prv-2', device_rev: 1, audit_id: 'aud-2', job: null }, 202));
+    route(b, 'GET', '/jobs/job-1', json(updJob('job-1', 'dev-1')));
+    await openUpgrade(b);
+    const readsBefore = calls(b, 'GET', '/devices/dev-2').length;
+    await click('Confirm Upgrade All (2)');
+    await settle(JOB_POLL_MS * 3);
+    const row = rowOf('Upgrade All results', 'dev-2');
+    expect(row.getByText('Accepted, no job')).toBeInTheDocument();
+    expect(row.getByText(/accepted the update to .* but named no job, so there is nothing to follow/)).toBeInTheDocument();
+    expect(row.queryByText(/Could not/)).toBeNull();
+    expect(row.queryByRole('button', { name: 'Make a fresh preview' })).toBeNull();
+    expect(calls(b, 'GET', '/devices/dev-2').length).toBeGreaterThan(readsBefore);
+    // Nothing is followed for it, and it is applied once.
+    expect(b.calls.filter((c) => c.method === 'GET' && c.path.includes('/jobs/') && !c.path.endsWith('/jobs/job-1'))).toHaveLength(0);
+    expect(calls(b, 'POST', '/previews/prv-2/apply')).toHaveLength(1);
+    expect(rowOf('Upgrade All results', 'dev-1').getByText('Accepted')).toBeInTheDocument();
+  });
+
   it('does not say an apply succeeded when its outcome is not known, and checks again under the same key', async () => {
     const b = backend();
     route(b, 'POST', '/devices/dev-1/previews', json(previewFor('dev-1', 1)));

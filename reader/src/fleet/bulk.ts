@@ -97,6 +97,8 @@ export type BulkRow =
   | { k: 'stale'; release: DmRelease; failure: ChangeFailure | null }
   /** The apply or start may or may not have reached the Backend: the same key again is the first answer. */
   | { k: 'unknown_send'; step: 'apply' | 'start'; key: string; release: DmRelease | null; preview: DmPreview | null }
+  /** The Backend took the apply but named no job (an update always makes one): nothing is followed. */
+  | { k: 'applied_no_job'; release: DmRelease; replayed: boolean }
   | { k: 'job'; job: DmJob; stale: boolean; replayed: boolean; note: string | null; release: DmRelease | null };
 
 /** The word of a row's state. */
@@ -114,6 +116,8 @@ export function rowWord(row: BulkRow): string {
       return 'Stale';
     case 'unknown_send':
       return 'Unknown';
+    case 'applied_no_job':
+      return 'Accepted, no job';
     case 'job': {
       const { job } = row;
       if (job.update?.phase === 'needs_recovery') return 'Needs recovery';

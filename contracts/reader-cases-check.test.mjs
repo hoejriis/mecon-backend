@@ -305,6 +305,7 @@ test('a body is checked only against JSON request content; any other is a body t
     const rb = doc.paths['/login'].post.requestBody;
     rb.content = { 'text/plain': rb.content['application/json'] };
   });
+  // `fails`, not `failsOnly`: the shipped session cases also send startLogin a body, and fail the same way.
   fails(check(both(plain, addCase([LOGIN({ email: 'alice@example.test' })]))), /session-99 step 1: startLogin takes no body; a case sending one marks it invalid/);
 });
 

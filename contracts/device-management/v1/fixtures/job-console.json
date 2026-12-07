@@ -1,0 +1,31 @@
+{
+ "id": "job-1",
+ "operation": "console.run",
+ "device_id": "dev-6",
+ "fleet_id": "fl-a",
+ "state": "succeeded",
+ "created_at": 1000000,
+ "updated_at": 1000002,
+ "expires_at": 1000600,
+ "peer_id": "peer-a",
+ "caller_id": "u-owner-a",
+ "outcome": {
+  "reason": "device_final",
+  "device_status": "result",
+  "at": 1000002
+ },
+ "cancel_requested_at": null,
+ "args": {
+  "line_bytes": 15
+ },
+ "console": {
+  "line_bytes": 15,
+  "outcome": "ran",
+  "class": "write",
+  "lines": [
+   "OK"
+  ],
+  "truncated": false,
+  "redacted": false
+ }
+}

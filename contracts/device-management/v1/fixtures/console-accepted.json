@@ -1,0 +1,24 @@
+{
+ "audit_id": "aud-1",
+ "job": {
+  "id": "job-1",
+  "operation": "console.run",
+  "device_id": "dev-6",
+  "fleet_id": "fl-a",
+  "state": "accepted",
+  "created_at": 1000000,
+  "updated_at": 1000000,
+  "expires_at": 1000600,
+  "peer_id": "peer-a",
+  "caller_id": "u-owner-a",
+  "outcome": null,
+  "cancel_requested_at": null,
+  "args": {
+   "line_bytes": 15
+  },
+  "console": {
+   "line_bytes": 15,
+   "outcome": "pending"
+  }
+ }
+}

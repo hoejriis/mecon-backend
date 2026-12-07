@@ -21,6 +21,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoPath, selectChanged } from './lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const V = 'validate-reader-cases.mjs';
@@ -132,11 +133,19 @@ const MUTANTS = [
   m('g12', 'a file that is not JSON is read as a case file', ["readdirSync(casesDir).filter((f) => f.endsWith('.json') && ", 'readdirSync(casesDir).filter((f) => ']),
 ];
 
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.
+const SELECTED = selectChanged(MUTANTS, {
+  fileOf: (m) => repoPath(m.file, ROOT),
+  patternsOf: (m) => m.edits.map(([from]) => from),
+  always: ['scripts/mutation-reader-cases.mjs', 'reader-cases-check.test.mjs'].map((p) => repoPath(p, ROOT)),
+});
+if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
+
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 // MUTATION_ONLY=g,f1 runs only some mutants: a token of letters only is a prefix (g runs every g mutant), any other
-// token is one exact id. The control still runs the whole test file.
+// token is one exact id, within the mutants selected above. The control still runs the whole test file.
 const only = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);
-const selected = only.length ? MUTANTS.filter((mu) => only.some((t) => (/^[a-z]+$/.test(t) ? mu.id.replace(/\d+$/, '') === t : mu.id === t))) : MUTANTS;
+const selected = only.length ? SELECTED.filter((mu) => only.some((t) => (/^[a-z]+$/.test(t) ? mu.id.replace(/\d+$/, '') === t : mu.id === t))) : SELECTED;
 if (only.length && !selected.length) { console.error(`MUTATION_ONLY=${process.env.MUTATION_ONLY} selects no mutant`); process.exit(2); }
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */

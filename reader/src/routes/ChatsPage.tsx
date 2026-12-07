@@ -104,14 +104,17 @@ export function ChatsList({ state }: { state: CapabilityState }) {
         {shown.map((c) => (
           <li key={c.id}>
             <Link to={`/chats/c/${encodeURIComponent(c.id)}`} className="conv row-line">
-              <span className="conv-title row-title">{c.title}</span>
+              {/* The spaces between the spans are not drawn (they sit between flex items), but keep the
+                  link's accessible name from running the title, its facts and the unread count together. */}
+              <span className="conv-title row-title">{c.title}</span>{' '}
               <span className="conv-meta row-meta">
                 {c.target.kind === 'channel' ? 'Channel' : 'Direct'} · {fmtTime(c.last_activity_at)}
               </span>
+              {c.unread_count > 0 && ' '}
               {c.unread_count > 0 && (
                 <span className="conv-unread">
-                  {c.unread_count}
-                  <span className="sr-only"> unread</span>
+                  {c.unread_count}{' '}
+                  <span className="sr-only">unread</span>
                 </span>
               )}
             </Link>
@@ -121,7 +124,7 @@ export function ChatsList({ state }: { state: CapabilityState }) {
           channelsWithoutChat.map((ch) => (
             <li key={`ch-${ch.id}`}>
               <Link to={`/chats/channel/${encodeURIComponent(ch.id)}`} className="conv row-line">
-                <span className="conv-title row-title">{ch.name}</span>
+                <span className="conv-title row-title">{ch.name}</span>{' '}
                 <span className="conv-meta row-meta">Channel · {ch.visibility} · no messages yet</span>
               </Link>
             </li>

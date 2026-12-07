@@ -276,7 +276,8 @@ function AssignedDevice({ dm, d, managed }: { dm: DeviceManagementClient; d: Dev
   return (
     <li className="node device-row">
       <p className="row-line">
-        <span className="node-label row-title">{d.label}</span>
+        {/* Not drawn between flex items; keeps the name and its facts apart when read out. */}
+        <span className="node-label row-title">{d.label}</span>{' '}
         <span className="row-meta">
           {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
         </span>

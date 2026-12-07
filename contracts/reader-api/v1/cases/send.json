@@ -6,8 +6,11 @@
     { "id": "send-01", "title": "With sending switched off a send is 403 sending_disabled and the session says so", "world": "two-fleets", "steps": [
       { "action": "set-switch", "args": { "switch": "sending", "value": "off" } },
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
+      { "as": "alice", "request": { "operation": "listIdentities" }, "expect": { "status": 200, "schema": "IdentityList" }, "capture": { "me": "/items/0/id" } },
+      { "as": "alice", "request": { "operation": "listContacts" }, "expect": { "status": 200, "schema": "ContactList" },
+        "capture": { "bob": { "at": "/items", "where": { "/display_name": "Bob (synthetic)" }, "field": "/id" } } },
       { "as": "alice", "request": { "operation": "createSendAttempt", "headers": { "Idempotency-Key": "att_synthetic_off" },
-        "body": { "client_draft_id": "drf_synthetic_off", "client_attempt_id": "att_synthetic_off", "identity_id": "idn_any_synthetic", "target": { "kind": "contact", "id": "cnt_any_synthetic" }, "content": { "kind": "text", "text": "not sent (synthetic)" } } },
+        "body": { "client_draft_id": "drf_synthetic_off", "client_attempt_id": "att_synthetic_off", "identity_id": "${me}", "target": { "kind": "contact", "id": "${bob}" }, "content": { "kind": "text", "text": "not sent (synthetic)" } } },
         "expect": { "status": 403, "schema": "Error", "body": { "/code": "sending_disabled", "/retryable": false } } },
       { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "body": { "/capabilities/send": "unavailable" } } } ] },
     { "id": "send-02", "title": "A send is created once, replays the same attempt, and refuses a changed body", "world": "two-fleets", "steps": [

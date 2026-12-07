@@ -29,8 +29,13 @@ function Probe() {
 const createSendAttempt = vi.fn(async (req: SendRequest) => ({ attempt: attempt('queued', { client_attempt_id: req.client_attempt_id }), created: true }));
 const api = { createSendAttempt } as unknown as ApiClient;
 
-function tree(send: 'available' | 'unavailable') {
-  const auth = { status: 'signedIn', session: sessionWith({ messaging: 'available', send, events: 'unavailable' }), api, refreshSession: async () => undefined } as unknown as AuthValue;
+function tree(send: 'available' | 'unavailable', extensions: 'available' | 'unavailable' = 'unavailable') {
+  const auth = {
+    status: 'signedIn',
+    session: sessionWith({ messaging: 'available', send, events: 'unavailable', send_extensions: extensions }),
+    api,
+    refreshSession: async () => undefined,
+  } as unknown as AuthValue;
   return (
     <MemoryRouter>
       <AuthContext.Provider value={auth}>
@@ -122,5 +127,48 @@ describe('MessagingContext Backend send gate (the client would accept the reques
     await act(async () => new Promise((res) => setTimeout(res, 50)));
     expect(createSendAttempt).toHaveBeenCalledTimes(2);
     expect(live.attemptsFor(TARGET)).toHaveLength(2);
+  });
+});
+
+describe('MessagingContext region scope (never dropped, never widened)', () => {
+  const sentScopes = () => createSendAttempt.mock.calls.map(([req]) => req.scope_id);
+
+  it('sends the chosen scope as scope_id, and send-again keeps it', async () => {
+    render(tree('available', 'available'));
+    await waitFor(() => expect(latest.current).not.toBeNull());
+    typed('hello');
+    act(() => void live.send(TARGET, IDENT, backend, { scopeId: 'scp_synthetic_regional' }));
+    await waitFor(() => expect(createSendAttempt).toHaveBeenCalledTimes(1));
+    const first = live.attemptsFor(TARGET)[0]!.clientAttemptId;
+    let r: unknown;
+    act(() => {
+      r = live.sendAgain(first, backend);
+    });
+    expect(r).toEqual({ ok: true });
+    await waitFor(() => expect(createSendAttempt).toHaveBeenCalledTimes(2));
+    expect(sentScopes()).toEqual(['scp_synthetic_regional', 'scp_synthetic_regional']);
+  });
+
+  it('refuses a chosen scope where the extensions are not served, instead of sending in the default', async () => {
+    render(tree('available', 'unavailable'));
+    await waitFor(() => expect(latest.current).not.toBeNull());
+    typed('hello');
+    let r: unknown;
+    act(() => {
+      r = live.send(TARGET, IDENT, backend, { scopeId: 'scp_synthetic_regional' });
+    });
+    expect(r).toEqual({ ok: false, reason: 'This Backend cannot send in a chosen region.' });
+    expect(live.draftText(TARGET)).toBe('hello');
+    await act(async () => new Promise((res) => setTimeout(res, 50)));
+    expect(createSendAttempt).not.toHaveBeenCalled();
+  });
+
+  it('sends no scope_id when none is chosen', async () => {
+    render(tree('available', 'unavailable'));
+    await waitFor(() => expect(latest.current).not.toBeNull());
+    typed('hello');
+    act(() => void live.send(TARGET, IDENT, backend));
+    await waitFor(() => expect(createSendAttempt).toHaveBeenCalledTimes(1));
+    expect('scope_id' in createSendAttempt.mock.calls[0]![0]).toBe(false);
   });
 });

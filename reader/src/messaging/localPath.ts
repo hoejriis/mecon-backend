@@ -106,8 +106,52 @@ export function localUnavailable(i: PathInput): Array<{ path: LocalPath; reason:
   return out;
 }
 
-/** Online: Backend if offered, else the first local path. Offline: the first local path. Never a silent switch afterwards. */
-export function defaultPath(avail: readonly SendPath[], online: boolean): SendPath | null {
+/** A connected device that cannot send as the chosen sender, and why. */
+export interface IdentityMismatch {
+  path: LocalPath;
+  /** The one identity the user may send as that owns the device, or null when none or several do. */
+  deviceIdentity: Identity | null;
+  /** The device has not given its own key yet, so whose it is cannot be told. */
+  unidentified: boolean;
+}
+
+/**
+ * Connected devices that could carry this kind of send but are not the sending identity's own device.
+ * Such a device is never used to send as another identity, and the Reader never switches the sender for
+ * the user: it says why the device is not offered, and names the identity the device does send as, but
+ * only when exactly one identity the user may send as is that device's own (a key prefix shared by two is
+ * no answer). A device that has not yet given its own key is reported as unidentified, with no identity.
+ */
+export function identityMismatch(i: PathInput, offered: readonly Identity[]): IdentityMismatch[] {
+  const chosen = i.identity;
+  if (!chosen) return [];
+  const need = sendCapability(i.target.kind);
+  const out: IdentityMismatch[] = [];
+  for (const path of ['ble', 'usb'] as const) {
+    const d = i.devices.find((x) => x.path === path);
+    if (!d || !d.connected || !d.capabilities.includes(need)) continue;
+    if (!d.ownKey) {
+      out.push({ path, deviceIdentity: null, unidentified: true });
+      continue;
+    }
+    if (ownsIdentity(d, chosen)) continue;
+    // The chosen sender cannot be among the owners: a device it owns was skipped above.
+    const owners = offered.filter((x) => ownsIdentity(d, x));
+    out.push({ path, deviceIdentity: owners.length === 1 ? owners[0]! : null, unidentified: false });
+  }
+  return out;
+}
+
+/**
+ * The starting choice, nothing more: after it only the user changes the path, and an attempt keeps the
+ * path it started on. A connected device that can send as the chosen identity is preferred over the
+ * Backend, but only one that is `ready`: it found the target outright (a contact with several matches on
+ * the device is offered, not chosen, because the user must pick one first). Otherwise the Backend while
+ * online and offered, else the first local path.
+ */
+export function defaultPath(avail: readonly SendPath[], online: boolean, ready: readonly LocalPath[] = []): SendPath | null {
+  const direct = avail.find((p): p is LocalPath => p !== 'backend' && ready.includes(p));
+  if (direct) return direct;
   if (online && avail.includes('backend')) return 'backend';
   return avail.find((p) => p !== 'backend') ?? avail[0] ?? null;
 }

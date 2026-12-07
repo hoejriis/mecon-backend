@@ -5,10 +5,10 @@ import type { ApiErrorBody } from './types';
 /**
  * Client for the Device Management API (contracts/device-management/v1, draft), the part a
  * Device User calls: what they may do with which device, their device, their jobs, a health
- * read, and the bind and confirmation of an enrolment that names them; and the two fleet reads
- * the Fleet workspace makes (the fleets the caller owns, and one fleet's inventory). The Fleet
- * Owner's other operations (opening an enrolment, previews and applies, releases, the audit) are
- * not built here.
+ * read, and the bind and confirmation of an enrolment that names them; and what the Fleet workspace
+ * reads: the fleets the caller owns, one fleet's inventory, a device's health, diagnostics and log
+ * reads, the cancel of a job, and a device's or a fleet's audit. The Fleet Owner's changes
+ * (opening an enrolment, previews and applies, releases) are not built here.
  *
  * Same origin and session as the Reader API: the session cookie, and the Reader API's CSRF token
  * on every POST, refetched once on `csrf_failed`. No request is ever repeated on its own: a POST
@@ -33,6 +33,10 @@ export type DmFleetSummary = S['FleetSummary'];
 export type DmFleetList = S['FleetList'];
 export type DmInventoryItem = S['InventoryItem'];
 export type DmInventoryPage = S['InventoryPage'];
+export type DmJobResult = S['JobResult'];
+export type DmReadOperation = S['StartReadRequest']['operation'];
+export type DmAuditEntry = S['AuditEntry'];
+export type DmAuditPage = S['AuditPage'];
 
 export const DM_BASE = '/api/device-management/v1';
 /** The major version this client is written for; any other `contract` is not served to it. */
@@ -42,6 +46,10 @@ export const DM_CONTRACT_PREFIX = 'mecon-device-management/1.';
 const ID = /^[A-Za-z0-9._-]{1,64}$/;
 const JOB_ID = /^job-[0-9]+$/;
 const ENROLMENT_ID = /^enr-[0-9]+$/;
+const AUDIT_ID = /^aud-[0-9]+$/;
+const READ_OPERATIONS: ReadonlySet<string> = new Set(['health.read', 'diagnostics.read', 'logs.read']);
+/** The contract's bounds on the lines of a log read. */
+const LOG_LINES_MAX = 200;
 /** The contract's bounds on an inventory page and its cursor. */
 const INVENTORY_LIMIT_MAX = 200;
 const CURSOR_MAX = 512;
@@ -89,6 +97,24 @@ export interface DeviceManagementClient {
    * again is the same job (200), and a new key is a new read.
    */
   startHealthRead(deviceId: string, idempotencyKey: string): Promise<{ replayed: boolean; result: DmReadResult }>;
+  /**
+   * Ask the device for its health, its diagnostics or its log (`lines` 1 to 200, for a log read
+   * only). The same key with the same body is the same job (200); a new key is a new read.
+   */
+  startRead(
+    deviceId: string,
+    operation: DmReadOperation,
+    idempotencyKey: string,
+    opts?: { lines?: number },
+  ): Promise<{ replayed: boolean; result: DmReadResult }>;
+  /**
+   * Cancel a job the caller made. `at_once` (200): the job is cancelled. `requested` (202): the
+   * cancel is recorded and the job moves only when the device confirms; it is not cancelled yet.
+   * A job with nothing left to cancel is a 409 `not_cancellable` (an ApiError).
+   */
+  cancelJob(jobId: string): Promise<{ answer: 'at_once' | 'requested'; job: DmJob }>;
+  /** The audit of one device or one fleet, the entries after `after` (an entry id), in order. */
+  readAudit(scope: { deviceId: string } | { fleetId: string }, after?: string): Promise<DmAuditPage>;
   bindEnrolment(enrolmentId: string, req: DmBindRequest): Promise<DmBindResult>;
   confirmEnrolment(enrolmentId: string, req: DmConfirmRequest): Promise<DmEnrolmentResult>;
   /** The fleets the caller owns (empty when none). A Backend without the route is DmNotServedError. */
@@ -174,15 +200,16 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
     const attempt = async () => {
       const token = opts.csrfToken();
       try {
+        // An operation with no request body (a cancel) sends none.
         return await send(path, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
             Accept: 'application/json',
             ...headers,
             ...(token ? { 'X-CSRF-Token': token } : {}),
           },
-          body: JSON.stringify(body),
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
       } catch (e) {
         throw new AmbiguousSendError(e);
@@ -206,6 +233,25 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
     throw await toError(res);
   }
 
+  async function startRead(deviceId: string, operation: DmReadOperation, idempotencyKey: string, ro: { lines?: number } = {}) {
+    const path = `/devices/${checkId(deviceId, ID, 'device_id')}/reads`;
+    if (!READ_OPERATIONS.has(operation)) throw new DmArgumentError('not a read operation');
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 64) {
+      throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
+    }
+    const body: { operation: DmReadOperation; lines?: number } = { operation };
+    if (ro.lines !== undefined) {
+      // Only a log read names lines (dm-read-ops).
+      if (operation !== 'logs.read') throw new DmArgumentError('only a log read names lines');
+      if (!Number.isInteger(ro.lines) || ro.lines < 1 || ro.lines > LOG_LINES_MAX) {
+        throw new DmArgumentError(`lines must be a whole number from 1 to ${LOG_LINES_MAX}`);
+      }
+      body.lines = ro.lines;
+    }
+    const r = await post<DmReadResult>(path, body, { 'Idempotency-Key': idempotencyKey });
+    return { replayed: r.status === 200, result: r.body };
+  }
+
   return {
     async getCapabilities(deviceId) {
       const q = deviceId === undefined ? '' : `?device_id=${checkId(deviceId, ID, 'device_id')}`;
@@ -225,13 +271,23 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
     getDevice: async (deviceId) => get<DmDevice>(`/devices/${checkId(deviceId, ID, 'device_id')}`),
     listJobs: async (deviceId) => get<DmJobList>(`/jobs${deviceId === undefined ? '' : `?device_id=${checkId(deviceId, ID, 'device_id')}`}`),
     getJob: async (jobId) => get<DmJob>(`/jobs/${checkId(jobId, JOB_ID, 'job_id')}`),
-    async startHealthRead(deviceId, idempotencyKey) {
-      const path = `/devices/${checkId(deviceId, ID, 'device_id')}/reads`;
-      if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 64) {
-        throw new DmArgumentError('Idempotency-Key must be 1 to 64 characters');
+    startHealthRead(deviceId, idempotencyKey) {
+      return startRead(deviceId, 'health.read', idempotencyKey);
+    },
+    startRead,
+    async cancelJob(jobId) {
+      const r = await post<DmJob>(`/jobs/${checkId(jobId, JOB_ID, 'job_id')}/cancel`, undefined);
+      return { answer: r.status === 200 ? 'at_once' : 'requested', job: r.body };
+    },
+    async readAudit(scope, after) {
+      const q = new URLSearchParams();
+      if ('deviceId' in scope) q.set('device_id', decodeURIComponent(checkId(scope.deviceId, ID, 'device_id')));
+      else q.set('fleet_id', decodeURIComponent(checkId(scope.fleetId, ID, 'fleet_id')));
+      if (after !== undefined) {
+        if (typeof after !== 'string' || !AUDIT_ID.test(after)) throw new DmArgumentError('after is not an audit entry id');
+        q.set('after', after);
       }
-      const r = await post<DmReadResult>(path, { operation: 'health.read' }, { 'Idempotency-Key': idempotencyKey });
-      return { replayed: r.status === 200, result: r.body };
+      return get<DmAuditPage>(`/audit?${q.toString()}`);
     },
     async bindEnrolment(enrolmentId, req) {
       return (await post<DmBindResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/bind`, req)).body;

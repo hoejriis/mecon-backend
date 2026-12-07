@@ -7,7 +7,7 @@
  * path, and the device-ownership check gates that path.
  *
  * The starting sender is, in order: the user's own pick; with Backend sending off, the identity the
- * connected device holds; the conversation's own identity; the Backend's primary (`primary: true`).
+ * connected device holds, when it is offered; the conversation's own identity; the Backend's primary (`primary: true`).
  * A Backend that serves the chat extensions and marks no primary leaves the choice to the user
  * (no default). A Backend that does not serve them leaves the first offered identity.
  */
@@ -28,5 +28,6 @@ export function chooseSender(i: {
   const primary = i.offered.find((x) => x.primary === true);
   // `primary` is a chat extension: present on every identity of a Backend that serves them.
   const extensions = i.all.some((x) => x.primary !== undefined);
-  return byId(i.picked) ?? i.ownedByDevice ?? byId(i.conversationIdentityId) ?? primary ?? (extensions ? null : (i.offered[0] ?? null));
+  // The device's identity only when it is offered: a receive-only or not-permitted one never sends.
+  return byId(i.picked) ?? byId(i.ownedByDevice?.id ?? null) ?? byId(i.conversationIdentityId) ?? primary ?? (extensions ? null : (i.offered[0] ?? null));
 }

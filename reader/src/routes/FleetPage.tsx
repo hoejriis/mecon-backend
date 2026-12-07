@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { deviceManagementFor } from '../api/deviceManagement';
-import { can, ROLE_TEXT } from '../devices/ManagedDevices';
+import { deviceManagementFor, type DeviceManagementClient } from '../api/deviceManagement';
+import { ROLE_TEXT } from '../devices/ManagedDevices';
+import { DeviceReads } from '../fleet/DeviceReads';
+import type { DeviceOffers } from '../fleet/reads';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { visibleTabs } from '../tabs';
 import {
@@ -44,6 +46,7 @@ function safeDecode(s: string): string {
 }
 
 interface FleetCtx {
+  dm: DeviceManagementClient;
   inventory: Inventory;
   rows: FleetRow[];
   shown: FleetRow[];
@@ -329,7 +332,7 @@ function FleetOverview() {
   );
 }
 
-/** A collapsed section of the device page that this slice does not fill: it says why. */
+/** A collapsed section of the device page that this version does not fill: it says why. */
 function Later({ title, children }: { title: string; children: string }) {
   return (
     <details className="fleet-later">
@@ -337,15 +340,6 @@ function Later({ title, children }: { title: string; children: string }) {
       <p className="state-body">{children}</p>
     </details>
   );
-}
-
-function readText(row: FleetRow, op: 'health.read' | 'logs.read', what: string): string {
-  // The inventory carries no per-device operations: the later version reads them.
-  if (row.facts) return `${what} reads come in a later version of the Fleet workspace.`;
-  const a = can(row.caps, op);
-  if (a === 'available') return `${what} reads come in a later version of the Fleet workspace.`;
-  if (a === 'unsupported') return `This device does not support a ${what.toLowerCase()} read.`;
-  return `A ${what.toLowerCase()} read is not offered to you for this device.`;
 }
 
 function Field({ label, value }: { label: string; value: string }) {
@@ -378,9 +372,19 @@ function ReportedFacts({ row }: { row: FleetRow }) {
   );
 }
 
+/**
+ * What the capabilities the inventory was read with say of this device, or null when it was read
+ * from the fleet inventory, which carries no per-device operations: the device page then reads them.
+ */
+function offersOf(inventory: Ready, row: FleetRow): DeviceOffers | null {
+  if (inventory.source !== 'capabilities') return null;
+  return { status: 'ready', device: row.caps, features: inventory.caps.features, callerId: inventory.caps.caller.user_id };
+}
+
 function FleetDevicePage() {
   const { deviceId = '' } = useParams();
-  const { inventory, rows } = useOutletContext<FleetCtx>();
+  const { dm, inventory, rows } = useOutletContext<FleetCtx>();
+  const online = useOnline();
   const back = (
     <p className="secondary-link back-link">
       <Link to="/fleet">Back to fleet</Link>
@@ -453,8 +457,7 @@ function FleetDevicePage() {
       )}
       {!view && <p className="state-body">Device fields: {detailGap(detail)}.</p>}
       <ReportedFacts row={row} />
-      <Later title="Health">{readText(row, 'health.read', 'Health')}</Later>
-      <Later title="Log">{readText(row, 'logs.read', 'Log')}</Later>
+      <DeviceReads key={caps.device_id} dm={dm} deviceId={caps.device_id} offers={offersOf(inventory, row)} online={online} />
       <Later title="Console">Not offered by this Backend: device management has no console operation.</Later>
       <Later title="Advanced">Not offered by this Backend: device management has no configuration read or write.</Later>
     </div>
@@ -478,7 +481,7 @@ function FleetLayout() {
   // A fleet chosen before a reload that no longer lists it shows every fleet.
   const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
-  const ctx: FleetCtx = { inventory, rows, shown };
+  const ctx: FleetCtx = { dm, inventory, rows, shown };
 
   return (
     <section className={hasDetail ? 'split fleet has-detail' : 'split fleet'} aria-labelledby="h-fleet">

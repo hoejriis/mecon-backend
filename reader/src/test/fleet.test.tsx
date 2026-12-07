@@ -86,7 +86,11 @@ function mount(b: Backend, path = '/fleet', roles: Record<string, string> = OWNE
 
 function owner(b: Backend, devices = OWNER_DEVICES, views = VIEWS) {
   dm(b, '/capabilities', json(capsOf(devices)));
-  for (const [id, v] of Object.entries(views)) dm(b, `/devices/${id}`, json(v));
+  for (const [id, v] of Object.entries(views)) {
+    dm(b, `/devices/${id}`, json(v));
+    // The device page reads the caller's jobs on the device.
+    dm(b, `/jobs?device_id=${id}`, json({ jobs: [] }));
+  }
 }
 
 const sidebar = () => within(screen.getByRole('region', { name: 'Devices' }));
@@ -96,7 +100,13 @@ const table = () => screen.getByRole('table');
 const tableIds = () => within(table()).getAllByRole('rowheader').map((h) => h.textContent);
 const rowOf = (id: string) => within(table()).getByRole('rowheader', { name: id }).closest('tr')!;
 const cells = (id: string) => within(rowOf(id)).getAllByRole('cell').map((c) => c.textContent);
-const loaded = () => waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0));
+// Loaded: the page is up (the list, or the device page's fields) and nothing is still loading. No
+// "Loading…" alone is not enough: it is also true before the session and the first read have started.
+const loaded = () =>
+  waitFor(() => {
+    expect(screen.queryByRole('region', { name: 'Devices' }) ?? screen.queryByRole('list', { name: 'Device' })).not.toBeNull();
+    expect(screen.queryAllByText('Loading…')).toHaveLength(0);
+  });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -418,12 +428,16 @@ describe('fleet workspace: layout and device page', () => {
     expect(screen.getByText('This device needs a recovery (a UF2 copy) before it can be updated.')).toBeInTheDocument();
     const unreported = within(screen.getByRole('list', { name: 'Reported by the device' }));
     expect(unreported.getAllByText('not reported')).toHaveLength(5);
-    for (const title of ['Health', 'Log', 'Console', 'Advanced']) {
+    for (const title of ['Log', 'Console', 'Advanced']) {
       const summary = screen.getByText(title, { selector: 'summary' });
       expect(summary.closest('details')).not.toHaveAttribute('open');
     }
-    expect(screen.getByText('Health reads come in a later version of the Fleet workspace.')).toBeInTheDocument();
+    // The reads, from the capabilities the inventory was read with: offered, unsupported, not offered.
+    expect(within(screen.getByRole('region', { name: 'Health' })).getByRole('button', { name: 'Read health' })).toBeInTheDocument();
     expect(screen.getByText('This device does not support a log read.')).toBeInTheDocument();
+    expect(screen.getByText('A diagnostics read is not offered to you for this device.')).toBeInTheDocument();
+    expect(screen.getByText('An audit read is not offered to you for this device.')).toBeInTheDocument();
+    expect(await screen.findByText('You have asked no job of this device.')).toBeInTheDocument();
     expect(screen.getByText(/Not offered by this Backend: device management has no console operation/)).toBeInTheDocument();
   });
 
@@ -463,6 +477,10 @@ function served(b: Backend) {
   dm(b, inventoryPath('fl-a'), page([INV[0]!, INV[1]!], 'dev-2'));
   dm(b, inventoryPath('fl-a', 'dev-2'), page([bare('dev-3', 'fl-a', { battery: { percent: null, millivolts: null, reported_at: 5 } })]));
   dm(b, inventoryPath('fl-d'), page([]));
+  for (const id of ['dev-1', 'dev-2', 'dev-3']) {
+    dm(b, `/capabilities?device_id=${id}`, json(capsOf([devCaps(id, 'fl-a')])));
+    dm(b, `/jobs?device_id=${id}`, json({ jobs: [] }));
+  }
 }
 
 const rowById = (id: string) => table().querySelector(`a[href="/fleet/d/${id}"]`)!.closest('tr')!;
@@ -536,7 +554,10 @@ describe('fleet workspace: the inventory read', () => {
     expect(facts.getByText(`140 / 910 / ${n(12034)} (counted ${t(999950)})`)).toBeInTheDocument();
     expect(screen.getByText('Companion in fleet North fleet')).toBeInTheDocument();
     expect(screen.getByText('Online when the Backend last knew it')).toBeInTheDocument();
-    expect(screen.getByText('Health reads come in a later version of the Fleet workspace.')).toBeInTheDocument();
+    // The inventory carries no per-device operations: the page reads this device's capabilities, once.
+    const health = within(screen.getByRole('region', { name: 'Health' }));
+    expect(await health.findByRole('button', { name: 'Read health' })).toBeInTheDocument();
+    expect(b.count(`GET ${DM_BASE}/capabilities?device_id=dev-1`)).toBe(1);
   });
 
   it('a device page says "not reported" for each fact the device never reported', async () => {

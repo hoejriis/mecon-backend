@@ -4,14 +4,14 @@ import { useDevices } from '../device/DeviceContext';
 import type { BackendDest, MapOutcome } from '../device/destinations';
 import { PATH_LABEL, pathOf, type LocalAttempt, type LocalTarget, type SendPath } from '../messaging/attemptStatus';
 import { destFor, type Directory } from '../messaging/directory';
-import { availablePaths, defaultPath, deviceView, localUnavailable, type LocalDeviceHandle } from '../messaging/localPath';
+import { availablePaths, defaultPath, deviceView, identityMismatch, localUnavailable, type IdentityMismatch, type LocalDeviceHandle } from '../messaging/localPath';
 import { preflightLocal } from '../messaging/localSend';
 import type { SendRoute } from '../messaging/MessagingContext';
 
 export interface SendPathState {
   /** Paths that can carry this send. Only these are shown. */
   avail: SendPath[];
-  /** The user's choice, or the default (Backend when online, else local). Null when the chosen path is gone. */
+  /** The user's choice, or the default (see defaultPath). Null when the chosen path is gone. */
   path: SendPath | null;
   /** The user picked a path that is no longer available; nothing replaces it for them. */
   pickedGone: SendPath | null;
@@ -30,11 +30,16 @@ export interface SendPathState {
   route: SendRoute | null;
   /** Why a local send cannot start now (the guard's or the device's truthful reason), or null. */
   blocked: string | null;
+  /** Connected devices that are not the sending identity's own, so cannot send as it; see identityMismatch. */
+  mismatch: IdentityMismatch[];
+  /** The sending identity's name for the mismatch explanation ("the chosen sender" when it has none); null with no sender. */
+  senderName: string | null;
 }
 
 /**
- * The send path of ONE send. The default is Backend when online and offered, else the first local
- * path; after that only the user changes it. A path that disappears is not replaced: the chooser
+ * The send path of ONE send. The default is a connected device that can send as the identity and found
+ * the target, else Backend when online and offered, else the first local path (see defaultPath); after
+ * that only the user changes it. A path that disappears is not replaced: the chooser
  * says so and the send stays disabled until the user chooses again.
  */
 export function useSendPath(i: {
@@ -45,15 +50,27 @@ export function useSendPath(i: {
   /** What the Reader holds about Backend contacts, channels and conversations (live online, cached offline). */
   directory: Directory;
   initial?: { path: SendPath; to?: LocalTarget };
+  /** The identities the user may send as. Only these are ever named as a connected device's own. */
+  offered?: readonly Identity[];
 }): SendPathState {
   const devices = useDevices();
   const [picked, setPicked] = useState<SendPath | null>(i.initial?.path ?? null);
+  const [held, setHeld] = useState<{ path: SendPath; sender: string | null } | null>(null);
   const [contactKey, setContactKey] = useState(i.initial?.to?.contactKey ?? '');
   const dest = destFor(i.directory, i.target, i.identity);
   const views = Object.values(devices.handles).map((h) => deviceView(h, dest, contactKey || undefined));
   const input = { sendState: i.sendState, online: i.online, devices: views, target: i.target, identity: i.identity };
   const avail = availablePaths(input);
-  const wanted = picked ?? defaultPath(avail, i.online);
+  // A device path is preferred only where the device found the target outright.
+  const ready = views.filter((v) => v.destination?.ok).map((v) => v.path);
+  // A device path, once it is the default shown, holds like a pick for this sender: if the device goes
+  // away, the chooser says so and nothing moves the send to the Backend for the user. A new sender (the
+  // user's own choice) starts from the default again.
+  const senderId = i.identity?.id ?? null;
+  const heldPath = held && held.sender === senderId ? held.path : null;
+  const wanted = picked ?? heldPath ?? defaultPath(avail, i.online, ready);
+  // Set during render (React's pattern for state derived from a change), guarded so it runs once per hold.
+  if (picked === null && heldPath === null && wanted !== null && wanted !== 'backend') setHeld({ path: wanted, sender: senderId });
   const path = wanted && avail.includes(wanted) ? wanted : null;
   const handle = path && path !== 'backend' ? (devices.handles[path] ?? null) : null;
   const to: LocalTarget = { contactKey: contactKey || undefined };
@@ -68,7 +85,7 @@ export function useSendPath(i: {
   return {
     avail,
     path,
-    pickedGone: picked && !path ? picked : null,
+    pickedGone: !path ? (picked ?? heldPath) : null,
     setPath: setPicked,
     to,
     setContactKey,
@@ -78,11 +95,24 @@ export function useSendPath(i: {
     unavailable: localUnavailable(input),
     route,
     blocked,
+    mismatch: identityMismatch(input, i.offered ?? []),
+    senderName: i.identity ? i.identity.display_name.trim() || 'the chosen sender' : null,
   };
 }
 
 /** The visible, per-send path choice, the device connectors and the destination on the device. */
-export function SendPathControls({ s, target, idPrefix }: { s: SendPathState; target: Target; idPrefix: string }) {
+export function SendPathControls({
+  s,
+  target,
+  idPrefix,
+  onChooseSender,
+}: {
+  s: SendPathState;
+  target: Target;
+  idPrefix: string;
+  /** Where the sender can be changed (the composer, not Send again): offers the device's own identity as an explicit choice. */
+  onChooseSender?: (identityId: string) => void;
+}) {
   const devices = useDevices();
   const [connectMsg, setConnectMsg] = useState<string | null>(null);
   const local = s.path && s.path !== 'backend';
@@ -138,6 +168,27 @@ export function SendPathControls({ s, target, idPrefix }: { s: SendPathState; ta
           Not offered through {PATH_LABEL[u.path]}: {u.reason}
         </p>
       ))}
+      {s.mismatch.map((x) =>
+        x.unidentified ? (
+          <p key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
+            Not offered through {PATH_LABEL[x.path]}: the connected device has not identified itself yet, so the Reader cannot tell
+            whether it is {s.senderName}’s own device.
+          </p>
+        ) : (
+          <div key={x.path} className="state-meta" data-testid={`identity-mismatch-${x.path}`}>
+            <p>
+              Not offered through {PATH_LABEL[x.path]}: the connected device is not {s.senderName}’s own device, so it cannot send as{' '}
+              {s.senderName}. Nothing is sent as another identity for you.
+              {s.avail.includes('backend') ? ` The Backend can send as ${s.senderName}.` : ''}
+            </p>
+            {x.deviceIdentity && onChooseSender && (
+              <button type="button" className="btn btn-small btn-secondary" onClick={() => onChooseSender(x.deviceIdentity!.id)}>
+                Send as {x.deviceIdentity.display_name} instead
+              </button>
+            )}
+          </div>
+        ),
+      )}
       {local && s.blocked && (
         <p className="state-meta" role="alert" data-testid="local-blocked">
           Not allowed: {s.blocked}

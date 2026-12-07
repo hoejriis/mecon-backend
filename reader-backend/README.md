@@ -154,6 +154,26 @@ PYTHONPATH=src python tests/facade_interop.py --driver some_module:make_driver -
 
 The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. The report judges nothing against a list: every difference is for a person to read and to file or explain. No run against a real core has been done yet.
 
+### Observation interop harness
+
+[`tests/observation_interop.py`](tests/observation_interop.py) replays the 14 observation cases over a real socket against any server that serves `observations/v1`. Its driver seeds each case's world and performs the actions: `sign-in`, `end-session`, `add-reception` and `age-out-events`. It is meant to compare the facade with a reference implementation side by side. The facade has no HTTP adapter for `ObservationScope`, so it can't be pointed at a core for observations.
+
+Observer ids are keyed per caller and cursors are opaque, so their values never match across two implementations. What can be compared is each case's verdict, because the cases check scoping, id forms and cursor behaviour themselves. `--compare LEFT RIGHT` lists every case whose verdict differs, including a case one report lacks, and exits 1 if there is any. A damaged report is refused rather than read as agreement.
+
+- **`FacadeDriver`** serves the facade's observation routes over the fake scope and store on a loopback socket. CI runs every case through it, and all 14 must pass. Self-tests break one rule at a time and require a different verdict on the case that guards it:
+  - a scope that leaks another fleet's observers (`observations-02`);
+  - observer ids that are not keyed per caller (`observations-12`);
+  - cursors that never leave retention (`observations-08`).
+- **A reference implementation's driver** is written on that side and loaded with `--driver module:factory`. The server under test is reached with the synthetic origin `https://reader.example.test` as Host and Origin, so a throwaway stack is configured with that origin.
+
+```sh
+PYTHONPATH=src python tests/observation_interop.py --driver facade --report facade.jsonl
+PYTHONPATH=src python tests/observation_interop.py --driver some_module:make_driver --report reference.jsonl
+PYTHONPATH=src python tests/observation_interop.py --compare facade.jsonl reference.jsonl
+```
+
+No run against a reference implementation has been done yet.
+
 ## What CI proves, and what it does not
 
 The `reader-backend` workflow replays every published case from `contracts/reader-api/v1/cases` and `contracts/observations/v1/cases`, read in place and never copied, against this app with the fake adapters (one runner, parameterised by contract). One pytest item runs per case id. A case whose action the implementation cannot express would be skipped as not applicable; none is. The workflow also runs:
@@ -162,7 +182,7 @@ The `reader-backend` workflow replays every published case from `contracts/reade
 - guard tests: the case count equals the files, every operation is exercised, every world action is mapped, and the routes and declared statuses match the OpenAPI;
 - a cross-check of the hand-written validators against the OpenAPI schemas;
 - a self-test showing that the runner fails a case whose expectation is not met;
-- the facade interop harness against the stub cores, as its own step (above);
+- the facade interop harness against the stub cores, as its own step (above), and the observation interop harness against the facade;
 - the mutation check.
 
 It also replays every session lookup case from `contracts/session-lookup/v1/cases`, read in place, on two targets. One pytest item runs per case and target. A case that does not apply is skipped with its reason, never counted as passed, and a guard fails if a case is skipped without being listed or listed and then run.

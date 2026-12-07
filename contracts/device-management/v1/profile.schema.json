@@ -34,10 +34,22 @@
     "not_established",
     "open_choices",
     "decided",
-    "configuration"
+    "configuration",
+    "lifecycle"
   ],
   "additionalProperties": false,
   "properties": {
+    "lifecycle": {
+      "type": "object",
+      "description": "The lifecycle of a device: the states of its credentials, the operations that change where it belongs or whether its credentials are accepted, and the audit action of each.",
+      "required": ["states", "operations", "audit_actions"],
+      "additionalProperties": false,
+      "properties": {
+        "states": {"type": "array", "items": {"enum": ["active", "revoked", "lost"]}},
+        "operations": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "audit_actions": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
     "contract": {
       "const": "mecon-device-management"
     },

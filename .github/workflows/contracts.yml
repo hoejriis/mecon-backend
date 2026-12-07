@@ -57,7 +57,11 @@ jobs:
           - { name: Join and recovery, script: mutation-join-recovery.mjs }
           - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
           - { name: Admin API, script: mutation-admin-api.mjs }
-          - { name: Device management, script: mutation-device-management.mjs }
+          # The device management set is the largest; it runs in four shards so each fits the hosted job's time limit.
+          - { name: Device management 1/4, shard: 1/4, script: mutation-device-management.mjs }
+          - { name: Device management 2/4, shard: 2/4, script: mutation-device-management.mjs }
+          - { name: Device management 3/4, shard: 3/4, script: mutation-device-management.mjs }
+          - { name: Device management 4/4, shard: 4/4, script: mutation-device-management.mjs }
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }
@@ -75,6 +79,9 @@ jobs:
           cache-dependency-path: contracts/package-lock.json
       - run: npm ci --ignore-scripts
       - name: ${{ matrix.name }} checks, mutation check
+        env:
+          # Only a script that reads it (device management) splits its set; the others run whole.
+          MUTATION_SHARD: ${{ matrix.shard || '1/1' }}
         run: node scripts/${{ matrix.script }}
 
   # One stable check name that passes only when every mutation job passed.

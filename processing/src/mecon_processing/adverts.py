@@ -6,14 +6,18 @@ a flags byte: its low four bits are the node type, 0x10 says a position follows 
 little-endian signed 32-bit integer of millionths of a degree), 0x20 and 0x40 each say two feature bytes follow,
 and 0x80 says the rest is the node's name in UTF-8.
 
-The signature covers the public key, the timestamp and the app data. It is kept, with the bytes it signs, so the
-feed can verify it before it lists a node: processing has no cryptography dependency and verifies nothing.
+The signature (Ed25519) covers the public key, the timestamp and the app data. `verified` checks it: the projection
+keeps only advertisements whose signature verifies, so a forged one (a real node's key with a made-up timestamp
+and a junk signature) can neither replace the node's genuine advertisement nor count as a hearing of the node.
 """
 
 from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 PUBLIC_KEY_BYTES = 32
 TIMESTAMP_BYTES = 4
@@ -32,7 +36,7 @@ class Advert:
     public_key: str  # 64 hex digits, uppercase
     advert_timestamp: int
     signature: str  # 128 hex digits, uppercase
-    signed_hex: str  # the bytes the signature covers: public key, timestamp, app data
+    signed: bytes  # the bytes the signature covers: public key, timestamp, app data
     node_type: str | None  # None for a type the public feed does not know
     latitude: float | None  # None unless the advertisement itself carried a position
     longitude: float | None
@@ -76,5 +80,15 @@ def parse_advert(payload: bytes) -> Advert | None:
             return None
         name = name or None
     return Advert(public_key=key.hex().upper(), advert_timestamp=struct.unpack("<I", ts_bytes)[0],
-                  signature=signature.hex().upper(), signed_hex=(key + ts_bytes + app).hex().upper(),
+                  signature=signature.hex().upper(), signed=key + ts_bytes + app,
                   node_type=NODE_TYPES.get(flags & 0x0F), latitude=lat, longitude=lon, name=name)
+
+
+def verified(a: Advert) -> bool:
+    """Whether the advertisement's signature verifies under its own public key. A key that is not a valid
+    Ed25519 point verifies nothing."""
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(a.public_key)).verify(bytes.fromhex(a.signature), a.signed)
+    except (InvalidSignature, ValueError):
+        return False
+    return True

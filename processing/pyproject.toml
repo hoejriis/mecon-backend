@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Observation processor for MECON: committed raw captures to packets, receptions and hourly aggregates"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-dependencies = []
+dependencies = ["cryptography==50.0.2"]
 
 [project.scripts]
 mecon-processing = "mecon_processing.__main__:main"

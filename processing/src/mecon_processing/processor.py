@@ -10,8 +10,8 @@ from typing import Any, Callable, Protocol
 
 from .adapters import epoch_ms, extract, observer_key
 from .config import MAX_BATCH, ConfigError, validate_sources
-from .adverts import parse_advert
-from .framing import ADVERT, packet_id, packet_type_name_of, parse_packet
+from .adverts import parse_advert, verified
+from .framing import ADVERT, TRACE, packet_id, packet_type_name_of, parse_packet
 from .logutil import Log
 from .store import Store
 
@@ -77,13 +77,50 @@ class Processor:
             return "skipped", "duplicate_report"
         parsed = r.pop("_parsed")
         b.add_reception(r)
-        # The public map projection: it never changes the capture's outcome. A payload that does not decode as an
-        # advertisement leaves the reception as it is and records no advertisement.
-        if parsed.payload_type == ADVERT and (advert := parse_advert(parsed.payload)) is not None:
-            b.add_advert(advert, r["packet_id"], r["source"], r["received_at"])
-        if parsed.hop_count > 0:
+        # The public map projection: it never changes the capture's outcome.
+        self._project_advert(b, r, parsed)
+        # A TRACE packet's path bytes are the signal-to-noise ratio each hop measured, not hop hashes: no path.
+        if parsed.hop_count > 0 and parsed.payload_type != TRACE:
             b.add_path(r["capture_id"], parsed.hash_size, parsed.path)
         return "reception", None
+
+    @staticmethod
+    def _project_advert(b: Any, r: dict[str, Any], parsed: Any) -> bool:
+        """Record an advertisement reception in the projection. A payload that does not decode as an
+        advertisement, or whose signature does not verify, leaves the reception as it is and records nothing."""
+        if parsed.payload_type == ADVERT and (advert := parse_advert(parsed.payload)) is not None:
+            if verified(advert):
+                b.add_advert(advert, r["packet_id"], r["source"], r["observer_key"], r["received_at"])
+                return True
+        return False
+
+    def backfill_adverts(self, source: Source) -> int:
+        """Replay the captures already processed into the advertisement projection, for a store that processed
+        them before the projection existed. It reads the archive from the start to the progress mark, in batches,
+        one transaction each; only a capture whose outcome is a reception counts (a duplicate report is not a
+        hearing, and a capture not processed yet is left to the processor). Every write is keyed (an advertisement
+        by its packet id, a hearing by node, source and observer, keeping the latest time), so a rerun, or a capture
+        the processor already projected, changes nothing. A capture from a source no longer configured is passed
+        over. Returns how many verified advertisement receptions it replayed (a rerun replays them again)."""
+        applied = 0
+        after, end = 0, self.store.progress()
+        while after < end:
+            captures = source.read(after, self.batch_max)
+            if not captures:
+                break
+            with self.store.batch() as b:
+                for c in captures:
+                    if c["source"] not in self.sources or not b.is_reception(c["capture_id"]):
+                        continue
+                    try:
+                        _, r = self._analyse(c)
+                    except Exception as e:  # as in live processing: logged by class, passed over
+                        self._log.warn("backfill_failed", capture_id=c["capture_id"], error=type(e).__name__)
+                        continue
+                    if r is not None and self._project_advert(b, r, r["_parsed"]):
+                        applied += 1
+            after = captures[-1]["capture_id"]
+        return applied
 
     # ---- batches --------------------------------------------------------------------------
 

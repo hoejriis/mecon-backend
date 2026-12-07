@@ -2,7 +2,7 @@
 
 How a capture producer (the [observation ingester](../../observation-subscription/v1/README.md), or the device path for eligible reception reports) hands raw messages to the **archive**, and what the archive answers. A raw capture is the message as received: its bytes unchanged, where it came from, when it arrived. Parsing, normalization and deduplication happen downstream, from what the archive has committed.
 
-**Status: draft, version `1.0.0-draft.4`.** The text is derived from a Backend's raw-first capture. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 7 lists where it falls short. The fixtures are synthetic. Section 8, the inbox and the flush rule, is **proposed** with ADR-025 and awaits the owner's acceptance; it is a target and is not built.
+**Status: draft, version `1.0.0-draft.4`.** The text is derived from a Backend's raw-first capture. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 7 lists where it falls short. The fixtures are synthetic. Section 8, the inbox and the flush rule, was accepted with ADR-025 (owner, 7 December 2026); it is a target and is not built.
 
 | File | What it is |
 | --- | --- |
@@ -97,16 +97,16 @@ Capture bursts must not delay device control or user requests. An archive holds 
 - There is no payload size limit, no counters beyond a total row count, and no lag figure.
 - A hard crash loses the in-memory buffer, at most about a second of captures.
 
-## 8. The inbox and the flush rule (proposed)
+## 8. The inbox and the flush rule (ADR-025)
 
-**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** The capture implementation in this repository flushes about every second, at most 500 captures per commit, into one archive file.
+**Accepted with ADR-025 (owner, 7 December 2026). Target, not built.** The capture implementation in this repository flushes about every second, at most 500 captures per commit, into one archive file.
 
 **The inbox.**
 - The archive is an **inbox**: append-only, with exactly **one per receiver**. A receiver is one writer process. Nothing else writes to its inbox, and the inbox shares no database file, and so no write lock, with the application or with another receiver.
 - Rows are never changed after commit. The only removal is retention (below).
-- The inbox is a series of **time-split files**: one file per UTC day or per UTC week, chosen by `received_at`. The writer writes only to the file of the current period. An earlier file is closed and never written again.
+- The inbox is a series of **time-split files**: one file per UTC day, chosen by `received_at`. The writer writes only to the file of the current period. An earlier file is closed and never written again.
 - `capture_id` runs on **across files**: the first capture of a new file has a higher `capture_id` than the last of the file before. So one number orders the whole inbox.
-- **Retention is a file delete.** A file is deleted once every capture in it is older than the Deployment's retention for raw captures. So a capture is kept at most one file period longer than retention. A file is never deleted while it holds a capture past a reader's cursor (below): unprocessed captures are not removed by retention.
+- **Retention is a file delete.** A file is deleted once every capture in it is older than the Deployment's retention for observations, the Instance Admin's observation retention setting (365 days by default, owner, 7 December 2026). So a capture is kept at most one file period longer than retention. A file is never deleted while it holds a capture past a reader's cursor (below): unprocessed captures are not removed by retention.
 
 **The flush rule.**
 - A producer flushes its buffer to the inbox about **every 5 seconds or at about 5,000 captures, whichever comes first**.

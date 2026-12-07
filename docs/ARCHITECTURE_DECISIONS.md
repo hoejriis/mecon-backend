@@ -38,6 +38,7 @@
 | ADR-022 | Broker and Proxy | The Proxy evolves the existing broker component: a broker-only form and a broker plus stateless web Proxy form. Stateless means no durable application data and no durable queue; transient routing and connection state is allowed. A local Backend reaches the Proxy by an outbound authenticated reverse HTTPS tunnel, so a site opens no inbound port. MQTT and the tunnel are logically separate trust boundaries. **Standard HTTPS termination at the Proxy is acceptable initially**, with plaintext exposure minimized and no persistent application data, payload logging, credential logging or application authority; the upstream tunnel is encrypted, a public route allowlist is enforced and Backend authentication still applies. An end-to-end opaque transport is **not** a prerequisite. A Proxy operator is not claimed to be unable to see traffic it terminates. Owner-approved, 29 November 2026. | [Deployments](DEPLOYMENTS.md), [Security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target) |
 | ADR-023 | Reader endpoint preference | The web Reader and the future native app know every configured endpoint: direct trusted Local, the Cloud peer, and Local via Proxy. Preference order: **direct trusted Local, then Cloud, then Local via Proxy.** Configured endpoints are monitored, and the client fails over and recovers automatically with bounded hysteresis, preserving drafts, event reconciliation and attempt identities. An uncertain send is **never** retransmitted automatically (extends ADR-012 across endpoints). The contract is a published draft, [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md), interface only and not built. Owner-approved, 29 November 2026. | [Reader API contract](READER_API_CONTRACT.md#multi-endpoint-operation-proposed), [Security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target) |
 | ADR-024 | Mobile coverage | Coverage is standard in every full Backend profile: an independent coverage API and ingester, with a **separate coverage SQLite**, apart from the application database. Every full peer of one Deployment converges on the same eligible **raw** coverage observations, not on aggregates only. The stateless Proxy forwards the HTTP upload route and stays stateless; it acknowledges upstream only after durable acceptance. Cross-Deployment sharing is off by default. An unmodified third-party mapping app's custom HTTP forwarding is a supported ingestion source as well as a test client, with best-effort, upstream-dependent delivery; native MECON clients upload independently and retry durably, and no third-party cloud service is required. Owner-approved, 29 November 2026. Contract published as a draft: [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md). | [Components](COMPONENTS.md#coverage), [Deployments](DEPLOYMENTS.md) |
+| ADR-025 | Observation pipeline | Each receiver (capture, coverage) writes to its own append-only inbox in daily files. Capture flushes about every 5 s or 5,000 rows; coverage uploads share one durable commit within 1 s and are still acknowledged only after it. One processor drains both into the application database about every 5 s, never less often than every 10 s, so ingestion never waits on the application database's lock. Raw-capture retention follows the Instance Admin's observation retention setting (365 days by default). Owner-accepted, 7 December 2026. Target, not built. | [ADR-025](#adr-025-observation-pipeline-per-receiver-inboxes-batched-commits-and-one-processor--accepted-7-december-2026), [`raw-capture/v1`](../contracts/raw-capture/v1/README.md), [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md), [`observation-processing/v1`](../contracts/observation-processing/v1/README.md) |
 
 ## Confirmed refinements — 17 November 2026
 
@@ -206,9 +207,14 @@ The Fleet and Admin workspaces are web only: they are part of the web Reader and
 
 Target UX: not implemented or verified. The deployed Reader still shows the five-tab shell.
 
-## ADR-025 Observation pipeline: per-receiver inboxes, batched commits and one processor — proposed 7 December 2026
+## ADR-025 Observation pipeline: per-receiver inboxes, batched commits and one processor — accepted 7 December 2026
 
-**Status: Proposed, awaiting owner acceptance.** This is not an accepted decision. It is not in the table of accepted decisions, and nothing here supersedes ADR-009, ADR-021 or ADR-024 until the owner accepts it. When the owner accepts or changes it, this section records which, with the date. It describes a target. None of it is built.
+**Status: Accepted by the owner on 7 December 2026 (answers received by 16:13 UTC), as proposed, with three choices:**
+- **No separate fast path** for the observation-driven send origins. Their observation window is set with this pipeline's delay in mind (see below).
+- **Daily inbox files**, by UTC day.
+- **The retention of raw captures** follows the Instance Admin's observation retention setting, 365 days by default.
+
+It describes a target. None of it is built.
 
 **Question.** The target design has two receivers that both expect large volumes: packet observations from the brokers (capture) and app observations from coverage uploads. The owner asked whether a different pipeline would be better. A delay of 10 to 15 seconds from receipt to the application database is acceptable.
 
@@ -229,7 +235,7 @@ Four changes. The numbers are draft values for the contracts, not measured limit
 1. **Per-receiver inboxes, flushed in larger batches.** Each receiver writes to its own append-only inbox, in its own SQLite files, with one writer. Capture flushes about every 5 seconds or at about 5,000 rows, whichever comes first. Each flush is one durable commit. Today it is every second or 500 rows, each with a full sync. At 6 messages a second that is about 30 rows per flush and 17,280 durable commits a day, instead of 86,400.
 2. **Group commit for coverage uploads.** Concurrent uploads share one durable write. A request waits at most 1 second for the next shared write to start. Its 2xx reply still comes only after its own records are durable.
 3. **One processor.** It parses, deduplicates and normalises. It drains both inboxes every 5 to 10 seconds into the application database, in one application-database transaction per drain. The position it has reached in each inbox commits in the same transaction. No ingestion path ever waits on the application database's lock.
-4. **Time-split inbox files.** An inbox is a series of files, one per day or one per week. The writer only ever writes to the current file. Retention becomes a file delete, not a large delete inside a live database. Checkpoints stay small, because only the current file has a write-ahead log that grows.
+4. **Daily inbox files.** An inbox is a series of files, one per UTC day. The writer only ever writes to the current file. Retention becomes a file delete, not a large delete inside a live database. Checkpoints stay small, because only the current file has a write-ahead log that grows.
 
 ### What stays the same
 
@@ -270,20 +276,17 @@ Every full Backend runs the same pipeline: a capture inbox, a coverage inbox, on
 - **`coverage-ingestion/v1`:** the acknowledgement and retry semantics are unchanged. Group commit changes only when the reply comes, by at most 1 second. A client cannot tell a group write from a single one.
 - **`observation-processing/v1`:** the processor reads two inboxes and commits one transaction per drain. Its cursor already commits with its output; the change is one cursor per inbox. The processor in this repository still writes to its own store, not to an application database.
 - **Existing capture data.** An existing single archive file can stay as the first, closed file of the inbox. The capture sequence continues across files, so a processor's cursor stays valid.
-- **The observation-driven send origins** (accepted 17 November 2026) wait 10 to 15 seconds for gateways to observe a packet. Those observations must not be read only through this pipeline, whose worst case is about 12 seconds. Either the send logic reads observation evidence on a faster path, or its window is set with this delay in mind. This is an open point.
+- **The observation-driven send origins** (accepted 17 November 2026) wait 10 to 15 seconds for gateways to observe a packet. Their evidence is read through this pipeline, with no separate fast path (owner, 7 December 2026). Its worst case is about 12 seconds, so the send-origin window must be set with that delay in mind; the window's value is settled where the send origins are specified.
 
 ### Open points
 
-- **Day or week files.** Per day keeps each file and its retention step small. Per week means fewer files to open. Not chosen.
-- **The retention of raw captures.** No retention for raw captures is decided. The Instance Admin setting for observation retention has a placeholder of 365 days. Whether the capture inbox follows that setting is not decided.
 - **Deduplication across coverage files.** A coverage identifier must be found in any file inside retention. Whether that needs a small identifier index beside the files is not settled.
 - **More than one capture writer.** The draft assumes one capture writer per Backend. Several ingester instances would need either one inbox each, or one shared writer.
 - **The drain interval under load.** Whether 10 seconds is ever needed, or whether 5 seconds with the per-inbox bound is enough, has not been measured.
-- **The send-origin observation window** (above).
 - **Whether the processor is its own process or a thread** of the Backend. The contracts do not depend on it.
 - **Numbers on a real host.** None of the new numbers has been measured on a single-board host or under a real feed.
 
-**Contracts drafted with this proposal:** [`raw-capture/v1`](../contracts/raw-capture/v1/README.md), [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) and [`observation-processing/v1`](../contracts/observation-processing/v1/README.md). Each marks the new rules as proposed.
+**Contracts drafted with this decision:** [`raw-capture/v1`](../contracts/raw-capture/v1/README.md), [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) and [`observation-processing/v1`](../contracts/observation-processing/v1/README.md). Each marks the new rules with ADR-025.
 
 ## Open questions
 
@@ -302,7 +305,6 @@ Implementation-specific interfaces, test thresholds, migration and release gates
 - Reader offline lease parameters and trusted-unlock availability need implementation and hardware/browser verification; the bounded-cache principle is settled.
 - Third-party public-feed redistribution rights and privacy/security validation are **release gates**, not reasons to reopen the approved publication model.
 - Detailed cross-fleet authorization tests and integration are implementation work, not a new decision on whether reciprocal sharing is permitted.
-- **Observation pipeline (proposed, not accepted):** [ADR-025](#adr-025-observation-pipeline-per-receiver-inboxes-batched-commits-and-one-processor--proposed-7-december-2026) awaits the owner's acceptance; its open points are listed there.
 - **Reader role signal (open):** the Reader API session carries no role. It needs a contract signal before it can show Fleet, or the role-gated Settings sections, to an Instance Admin or to the owner of a fleet with no device.
 
 ## Superseded or rejected interpretations

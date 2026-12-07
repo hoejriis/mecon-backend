@@ -24,7 +24,7 @@ info:
     **What a 2xx means.** The answer is given only after the accepted items are durably stored by the Backend. The Proxy
     passes the Backend's answer on and keeps nothing to retry.
 
-    **Group commit (proposed, not built).** Concurrent uploads may share one durable write; a request waits at most
+    **Group commit (ADR-025, not built).** Concurrent uploads may share one durable write; a request waits at most
     1 second for it to start. The 2xx still comes only after its own items are durable, and a failed group write
     answers 503 `storage_unavailable` to every request in it, with nothing stored. See section 4.1 of `README.md`.
 

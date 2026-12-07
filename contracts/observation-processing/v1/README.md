@@ -2,7 +2,7 @@
 
 How the **observation processor** turns captures the archive has committed (see [raw capture append](../../raw-capture/v1/README.md)) into deduplicated packets, one reception per observer hearing, and hourly aggregates that can be rebuilt from those receptions. It reads committed captures only, and never changes them.
 
-**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds section 10, the drain of both inboxes, **proposed** with ADR-025 and awaiting the owner's acceptance; it is a target and is not built. The text is derived from a Backend's normalization of raw captures. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 9 lists where it falls short. The fixtures are synthetic. Observer records (names, locations, last heard), decryption and contact records from adverts are downstream of this contract and outside it.
+**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds section 10, the drain of both inboxes, accepted with ADR-025 (owner, 7 December 2026); it is a target and is not built. The text is derived from a Backend's normalization of raw captures. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 9 lists where it falls short. The fixtures are synthetic. Observer records (names, locations, last heard), decryption and contact records from adverts are downstream of this contract and outside it.
 
 | File | What it is |
 | --- | --- |
@@ -157,9 +157,9 @@ Processing must not delay capture, device control or user requests. A processor 
 - **Unknown adapters.** A source naming an unknown adapter is processed as `observer_envelope` with a warning, not refused.
 - **Two aggregates.** There is a second hourly aggregate keyed by source alone.
 
-## 10. Draining the inboxes (proposed)
+## 10. Draining the inboxes (ADR-025)
 
-**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** The processor in this repository reads one capture archive and writes a store of its own.
+**Accepted with ADR-025 (owner, 7 December 2026). Target, not built.** The processor in this repository reads one capture archive and writes a store of its own.
 
 **Two inboxes, one processor.** Each receiver writes to its own inbox: capture to the [raw capture inbox](../../raw-capture/v1/README.md) (section 8), coverage uploads to the [coverage inbox](../../coverage-ingestion/v1/README.md) (section 7.7). One processor reads both and writes the application database. It is the only path from an inbox to the application database.
 

@@ -2,7 +2,7 @@
 
 How mobile coverage observations reach a full Backend, and how the full peers of one Deployment converge on the same raw records. Three entry points: a **native** MECON client that uploads on its own and retries durably; an **unmodified third-party mapping app** (MeshMapper) whose custom HTTP forwarding feeds a compatibility route; and the **stateless Cloud Proxy** that forwards both upload routes without keeping anything. One federation read, between same-Deployment peers only.
 
-**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds group commit (section 4.1) and the storage layout of section 7.7, both **proposed** with ADR-025 and awaiting the owner's acceptance; they change no answer a client sees. Interface and synthetic conformance only. No Backend serves it: nothing in `capture/`, `reader-backend/` or any other directory implements it, and the only code that runs the cases is a fake Deployment in `contracts/`. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
+**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds group commit (section 4.1) and the storage layout of section 7.7, both accepted with ADR-025 (owner, 7 December 2026); they change no answer a client sees. Interface and synthetic conformance only. No Backend serves it: nothing in `capture/`, `reader-backend/` or any other directory implements it, and the only code that runs the cases is a fake Deployment in `contracts/`. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
 
 | File | What it is |
 | --- | --- |
@@ -86,9 +86,9 @@ A MECON client never needs the third-party cloud, and the compatibility route ne
 
 **Position and time.** WGS84 decimal degrees in range; exactly 0,0 is refused. `captured_at` is not before 2020-01-01.
 
-### 4.1 Group commit (proposed)
+### 4.1 Group commit (ADR-025)
 
-**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** It changes when a reply is sent, never what it means.
+**Accepted with ADR-025 (owner, 7 December 2026). Target, not built.** It changes when a reply is sent, never what it means.
 
 - **One shared durable write.** Requests that arrive close together, on either upload route, share one durable write to the coverage database. A request joins the open group once its items are judged (section 4, partial acceptance).
 - **At most 1 second of waiting.** A group's write starts no later than 1 second after its first request joined it, or earlier when the group holds 5,000 items. So a request waits at most 1 second for its write to start. Both numbers are draft values.
@@ -235,11 +235,11 @@ Off by default and not defined. A peer credential is bound to one Deployment; a 
 
 Credentials, sources, consent and revocation are application state and move between peers by the application-state federation, which is not defined here. This contract needs from it that a revocation or a consent withdrawal reaches every peer, and that a `source_retired` event is only issued by a peer that applied the withdrawal. The bound on how long a peer may keep honouring a revoked credential is open (section 12).
 
-### 7.7 Storage layout (proposed)
+### 7.7 Storage layout (ADR-025)
 
-**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** The coverage database of ADR-024 is the coverage **inbox**: one writer, sharing no database file and no write lock with the application database.
+**Accepted with ADR-025 (owner, 7 December 2026). Target, not built.** The coverage database of ADR-024 is the coverage **inbox**: one writer, sharing no database file and no write lock with the application database.
 
-- It is a series of **time-split files**, one per UTC day or per UTC week of when a record was stored. The writer writes only to the current file. A deletion (a tombstone or a retired source) removes the record from whichever file holds it, at once.
+- It is a series of **time-split files**, one per UTC day of when a record was stored. The writer writes only to the current file. A deletion (a tombstone or a retired source) removes the record from whichever file holds it, at once.
 - **Retention is a file delete.** A record is eligible only inside retention, whatever file holds it (section 7.4). A file is deleted once every record in it is outside retention. Because `captured_at` is at most 300 seconds after storage, that is at most one file period and 300 seconds after its last record expired. An expired record is never served, sent or read in the meantime.
 - A file is never deleted while it holds records the processor has not taken ([observation processing](../../observation-processing/v1/README.md), section 10).
 - The federation log, its cursors and its events are unchanged. How the identifier check of `dedup` finds an identifier stored in an earlier file is open (section 12).

@@ -32,9 +32,9 @@ Two different things are called a replay, and they are not equal:
 | `reader-core/v1` | `1.0.0-draft.5` | 49 cases (events 7, leases 5, reads 10, send 8, session 12, transport 7), all 17 operations covered; the 29 schemas shared with the Reader API are identical |
 | `observations/v1` | `1.0.0-draft.4` | 14 cases, all 3 operations covered; statically validated |
 | `public-map/v1` | `1.0.0-draft.1` | 22 cases (access 3, events 13, nodes 6), both operations covered; statically validated |
-| `raw-capture/v1` | `1.0.0-draft.4` | 6 fixtures (A to F; E holds 11 invalid cases), schema-validated; the proposed inbox and flush rule (section 8) are not checked by a fixture |
+| `raw-capture/v1` | `1.0.0-draft.4` | 6 fixtures (A to F; E holds 11 invalid cases), schema-validated; the inbox and flush rule of ADR-025 (section 8) are not checked by a fixture |
 | `observation-subscription/v1` | `1.0.0-draft.2` | 4 fixtures (A to D), schema-validated |
-| `observation-processing/v1` | `1.0.0-draft.2` | 5 fixtures (A to E), schema-validated; the proposed drain of two inboxes (section 10) is not checked by a fixture |
+| `observation-processing/v1` | `1.0.0-draft.2` | 5 fixtures (A to E), schema-validated; the drain of two inboxes of ADR-025 (section 10) is not checked by a fixture |
 | `connector/v1` | `1.0.0-draft.2` | 54 cases (downlink 7, gate 19, upstream 28), mapping validated |
 | `connector-hold/v1` | `1.0.0-draft.5` | 9 scripted fixtures (A to I, 112 steps) and 32 invalid frames, all rejected |
 | `job-lifecycle/v1` | `1.0.0-draft.1` | 9 replayed fixtures (A to I, 275 steps) through a reference model, plus 21 invalid cases |

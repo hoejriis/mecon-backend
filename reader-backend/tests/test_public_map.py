@@ -325,3 +325,39 @@ def test_an_advertisement_that_never_became_current_gives_no_pulse(world):
     world.transmit("tx_one", ["public_obs"], 3, advert=older)
     assert TX_ONE in listed(world)
     assert len(pulses(world, TX_ONE)) == 1
+
+
+def test_an_eligibility_provider_that_raises_publishes_nothing_and_revokes_everything(world, caplog):
+    first = world.feed.events(None)["cursor"]
+    assert TX_ONE in listed(world) and TX_TWO in listed(world)
+    good = world.eligibility
+
+    class FleetMembershipUnreadable(Exception):
+        pass
+
+    def broken():
+        raise FleetMembershipUnreadable("synthetic detail that must not be logged")
+    world.feed._eligibility = broken
+    world.now += timedelta(seconds=1)
+    world.feed.refresh(force=True)  # does not raise, and does not wait for the catalogue's next re-read
+    assert listed(world) == {}
+    revoked = {e["public_node_id"] for e in events(world, first) if e["kind"] == "node_revoked"}
+    assert {TX_ONE, TX_TWO} <= revoked
+    world.transmit("tx_one", ["public_obs"], 3)
+    assert events(world) == []
+    assert "FleetMembershipUnreadable" in caplog.text and "synthetic detail" not in caplog.text
+    world.feed._eligibility = lambda: good
+    world.advance(15)
+    assert TX_ONE in listed(world)
+
+
+@pytest.mark.parametrize("after_s, shown", [(60, True), (61, False)])
+def test_the_stale_margin_is_sixty_seconds_exactly(world, after_s, shown):
+    current_at = world.now - timedelta(seconds=3)
+    world.advertise("tx_one", [world.observers["public_obs"]], current_at)
+    passed_over = SimpleNamespace(**{**vars(world.advert("tx_one")), "advert_timestamp": 1})
+    world.now += timedelta(seconds=after_s + 3)
+    world.advertise("tx_one", [world.observers["public_obs"]], current_at + timedelta(seconds=after_s),
+                    advert=passed_over)
+    world.advance(15)
+    assert (TX_ONE in listed(world)) is shown

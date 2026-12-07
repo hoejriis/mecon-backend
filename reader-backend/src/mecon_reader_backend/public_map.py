@@ -110,7 +110,11 @@ def _b64_strict(s: str) -> bytes | None:
 @dataclass(frozen=True)
 class Eligibility:
     """Which receptions may publish. `sources`: the source names the instance's owner operates or approved for
-    publication. `other_fleet_receivers`: (source, observer key) of receivers in a fleet the owner does not own."""
+    publication. `other_fleet_receivers`: (source, observer key) of receivers in a fleet the owner does not own.
+
+    The fleet rule is a deny list: a receiver not named counts. So whatever provides an `Eligibility` must fail
+    closed: when it cannot read fleet membership it returns `Eligibility()`, with no sources, never the last set it
+    had or a partial one. The feed does the same when the provider raises."""
 
     sources: frozenset[str] = frozenset()
     other_fleet_receivers: frozenset[tuple[str, str]] = frozenset()
@@ -225,19 +229,28 @@ class PublicMapFeed:
                     and (now - self._last_refresh).total_seconds() < self.config.refresh_min_interval_s):
                 return
             self._last_refresh = now
+            elig, failed = self._read_eligibility()
             conn = store.connect(self.store_path)
             try:
-                if (self._catalogue_at is None
+                if (failed or self._catalogue_at is None
                         or (now - self._catalogue_at).total_seconds() >= self.config.catalogue_refresh_s):
-                    self._reload_catalogue(conn, now)
-                self._read_receptions(conn, now)
+                    self._reload_catalogue(conn, now, elig)
+                self._read_receptions(conn, now, elig)
             finally:
                 conn.close()
             self._publish_due(now)
             self._prune(now)
 
-    def _reload_catalogue(self, conn: sqlite3.Connection, now: datetime) -> None:
-        elig = self._eligibility()
+    def _read_eligibility(self) -> tuple[Eligibility, bool]:
+        """Who is eligible, failing closed: a provider that raises makes nothing eligible, so everything listed is
+        revoked at this refresh and nothing is kept from the last answer."""
+        try:
+            return self._eligibility(), False
+        except Exception as e:  # the provider's own failure, whatever it is
+            log.error("public map eligibility unreadable, publishing nothing: %s", type(e).__name__)
+            return Eligibility(), True
+
+    def _reload_catalogue(self, conn: sqlite3.Connection, now: datetime, elig: Eligibility) -> None:
         heard: dict[str, datetime] = {}
         for key, source, observer, t in store.current_advert_hearings(conn):
             if t is not None and elig.admits(source, observer) and (key not in heard or t > heard[key]):
@@ -282,10 +295,9 @@ class PublicMapFeed:
                              now + timedelta(seconds=REVOKED_KEEP_S), key)
         self._listed, self._prefixes, self._catalogue_at = listed, prefixes, now
 
-    def _read_receptions(self, conn: sqlite3.Connection, now: datetime) -> None:
+    def _read_receptions(self, conn: sqlite3.Connection, now: datetime, elig: Eligibility) -> None:
         if self._last_capture is None:
             self._last_capture = store.start_mark(conn, now - timedelta(seconds=LIFETIME_S), START_SCAN)
-        elig = self._eligibility()
         read = 0
         while read < READ_MAX:
             rows = store.receptions_after(conn, self._last_capture, READ_BATCH)

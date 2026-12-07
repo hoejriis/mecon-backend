@@ -55,12 +55,13 @@ jobs:
 
   # Node only, and the longest job most pull requests run. Hosted by default; when the hosted queue
   # is starved, setting the repository variable SELF_HOSTED_OVERFLOW to `on` sends it to the
-  # project's own runner (no keys, no Docker), which is slower but starts at once.
+  # project's own runner (no keys, no Docker), which is slower but starts at once. Pull requests
+  # from forks always stay on hosted runners, so outside code never runs on the project's machine.
   reader-mutation:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
+    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
     defaults:
       run:
         working-directory: reader

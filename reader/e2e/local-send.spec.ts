@@ -34,7 +34,7 @@ async function signedInAndCached(page: Page, context: BrowserContext, lease: Par
   await addAuthenticator(page, context);
   const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
   const be = Object.assign(await mockLeaseBackend(page, lease), { msg });
-  await page.goto(`${ORIGIN}/settings`);
+  await page.goto(`${ORIGIN}/settings/app`);
   await page.getByRole('button', { name: 'Set up with a passkey' }).click();
   await expect(page.getByText('Unlocked with a passkey')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => be.leaseRequests).toBeGreaterThan(0);

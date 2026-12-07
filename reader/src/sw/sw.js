@@ -152,7 +152,7 @@ function notificationFor(payload) {
     return { title: 'MECON Reader', options: { body: 'New message', tag: 'mecon-new', data: { url: '/chats' } } };
   }
   if (payload.kind === 'test') {
-    return { title: 'MECON Reader', options: { body: 'Notifications work on this device.', tag: 'mecon-test', data: { url: '/settings' } } };
+    return { title: 'MECON Reader', options: { body: 'Notifications work on this device.', tag: 'mecon-test', data: { url: '/settings/app' } } };
   }
   if (payload.kind !== 'message' || typeof payload.conversation_id !== 'string' || !payload.conversation_id) {
     return { title: 'MECON Reader', options: { body: 'New message', tag: 'mecon-new', data: { url: '/chats' } } };

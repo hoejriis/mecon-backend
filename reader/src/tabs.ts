@@ -69,5 +69,13 @@ export const TABS: readonly TabDef[] = [
 
 /** The tabs this session shows: a tab with `roles` only when one of them is `available`. */
 export function visibleTabs(capabilities: Readonly<Record<string, string | undefined>> | null | undefined): TabDef[] {
-  return TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'));
+  return TABS.filter((t) => !t.roles || hasRole(capabilities, t.roles));
+}
+
+/** The one role rule: some of these session capabilities is `available`. Advisory; the server authorizes. */
+export function hasRole(
+  capabilities: Readonly<Record<string, string | undefined>> | null | undefined,
+  roles: readonly ('fleet' | 'admin')[],
+): boolean {
+  return roles.some((r) => capabilities?.[r] === 'available');
 }

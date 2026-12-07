@@ -62,7 +62,7 @@ const workerState = (page: Page) =>
 
 async function loadNewThenRollBack(page: Page, oldDir: string) {
   await mockMessagingBackend(page);
-  await page.goto(`${srv.url}/settings`);
+  await page.goto(`${srv.url}/settings/user`);
   await controlled(page);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${NEW.slice(0, 12)}`);
   expect((await workerState(page)).caches).toContain(`mecon-reader-shell-${NEW}`);
@@ -86,9 +86,9 @@ test('rollback to a worker-less build: the sw.js check sees HTML, and the page s
 
   // after recovery the stale shell is never served again: the next navigation comes from the network
   const before = srv.requests.length;
-  await page.goto(`${srv.url}/settings`);
+  await page.goto(`${srv.url}/settings/user`);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${OLD.slice(0, 12)}`);
-  expect(srv.requests.slice(before)).toContain('/settings');
+  expect(srv.requests.slice(before)).toContain('/settings/user');
   expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
 });
 
@@ -121,7 +121,7 @@ test('rollback with a draft typed during the repair wait: no reload, the banner 
   await page.getByRole('button', { name: /Update now|Repair|Reload/ }).click();
   await page.getByRole('button', { name: /anyway/ }).click();
   await page.waitForFunction(() => (window as unknown as { __marker?: number }).__marker === undefined);
-  await page.goto(`${srv.url}/settings`);
+  await page.goto(`${srv.url}/settings/user`);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${OLD.slice(0, 12)}`);
   expect((await versionJson(page)).commit).toBe(OLD);
   await expect.poll(() => workerState(page)).toEqual({ registrations: 0, caches: [] });
@@ -157,9 +157,9 @@ test('kill-switch /sw.js on the rollback target: the worker and caches go, open 
 
   // the next navigation (the user's own) is served by the network: the old build, one navigation, no wait
   const before = srv.requests.length;
-  await page.goto(`${srv.url}/settings`);
+  await page.goto(`${srv.url}/settings/user`);
   await expect(page.locator('.build-stamp')).toHaveText(`Build: ${OLD.slice(0, 12)}`, { timeout: 2500 });
-  expect(srv.requests.slice(before)).toContain('/settings');
+  expect(srv.requests.slice(before)).toContain('/settings/user');
   expect((await versionJson(page)).commit).toBe(OLD);
   expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
 });

@@ -4,7 +4,10 @@
  * Reader API, observations, session lookup, reader-core and the public map against their OpenAPI documents. Those
  * cases have no reference model: the validator is the only thing that checks them here, so each of its rules is broken
  * once and a test in reader-cases-check.test.mjs must fail. (The `absent` and `spans` checks themselves are covered by
- * mutation-public-map.mjs, and the `observe` step also by mutation-reader-push.mjs.)
+ * mutation-public-map.mjs, and the `observe` step also by mutation-reader-push.mjs.) The g mutants break the plumbing under
+ * those rules: how the document's $refs, the case files and captures are read (Issue #242). Two pieces of plumbing have no
+ * mutant because every change to them is equivalent: the case schema makes an observe name non-empty, and requires every
+ * match to carry a count or an at_least of 1 or more, so the `count: 0` check's skip of the other matches cannot be observed.
  * Run from contracts/:   node scripts/mutation-reader-cases.mjs
  *
  * It runs the unmutated tests first as a control and aborts if they fail. Each mutant then breaks one rule in the
@@ -114,9 +117,27 @@ const MUTANTS = [
   m('v1', 'an operation without a case passes', ["for (const id of Object.keys(ops)) if (!covered.has(id)) fail(", 'for (const id of Object.keys(ops)) if (false) fail(']),
   m('v2', 'the coverage line counts even when an operation has no case', ["if (Object.keys(ops).every((id) => covered.has(id))) ok(", 'if (true) ok(']),
   m('v3', 'a request does not count toward coverage', ['        covered.add(s.request.operation);\n', '']),
+  // the plumbing under those rules (Issue #242): how the document, the case files and captures are read
+  m('g1', 'a parameter given by $ref is not resolved', ["(p.$ref ? doc.components.parameters[p.$ref.split('/').pop()] : p)", 'p']),
+  m('g2', 'a response given by $ref is not resolved', ["    if (r?.$ref) r = doc.components.responses[r.$ref.split('/').pop()];\n", '']),
+  m('g3', "a request schema's component references are not rewritten for ajv", ["JSON.parse(JSON.stringify(s).replaceAll('\"#/components/', '\"openapi#/components/'))", 's']),
+  m('g4', 'only the first capture in a value is substituted', ['.replace(VAR, PLACEHOLDER)', '.replace(new RegExp(VAR.source), PLACEHOLDER)']),
+  m('g5', 'a capture name may hold only letters', ['const VAR = /\\$\\{([a-z][a-z0-9_]*)\\}/g;', 'const VAR = /\\$\\{([a-z]+)\\}/g;']),
+  m('g6', 'only the last placeholder of a path template is a path parameter', ['[...o.path.matchAll(/\\{([^}]+)\\}/g)]', '[...o.path.matchAll(/\\{([^}]+)\\}$/g)]']),
+  m('g7', 'a header or path parameter counts as a query parameter', ["params.filter((p) => p.in === 'query').map((p) => p.name)", 'params.map((p) => p.name)']),
+  m('g8', 'a request body of any content type is checked as JSON', ["op.requestBody?.content?.['application/json']", 'Object.values(op.requestBody?.content ?? {})[0]']),
+  m('g9', 'any response with a body is an event stream', ["Object.keys(r.content ?? {}).includes('text/event-stream')", 'Object.keys(r.content ?? {}).length > 0']),
+  m('g10', 'cases.schema.json is read as a case file', [" && f !== 'cases.schema.json').sort();", ').sort();']),
+  m('g11', 'worlds.json is read as a case file', [" && f !== 'worlds.json' &&", ' &&']),
+  m('g12', 'a file that is not JSON is read as a case file', ["readdirSync(casesDir).filter((f) => f.endsWith('.json') && ", 'readdirSync(casesDir).filter((f) => ']),
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
+// MUTATION_ONLY=g,f1 runs only some mutants: a token of letters only is a prefix (g runs every g mutant), any other
+// token is one exact id. The control still runs the whole test file.
+const only = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);
+const selected = only.length ? MUTANTS.filter((mu) => only.some((t) => (/^[a-z]+$/.test(t) ? mu.id.replace(/\d+$/, '') === t : mu.id === t))) : MUTANTS;
+if (only.length && !selected.length) { console.error(`MUTATION_ONLY=${process.env.MUTATION_ONLY} selects no mutant`); process.exit(2); }
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
 const runTests = (cwd) => new Promise((done) => {
@@ -165,8 +186,8 @@ console.log('control passed');
 let killed = 0;
 const survivors = [];
 const inconclusive = [];
-const lines = new Array(MUTANTS.length);
-const queue = MUTANTS.map((mu, k) => [mu, k]);
+const lines = new Array(selected.length);
+const queue = selected.map((mu, k) => [mu, k]);
 const worker = async (dir) => {
   while (queue.length) {
     const [mu, k] = queue.shift();
@@ -196,5 +217,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${MUTANTS.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
-process.exit(killed === MUTANTS.length && after.status === 0 ? 0 : 1);
+console.log(`${killed} of ${selected.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+process.exit(killed === selected.length && after.status === 0 ? 0 : 1);

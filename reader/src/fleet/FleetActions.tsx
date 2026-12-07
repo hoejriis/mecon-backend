@@ -229,7 +229,9 @@ export function FleetActions({
       const { replayed, result } = await dm.applyPreview(preview.preview_id, preview.confirm_token, key);
       setAppliedRev((m) => ({ ...m, [id]: Math.max(m[id] ?? -1, result.device_rev) }));
       readAgain(id);
-      track('upgrade', id, result.job, replayed, release);
+      // An update always makes a job; an answer without one is the Backend's fault, and nothing is followed.
+      if (result.job) track('upgrade', id, result.job, replayed, release);
+      else put('upgrade', id, { k: 'failed', step: 'apply', release, failure: { kind: 'failed', message: 'The Backend took the update but named no job to follow. Read the device to see where it stands.', requestId: null } });
     } catch (e) {
       const failure = changeFailure(e);
       if (failure.kind === 'ambiguous') put('upgrade', id, { k: 'unknown_send', step: 'apply', key, release, preview });

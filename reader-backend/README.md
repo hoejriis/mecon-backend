@@ -187,6 +187,21 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 
 The facade's own bounds on a lookup and a core call are set just above the adapters', so an adapter's timeout answers first.
 
+## Facade interop harness
+
+[`tests/facade_interop.py`](tests/facade_interop.py) replays every Reader API case through the facade as it would run in front of a real core. The facade runs with `HttpSessionLookup` and `HttpReaderCore`, pointed at a core by URL and sending the service token from a file. It is served on a loopback socket, and every request, event streams included, goes over that socket as real HTTP. The clients keep the browser's `https://` origin, so the `Secure` session cookie behaves as it does in a browser.
+
+The core owns the world, so a **driver** on the core's side seeds each case's world and performs its runner actions: sign in, approve a login, set a switch, take an events checkpoint, age out events, rotate or revoke lease keys, end a session, and take the session authority down or up. A driver raises `NotApplicable` for an action its core cannot express, and the case is then reported as not applicable, never as passed. After `end-session` the harness waits 0.3 s, because the revocation reaches the facade over the core's feed and not in the action's call.
+
+- **`StubDriver`** serves the contracts from the stub cores over the fake world, on loopback sockets. CI runs every case through it as its own step (`pytest -m interop`). Each verdict must equal the in-process replay's: the listed expected failures fail, the not-applicable cases are not applicable, and every other case passes. Self-tests show that a core that breaks a case is reported with the first unmet expectation, and that both adapters carry the service token. The mutation check leaves these items out because they are slow; the in-process replay covers the same rules.
+- **A driver for a real core** is written on that core's side, where its test hooks are, and loaded by name. Its URL and token file are environment values, never committed:
+
+```sh
+PYTHONPATH=src python tests/facade_interop.py --driver some_module:make_driver --report report.jsonl
+```
+
+The report has one JSON line per case (`pass`, `fail` with the first unmet expectation, or `not_applicable` with the reason) and a summary line last. It judges nothing against a list: every difference is for a person to read and to file or explain. No run against a real core has been done yet.
+
 ## What CI proves, and what it does not
 
 The `reader-backend` workflow replays every published case from `contracts/reader-api/v1/cases`, `contracts/observations/v1/cases` and `contracts/public-map/v1/cases`, read in place and never copied, against this app with the fake adapters, and the public map cases against the feed's own app over a temporary processing store (one runner, parameterised by contract). One pytest item runs per case id. A case whose action the implementation cannot express would be skipped as not applicable; none is. The workflow also runs:
@@ -195,6 +210,7 @@ The `reader-backend` workflow replays every published case from `contracts/reade
 - guard tests: the case count equals the files, every operation is exercised, every world action is mapped, and the routes and declared statuses match the OpenAPI;
 - a cross-check of the hand-written validators against the OpenAPI schemas;
 - a self-test showing that the runner fails a case whose expectation is not met;
+- the facade interop harness against the stub cores, as its own step (above);
 - the mutation check.
 
 It also replays every session lookup case from `contracts/session-lookup/v1/cases`, read in place, on two targets. One pytest item runs per case and target. A case that does not apply is skipped with its reason, never counted as passed, and a guard fails if a case is skipped without being listed or listed and then run.

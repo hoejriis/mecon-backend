@@ -642,7 +642,7 @@ PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py"
 def run_tests(paths=()):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *paths],
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not interop", *paths],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "(timeout: the suite hung under this mutant)"

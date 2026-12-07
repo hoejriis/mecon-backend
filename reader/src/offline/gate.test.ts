@@ -75,6 +75,24 @@ describe('lease manager', () => {
     expect((await leases.refresh(down)).state).toBe('valid');
   });
 
+  it('a revoked signing key voids the stored lease at the next refresh, even when no new lease is issued', async () => {
+    const now = { t: T0 };
+    const { leases, api } = await rig(now);
+    await leases.refresh(api);
+    expect(leases.permits(Q).allowed).toBe(true);
+    // The operator revokes the key: it is dropped from the list at once, and this user gets no new lease.
+    const next = await makeSigner('key_test_2');
+    const revoked = {
+      listLeaseKeys: async () => ({ keys: [next.key], as_of: '2030-01-01T00:00:00Z' }),
+      createLease: async () => {
+        throw new ApiError(403, { code: 'forbidden' }, 'x');
+      },
+    };
+    const r = await leases.refresh(revoked);
+    expect(r).toMatchObject({ state: 'invalid-signature', reason: 'unknown-key' });
+    expect(leases.permits(Q).allowed).toBe(false);
+  });
+
   it('flips to expired as time passes (tick) and permits() follows at once', async () => {
     const now = { t: T0 };
     const { leases, api } = await rig(now);

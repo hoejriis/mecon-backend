@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.7",
+ "contract": "mecon-device-management/1.0.0-draft.8",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -118,6 +118,9 @@
     "message": {
      "text": "PLANTED-MESSAGE-TEXT-M7X"
     },
+    "packet": {
+     "raw": "PLANTED-PACKET-RAW-P6N"
+    },
     "uid": "401e4f1c672eda82f48c9c67f7e992b5",
     "node_key": "bfe15a8d219c1d227e69eb7ee895c391a4db60bc85190ab8d4dd7c6d41d1df3e",
     "boot": 4,
@@ -183,6 +186,14 @@
       "acknowledged": null,
       "observed": {
        "value": "PLANTED-CHANNEL-KEY-C5V",
+       "reported_at": 999000
+      }
+     },
+     "ble.pin": {
+      "desired": null,
+      "acknowledged": null,
+      "observed": {
+       "value": "123456",
        "reported_at": 999000
       }
      }
@@ -313,6 +324,9 @@
     },
     "message": {
      "text": "PLANTED-MESSAGE-TEXT-B3Z"
+    },
+    "packet": {
+     "raw": "PLANTED-PACKET-RAW-Q1W"
     },
     "uid": "72aa253a7e977a9cce3f0df723e26ec0",
     "node_key": "a4a7804990f3d93e9e3c716c9628da83494e0b29d323b91eaed69ed878c9574e",

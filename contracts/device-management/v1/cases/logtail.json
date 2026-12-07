@@ -1,0 +1,7001 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.8",
+ "synthetic": true,
+ "group": "logtail",
+ "cases": [
+  {
+   "id": "lt-01",
+   "title": "A Fleet Owner subscribes to a device's live log, reads its lines as a stream and resumes after the last event, renews the lease for 900 seconds from now, and ends it on leaving the page; each step is one audit entry",
+   "rules": [
+    "dm-logtail",
+    "dm-logtail-lease",
+    "dm-logtail-audit",
+    "dm-logtail-content"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "fixture": "logtail-subscribed",
+      "body": {
+       "subscription_id": "tail-1",
+       "device_id": "dev-6",
+       "fleet_id": "fl-a",
+       "state": "active",
+       "started_at": 1000000,
+       "renewed_at": 1000000,
+       "expires_at": 1000900,
+       "lease_s": 900,
+       "ended_reason": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line",
+         "at": 1000000,
+         "line": {
+          "ts": 999990,
+          "event": "refused",
+          "caller": "mqtt",
+          "what": "write",
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 600
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "active",
+       "renewed_at": 1000600,
+       "expires_at": 1001500
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": null,
+      "event": "posture",
+      "caller": "cable",
+      "what": "hardened",
+      "count": 2,
+      "dropped": 3
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-2",
+         "kind": "line",
+         "at": 1000600,
+         "line": {
+          "ts": null,
+          "event": "posture",
+          "caller": "cable",
+          "what": "hardened",
+          "count": 2,
+          "dropped": 3,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client"
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client",
+       "events": [
+        {
+         "id": "ev-3",
+         "kind": "ended",
+         "at": 1000600,
+         "reason": "client"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended"
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_ended"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "logtail_started",
+        "actor_id": "u-owner-a",
+        "device_id": "dev-6",
+        "fleet_id": "fl-a",
+        "subscription_id": "tail-1"
+       },
+       {
+        "action": "logtail_renewed",
+        "subscription_id": "tail-1"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "u-owner-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-02",
+   "title": "Only a Fleet Owner of the device's fleet subscribes, any co-owner equally; a subscription is its creator's alone: anyone else is told it does not exist",
+   "rules": [
+    "dm-logtail",
+    "dm-allowlist",
+    "dm-device-user",
+    "dm-no-widen",
+    "dm-hide",
+    "dm-co-equal",
+    "dm-session"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-user-2",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-outsider",
+     "device": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-404",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": null,
+     "device": "dev-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-1"
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-user-1",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": null,
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-9",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-2"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-03",
+   "title": "A device that does not list stream.logs has no live log: the capabilities say so and a subscribe is unsupported; one that is offline, or held by another peer, is not reachable",
+   "rules": [
+    "dm-logtail",
+    "dm-unsupported",
+    "dm-capabilities",
+    "dm-job-owner"
+   ],
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-6",
+     "set": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 200,
+      "devices": {
+       "dev-6": {
+        "operations": [
+         {
+          "operation": "device.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "releases.list",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "audit.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "health.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "diagnostics.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "logs.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "firmware.update",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.assign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.unassign",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "config.read",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "config.apply",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "region.set",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "power.saving",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.reboot",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.move",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.remove",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.revoke",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.report_lost",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run."
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "available"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": false
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "online": true,
+      "connection_peer": "peer-b"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "not_reachable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "route",
+     "device": "dev-6",
+     "set": {
+      "connection_peer": "peer-a"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-04",
+   "title": "A subscription that is not renewed ends at its lease: the line just before passes, nothing after it does, its stream ends expired, the peer writes the entry, and it is not renewed",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-logtail-audit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "expires_at": 1000900
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 899
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "expired",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line"
+        },
+        {
+         "id": "ev-2",
+         "kind": "ended",
+         "at": 1000900,
+         "reason": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_ended"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_expired",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-05",
+   "title": "A renewal gives 900 seconds from now and never more: renewing twice adds nothing, and the subscription ends 900 seconds after the last renewal",
+   "rules": [
+    "dm-logtail-lease"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 100
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "renewed_at": 1000100,
+       "expires_at": 1001000
+      }
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "renewed_at": 1000100,
+       "expires_at": 1001000
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 899
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "expired",
+       "expires_at": 1001000
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-06",
+   "title": "Only the device's own log lines pass, and of each only the firmware's named fields: no message text or packet contents, no event of another stream, no line of another name; a what that is not a short name or holds a secret is removed and said to be",
+   "rules": [
+    "dm-logtail-content"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ],
+      "config": {
+       "wifi.profile.2.pwd": {
+        "desired": null,
+        "acknowledged": null,
+        "observed": {
+         "value": "planted.wifi.k7q2",
+         "reported_at": 999000
+        }
+       }
+      }
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 1,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0,
+      "text": "PLANTED-MESSAGE-TEXT-M7X",
+      "raw": "PLANTED-PACKET-RAW-P6N",
+      "payload": {
+       "text": "PLANTED-MESSAGE-TEXT-M7X"
+      },
+      "location": "1.2345678"
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "PLANTED-SECRET-DEV1-K9Q",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "planted.wifi.k7q2",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "set wifi.pwd hunter2",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": -5,
+      "event": "reset",
+      "caller": "system",
+      "count": 999,
+      "dropped": -1
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "message",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "radio",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": "PLANTED-MESSAGE-TEXT-M7X",
+     "expect": {
+      "passed": 0,
+      "withheld": "not_a_log_line"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "raw": "PLANTED-PACKET-RAW-P6N",
+      "event": "refused",
+      "caller": "mqtt"
+     },
+     "stream": "packets",
+     "expect": {
+      "passed": 0,
+      "withheld": "not_logs"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "line",
+         "line": {
+          "ts": 1,
+          "event": "refused",
+          "caller": "mqtt",
+          "what": "write",
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        },
+        {
+         "id": "ev-2",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-3",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-4",
+         "kind": "line",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-5",
+         "kind": "line",
+         "line": {
+          "ts": null,
+          "event": "reset",
+          "caller": "system",
+          "what": null,
+          "count": 1,
+          "dropped": 0,
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-07",
+   "title": "Two subscriptions at a time on a device and four by a caller: one more is refused, and once one ends another is made",
+   "rules": [
+    "dm-logtail-bound"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-2": {
+      "capabilities": [
+       "health.read",
+       "update.ota",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-1"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-2"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 409,
+      "code": "subscription_limit"
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-3"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-4"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 409,
+      "code": "subscription_limit"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-5"
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "subscription_id": "tail-6"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-08",
+   "title": "A revocation ends the live log of the device: its stream ends revoked, nothing it sends passes, and a new subscription is device_revoked",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-revoked",
+    "dm-logtail-audit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0,
+      "withheld": "revoked"
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "revoked",
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "ended",
+         "reason": "revoked"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "credentials_revoked"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-09",
+   "title": "A move of the device ends its live log: the subscription was for the device in the fleet it left",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-move"
+   ],
+   "setup": {
+    "devices": {
+     "dev-5": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.move",
+      "fleet_id": "fl-d"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-b",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-b",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "moved"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-5",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 201,
+      "body": {
+       "fleet_id": "fl-d"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-10",
+   "title": "A caller who loses the right loses the live log at once: a demoted owner is refused and their subscription ended, a disabled account has no session, and one who left the fleet is told it does not exist",
+   "rules": [
+    "dm-logtail-lease",
+    "dm-revoke-now",
+    "dm-hide"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    },
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a2",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a2"
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a2",
+     "subscription": "tail-2",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-2"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "peer-a",
+        "subscription_id": "tail-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-11",
+   "title": "With the audit down a subscribe and a renewal are refused, and an end is not: the subscription ends at once and its entry is written when the audit is back",
+   "rules": [
+    "dm-logtail-audit",
+    "dm-audit-fail-closed"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "renew",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "unsubscribe",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "ended",
+       "ended_reason": "client"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "sweep",
+     "expect": {
+      "expired": 0,
+      "abandoned": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "logtail_started"
+       },
+       {
+        "action": "logtail_ended",
+        "actor_id": "u-owner-a",
+        "subscription_id": "tail-1",
+        "at": 1000000
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-12",
+   "title": "A six-digit PIN the Backend holds is removed from a log line where it is a whole token; a what that only contains its digits inside a longer token passes",
+   "rules": [
+    "dm-logtail-content"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "123456",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "pin-123456",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-1",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "x1234567",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1,
+      "redacted": false
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-1",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-2",
+         "line": {
+          "what": null,
+          "redacted": true
+         }
+        },
+        {
+         "id": "ev-3",
+         "line": {
+          "what": "x1234567",
+          "redacted": false
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lt-13",
+   "title": "Lines the buffer dropped are not skipped silently: a resume from before them starts with one gap event that says how many, under the id of the last of them; a resume after them has none",
+   "rules": [
+    "dm-logtail-bound"
+   ],
+   "setup": {
+    "devices": {
+     "dev-1": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "stream.logs"
+      ]
+     },
+     "dev-6": {
+      "capabilities": [
+       "health.read",
+       "diagnostics.read",
+       "logs.read",
+       "update.ota",
+       "update.serial_dfu",
+       "config.apply",
+       "reboot",
+       "region.set",
+       "power.saving",
+       "stream.logs"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "subscribe",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 1,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 2,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 3,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 4,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 5,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 6,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 7,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 8,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 9,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 10,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 11,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 12,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 13,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 14,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 15,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 16,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 17,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 18,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 19,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 20,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 21,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 22,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 23,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 24,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 25,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 26,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 27,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 28,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 29,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 30,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 31,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 32,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 33,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 34,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 35,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 36,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 37,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 38,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 39,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 40,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 41,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 42,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 43,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 44,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 45,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 46,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 47,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 48,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 49,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 50,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 51,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 52,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 53,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 54,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 55,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 56,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 57,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 58,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 59,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 60,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 61,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 62,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 63,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 64,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 65,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 66,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 67,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 68,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 69,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 70,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 71,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 72,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 73,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 74,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 75,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 76,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 77,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 78,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 79,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 80,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 81,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 82,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 83,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 84,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 85,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 86,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 87,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 88,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 89,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 90,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 91,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 92,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 93,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 94,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 95,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 96,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 97,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 98,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 99,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 100,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 101,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 102,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 103,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 104,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 105,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 106,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 107,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 108,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 109,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 110,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 111,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 112,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 113,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 114,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 115,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 116,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 117,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 118,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 119,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 120,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 121,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 122,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 123,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 124,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 125,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 126,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 127,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 128,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 129,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 130,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 131,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 132,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 133,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 134,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 135,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 136,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 137,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 138,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 139,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 140,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 141,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 142,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 143,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 144,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 145,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 146,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 147,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 148,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 149,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 150,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 151,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 152,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 153,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 154,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 155,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 156,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 157,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 158,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 159,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 160,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 161,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 162,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 163,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 164,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 165,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 166,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 167,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 168,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 169,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 170,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 171,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 172,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 173,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 174,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 175,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 176,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 177,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 178,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 179,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 180,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 181,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 182,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 183,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 184,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 185,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 186,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 187,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 188,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 189,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 190,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 191,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 192,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 193,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 194,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 195,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 196,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 197,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 198,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 199,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 200,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "world",
+     "op": "log",
+     "device": "dev-6",
+     "ev": {
+      "ts": 999990,
+      "event": "refused",
+      "caller": "mqtt",
+      "what": "write",
+      "count": 201,
+      "dropped": 0
+     },
+     "expect": {
+      "passed": 1
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-1",
+         "kind": "gap",
+         "dropped": 1
+        },
+        {
+         "id": "ev-2",
+         "kind": "line"
+        },
+        {
+         "id": "ev-3",
+         "kind": "line"
+        },
+        {
+         "id": "ev-4",
+         "kind": "line"
+        },
+        {
+         "id": "ev-5",
+         "kind": "line"
+        },
+        {
+         "id": "ev-6",
+         "kind": "line"
+        },
+        {
+         "id": "ev-7",
+         "kind": "line"
+        },
+        {
+         "id": "ev-8",
+         "kind": "line"
+        },
+        {
+         "id": "ev-9",
+         "kind": "line"
+        },
+        {
+         "id": "ev-10",
+         "kind": "line"
+        },
+        {
+         "id": "ev-11",
+         "kind": "line"
+        },
+        {
+         "id": "ev-12",
+         "kind": "line"
+        },
+        {
+         "id": "ev-13",
+         "kind": "line"
+        },
+        {
+         "id": "ev-14",
+         "kind": "line"
+        },
+        {
+         "id": "ev-15",
+         "kind": "line"
+        },
+        {
+         "id": "ev-16",
+         "kind": "line"
+        },
+        {
+         "id": "ev-17",
+         "kind": "line"
+        },
+        {
+         "id": "ev-18",
+         "kind": "line"
+        },
+        {
+         "id": "ev-19",
+         "kind": "line"
+        },
+        {
+         "id": "ev-20",
+         "kind": "line"
+        },
+        {
+         "id": "ev-21",
+         "kind": "line"
+        },
+        {
+         "id": "ev-22",
+         "kind": "line"
+        },
+        {
+         "id": "ev-23",
+         "kind": "line"
+        },
+        {
+         "id": "ev-24",
+         "kind": "line"
+        },
+        {
+         "id": "ev-25",
+         "kind": "line"
+        },
+        {
+         "id": "ev-26",
+         "kind": "line"
+        },
+        {
+         "id": "ev-27",
+         "kind": "line"
+        },
+        {
+         "id": "ev-28",
+         "kind": "line"
+        },
+        {
+         "id": "ev-29",
+         "kind": "line"
+        },
+        {
+         "id": "ev-30",
+         "kind": "line"
+        },
+        {
+         "id": "ev-31",
+         "kind": "line"
+        },
+        {
+         "id": "ev-32",
+         "kind": "line"
+        },
+        {
+         "id": "ev-33",
+         "kind": "line"
+        },
+        {
+         "id": "ev-34",
+         "kind": "line"
+        },
+        {
+         "id": "ev-35",
+         "kind": "line"
+        },
+        {
+         "id": "ev-36",
+         "kind": "line"
+        },
+        {
+         "id": "ev-37",
+         "kind": "line"
+        },
+        {
+         "id": "ev-38",
+         "kind": "line"
+        },
+        {
+         "id": "ev-39",
+         "kind": "line"
+        },
+        {
+         "id": "ev-40",
+         "kind": "line"
+        },
+        {
+         "id": "ev-41",
+         "kind": "line"
+        },
+        {
+         "id": "ev-42",
+         "kind": "line"
+        },
+        {
+         "id": "ev-43",
+         "kind": "line"
+        },
+        {
+         "id": "ev-44",
+         "kind": "line"
+        },
+        {
+         "id": "ev-45",
+         "kind": "line"
+        },
+        {
+         "id": "ev-46",
+         "kind": "line"
+        },
+        {
+         "id": "ev-47",
+         "kind": "line"
+        },
+        {
+         "id": "ev-48",
+         "kind": "line"
+        },
+        {
+         "id": "ev-49",
+         "kind": "line"
+        },
+        {
+         "id": "ev-50",
+         "kind": "line"
+        },
+        {
+         "id": "ev-51",
+         "kind": "line"
+        },
+        {
+         "id": "ev-52",
+         "kind": "line"
+        },
+        {
+         "id": "ev-53",
+         "kind": "line"
+        },
+        {
+         "id": "ev-54",
+         "kind": "line"
+        },
+        {
+         "id": "ev-55",
+         "kind": "line"
+        },
+        {
+         "id": "ev-56",
+         "kind": "line"
+        },
+        {
+         "id": "ev-57",
+         "kind": "line"
+        },
+        {
+         "id": "ev-58",
+         "kind": "line"
+        },
+        {
+         "id": "ev-59",
+         "kind": "line"
+        },
+        {
+         "id": "ev-60",
+         "kind": "line"
+        },
+        {
+         "id": "ev-61",
+         "kind": "line"
+        },
+        {
+         "id": "ev-62",
+         "kind": "line"
+        },
+        {
+         "id": "ev-63",
+         "kind": "line"
+        },
+        {
+         "id": "ev-64",
+         "kind": "line"
+        },
+        {
+         "id": "ev-65",
+         "kind": "line"
+        },
+        {
+         "id": "ev-66",
+         "kind": "line"
+        },
+        {
+         "id": "ev-67",
+         "kind": "line"
+        },
+        {
+         "id": "ev-68",
+         "kind": "line"
+        },
+        {
+         "id": "ev-69",
+         "kind": "line"
+        },
+        {
+         "id": "ev-70",
+         "kind": "line"
+        },
+        {
+         "id": "ev-71",
+         "kind": "line"
+        },
+        {
+         "id": "ev-72",
+         "kind": "line"
+        },
+        {
+         "id": "ev-73",
+         "kind": "line"
+        },
+        {
+         "id": "ev-74",
+         "kind": "line"
+        },
+        {
+         "id": "ev-75",
+         "kind": "line"
+        },
+        {
+         "id": "ev-76",
+         "kind": "line"
+        },
+        {
+         "id": "ev-77",
+         "kind": "line"
+        },
+        {
+         "id": "ev-78",
+         "kind": "line"
+        },
+        {
+         "id": "ev-79",
+         "kind": "line"
+        },
+        {
+         "id": "ev-80",
+         "kind": "line"
+        },
+        {
+         "id": "ev-81",
+         "kind": "line"
+        },
+        {
+         "id": "ev-82",
+         "kind": "line"
+        },
+        {
+         "id": "ev-83",
+         "kind": "line"
+        },
+        {
+         "id": "ev-84",
+         "kind": "line"
+        },
+        {
+         "id": "ev-85",
+         "kind": "line"
+        },
+        {
+         "id": "ev-86",
+         "kind": "line"
+        },
+        {
+         "id": "ev-87",
+         "kind": "line"
+        },
+        {
+         "id": "ev-88",
+         "kind": "line"
+        },
+        {
+         "id": "ev-89",
+         "kind": "line"
+        },
+        {
+         "id": "ev-90",
+         "kind": "line"
+        },
+        {
+         "id": "ev-91",
+         "kind": "line"
+        },
+        {
+         "id": "ev-92",
+         "kind": "line"
+        },
+        {
+         "id": "ev-93",
+         "kind": "line"
+        },
+        {
+         "id": "ev-94",
+         "kind": "line"
+        },
+        {
+         "id": "ev-95",
+         "kind": "line"
+        },
+        {
+         "id": "ev-96",
+         "kind": "line"
+        },
+        {
+         "id": "ev-97",
+         "kind": "line"
+        },
+        {
+         "id": "ev-98",
+         "kind": "line"
+        },
+        {
+         "id": "ev-99",
+         "kind": "line"
+        },
+        {
+         "id": "ev-100",
+         "kind": "line"
+        },
+        {
+         "id": "ev-101",
+         "kind": "line"
+        },
+        {
+         "id": "ev-102",
+         "kind": "line"
+        },
+        {
+         "id": "ev-103",
+         "kind": "line"
+        },
+        {
+         "id": "ev-104",
+         "kind": "line"
+        },
+        {
+         "id": "ev-105",
+         "kind": "line"
+        },
+        {
+         "id": "ev-106",
+         "kind": "line"
+        },
+        {
+         "id": "ev-107",
+         "kind": "line"
+        },
+        {
+         "id": "ev-108",
+         "kind": "line"
+        },
+        {
+         "id": "ev-109",
+         "kind": "line"
+        },
+        {
+         "id": "ev-110",
+         "kind": "line"
+        },
+        {
+         "id": "ev-111",
+         "kind": "line"
+        },
+        {
+         "id": "ev-112",
+         "kind": "line"
+        },
+        {
+         "id": "ev-113",
+         "kind": "line"
+        },
+        {
+         "id": "ev-114",
+         "kind": "line"
+        },
+        {
+         "id": "ev-115",
+         "kind": "line"
+        },
+        {
+         "id": "ev-116",
+         "kind": "line"
+        },
+        {
+         "id": "ev-117",
+         "kind": "line"
+        },
+        {
+         "id": "ev-118",
+         "kind": "line"
+        },
+        {
+         "id": "ev-119",
+         "kind": "line"
+        },
+        {
+         "id": "ev-120",
+         "kind": "line"
+        },
+        {
+         "id": "ev-121",
+         "kind": "line"
+        },
+        {
+         "id": "ev-122",
+         "kind": "line"
+        },
+        {
+         "id": "ev-123",
+         "kind": "line"
+        },
+        {
+         "id": "ev-124",
+         "kind": "line"
+        },
+        {
+         "id": "ev-125",
+         "kind": "line"
+        },
+        {
+         "id": "ev-126",
+         "kind": "line"
+        },
+        {
+         "id": "ev-127",
+         "kind": "line"
+        },
+        {
+         "id": "ev-128",
+         "kind": "line"
+        },
+        {
+         "id": "ev-129",
+         "kind": "line"
+        },
+        {
+         "id": "ev-130",
+         "kind": "line"
+        },
+        {
+         "id": "ev-131",
+         "kind": "line"
+        },
+        {
+         "id": "ev-132",
+         "kind": "line"
+        },
+        {
+         "id": "ev-133",
+         "kind": "line"
+        },
+        {
+         "id": "ev-134",
+         "kind": "line"
+        },
+        {
+         "id": "ev-135",
+         "kind": "line"
+        },
+        {
+         "id": "ev-136",
+         "kind": "line"
+        },
+        {
+         "id": "ev-137",
+         "kind": "line"
+        },
+        {
+         "id": "ev-138",
+         "kind": "line"
+        },
+        {
+         "id": "ev-139",
+         "kind": "line"
+        },
+        {
+         "id": "ev-140",
+         "kind": "line"
+        },
+        {
+         "id": "ev-141",
+         "kind": "line"
+        },
+        {
+         "id": "ev-142",
+         "kind": "line"
+        },
+        {
+         "id": "ev-143",
+         "kind": "line"
+        },
+        {
+         "id": "ev-144",
+         "kind": "line"
+        },
+        {
+         "id": "ev-145",
+         "kind": "line"
+        },
+        {
+         "id": "ev-146",
+         "kind": "line"
+        },
+        {
+         "id": "ev-147",
+         "kind": "line"
+        },
+        {
+         "id": "ev-148",
+         "kind": "line"
+        },
+        {
+         "id": "ev-149",
+         "kind": "line"
+        },
+        {
+         "id": "ev-150",
+         "kind": "line"
+        },
+        {
+         "id": "ev-151",
+         "kind": "line"
+        },
+        {
+         "id": "ev-152",
+         "kind": "line"
+        },
+        {
+         "id": "ev-153",
+         "kind": "line"
+        },
+        {
+         "id": "ev-154",
+         "kind": "line"
+        },
+        {
+         "id": "ev-155",
+         "kind": "line"
+        },
+        {
+         "id": "ev-156",
+         "kind": "line"
+        },
+        {
+         "id": "ev-157",
+         "kind": "line"
+        },
+        {
+         "id": "ev-158",
+         "kind": "line"
+        },
+        {
+         "id": "ev-159",
+         "kind": "line"
+        },
+        {
+         "id": "ev-160",
+         "kind": "line"
+        },
+        {
+         "id": "ev-161",
+         "kind": "line"
+        },
+        {
+         "id": "ev-162",
+         "kind": "line"
+        },
+        {
+         "id": "ev-163",
+         "kind": "line"
+        },
+        {
+         "id": "ev-164",
+         "kind": "line"
+        },
+        {
+         "id": "ev-165",
+         "kind": "line"
+        },
+        {
+         "id": "ev-166",
+         "kind": "line"
+        },
+        {
+         "id": "ev-167",
+         "kind": "line"
+        },
+        {
+         "id": "ev-168",
+         "kind": "line"
+        },
+        {
+         "id": "ev-169",
+         "kind": "line"
+        },
+        {
+         "id": "ev-170",
+         "kind": "line"
+        },
+        {
+         "id": "ev-171",
+         "kind": "line"
+        },
+        {
+         "id": "ev-172",
+         "kind": "line"
+        },
+        {
+         "id": "ev-173",
+         "kind": "line"
+        },
+        {
+         "id": "ev-174",
+         "kind": "line"
+        },
+        {
+         "id": "ev-175",
+         "kind": "line"
+        },
+        {
+         "id": "ev-176",
+         "kind": "line"
+        },
+        {
+         "id": "ev-177",
+         "kind": "line"
+        },
+        {
+         "id": "ev-178",
+         "kind": "line"
+        },
+        {
+         "id": "ev-179",
+         "kind": "line"
+        },
+        {
+         "id": "ev-180",
+         "kind": "line"
+        },
+        {
+         "id": "ev-181",
+         "kind": "line"
+        },
+        {
+         "id": "ev-182",
+         "kind": "line"
+        },
+        {
+         "id": "ev-183",
+         "kind": "line"
+        },
+        {
+         "id": "ev-184",
+         "kind": "line"
+        },
+        {
+         "id": "ev-185",
+         "kind": "line"
+        },
+        {
+         "id": "ev-186",
+         "kind": "line"
+        },
+        {
+         "id": "ev-187",
+         "kind": "line"
+        },
+        {
+         "id": "ev-188",
+         "kind": "line"
+        },
+        {
+         "id": "ev-189",
+         "kind": "line"
+        },
+        {
+         "id": "ev-190",
+         "kind": "line"
+        },
+        {
+         "id": "ev-191",
+         "kind": "line"
+        },
+        {
+         "id": "ev-192",
+         "kind": "line"
+        },
+        {
+         "id": "ev-193",
+         "kind": "line"
+        },
+        {
+         "id": "ev-194",
+         "kind": "line"
+        },
+        {
+         "id": "ev-195",
+         "kind": "line"
+        },
+        {
+         "id": "ev-196",
+         "kind": "line"
+        },
+        {
+         "id": "ev-197",
+         "kind": "line"
+        },
+        {
+         "id": "ev-198",
+         "kind": "line"
+        },
+        {
+         "id": "ev-199",
+         "kind": "line"
+        },
+        {
+         "id": "ev-200",
+         "kind": "line"
+        },
+        {
+         "id": "ev-201",
+         "kind": "line"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-2",
+         "kind": "line"
+        },
+        {
+         "id": "ev-3",
+         "kind": "line"
+        },
+        {
+         "id": "ev-4",
+         "kind": "line"
+        },
+        {
+         "id": "ev-5",
+         "kind": "line"
+        },
+        {
+         "id": "ev-6",
+         "kind": "line"
+        },
+        {
+         "id": "ev-7",
+         "kind": "line"
+        },
+        {
+         "id": "ev-8",
+         "kind": "line"
+        },
+        {
+         "id": "ev-9",
+         "kind": "line"
+        },
+        {
+         "id": "ev-10",
+         "kind": "line"
+        },
+        {
+         "id": "ev-11",
+         "kind": "line"
+        },
+        {
+         "id": "ev-12",
+         "kind": "line"
+        },
+        {
+         "id": "ev-13",
+         "kind": "line"
+        },
+        {
+         "id": "ev-14",
+         "kind": "line"
+        },
+        {
+         "id": "ev-15",
+         "kind": "line"
+        },
+        {
+         "id": "ev-16",
+         "kind": "line"
+        },
+        {
+         "id": "ev-17",
+         "kind": "line"
+        },
+        {
+         "id": "ev-18",
+         "kind": "line"
+        },
+        {
+         "id": "ev-19",
+         "kind": "line"
+        },
+        {
+         "id": "ev-20",
+         "kind": "line"
+        },
+        {
+         "id": "ev-21",
+         "kind": "line"
+        },
+        {
+         "id": "ev-22",
+         "kind": "line"
+        },
+        {
+         "id": "ev-23",
+         "kind": "line"
+        },
+        {
+         "id": "ev-24",
+         "kind": "line"
+        },
+        {
+         "id": "ev-25",
+         "kind": "line"
+        },
+        {
+         "id": "ev-26",
+         "kind": "line"
+        },
+        {
+         "id": "ev-27",
+         "kind": "line"
+        },
+        {
+         "id": "ev-28",
+         "kind": "line"
+        },
+        {
+         "id": "ev-29",
+         "kind": "line"
+        },
+        {
+         "id": "ev-30",
+         "kind": "line"
+        },
+        {
+         "id": "ev-31",
+         "kind": "line"
+        },
+        {
+         "id": "ev-32",
+         "kind": "line"
+        },
+        {
+         "id": "ev-33",
+         "kind": "line"
+        },
+        {
+         "id": "ev-34",
+         "kind": "line"
+        },
+        {
+         "id": "ev-35",
+         "kind": "line"
+        },
+        {
+         "id": "ev-36",
+         "kind": "line"
+        },
+        {
+         "id": "ev-37",
+         "kind": "line"
+        },
+        {
+         "id": "ev-38",
+         "kind": "line"
+        },
+        {
+         "id": "ev-39",
+         "kind": "line"
+        },
+        {
+         "id": "ev-40",
+         "kind": "line"
+        },
+        {
+         "id": "ev-41",
+         "kind": "line"
+        },
+        {
+         "id": "ev-42",
+         "kind": "line"
+        },
+        {
+         "id": "ev-43",
+         "kind": "line"
+        },
+        {
+         "id": "ev-44",
+         "kind": "line"
+        },
+        {
+         "id": "ev-45",
+         "kind": "line"
+        },
+        {
+         "id": "ev-46",
+         "kind": "line"
+        },
+        {
+         "id": "ev-47",
+         "kind": "line"
+        },
+        {
+         "id": "ev-48",
+         "kind": "line"
+        },
+        {
+         "id": "ev-49",
+         "kind": "line"
+        },
+        {
+         "id": "ev-50",
+         "kind": "line"
+        },
+        {
+         "id": "ev-51",
+         "kind": "line"
+        },
+        {
+         "id": "ev-52",
+         "kind": "line"
+        },
+        {
+         "id": "ev-53",
+         "kind": "line"
+        },
+        {
+         "id": "ev-54",
+         "kind": "line"
+        },
+        {
+         "id": "ev-55",
+         "kind": "line"
+        },
+        {
+         "id": "ev-56",
+         "kind": "line"
+        },
+        {
+         "id": "ev-57",
+         "kind": "line"
+        },
+        {
+         "id": "ev-58",
+         "kind": "line"
+        },
+        {
+         "id": "ev-59",
+         "kind": "line"
+        },
+        {
+         "id": "ev-60",
+         "kind": "line"
+        },
+        {
+         "id": "ev-61",
+         "kind": "line"
+        },
+        {
+         "id": "ev-62",
+         "kind": "line"
+        },
+        {
+         "id": "ev-63",
+         "kind": "line"
+        },
+        {
+         "id": "ev-64",
+         "kind": "line"
+        },
+        {
+         "id": "ev-65",
+         "kind": "line"
+        },
+        {
+         "id": "ev-66",
+         "kind": "line"
+        },
+        {
+         "id": "ev-67",
+         "kind": "line"
+        },
+        {
+         "id": "ev-68",
+         "kind": "line"
+        },
+        {
+         "id": "ev-69",
+         "kind": "line"
+        },
+        {
+         "id": "ev-70",
+         "kind": "line"
+        },
+        {
+         "id": "ev-71",
+         "kind": "line"
+        },
+        {
+         "id": "ev-72",
+         "kind": "line"
+        },
+        {
+         "id": "ev-73",
+         "kind": "line"
+        },
+        {
+         "id": "ev-74",
+         "kind": "line"
+        },
+        {
+         "id": "ev-75",
+         "kind": "line"
+        },
+        {
+         "id": "ev-76",
+         "kind": "line"
+        },
+        {
+         "id": "ev-77",
+         "kind": "line"
+        },
+        {
+         "id": "ev-78",
+         "kind": "line"
+        },
+        {
+         "id": "ev-79",
+         "kind": "line"
+        },
+        {
+         "id": "ev-80",
+         "kind": "line"
+        },
+        {
+         "id": "ev-81",
+         "kind": "line"
+        },
+        {
+         "id": "ev-82",
+         "kind": "line"
+        },
+        {
+         "id": "ev-83",
+         "kind": "line"
+        },
+        {
+         "id": "ev-84",
+         "kind": "line"
+        },
+        {
+         "id": "ev-85",
+         "kind": "line"
+        },
+        {
+         "id": "ev-86",
+         "kind": "line"
+        },
+        {
+         "id": "ev-87",
+         "kind": "line"
+        },
+        {
+         "id": "ev-88",
+         "kind": "line"
+        },
+        {
+         "id": "ev-89",
+         "kind": "line"
+        },
+        {
+         "id": "ev-90",
+         "kind": "line"
+        },
+        {
+         "id": "ev-91",
+         "kind": "line"
+        },
+        {
+         "id": "ev-92",
+         "kind": "line"
+        },
+        {
+         "id": "ev-93",
+         "kind": "line"
+        },
+        {
+         "id": "ev-94",
+         "kind": "line"
+        },
+        {
+         "id": "ev-95",
+         "kind": "line"
+        },
+        {
+         "id": "ev-96",
+         "kind": "line"
+        },
+        {
+         "id": "ev-97",
+         "kind": "line"
+        },
+        {
+         "id": "ev-98",
+         "kind": "line"
+        },
+        {
+         "id": "ev-99",
+         "kind": "line"
+        },
+        {
+         "id": "ev-100",
+         "kind": "line"
+        },
+        {
+         "id": "ev-101",
+         "kind": "line"
+        },
+        {
+         "id": "ev-102",
+         "kind": "line"
+        },
+        {
+         "id": "ev-103",
+         "kind": "line"
+        },
+        {
+         "id": "ev-104",
+         "kind": "line"
+        },
+        {
+         "id": "ev-105",
+         "kind": "line"
+        },
+        {
+         "id": "ev-106",
+         "kind": "line"
+        },
+        {
+         "id": "ev-107",
+         "kind": "line"
+        },
+        {
+         "id": "ev-108",
+         "kind": "line"
+        },
+        {
+         "id": "ev-109",
+         "kind": "line"
+        },
+        {
+         "id": "ev-110",
+         "kind": "line"
+        },
+        {
+         "id": "ev-111",
+         "kind": "line"
+        },
+        {
+         "id": "ev-112",
+         "kind": "line"
+        },
+        {
+         "id": "ev-113",
+         "kind": "line"
+        },
+        {
+         "id": "ev-114",
+         "kind": "line"
+        },
+        {
+         "id": "ev-115",
+         "kind": "line"
+        },
+        {
+         "id": "ev-116",
+         "kind": "line"
+        },
+        {
+         "id": "ev-117",
+         "kind": "line"
+        },
+        {
+         "id": "ev-118",
+         "kind": "line"
+        },
+        {
+         "id": "ev-119",
+         "kind": "line"
+        },
+        {
+         "id": "ev-120",
+         "kind": "line"
+        },
+        {
+         "id": "ev-121",
+         "kind": "line"
+        },
+        {
+         "id": "ev-122",
+         "kind": "line"
+        },
+        {
+         "id": "ev-123",
+         "kind": "line"
+        },
+        {
+         "id": "ev-124",
+         "kind": "line"
+        },
+        {
+         "id": "ev-125",
+         "kind": "line"
+        },
+        {
+         "id": "ev-126",
+         "kind": "line"
+        },
+        {
+         "id": "ev-127",
+         "kind": "line"
+        },
+        {
+         "id": "ev-128",
+         "kind": "line"
+        },
+        {
+         "id": "ev-129",
+         "kind": "line"
+        },
+        {
+         "id": "ev-130",
+         "kind": "line"
+        },
+        {
+         "id": "ev-131",
+         "kind": "line"
+        },
+        {
+         "id": "ev-132",
+         "kind": "line"
+        },
+        {
+         "id": "ev-133",
+         "kind": "line"
+        },
+        {
+         "id": "ev-134",
+         "kind": "line"
+        },
+        {
+         "id": "ev-135",
+         "kind": "line"
+        },
+        {
+         "id": "ev-136",
+         "kind": "line"
+        },
+        {
+         "id": "ev-137",
+         "kind": "line"
+        },
+        {
+         "id": "ev-138",
+         "kind": "line"
+        },
+        {
+         "id": "ev-139",
+         "kind": "line"
+        },
+        {
+         "id": "ev-140",
+         "kind": "line"
+        },
+        {
+         "id": "ev-141",
+         "kind": "line"
+        },
+        {
+         "id": "ev-142",
+         "kind": "line"
+        },
+        {
+         "id": "ev-143",
+         "kind": "line"
+        },
+        {
+         "id": "ev-144",
+         "kind": "line"
+        },
+        {
+         "id": "ev-145",
+         "kind": "line"
+        },
+        {
+         "id": "ev-146",
+         "kind": "line"
+        },
+        {
+         "id": "ev-147",
+         "kind": "line"
+        },
+        {
+         "id": "ev-148",
+         "kind": "line"
+        },
+        {
+         "id": "ev-149",
+         "kind": "line"
+        },
+        {
+         "id": "ev-150",
+         "kind": "line"
+        },
+        {
+         "id": "ev-151",
+         "kind": "line"
+        },
+        {
+         "id": "ev-152",
+         "kind": "line"
+        },
+        {
+         "id": "ev-153",
+         "kind": "line"
+        },
+        {
+         "id": "ev-154",
+         "kind": "line"
+        },
+        {
+         "id": "ev-155",
+         "kind": "line"
+        },
+        {
+         "id": "ev-156",
+         "kind": "line"
+        },
+        {
+         "id": "ev-157",
+         "kind": "line"
+        },
+        {
+         "id": "ev-158",
+         "kind": "line"
+        },
+        {
+         "id": "ev-159",
+         "kind": "line"
+        },
+        {
+         "id": "ev-160",
+         "kind": "line"
+        },
+        {
+         "id": "ev-161",
+         "kind": "line"
+        },
+        {
+         "id": "ev-162",
+         "kind": "line"
+        },
+        {
+         "id": "ev-163",
+         "kind": "line"
+        },
+        {
+         "id": "ev-164",
+         "kind": "line"
+        },
+        {
+         "id": "ev-165",
+         "kind": "line"
+        },
+        {
+         "id": "ev-166",
+         "kind": "line"
+        },
+        {
+         "id": "ev-167",
+         "kind": "line"
+        },
+        {
+         "id": "ev-168",
+         "kind": "line"
+        },
+        {
+         "id": "ev-169",
+         "kind": "line"
+        },
+        {
+         "id": "ev-170",
+         "kind": "line"
+        },
+        {
+         "id": "ev-171",
+         "kind": "line"
+        },
+        {
+         "id": "ev-172",
+         "kind": "line"
+        },
+        {
+         "id": "ev-173",
+         "kind": "line"
+        },
+        {
+         "id": "ev-174",
+         "kind": "line"
+        },
+        {
+         "id": "ev-175",
+         "kind": "line"
+        },
+        {
+         "id": "ev-176",
+         "kind": "line"
+        },
+        {
+         "id": "ev-177",
+         "kind": "line"
+        },
+        {
+         "id": "ev-178",
+         "kind": "line"
+        },
+        {
+         "id": "ev-179",
+         "kind": "line"
+        },
+        {
+         "id": "ev-180",
+         "kind": "line"
+        },
+        {
+         "id": "ev-181",
+         "kind": "line"
+        },
+        {
+         "id": "ev-182",
+         "kind": "line"
+        },
+        {
+         "id": "ev-183",
+         "kind": "line"
+        },
+        {
+         "id": "ev-184",
+         "kind": "line"
+        },
+        {
+         "id": "ev-185",
+         "kind": "line"
+        },
+        {
+         "id": "ev-186",
+         "kind": "line"
+        },
+        {
+         "id": "ev-187",
+         "kind": "line"
+        },
+        {
+         "id": "ev-188",
+         "kind": "line"
+        },
+        {
+         "id": "ev-189",
+         "kind": "line"
+        },
+        {
+         "id": "ev-190",
+         "kind": "line"
+        },
+        {
+         "id": "ev-191",
+         "kind": "line"
+        },
+        {
+         "id": "ev-192",
+         "kind": "line"
+        },
+        {
+         "id": "ev-193",
+         "kind": "line"
+        },
+        {
+         "id": "ev-194",
+         "kind": "line"
+        },
+        {
+         "id": "ev-195",
+         "kind": "line"
+        },
+        {
+         "id": "ev-196",
+         "kind": "line"
+        },
+        {
+         "id": "ev-197",
+         "kind": "line"
+        },
+        {
+         "id": "ev-198",
+         "kind": "line"
+        },
+        {
+         "id": "ev-199",
+         "kind": "line"
+        },
+        {
+         "id": "ev-200",
+         "kind": "line"
+        },
+        {
+         "id": "ev-201",
+         "kind": "line"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tail",
+     "actor": "u-owner-a",
+     "subscription": "tail-1",
+     "after": "ev-200",
+     "expect": {
+      "status": 200,
+      "body": {
+       "events": [
+        {
+         "id": "ev-201",
+         "kind": "line",
+         "line": {
+          "count": 201
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

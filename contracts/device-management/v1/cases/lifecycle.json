@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.7",
+ "contract": "mecon-device-management/1.0.0-draft.8",
  "synthetic": true,
  "group": "lifecycle",
  "cases": [
@@ -1552,6 +1552,18 @@
           "operation": "device.report_lost",
           "allowed": true,
           "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
          }
         ]
        }

@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createUsbEnrolDriver, EnrolDeviceError, NOT_DOCUMENTED, readHelloAnswer } from './enrolDriver';
+import { createHash } from 'node:crypto';
+import { CA_PIECE_CHARS, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer } from './enrolDriver';
 import { serialRig } from './rig.test-util';
 import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, SIM_SIG, type EnrolPeerOptions } from './sim/enrolPeer';
 import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
-import type { EnrolProvisioning } from '../fleet/enrol';
+import type { EnrolProvisioning, EnrolStep, EnrolWifiStep } from '../fleet/enrol';
 import type { ByteTransport } from './serialBytes';
 
 const NONCE = 'a7c603e7cb78fcd546c63a0e7318f319';
 const FAST = { consoleTryMs: 60, replyMs: 120, retryQuietMs: 5 };
+const FIXTURE_STEPS = enrolmentBound.provisioning.before as EnrolProvisioning['before'];
+const BROKER = FIXTURE_STEPS.find((x) => x.kind === 'broker_profile') as Extract<EnrolStep, { kind: 'broker_profile' }>;
+const ANCHOR = FIXTURE_STEPS.find((x) => x.kind === 'ca_anchor') as Extract<EnrolStep, { kind: 'ca_anchor' }>;
+const WIFI: EnrolWifiStep = { step: 1, kind: 'wifi_profile', profile: 0, ssid: 'synthetic-net', pwd: 'synthetic-wifi-secret', priority: 2 };
 
 function setup(o: EnrolPeerOptions = {}, prov?: Partial<EnrolProvisioning>) {
   const peer = new EnrolPeer(o);
@@ -145,15 +150,176 @@ describe('the USB enrolment driver against a simulated device', () => {
     await s.close();
   });
 
-  it('writes none of the Backend steps before the provisioning, and says so: it is not documented', async () => {
+  it('writes the Backend steps in order before the provisioning: the broker profile, then its anchor', async () => {
     const { peer, driver, provisioning } = setup();
     const s = await driver.open('usb');
     await s.hello(NONCE);
-    const before = peer.writes.length;
-    await expect(s.provision({ ...provisioning, before: enrolmentBound.provisioning.before as EnrolProvisioning['before'] })).rejects.toMatchObject({ kind: 'not_documented' });
-    await expect(s.provision({ ...provisioning, before: enrolmentBound.provisioning.before as EnrolProvisioning['before'] })).rejects.toThrow(new RegExp(NOT_DOCUMENTED));
-    expect(peer.writes.length).toBe(before);
+    const c = await s.provision({ ...provisioning, before: FIXTURE_STEPS });
+    expect(c.outcome).toBe('provisioned');
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect(peer.received[2]?.args).toEqual({ set: { 'mqtt.profile.1.host': 'broker.example.invalid', 'mqtt.profile.1.port': 8883, 'mqtt.profile.1.tls': true } });
+    expect(peer.received[3]?.args).toEqual({ profile: 1, ca: ANCHOR.ca });
+    expect(peer.anchors.get(1)).toBe('ca');
     await s.close();
+  });
+
+  it('writes the steps by their step number, not their place in the list', async () => {
+    const { peer, driver, provisioning } = setup();
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    await s.provision({ ...provisioning, before: [...FIXTURE_STEPS].reverse() });
+    expect(peer.received.slice(2).map((e) => e.op)).toEqual(['config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    await s.close();
+  });
+
+  it("writes the person's Wi-Fi first, and refuses a Wi-Fi step from the Backend with nothing written", async () => {
+    const { peer, driver, provisioning } = setup({ carriage: 'console-line', role: 'repeater' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    await s.provision({ ...provisioning, before: FIXTURE_STEPS }, WIFI);
+    expect(peer.received[2]).toMatchObject({ op: 'config.apply', args: { set: { 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': WIFI.pwd, 'wifi.profile.0.priority': 2 } } });
+    expect(peer.received[3]?.op).toBe('config.apply');
+    const n = peer.writes.length;
+    await expect(s.provision({ ...provisioning, before: [...FIXTURE_STEPS, { ...WIFI, step: 3 }] })).rejects.toMatchObject({ kind: 'shape' });
+    expect(peer.writes.length).toBe(n);
+    await s.close();
+  });
+
+  it('sends a CA longer than one piece as begin, pieces at the staged offsets, and end', async () => {
+    const der = Uint8Array.from({ length: 1200 }, (_, i) => (i * 7 + 3) & 0xff);
+    const ca = btoa(String.fromCharCode(...der));
+    expect(ca.length).toBe(1600);
+    const { peer, driver, provisioning } = setup();
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    const c = await s.provision({ ...provisioning, before: [BROKER, { step: 2, kind: 'ca_anchor', profile: 1, ca }] });
+    expect(c.outcome).toBe('provisioned');
+    const anchor = peer.received.filter((e) => e.op === 'mqtt.profile.anchor').map((e) => e.args);
+    expect(anchor).toEqual([
+      { profile: 1, ca_begin: { size: 1200, sha256: createHash('sha256').update(der).digest('hex') } },
+      { profile: 1, ca_add: { offset: 0, data: ca.slice(0, CA_PIECE_CHARS) } },
+      { profile: 1, ca_add: { offset: 768, data: ca.slice(768, 1536) } },
+      { profile: 1, ca_add: { offset: 1536, data: ca.slice(1536) } },
+      { profile: 1, ca_end: true },
+    ]);
+    expect(peer.anchors.get(1)).toBe('ca');
+    await s.close();
+  });
+
+  it('sends a CA of exactly one piece whole, and a fingerprint as a fingerprint', async () => {
+    const ca = 'A'.repeat(CA_PIECE_CHARS);
+    const plan = await planSetup([BROKER, { step: 2, kind: 'ca_anchor', profile: 1, ca }]);
+    expect(plan[1]?.args).toEqual({ profile: 1, ca });
+    const fp = await planSetup([BROKER, { step: 2, kind: 'ca_anchor', profile: 1, fingerprint: 'ab'.repeat(32) }]);
+    expect(fp[1]).toMatchObject({ args: { profile: 1, fingerprint: 'ab'.repeat(32) }, expect: { anchor: 'fingerprint' } });
+    expect((await planSetup([BROKER, { step: 2, kind: 'ca_anchor', profile: 1, ca: 'A'.repeat(CA_PIECE_CHARS + 4) }]))[1]?.args).toHaveProperty('ca_begin');
+  });
+
+  for (const [setupMode, code, sentOps] of [
+    ['refuse-apply', 'bad_key', ['config.apply']],
+    ['refuse-anchor', 'bad_ca', ['config.apply', 'mqtt.profile.anchor']],
+  ] as const) {
+    it(`stops at the first refusal and reports it, provisioning nothing (${setupMode})`, async () => {
+      const { peer, driver, provisioning } = setup({ setup: setupMode });
+      const s = await driver.open('usb');
+      await s.hello(NONCE);
+      expect(await s.provision({ ...provisioning, before: FIXTURE_STEPS })).toEqual({ outcome: 'refused', code });
+      expect(peer.received.slice(2).map((e) => e.op)).toEqual(sentOps);
+      expect(peer.deployed).toBe(false);
+      await s.close();
+    });
+  }
+
+  it('a step the device does not answer is "no answer", and nothing after it is written', async () => {
+    const { peer, driver, provisioning } = setup({ setup: 'silent-anchor' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    await expect(s.provision({ ...provisioning, before: FIXTURE_STEPS })).rejects.toMatchObject({ kind: 'no_answer' });
+    expect(peer.received.some((e) => e.op === 'deployment.provision')).toBe(false);
+    await s.close();
+  });
+
+  it('an anchor answer that names another anchor, or another staged length, is not the one expected', async () => {
+    const der = Uint8Array.from({ length: 900 }, (_, i) => i & 0xff);
+    const long = [BROKER, { step: 2, kind: 'ca_anchor', profile: 1, ca: btoa(String.fromCharCode(...der)) }] as EnrolProvisioning['before'];
+    for (const [mode, before] of [['wrong-anchor', FIXTURE_STEPS], ['wrong-staged', long]] as const) {
+      const { peer, driver, provisioning } = setup({ setup: mode });
+      const s = await driver.open('usb');
+      await s.hello(NONCE);
+      await expect(s.provision({ ...provisioning, before }), mode).rejects.toMatchObject({ kind: 'shape' });
+      expect(peer.received.some((e) => e.op === 'deployment.provision'), mode).toBe(false);
+      await s.close();
+    }
+  });
+
+  it('refuses a step list the device would not take, before writing anything', async () => {
+    const b = BROKER;
+    const bad: Array<[string, unknown[]]> = [
+      ['an anchor for a profile no step wrote', [{ step: 1, kind: 'ca_anchor', profile: 1, ca: 'QUJD' }]],
+      ['an anchor before its profile', [{ ...b, step: 2 }, { step: 1, kind: 'ca_anchor', profile: 1, ca: 'QUJD' }]],
+      ['an undocumented broker key', [{ ...b, keys: { host: 'h', qos: 1 } }]],
+      ['an inherited name as a key', [{ ...b, keys: { constructor: 1 } }]],
+      ['a port as text', [{ ...b, keys: { port: '8883' } }]],
+      ['a port out of range', [{ ...b, keys: { port: 70000 } }]],
+      ['tls as text', [{ ...b, keys: { tls: 'yes' } }]],
+      ['no keys', [{ ...b, keys: {} }]],
+      ['profile 100', [{ ...b, profile: 100 }]],
+      ['a negative profile', [{ ...b, profile: -1 }]],
+      ['a short fingerprint', [b, { step: 2, kind: 'ca_anchor', profile: 1, fingerprint: 'ab'.repeat(20) }]],
+      ['both a CA and a fingerprint', [b, { step: 2, kind: 'ca_anchor', profile: 1, ca: 'QUJD', fingerprint: 'ab'.repeat(32) }]],
+      ['neither', [b, { step: 2, kind: 'ca_anchor', profile: 1 }]],
+      ['a CA that is not base64', [b, { step: 2, kind: 'ca_anchor', profile: 1, ca: 'not base64!' }]],
+      ['a CA over 1,920 characters', [b, { step: 2, kind: 'ca_anchor', profile: 1, ca: 'A'.repeat(1924) }]],
+      ['two steps with one number', [b, { ...b, profile: 2 }]],
+      ['step 0', [{ ...b, step: 0 }]],
+      ['an unknown kind', [{ step: 1, kind: 'radio', profile: 0 }]],
+      ['nine steps', Array.from({ length: 9 }, (_, i) => ({ ...b, step: i + 1, profile: i }))],
+    ];
+    const { peer, driver, provisioning } = setup();
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    const n = peer.writes.length;
+    for (const [why, before] of bad) await expect(s.provision({ ...provisioning, before: before as EnrolProvisioning['before'] }), why).rejects.toMatchObject({ kind: 'shape' });
+    for (const [why, wifi] of [['a long Wi-Fi name', { ...WIFI, ssid: 'x'.repeat(33) }], ['an empty Wi-Fi name', { ...WIFI, ssid: '' }], ['a long Wi-Fi password', { ...WIFI, pwd: 'p'.repeat(129) }]] as const)
+      await expect(s.provision({ ...provisioning, before: FIXTURE_STEPS }, wifi), why).rejects.toMatchObject({ kind: 'shape' });
+    expect(peer.writes.length).toBe(n);
+    await s.close();
+  });
+
+  it('keeps the broker and Wi-Fi secrets out of every error text and the console', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    const secretSteps = [{ step: 1, kind: 'broker_profile', profile: 1, keys: { user: 'synthetic-user-secret', pwd: 'synthetic-broker-secret', port: 'bad' } }] as unknown as EnrolProvisioning['before'];
+    const { driver, provisioning } = setup({ setup: 'silent' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    const errs = [
+      (await s.provision({ ...provisioning, before: secretSteps }, WIFI).catch((x: unknown) => x)) as Error,
+      (await s.provision({ ...provisioning, before: FIXTURE_STEPS }, { ...WIFI, ssid: '' }).catch((x: unknown) => x)) as Error,
+      (await s.provision({ ...provisioning, before: FIXTURE_STEPS }, WIFI).catch((x: unknown) => x)) as Error,
+    ];
+    await s.close();
+    for (const e of errs) {
+      expect(e).toBeInstanceOf(EnrolDeviceError);
+      for (const secret of ['synthetic-user-secret', 'synthetic-broker-secret', WIFI.pwd]) expect(e.message).not.toContain(secret);
+    }
+    for (const sp of spies) {
+      expect(sp).not.toHaveBeenCalled();
+      sp.mockRestore();
+    }
+  });
+
+  it('asks a Companion in frames at once, and a Repeater on the console first', async () => {
+    const companion = setup({ carriage: 'companion-frames' });
+    const s = await companion.driver.open('usb');
+    await s.hello(NONCE, 'companion');
+    expect(new TextDecoder().decode(companion.peer.writes[0])).not.toContain('mecon> ');
+    expect(companion.peer.received.filter((e) => e.op === 'hello').length).toBe(1);
+    await s.close();
+    const repeater = setup({ carriage: 'console-line', role: 'repeater' });
+    const r = await repeater.driver.open('usb');
+    await r.hello(NONCE, 'repeater');
+    expect(new TextDecoder().decode(repeater.peer.writes[0])).toContain('mecon> ');
+    await r.close();
   });
 
   it('refuses a provisioning for another node key before writing anything', async () => {

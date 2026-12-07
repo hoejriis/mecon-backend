@@ -259,7 +259,7 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     be.refuseLeases = true;
     const keyReadsBefore = be.keyRequests;
     // A later visit, online: unlocked, the Reader reads the keys again, and the stored lease no longer verifies.
-    await page.goto(`${ORIGIN}/settings`);
+    await page.goto(`${ORIGIN}/settings/app`);
     await page.getByRole('button', { name: 'Unlock with passkey' }).click();
     await expect.poll(() => be.keyRequests, { timeout: 10_000 }).toBeGreaterThan(keyReadsBefore);
     await page.waitForTimeout(500); // the new key list is written to the cache

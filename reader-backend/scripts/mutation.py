@@ -413,7 +413,7 @@ MUTANTS = [
 def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not interop"],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "(timeout: the suite hung under this mutant)"

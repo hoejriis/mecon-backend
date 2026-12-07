@@ -20,3 +20,4 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 addopts = "-p no:cacheprovider"
+markers = ["interop: the facade interop harness replaying every case over HTTP (slow; its own CI step)"]

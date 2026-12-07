@@ -19,6 +19,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoPath, selectChanged } from './lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'admin-api-reference.mjs';
@@ -467,6 +468,14 @@ const runTests = (cwd) => new Promise((done) => {
   });
 });
 
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.
+const SELECTED = selectChanged(MUTANTS, {
+  fileOf: (m) => repoPath(m.file, ROOT),
+  patternsOf: (m) => m.edits.map(([from]) => from),
+  always: ['scripts/mutation-admin-api.mjs', 'admin-api-check.test.mjs', 'settings-scopes-reference.mjs', 'federation-reference.mjs', 'scripts/admin-api/world.mjs'].map((p) => repoPath(p, ROOT)),
+});
+if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
+
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];
 {
@@ -507,7 +516,7 @@ const survivors = [];
 const inconclusive = [];
 const lines = new Array(MUTANTS.length);
 const only = process.env.MUTATION_ONLY ? new RegExp(process.env.MUTATION_ONLY) : null;
-const queue = MUTANTS.map((m, k) => [m, k]).filter(([m]) => !only || only.test(m.id));
+const queue = MUTANTS.map((m, k) => [m, k]).filter(([m]) => SELECTED.includes(m)).filter(([m]) => !only || only.test(m.id));
 const total = queue.length;
 const worker = async (dir) => {
   while (queue.length) {

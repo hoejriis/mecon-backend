@@ -66,6 +66,9 @@ DECLARED: dict[str, frozenset[int]] = {
     "testPushSubscription": frozenset({202, 401, 403, 404, 429, 503}),
     "getPushPreferences": frozenset({200, 401, 404, 503}),
     "updatePushPreferences": frozenset({200, 401, 403, 404, 409, 422, 503}),
+    "listAssignmentOffers": frozenset({200, 401, 404, 503}),
+    "acceptAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 503}),
+    "declineAssignmentOffer": frozenset({200, 401, 403, 404, 409, 422, 503}),
     "streamEvents": frozenset({200, 401, 410, 422, 503}),
     "createLease": frozenset({200, 401, 403, 404, 422, 429, 503}),
     "listLeaseKeys": frozenset({200, 401, 404, 503}),
@@ -430,7 +433,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     # (404 `not_found`, after the session) and never advertises `capabilities.contact_channel_writes`.
 
     # Web Push is not served for the same reason: no core operation, so 404 after the session and no
-    # `capabilities.web_push`.
+    # `capabilities.web_push`. Nor are the device assignment offers: 404 after the session and no
+    # `capabilities.assignment_offers`.
 
     def not_served(purpose: str, what: str = "the contact and channel writes"):
         async def handler(request: Request) -> Response:
@@ -504,6 +508,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/push/subscriptions/{subscription_id}/test", "POST", "testPushSubscription", not_served("write", "Web Push operations")),
         ("/push/preferences", "GET", "getPushPreferences", not_served("read", "Web Push operations")),
         ("/push/preferences", "PATCH", "updatePushPreferences", not_served("write", "Web Push operations")),
+        ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
+        ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
+        ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),
         ("/events", "GET", "streamEvents", stream_events),
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),

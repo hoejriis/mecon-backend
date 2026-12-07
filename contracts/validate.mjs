@@ -140,6 +140,12 @@ import { validateReaderPush } from './validate-reader-push.mjs';
 const push = validateReaderPush();
 checked += push.checked;
 failures += push.failures;
+
+// The Reader API's device assignment offer cases, executed against a reference Backend (offers, accepts, declines, assignments).
+import { validateReaderOffers } from './validate-reader-offers.mjs';
+const offers = validateReaderOffers();
+checked += offers.checked;
+failures += offers.failures;
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;

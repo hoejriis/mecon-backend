@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Coverage Ingestion and Federation Catch-up
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   summary: Native durable upload, a compatibility route for an unmodified MeshMapper app, and the same-Deployment catch-up between full peers.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -23,6 +23,10 @@ info:
 
     **What a 2xx means.** The answer is given only after the accepted items are durably stored by the Backend. The Proxy
     passes the Backend's answer on and keeps nothing to retry.
+
+    **Group commit (ADR-025, not built).** Concurrent uploads may share one durable write; a request waits at most
+    1 second for it to start. The 2xx still comes only after its own items are durable, and a failed group write
+    answers 503 `storage_unavailable` to every request in it, with nothing stored. See section 4.1 of `README.md`.
 
     Errors use the Reader API's body: `{code, message, request_id, retryable}`.
   license:

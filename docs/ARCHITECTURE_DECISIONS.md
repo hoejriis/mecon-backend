@@ -38,6 +38,7 @@
 | ADR-022 | Broker and Proxy | The Proxy evolves the existing broker component: a broker-only form and a broker plus stateless web Proxy form. Stateless means no durable application data and no durable queue; transient routing and connection state is allowed. A local Backend reaches the Proxy by an outbound authenticated reverse HTTPS tunnel, so a site opens no inbound port. MQTT and the tunnel are logically separate trust boundaries. **Standard HTTPS termination at the Proxy is acceptable initially**, with plaintext exposure minimized and no persistent application data, payload logging, credential logging or application authority; the upstream tunnel is encrypted, a public route allowlist is enforced and Backend authentication still applies. An end-to-end opaque transport is **not** a prerequisite. A Proxy operator is not claimed to be unable to see traffic it terminates. Owner-approved, 29 November 2026. | [Deployments](DEPLOYMENTS.md), [Security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target) |
 | ADR-023 | Reader endpoint preference | The web Reader and the future native app know every configured endpoint: direct trusted Local, the Cloud peer, and Local via Proxy. Preference order: **direct trusted Local, then Cloud, then Local via Proxy.** Configured endpoints are monitored, and the client fails over and recovers automatically with bounded hysteresis, preserving drafts, event reconciliation and attempt identities. An uncertain send is **never** retransmitted automatically (extends ADR-012 across endpoints). The contract is a published draft, [`endpoint-discovery/v1`](../contracts/endpoint-discovery/v1/README.md), interface only and not built. Owner-approved, 29 November 2026. | [Reader API contract](READER_API_CONTRACT.md#multi-endpoint-operation-proposed), [Security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target) |
 | ADR-024 | Mobile coverage | Coverage is standard in every full Backend profile: an independent coverage API and ingester, with a **separate coverage SQLite**, apart from the application database. Every full peer of one Deployment converges on the same eligible **raw** coverage observations, not on aggregates only. The stateless Proxy forwards the HTTP upload route and stays stateless; it acknowledges upstream only after durable acceptance. Cross-Deployment sharing is off by default. An unmodified third-party mapping app's custom HTTP forwarding is a supported ingestion source as well as a test client, with best-effort, upstream-dependent delivery; native MECON clients upload independently and retry durably, and no third-party cloud service is required. Owner-approved, 29 November 2026. Contract published as a draft: [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md). | [Components](COMPONENTS.md#coverage), [Deployments](DEPLOYMENTS.md) |
+| ADR-025 | Observation pipeline | Each receiver (capture, coverage) writes to its own append-only inbox in daily files. Capture flushes about every 5 s or 5,000 rows; coverage uploads share one durable commit within 1 s and are still acknowledged only after it. One processor drains both into the application database about every 5 s, never less often than every 10 s, so ingestion never waits on the application database's lock. Raw-capture retention follows the Instance Admin's observation retention setting (365 days by default). Owner-accepted, 7 December 2026. Target, not built. | [ADR-025](#adr-025-observation-pipeline-per-receiver-inboxes-batched-commits-and-one-processor--accepted-7-december-2026), [`raw-capture/v1`](../contracts/raw-capture/v1/README.md), [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md), [`observation-processing/v1`](../contracts/observation-processing/v1/README.md) |
 
 ## Confirmed refinements — 17 November 2026
 
@@ -205,6 +206,87 @@ The Fleet and Admin workspaces are web only: they are part of the web Reader and
 - the repository README
 
 Target UX: not implemented or verified. The deployed Reader still shows the five-tab shell.
+
+## ADR-025 Observation pipeline: per-receiver inboxes, batched commits and one processor — accepted 7 December 2026
+
+**Status: Accepted by the owner on 7 December 2026 (answers received by 16:13 UTC), as proposed, with three choices:**
+- **No separate fast path** for the observation-driven send origins. Their observation window is set with this pipeline's delay in mind (see below).
+- **Daily inbox files**, by UTC day.
+- **The retention of raw captures** follows the Instance Admin's observation retention setting, 365 days by default.
+
+It describes a target. None of it is built.
+
+**Question.** The target design has two receivers that both expect large volumes: packet observations from the brokers (capture) and app observations from coverage uploads. The owner asked whether a different pipeline would be better. A delay of 10 to 15 seconds from receipt to the application database is acceptable.
+
+### The problem, measured
+
+Measured on the private reference Backend on 7 December 2026. That Backend keeps ingestion and the application in one SQLite database with one write lock.
+
+- **Load:** about 60,400 broker messages in under three hours. That is about 6 messages a second.
+- **Stalls:** commits that took 10 to 25 seconds. They hit the broker's authentication path and the normalisation step. The cause is contention: ingestion writes, application reads and application writes all wait for the same write lock.
+- **Checkpoints:** the write-ahead log grew to about 2 GB before a checkpoint completed.
+
+The public design as drafted today makes the same choices in smaller form. The capture archive commits about once a second, at most 500 rows per commit, each commit with a full sync. The processor reads that archive in batches of at most 500. A coverage upload commits on its own, one transaction per request.
+
+### The proposal
+
+Four changes. The numbers are draft values for the contracts, not measured limits.
+
+1. **Per-receiver inboxes, flushed in larger batches.** Each receiver writes to its own append-only inbox, in its own SQLite files, with one writer. Capture flushes about every 5 seconds or at about 5,000 rows, whichever comes first. Each flush is one durable commit. Today it is every second or 500 rows, each with a full sync. At 6 messages a second that is about 30 rows per flush and 17,280 durable commits a day, instead of 86,400.
+2. **Group commit for coverage uploads.** Concurrent uploads share one durable write. A request waits at most 1 second for the next shared write to start. Its 2xx reply still comes only after its own records are durable.
+3. **One processor.** It parses, deduplicates and normalises. It drains both inboxes every 5 to 10 seconds into the application database, in one application-database transaction per drain. The position it has reached in each inbox commits in the same transaction. No ingestion path ever waits on the application database's lock.
+4. **Daily inbox files.** An inbox is a series of files, one per UTC day. The writer only ever writes to the current file. Retention becomes a file delete, not a large delete inside a live database. Checkpoints stay small, because only the current file has a write-ahead log that grows.
+
+### What stays the same
+
+- **The durable acknowledgement.** A coverage upload's 2xx reply still comes only after its accepted records are committed. The Proxy still passes on only the Backend's own success (ADR-024).
+- **Nothing acknowledged is lost on a crash.** A capture batch the inbox has answered `available` for, and a coverage record a 2xx has acknowledged, survive a crash. The processor's drain is one transaction with its inbox positions, so a crash repeats nothing and loses nothing.
+- **What an unacknowledged capture batch can lose.** On a crash, capture can lose the rows still in its memory buffer. That is at most one flush interval, about 5 seconds, of QoS 0 broker messages, plus anything held while the inbox could not be written. QoS 0 is already best effort: the broker does not resend a message that a subscriber did not get. Today the window is about 1 second.
+- **The 365-day retention** of coverage records stays at most 365 days. An expired record is never served or sent; its file is deleted once all of its records have expired.
+- **The separate coverage SQLite of ADR-024.** The coverage inbox is that database, kept as time-split files. Coverage stays apart from the application database. Peers still converge by events, never by copying files.
+- **SQLite and the standard broker (ADR-009).** No new server process is required.
+
+### The delay budget
+
+The budget from receipt to the application database is 10 to 15 seconds.
+
+- **Capture.** A message waits up to 5 seconds for its flush. It then waits up to one drain interval for the processor, and the drain itself takes time. With a 5-second drain interval and a drain that takes at most 2 seconds, the worst case is about 12 seconds and the mean about 6 seconds. With a 10-second drain interval the worst case is about 17 seconds and the mean about 9 seconds. So a 10-second interval meets the budget on average but not in the worst case. The default is 5 seconds; 10 seconds is the most the processor may stretch to under load.
+- **Coverage.** A request waits at most 1 second for its group write. The record then waits for the next drain. The worst case is about 8 seconds at a 5-second drain interval.
+- **A drain is small.** At 6 messages a second, a 5-second drain carries about 30 captures. A burst is bounded per drain (500 items per inbox, as the processing contract already says). If more is pending, the next drain starts at once.
+
+### Alternatives considered and rejected
+
+- **Postgres.** It allows concurrent writers and would remove the single write lock. It adds a database server to every full Backend, with its own memory, upgrades, backups and administration. The Local Only profile and a small single-board host would carry that cost for a load of a few messages a second. ADR-009 chose SQLite for this reason. Rejected.
+- **A message broker as the queue.** A broker with persistent queues or streams could buffer between the receivers and the processor. ADR-010 and ADR-022 keep brokers as transport, never a database, and the Proxy has no durable queue. Coverage needs a durable acknowledgement, which a queue would have to give before the Backend has the record. It would add a component to every profile. Rejected.
+- **Keep one database and tune it.** Larger batches, a shorter lock hold, a busy timeout and a cap on the write-ahead log would all help. They do not remove the cause. Ingestion and the application would still wait on one write lock, so a long application transaction still stalls the broker's authentication path. Retention would still be a large delete inside the live database. Long readers would still hold back checkpoints. Rejected as the end state. The same tuning still applies inside each file of the new design.
+
+### Effect on the four profiles (ADR-021)
+
+Every full Backend runs the same pipeline: a capture inbox, a coverage inbox, one processor and the application database. The Proxy is unchanged.
+
+- **Cloud Only.** One Backend with both inboxes and the processor. Fewer durable commits reduce the load on shared cloud storage.
+- **Local Only.** The same, with no Internet dependency. Nothing new must be installed.
+- **Local + Proxy.** The same locally. The Proxy still forwards coverage uploads and keeps nothing. A request may now wait up to 1 second longer for its reply. The Proxy's `upstream_timeout_s` has no value yet; it must allow for that second.
+- **N × Local + Cloud + Proxy.** Each peer has its own inboxes and its own processor. Coverage federation is unchanged: peers exchange events from the coverage inbox.
+- **A small single-board host.** This is the profile that gains most. Durable commits drop from about 86,400 to about 17,280 a day, which matters on flash storage. Each file stays small. Retention costs one file delete instead of a long delete. Memory is the cost: capture holds up to 5 seconds of messages, and its buffer must be larger than one flush (5,000 rows). With small payloads that is a few megabytes. The worst case is bounded by the existing receive bound per message, and a small host can lower it.
+
+### Migration and compatibility
+
+- **`raw-capture/v1`:** one append may hold up to 5,000 captures instead of 500. An archive that conforms to the earlier draft refuses more than 500, so a producer sends no more than its archive accepts until both move. The capture implementation in this repository still flushes every second at 500 rows and keeps one archive file.
+- **`coverage-ingestion/v1`:** the acknowledgement and retry semantics are unchanged. Group commit changes only when the reply comes, by at most 1 second. A client cannot tell a group write from a single one.
+- **`observation-processing/v1`:** the processor reads two inboxes and commits one transaction per drain. Its cursor already commits with its output; the change is one cursor per inbox. The processor in this repository still writes to its own store, not to an application database.
+- **Existing capture data.** An existing single archive file can stay as the first, closed file of the inbox. The capture sequence continues across files, so a processor's cursor stays valid.
+- **The observation-driven send origins** (accepted 17 November 2026) wait 10 to 15 seconds for gateways to observe a packet. Their evidence is read through this pipeline, with no separate fast path (owner, 7 December 2026). Its worst case is about 12 seconds, so the send-origin window must be set with that delay in mind; the window's value is settled where the send origins are specified.
+
+### Open points
+
+- **Deduplication across coverage files.** A coverage identifier must be found in any file inside retention. Whether that needs a small identifier index beside the files is not settled.
+- **More than one capture writer.** The draft assumes one capture writer per Backend. Several ingester instances would need either one inbox each, or one shared writer.
+- **The drain interval under load.** Whether 10 seconds is ever needed, or whether 5 seconds with the per-inbox bound is enough, has not been measured.
+- **Whether the processor is its own process or a thread** of the Backend. The contracts do not depend on it.
+- **Numbers on a real host.** None of the new numbers has been measured on a single-board host or under a real feed.
+
+**Contracts drafted with this decision:** [`raw-capture/v1`](../contracts/raw-capture/v1/README.md), [`coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md) and [`observation-processing/v1`](../contracts/observation-processing/v1/README.md). Each marks the new rules with ADR-025.
 
 ## Open questions
 

@@ -2,7 +2,7 @@
 
 How the **observation processor** turns captures the archive has committed (see [raw capture append](../../raw-capture/v1/README.md)) into deduplicated packets, one reception per observer hearing, and hourly aggregates that can be rebuilt from those receptions. It reads committed captures only, and never changes them.
 
-**Status: draft, version `1.0.0-draft.1`.** The text is derived from a Backend's normalization of raw captures. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 9 lists where it falls short. The fixtures are synthetic. Observer records (names, locations, last heard), decryption and contact records from adverts are downstream of this contract and outside it.
+**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds section 10, the drain of both inboxes, accepted with ADR-025 (owner, 7 December 2026); it is a target and is not built. The text is derived from a Backend's normalization of raw captures. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 9 lists where it falls short. The fixtures are synthetic. Observer records (names, locations, last heard), decryption and contact records from adverts are downstream of this contract and outside it.
 
 | File | What it is |
 | --- | --- |
@@ -156,3 +156,27 @@ Processing must not delay capture, device control or user requests. A processor 
 - **Looser inputs.** Hex with whitespace between bytes, and number strings beyond the grammar in section 2 (digit separators, infinities), are accepted. A payload over 184 bytes is taken as a reception.
 - **Unknown adapters.** A source naming an unknown adapter is processed as `observer_envelope` with a warning, not refused.
 - **Two aggregates.** There is a second hourly aggregate keyed by source alone.
+
+## 10. Draining the inboxes (ADR-025)
+
+**Accepted with ADR-025 (owner, 7 December 2026). Target, not built.** The processor in this repository reads one capture archive and writes a store of its own.
+
+**Two inboxes, one processor.** Each receiver writes to its own inbox: capture to the [raw capture inbox](../../raw-capture/v1/README.md) (section 8), coverage uploads to the [coverage inbox](../../coverage-ingestion/v1/README.md) (section 7.7). One processor reads both and writes the application database. It is the only path from an inbox to the application database.
+
+**The drain.**
+- The processor **drains** both inboxes about every 5 seconds, and never less often than every 10 seconds. 5 seconds is the default; it may stretch towards 10 under load.
+- A drain takes, from each inbox, the committed items above that inbox's cursor, in inbox order: at most 500 per inbox, as in section 4. When more are pending, the next drain starts at once, without waiting for the interval.
+- **One drain is one application-database transaction.** Everything the drain derives from both inboxes, and the new cursor of each inbox, commit together or not at all.
+- **A cursor per inbox**, kept in the application database: for the capture inbox, the last `capture_id` taken; for the coverage inbox, its own position. A cursor commits in the drain's transaction, never apart from it.
+- **Exactly once into the application database.** After a crash, the application database holds either the whole drain with its cursors, or neither. The processor resumes from the committed cursors, so an item is never applied twice and never skipped. The idempotent writes of section 4 remain a second guard.
+- **Committed items only.** The processor relies on each inbox's reader guarantees: committed rows only, in order, and a cursor that resumes (raw capture, section 8).
+- **A failed drain** rolls back and leaves both cursors where they were; the same items are taken again. One inbox that cannot be read holds back only its own items; the other inbox's items still drain.
+- **Coverage records.** The drain places them in the application database for reads, and removes them again for a tombstone or a retired source. Which coverage fields the application database keeps is not defined here. Raw coverage records stay in the coverage inbox, and their rules are the coverage contract's.
+
+**Ingestion never waits on the application database.** No receiver writes to the application database, reads it inside its own commit, or takes its lock. A slow application transaction can delay a drain. It cannot delay a capture flush, a coverage reply or the broker's authentication path.
+
+**The delay.** With a capture flush of up to 5 seconds and a drain every 5 seconds that takes at most 2 seconds, a packet observation reaches the application database within about 12 seconds; a coverage record, within about 8 seconds. With a 10-second drain interval the packet worst case is about 17 seconds. The target is 10 to 15 seconds.
+
+**Retention.** An inbox file is never deleted while it holds an item above the processor's cursor for that inbox.
+
+**Not checked yet**, and listed as validator follow-ups: two inboxes with their cursors, a drain that crashes between them, a drain bounded per inbox, and an inbox that cannot be read. Fixture C already checks that progress commits with output for one input. The rest needs a fixture kind with two inputs and validator code for it.

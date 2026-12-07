@@ -18,13 +18,18 @@ export type EnrolTransport = 'usb' | 'ble';
 export type EnrolRole = DmCreateEnrolmentRequest['role'];
 export type EnrolProvisioning = DmBindResult['provisioning'];
 export type EnrolDeviceAnswer = DmBindRequest['device'];
+export type EnrolStep = EnrolProvisioning['before'][number];
+/** The person's own Wi-Fi for a board that has it: never from the Backend, written before every other step. */
+export type EnrolWifiStep = Extract<EnrolStep, { kind: 'wifi_profile' }>;
 
 /** One connection to a device the person holds, opened from a user gesture. */
 export interface EnrolDeviceSession {
-  /** The device's own answer to `hello` carrying the enrolment's nonce, with its signature. */
-  hello(nonce: string): Promise<EnrolDeviceAnswer>;
-  /** Writes the provisioning in the contract's order and returns what the device answered. */
-  provision(provisioning: EnrolProvisioning): Promise<DmConfirmRequest>;
+  /** The device's own answer to `hello` carrying the enrolment's nonce, with its signature. `role` is the
+   *  enrolment's: a Companion is asked in frames at once, since its cable ignores a console line. */
+  hello(nonce: string, role?: EnrolRole): Promise<EnrolDeviceAnswer>;
+  /** Writes the setup steps (the person's Wi-Fi first, then the Backend's `before` in step order), then the
+   *  provisioning, and returns what the device answered. The first refusal ends it. */
+  provision(provisioning: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest>;
   close(): Promise<void>;
 }
 

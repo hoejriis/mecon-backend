@@ -337,7 +337,7 @@ export function AddDevice({
         box.hold({ session: sess });
         set({ sessionOpen: true });
         set({ phase: { k: 'open', busy: 'Asking the device to answer with the enrolment’s code' } });
-        const device = await sess.hello(nonce);
+        const device = await sess.hello(nonce, e.role);
         if (!alive.current) return;
         box.hold({ bindRequest: { fleet_id: e.fleet_id, binding_nonce: nonce, connection: { transport }, device } });
         set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });

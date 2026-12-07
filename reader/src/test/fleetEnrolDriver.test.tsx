@@ -22,11 +22,11 @@ const NONCE = enrolmentOpen.binding_nonce;
 const route = (b: Backend, method: string, path: string, ...r: Array<() => Response>) => b.on(`${method} ${DM_BASE}${path}`, ...r);
 const calls = (b: Backend, method: string, path: string) => b.callsTo(`${method} ${DM_BASE}${path}`);
 
-/** The contract's bound answer, as the Backend would give it to the simulated device: its key, no steps before the provisioning. */
-const boundForSim = (before = true) => {
+/** The contract's bound answer, as the Backend would give it to the simulated device: its key, and no steps before the provisioning unless `withSteps`. */
+const boundForSim = (withSteps = false) => {
   const dep = { ...enrolmentBound.provisioning.deployment, node_public_key: SIM_NODE_KEY };
   const deployment_text = JSON.stringify({ ...JSON.parse(enrolmentBound.provisioning.deployment_text), node_public_key: SIM_NODE_KEY });
-  return { ...enrolmentBound, provisioning: { ...enrolmentBound.provisioning, before: before ? [] : enrolmentBound.provisioning.before, deployment: dep, deployment_text } };
+  return { ...enrolmentBound, provisioning: { ...enrolmentBound.provisioning, before: withSteps ? enrolmentBound.provisioning.before : [], deployment: dep, deployment_text } };
 };
 
 function backend(bound = boundForSim()): Backend {
@@ -145,16 +145,29 @@ describe('add device with the USB driver', () => {
     expect(sec().queryByText(/Added:/)).toBeNull();
   });
 
-  it('says what is not documented when the Backend asks for steps before the provisioning, and writes no provisioning', async () => {
+  it("writes the Backend's steps before the provisioning, then confirms with the signed read-back", async () => {
     const { peer, driver } = rig();
-    const b = backend(boundForSim(false));
+    const b = backend(boundForSim(true));
     mount(b, driver);
     await click('Open an enrolment');
     await click('Connect over USB cable', 100);
     await settle(100);
-    expect(sec().getByText(/not documented/)).toBeInTheDocument();
-    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get']);
-    expect(calls(b, 'POST', '/enrolments/enr-1/confirm')).toHaveLength(0);
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    const confirm = calls(b, 'POST', '/enrolments/enr-1/confirm');
+    expect(confirm).toHaveLength(1);
+    expect(JSON.parse(confirm[0]!.body!)).toMatchObject({ outcome: 'provisioned' });
+  });
+
+  it("reports a refused setup step as the device's refusal, with no provisioning written", async () => {
+    const { peer, driver } = rig({ setup: 'refuse-apply' });
+    const b = backend(boundForSim(true));
+    route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_key', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
+    mount(b, driver);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 100);
+    await settle(100);
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply']);
+    expect(JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!)).toEqual({ outcome: 'refused', code: 'bad_key' });
     expect(sec().queryByText(/Added:/)).toBeNull();
   });
 

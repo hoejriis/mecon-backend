@@ -17,8 +17,10 @@ rot. A driver for a real core is written on the core's side, where its test hook
     python tests/facade_interop.py --driver some_module:make_driver --report report.jsonl
 
 The core's URL and its token file are the driver's to know (environment values, never committed). The report has one
-JSON line per case: `pass`, `fail` with the first unmet expectation, or `not_applicable` with the reason, and a
-summary line last. Nothing is compared or judged against a list here: every difference is for a person to read.
+JSON line per case: `pass`, `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line
+with ids and times masked), or `not_applicable` with the reason, and a summary line last. The command exits 1 when any
+case fails. Nothing is judged against a list here: every difference is for a person to read. `--stream-bound-s` and
+`--revocation-settle-s` give a slower core more time.
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import contextlib
 import importlib
 import json
 import pathlib
+import re
 import secrets
 import sys
 import time
@@ -50,6 +53,15 @@ from stub_core import StubCore, serve  # noqa: E402
 from stub_reader_core import StubReaderCore  # noqa: E402
 
 COOKIE_DOMAIN = "reader.example.test"
+_IDS = re.compile(r"\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")
+_TIMES = re.compile(r"\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})")
+
+
+def failure_signature(detail: str) -> str:
+    """The first line of a failure (the exception, the case, the step and the unmet expectation), with the values
+    each run makes afresh (ids and times) masked, so two runs of one case can be compared."""
+    line = detail.splitlines()[0] if detail else ""
+    return _TIMES.sub("<time>", _IDS.sub("<id>", line))
 
 
 @dataclass
@@ -242,6 +254,8 @@ class InteropReplay(Replay):
             self.app.state.sessions.drop_cache()  # cached answers are dropped, as if they had timed out
         elif name == "session-authority-up":
             await d.session_authority(True)
+        else:
+            raise NotApplicable(f"action {name} is not mapped by this harness")
 
     async def run(self) -> None:
         desc = READER.worlds["worlds"][self.case["world"]]
@@ -277,6 +291,10 @@ class Result:
     detail: str = ""
     seconds: float = 0.0
 
+    @property
+    def first_failure(self) -> str | None:
+        return failure_signature(self.detail) if self.outcome == "fail" else None
+
 
 @dataclass
 class Report:
@@ -289,7 +307,8 @@ class Report:
         return out
 
     def lines(self) -> list[str]:
-        rows = [json.dumps({"id": r.id, "outcome": r.outcome, "detail": r.detail, "seconds": round(r.seconds, 2)})
+        rows = [json.dumps({"id": r.id, "outcome": r.outcome, "first_failure": r.first_failure, "detail": r.detail,
+                            "seconds": round(r.seconds, 2)})
                 for r in self.results]
         return rows + [json.dumps({"summary": self.summary()})]
 
@@ -307,7 +326,11 @@ async def replay_one(case: dict, driver: Driver, **kw) -> Result:
 
 async def replay_all(driver: Driver, only: set[str] | None = None, **kw) -> Report:
     report = Report()
-    for _, case in READER.load_cases():
+    cases = READER.load_cases()
+    unknown = (only or set()) - {c["id"] for _, c in cases}
+    if unknown:
+        raise SystemExit(f"--case names no published case: {', '.join(sorted(unknown))}")
+    for _, case in cases:
         if only and case["id"] not in only:
             continue
         report.results.append(await replay_one(case, driver, **kw))
@@ -326,16 +349,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--driver", required=True, help="module:factory returning a Driver; 'stub' for the stub cores")
     p.add_argument("--report", type=pathlib.Path, required=True, help="where to write the JSON lines report")
     p.add_argument("--case", action="append", default=[], help="replay only this case id (repeatable)")
+    p.add_argument("--stream-bound-s", type=float, default=3.0, help="the longest one event stream read waits")
+    p.add_argument("--revocation-settle-s", type=float, default=0.3,
+                   help="how long to wait after end-session for the core's revocation feed")
     args = p.parse_args(argv)
     if args.driver == "stub":
         import tempfile
         driver: Driver = StubDriver(pathlib.Path(tempfile.mkdtemp(prefix="facade-interop-")))
     else:
         driver = load_driver(args.driver)
-    report = asyncio.run(replay_all(driver, set(args.case) or None))
+    report = asyncio.run(replay_all(driver, set(args.case) or None, stream_bound_s=args.stream_bound_s,
+                                    revocation_settle_s=args.revocation_settle_s))
     args.report.write_text("\n".join(report.lines()) + "\n", encoding="utf-8")
     print(json.dumps(report.summary()))
-    return 0
+    return 1 if report.summary()["fail"] else 0  # a difference is worth a non-zero exit
 
 
 if __name__ == "__main__":

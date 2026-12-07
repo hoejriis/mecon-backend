@@ -1,0 +1,675 @@
+{
+  "note": "Synthetic. One golden document of each kind the schemas describe, and documents the schemas must refuse, each with the reason. No key, signature, ciphertext, nonce, device, host or user here is real: every value is a hash of a label.",
+  "golden": {
+    "export": {
+      "contract": "mecon-identity-custody/1.0.0-draft.1",
+      "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+      "device_id": "dev-companion-1",
+      "job_id": "job-7",
+      "assignment": {
+        "event_id": "peer-a:42",
+        "lamport": 57
+      },
+      "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+      "recipient": {
+        "instance_id": "peer-a",
+        "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+      },
+      "sealed_key": {
+        "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+        "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+        "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+      },
+      "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+      "created_at": 1700000000,
+      "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+    },
+    "sealed_copy": {
+      "identity_id": "idn_00000001",
+      "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+      "device_id": "dev-companion-1",
+      "user_id": "usr_device_user_1",
+      "assignment": {
+        "event_id": "peer-a:42",
+        "lamport": 57
+      },
+      "may_send": true,
+      "copies": [
+        {
+          "instance_id": "peer-b",
+          "instance_key_fingerprint": "sha256:406a0254cb1b451eb5b64550377710deb9066d5428cc24e67ca544df6e9ca37b",
+          "sealed_key": {
+            "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+            "enc": "xuV0tYAowYFD11OhXejD_GOP4EiLM4a7prvb8MdMyb0",
+            "ciphertext": "wbgM9H2d4JNObh47fBd9nRDRkt9LEAJ_yimcSdtXGXWJd79px_sUjHiiMHlKO0Wcy7zefZdrwE1syqFgPL8k8idjBPo-EFRS-vm4TCcj3tE"
+          }
+        },
+        {
+          "instance_id": "peer-c",
+          "instance_key_fingerprint": "sha256:8d4ed213f83def61e93ab79ed09820a9ef927b4be60047a9a679382aa2a854e3",
+          "sealed_key": {
+            "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+            "enc": "tsqvfO4hu8lt-6_v61dmYV6vXaYzGfE1N82RSpiEjZA",
+            "ciphertext": "1bfwMcOKWtPc9bT77a0N5hvxWIZb57flXA5dg1RCVAaMnxXfNPxQSkWXE21gDC0J_68x5WzwwViUJZtgkskHBO376vRfv6x8an8ZoWTE3oc"
+          }
+        }
+      ]
+    },
+    "custody_record": {
+      "kind": "custody_record",
+      "identity_id": "idn_00000001",
+      "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+      "device_id": "dev-companion-1",
+      "user_id": "usr_device_user_1",
+      "assignment": {
+        "event_id": "peer-a:42",
+        "lamport": 57
+      },
+      "may_send": true,
+      "state": "held",
+      "custodians": [
+        "peer-a",
+        "peer-b",
+        "peer-c"
+      ],
+      "accepted_job_id": "job-7",
+      "state_changed_at": 1700000005
+    },
+    "custody_record_pending": {
+      "kind": "custody_record",
+      "identity_id": "idn_00000001",
+      "identity_public_key": null,
+      "device_id": "dev-companion-1",
+      "user_id": "usr_device_user_1",
+      "assignment": {
+        "event_id": "peer-a:42",
+        "lamport": 57
+      },
+      "may_send": true,
+      "state": "pending",
+      "custodians": [],
+      "state_changed_at": 1700000000
+    },
+    "custody_status": {
+      "kind": "custody_status",
+      "identity_id": "idn_00000001",
+      "identity_public_key_fingerprint": "sha256:3ff34ed40e9ac98f94d157ac3d7f28f1d59d90490610981fe6031c5a9c1aaf07",
+      "device_id": "dev-companion-1",
+      "user_id": "usr_device_user_1",
+      "state": "ended",
+      "custodian_count": 0,
+      "state_changed_at": 1700086400,
+      "limits": [
+        "history_kept",
+        "companion_copy_until_retired",
+        "operator_copy_unrecallable",
+        "isolated_peer_until_it_hears"
+      ]
+    },
+    "custody_refusal": {
+      "kind": "custody_refusal",
+      "code": "stale_assignment"
+    },
+    "audit_export_accepted": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "system",
+      "kind": "export_accepted",
+      "identity_id": "idn_00000001",
+      "identity_public_key_fingerprint": "sha256:3ff34ed40e9ac98f94d157ac3d7f28f1d59d90490610981fe6031c5a9c1aaf07",
+      "device_id": "dev-companion-1",
+      "assignment": {
+        "event_id": "peer-a:42",
+        "lamport": 57
+      },
+      "job_id": "job-7"
+    },
+    "audit_export_refused": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "system",
+      "kind": "export_refused",
+      "device_id": "dev-companion-1",
+      "job_id": "job-7",
+      "code": "key_mismatch"
+    },
+    "audit_copy_sealed": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "system",
+      "kind": "copy_sealed",
+      "identity_id": "idn_00000001",
+      "peer_instance_id": "peer-b"
+    },
+    "audit_custody_ended": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "usr_fleet_owner_1",
+      "kind": "custody_ended",
+      "identity_id": "idn_00000001",
+      "device_id": "dev-companion-1",
+      "ended_by": "unassign"
+    },
+    "audit_use_counted": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "system",
+      "kind": "use_counted",
+      "identity_id": "idn_00000001",
+      "use": "decrypt",
+      "day": "2023-11-14",
+      "count": 12
+    },
+    "audit_kek_rotated": {
+      "at": 1700000005,
+      "instance_id": "peer-a",
+      "actor": "usr_instance_admin_1",
+      "kind": "kek_rotated"
+    }
+  },
+  "invalid": [
+    {
+      "schema": "export",
+      "why": "a private key in clear",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA",
+        "private_key": "dl37gJJA0l-aYmOkFfcH_gplq0SnytNN4F50BYagEbHePI-BzKHjQHuw-htpoCGxKd9B0MhY-VAMpyH1Uss9vw"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "no signature",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000
+      }
+    },
+    {
+      "schema": "export",
+      "why": "no recipient",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "another sealing suite",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "rsa-oaep",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a sealed key with a clear-text field beside it",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8",
+          "plaintext": "x"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a nonce under 128 bits",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "abc",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "no assignment stamp",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a stamp of lamport 0",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 0
+        },
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "export",
+      "why": "a short public key",
+      "doc": {
+        "contract": "mecon-identity-custody/1.0.0-draft.1",
+        "deployment_id": "dep_aee50b18a03c89e4883a5acadf5c8614",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "identity_public_key": "abc",
+        "recipient": {
+          "instance_id": "peer-a",
+          "instance_key_fingerprint": "sha256:8802579dac5df4fdabd8333186c50a4a586246b6eda982b1984a4d36794e286e"
+        },
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "8IT3Ag5f7_ZzZYv-JqSFi8I9huta6SO_V30xa-QyDMQ",
+          "ciphertext": "F27BQoOwaqBID59Meurw3ooqTHJkXkmKrjKgThVSe0Xj3E6oi7djGkTRtI2eJ1ezxM8jTY1dfy3NqSVJ9epQRyx2VXi-iw7DMkvrCF6xGx8"
+        },
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw",
+        "created_at": 1700000000,
+        "signature": "8h7ZKJp8_PUsac_CUcg86O_MGAQKVwu8_zl82NpFTT5fg0ksKZKqdN_H6VCEV8dtggKOeykDAIo0WYAYw7DMPA"
+      }
+    },
+    {
+      "schema": "sealed_copy",
+      "why": "no copies",
+      "doc": {
+        "identity_id": "idn_00000001",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "may_send": true,
+        "copies": []
+      }
+    },
+    {
+      "schema": "sealed_copy",
+      "why": "a copy that names no instance key",
+      "doc": {
+        "identity_id": "idn_00000001",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "may_send": true,
+        "copies": [
+          {
+            "instance_id": "peer-b",
+            "sealed_key": {
+              "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+              "enc": "xuV0tYAowYFD11OhXejD_GOP4EiLM4a7prvb8MdMyb0",
+              "ciphertext": "wbgM9H2d4JNObh47fBd9nRDRkt9LEAJ_yimcSdtXGXWJd79px_sUjHiiMHlKO0Wcy7zefZdrwE1syqFgPL8k8idjBPo-EFRS-vm4TCcj3tE"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema": "sealed_copy",
+      "why": "a KEK beside the copies",
+      "doc": {
+        "identity_id": "idn_00000001",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "may_send": true,
+        "copies": [
+          {
+            "instance_id": "peer-b",
+            "instance_key_fingerprint": "sha256:406a0254cb1b451eb5b64550377710deb9066d5428cc24e67ca544df6e9ca37b",
+            "sealed_key": {
+              "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+              "enc": "xuV0tYAowYFD11OhXejD_GOP4EiLM4a7prvb8MdMyb0",
+              "ciphertext": "wbgM9H2d4JNObh47fBd9nRDRkt9LEAJ_yimcSdtXGXWJd79px_sUjHiiMHlKO0Wcy7zefZdrwE1syqFgPL8k8idjBPo-EFRS-vm4TCcj3tE"
+            }
+          },
+          {
+            "instance_id": "peer-c",
+            "instance_key_fingerprint": "sha256:8d4ed213f83def61e93ab79ed09820a9ef927b4be60047a9a679382aa2a854e3",
+            "sealed_key": {
+              "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+              "enc": "tsqvfO4hu8lt-6_v61dmYV6vXaYzGfE1N82RSpiEjZA",
+              "ciphertext": "1bfwMcOKWtPc9bT77a0N5hvxWIZb57flXA5dg1RCVAaMnxXfNPxQSkWXE21gDC0J_68x5WzwwViUJZtgkskHBO376vRfv6x8an8ZoWTE3oc"
+            }
+          }
+        ],
+        "kek": "eHMB9QChrYij2ltHluiFgnp6GkX6l9BqTMPSxgcVGXg"
+      }
+    },
+    {
+      "schema": "custody",
+      "why": "a record that carries a wrapped key",
+      "doc": {
+        "kind": "custody_record",
+        "identity_id": "idn_00000001",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "may_send": true,
+        "state": "held",
+        "custodians": [
+          "peer-a",
+          "peer-b",
+          "peer-c"
+        ],
+        "accepted_job_id": "job-7",
+        "state_changed_at": 1700000005,
+        "wrapped_key": "NX98VY5yucCpy77R5jDrg2x45TpgRLsHdFNMynGfnysbyGNKVSzwz2JbF3MRkQE6zZF_AaAbJ4_ecD-GN7F6Q96flw5sOkvgCXTjjYkMy9Y"
+      }
+    },
+    {
+      "schema": "custody",
+      "why": "a record in an unknown state",
+      "doc": {
+        "kind": "custody_record",
+        "identity_id": "idn_00000001",
+        "identity_public_key": "4jTfnDTc12Whww7WWDqjGv8Qi3vvGLE6OFnMWDykPwE",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "may_send": true,
+        "state": "withdrawn",
+        "custodians": [
+          "peer-a",
+          "peer-b",
+          "peer-c"
+        ],
+        "accepted_job_id": "job-7",
+        "state_changed_at": 1700000005
+      }
+    },
+    {
+      "schema": "custody",
+      "why": "a status view with the public key and a key beside it",
+      "doc": {
+        "kind": "custody_status",
+        "identity_id": "idn_00000001",
+        "identity_public_key_fingerprint": "sha256:3ff34ed40e9ac98f94d157ac3d7f28f1d59d90490610981fe6031c5a9c1aaf07",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "state": "ended",
+        "custodian_count": 0,
+        "state_changed_at": 1700086400,
+        "limits": [
+          "history_kept",
+          "companion_copy_until_retired",
+          "operator_copy_unrecallable",
+          "isolated_peer_until_it_hears"
+        ],
+        "private_key": "dl37gJJA0l-aYmOkFfcH_gplq0SnytNN4F50BYagEbHePI-BzKHjQHuw-htpoCGxKd9B0MhY-VAMpyH1Uss9vw"
+      }
+    },
+    {
+      "schema": "custody",
+      "why": "a status view with no limits",
+      "doc": {
+        "kind": "custody_status",
+        "identity_id": "idn_00000001",
+        "identity_public_key_fingerprint": "sha256:3ff34ed40e9ac98f94d157ac3d7f28f1d59d90490610981fe6031c5a9c1aaf07",
+        "device_id": "dev-companion-1",
+        "user_id": "usr_device_user_1",
+        "state": "ended",
+        "custodian_count": 0,
+        "state_changed_at": 1700086400
+      }
+    },
+    {
+      "schema": "custody",
+      "why": "a refusal with an unknown code",
+      "doc": {
+        "kind": "custody_refusal",
+        "code": "user_withdrew"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "an audit entry with a nonce",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "system",
+        "kind": "export_accepted",
+        "identity_id": "idn_00000001",
+        "identity_public_key_fingerprint": "sha256:3ff34ed40e9ac98f94d157ac3d7f28f1d59d90490610981fe6031c5a9c1aaf07",
+        "device_id": "dev-companion-1",
+        "assignment": {
+          "event_id": "peer-a:42",
+          "lamport": 57
+        },
+        "job_id": "job-7",
+        "nonce": "BqufoNGWKIdPHhDHa_vCXw"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "an audit entry with a sealed value",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "system",
+        "kind": "copy_sealed",
+        "identity_id": "idn_00000001",
+        "peer_instance_id": "peer-b",
+        "sealed_key": {
+          "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+          "enc": "xuV0tYAowYFD11OhXejD_GOP4EiLM4a7prvb8MdMyb0",
+          "ciphertext": "wbgM9H2d4JNObh47fBd9nRDRkt9LEAJ_yimcSdtXGXWJd79px_sUjHiiMHlKO0Wcy7zefZdrwE1syqFgPL8k8idjBPo-EFRS-vm4TCcj3tE"
+        }
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "a refused export with no code",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "system",
+        "kind": "export_refused",
+        "device_id": "dev-companion-1",
+        "job_id": "job-7"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "an end that does not say what ended it",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "usr_fleet_owner_1",
+        "kind": "custody_ended",
+        "identity_id": "idn_00000001",
+        "device_id": "dev-companion-1"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "a use count with message content",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "system",
+        "kind": "use_counted",
+        "identity_id": "idn_00000001",
+        "use": "decrypt",
+        "day": "2023-11-14",
+        "count": 12,
+        "text": "hello"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "an end by the user withdrawing",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "usr_fleet_owner_1",
+        "kind": "custody_ended",
+        "identity_id": "idn_00000001",
+        "device_id": "dev-companion-1",
+        "ended_by": "user_withdrew"
+      }
+    },
+    {
+      "schema": "audit",
+      "why": "an actor that is neither an account nor the system",
+      "doc": {
+        "at": 1700000005,
+        "instance_id": "peer-a",
+        "actor": "operator",
+        "kind": "kek_rotated"
+      }
+    }
+  ]
+}

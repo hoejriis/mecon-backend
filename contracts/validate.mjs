@@ -183,7 +183,9 @@ import { validateJoinRecovery } from './validate-join-recovery.mjs';
 import { validateAdminApi } from './validate-admin-api.mjs';
 // The Device Management API contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
 import { validateDeviceManagement } from './validate-device-management.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi()]) {
+// The identity custody contract: the export, sealed copy, custody and audit schemas against their examples, and the README's rules and refusals.
+import { validateIdentityCustody } from './validate-identity-custody.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody()]) {
   checked += r.checked;
   failures += r.failures;
 }

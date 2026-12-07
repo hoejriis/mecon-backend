@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mecon.example/contracts/identity-custody/v1/export.schema.json",
+  "title": "Identity export",
+  "description": "A Companion's answer to the identity job of an assignment: a new identity's public key and its private key sealed to the one recipient the signed job named, the whole signed by the device's node key (ic-origin, ic-recipient-from-job, ic-export-signed, ic-seal). The private key is never a field in clear.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "deployment_id", "device_id", "job_id", "assignment", "identity_public_key", "recipient", "sealed_key", "nonce", "created_at", "signature"],
+  "properties": {
+    "contract": {"type": "string", "pattern": "^mecon-identity-custody/\\d+\\.\\d+\\.\\d+(-draft\\.\\d+)?$"},
+    "deployment_id": {"$ref": "#/$defs/deployment_id"},
+    "device_id": {"$ref": "#/$defs/device_id"},
+    "job_id": {"type": "string", "pattern": "^job-[0-9]+$", "description": "The identity job this export answers."},
+    "assignment": {"$ref": "#/$defs/assignment"},
+    "identity_public_key": {"$ref": "#/$defs/ed25519_public"},
+    "recipient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "instance_key_fingerprint"],
+      "properties": {
+        "instance_id": {"$ref": "#/$defs/instance_id"},
+        "instance_key_fingerprint": {"$ref": "#/$defs/fingerprint"}
+      }
+    },
+    "sealed_key": {"$ref": "#/$defs/sealed"},
+    "nonce": {"type": "string", "pattern": "^[A-Za-z0-9_-]{22,64}$", "description": "At least 128 random bits, base64url; used once per device (replayed_nonce)."},
+    "created_at": {"type": "integer", "minimum": 0, "description": "Unix seconds, by the device's clock; informative only."},
+    "signature": {"$ref": "#/$defs/ed25519_signature"}
+  },
+  "$defs": {
+    "deployment_id": {"type": "string", "pattern": "^dep_[0-9a-f]{32}$"},
+    "device_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "instance_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "ed25519_public": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "32 bytes, base64url without padding."},
+    "ed25519_signature": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86}$", "description": "64 bytes, base64url without padding."},
+    "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "assignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "lamport"],
+      "description": "The stamp of the federated assignment put this identity belongs to.",
+      "properties": {
+        "event_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}:[1-9][0-9]*$"},
+        "lamport": {"type": "integer", "minimum": 1}
+      }
+    },
+    "sealed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suite", "enc", "ciphertext"],
+      "description": "HPKE base mode (RFC 9180) to the recipient's X25519 key derived from its instance key (ic-seal).",
+      "properties": {
+        "suite": {"const": "hpke-base-x25519-hkdfsha256-chacha20poly1305"},
+        "enc": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The encapsulated key, 32 bytes."},
+        "ciphertext": {"type": "string", "pattern": "^[A-Za-z0-9_-]{86,200}$", "description": "The sealed private key with its 16-byte tag."}
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import type { DmCapabilities, DmEnrolmentResult, DmJob } from '../api/deviceManagement';
-import { confirmVerdict, createBody, detectTransports, enrolOffer, jobVerdict, SecretBox } from './enrol';
+import { confirmVerdict, createBody, detectTransports, enrolOffer, jobVerdict, offeredTransports, SecretBox, type EnrolDriver } from './enrol';
 
 const feature = (state: string, reason?: string) => ({ name: 'enrolment', state, ...(reason ? { reason } : {}) });
 const capsWith = (features: unknown[], owned = ['fl-a']) =>
@@ -31,6 +31,20 @@ describe('createBody', () => {
     expect(createBody('companion', ' u-1 ')).toEqual({ role: 'companion', assign_to: 'u-1' });
     expect(createBody('repeater', 'u-1')).toEqual({ role: 'repeater' });
     expect(createBody('companion', 'a b')).toBeNull();
+  });
+});
+
+describe('offeredTransports', () => {
+  const drv = (transports?: EnrolDriver['transports']): EnrolDriver => ({ transports, open: async () => { throw new Error('unused'); } });
+  const ids = (nav: object, d: EnrolDriver | null) => offeredTransports(detectTransports(nav), d).map((t) => t.id);
+  it('offers nothing without a driver', () => expect(ids({ serial: {}, bluetooth: {} }, null)).toEqual([]));
+  it('offers a transport only when the browser has it and the driver supports it', () => {
+    expect(ids({ serial: {}, bluetooth: {} }, drv(['usb']))).toEqual(['usb']);
+    expect(ids({ bluetooth: {} }, drv(['usb']))).toEqual([]);
+    expect(ids({ serial: {} }, drv(['ble']))).toEqual([]);
+    expect(ids({ serial: {}, bluetooth: {} }, drv(['usb', 'ble']))).toEqual(['usb', 'ble']);
+    expect(ids({ serial: {}, bluetooth: {} }, drv(undefined))).toEqual(['usb', 'ble']);
+    expect(ids({ serial: {}, bluetooth: {} }, drv([]))).toEqual([]);
   });
 });
 

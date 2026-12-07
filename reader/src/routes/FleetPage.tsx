@@ -5,6 +5,7 @@ import { deviceManagementFor, type DeviceManagementClient, type DmDevice } from 
 import { ROLE_TEXT } from '../devices/ManagedDevices';
 import { DeviceReads } from '../fleet/DeviceReads';
 import { AddDevice } from '../fleet/AddDevice';
+import { EnrolDriverProvider } from '../fleet/EnrolDriverProvider';
 import { FleetActions } from '../fleet/FleetActions';
 import type { DeviceOffers } from '../fleet/reads';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
@@ -571,12 +572,14 @@ export function FleetRoutes() {
   const { session } = useAuth();
   if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;
   return (
-    <Routes>
-      <Route element={<FleetLayout />}>
-        <Route index element={<FleetOverview />} />
-        <Route path="d/:deviceId" element={<FleetDevicePage />} />
-        <Route path="*" element={<p className="state-body">Nothing selected.</p>} />
-      </Route>
-    </Routes>
+    <EnrolDriverProvider>
+      <Routes>
+        <Route element={<FleetLayout />}>
+          <Route index element={<FleetOverview />} />
+          <Route path="d/:deviceId" element={<FleetDevicePage />} />
+          <Route path="*" element={<p className="state-body">Nothing selected.</p>} />
+        </Route>
+      </Routes>
+    </EnrolDriverProvider>
   );
 }

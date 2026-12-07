@@ -285,6 +285,30 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.listAssignmentOffers",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/assignment-offers",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.acceptAssignmentOffer",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/assignment-offers/{offer_id}/accept",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
+   "id": "reader-api.declineAssignmentOffer",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/assignment-offers/{offer_id}/decline",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "observations.listObservers",
    "contract": "observations/v1",
    "method": "GET",

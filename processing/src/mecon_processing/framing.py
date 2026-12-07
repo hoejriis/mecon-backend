@@ -10,6 +10,7 @@ PAYLOAD_TYPES = {
     0x06: "GROUP_DATA", 0x07: "ANON_REQUEST", 0x08: "PATH", 0x09: "TRACE", 0x0A: "MULTIPART", 0x0B: "CONTROL",
     0x0F: "RAW_CUSTOM",
 }
+ADVERT = 0x04
 TRACE = 0x09
 MAX_PATH_BYTES = 64
 MAX_PAYLOAD_BYTES = 184
@@ -22,6 +23,11 @@ class Parsed:
     path_byte: int
     hop_count: int
     payload: bytes
+    path: bytes = b""  # the path bytes as received: hop_count hashes of hash_size bytes each
+
+    @property
+    def hash_size(self) -> int:
+        return ((self.path_byte >> 6) & 0x03) + 1
 
 
 def payload_type_name(t: int) -> str:
@@ -52,11 +58,12 @@ def parse_packet(data: bytes) -> Parsed | None:
     path_len = hop_count * (hash_mode + 1)
     if path_len > MAX_PATH_BYTES or len(data) < offset + path_len:
         return None
+    path = bytes(data[offset:offset + path_len])
     offset += path_len
     payload_len = len(data) - offset
     if payload_len < 1 or payload_len > MAX_PAYLOAD_BYTES:
         return None
-    return Parsed(route_type, payload_type, path_byte, hop_count, bytes(data[offset:]))
+    return Parsed(route_type, payload_type, path_byte, hop_count, bytes(data[offset:]), path)
 
 
 def packet_id(p: Parsed) -> str:

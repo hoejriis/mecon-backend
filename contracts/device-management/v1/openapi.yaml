@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.8
-  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing, assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
+  version: 1.0.0-draft.9
+  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
     today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
@@ -57,7 +57,7 @@ tags:
   - name: discovery
     description: What the caller may do with a device, and what this version offers.
   - name: enrolment
-    description: Enrolling a device and pairing the first Companion.
+    description: Enrolling a device and pairing the first Companion; reading an enrolment back.
   - name: changes
     description: Assignment, unassignment, a firmware update, a move to another fleet, a removal, a revocation of credentials and a report of loss, by a preview and an apply.
   - name: reads
@@ -67,7 +67,7 @@ tags:
   - name: audit
     description: The audit of device operations, ids only.
   - name: fleets
-    description: The fleets the caller owns, and the inventory of one of them.
+    description: The fleets the caller owns, and the inventory and the accounts of one of them.
   - name: console
     description: One console line to a device, as the firmware's signed cli.run, sent at once as a job.
   - name: logtail
@@ -191,17 +191,34 @@ paths:
         default) or for a Repeater, which is assigned to nobody. It is a job: `accepted` while it waits for the person who
         holds the device. It lives 900 seconds unless `ttl_s` asks for less; it never lives longer, because it is the authority for a physical act,
         and the provisioning a bind hands out lives as long. The creator must still own the fleet at the bind and at the confirmation.
+
+        It carries an `Idempotency-Key`, so that a caller who lost the answer can send it again and learn whether an enrolment
+        was opened. The request checks, in this order: the session and the key (400 without one); the fleet (no relation is
+        `not_found`, a relation without owning it `forbidden`); the request (`invalid_value`); a replay; the account
+        (`user_not_in_fleet`, `assignment_limit`); and the audit (`unavailable`). The same key with the same request by the
+        same caller answers 200, not 201, with the first enrolment as it is now, and writes nothing again; the same key with
+        another request (another role, assignee, lifetime or fleet) is `idempotency_conflict`. The key belongs to its caller:
+        another owner of the fleet sending the same request under the same key opens an enrolment of their own. The
+        `binding_nonce` is the first answer's secret and a replay returns it only to the caller who made the key, and only
+        while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. A
+        read never carries it (`getEnrolment`).
       security:
         - sessionCookie: []
       parameters:
         - { $ref: '#/components/parameters/Csrf' }
         - { $ref: '#/components/parameters/FleetId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CreateEnrolmentRequest' }
       responses:
+        '200':
+          description: 'The same key and the same request again: the first enrolment, with its state now. The nonce is in it only while the enrolment is open.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentResult' }
         '201':
           description: 'The enrolment is open.'
           content:
@@ -209,12 +226,42 @@ paths:
               schema: { $ref: '#/components/schemas/EnrolmentResult' }
               examples:
                 open: { externalValue: fixtures/enrolment-open.json }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '503': { $ref: '#/components/responses/Unavailable' }
+
+  /enrolments/{enrolment_id}:
+    get:
+      tags: [enrolment]
+      operationId: getEnrolment
+      summary: Read an enrolment's state
+      description: |
+        The state of an enrolment, so that a client whose create answer was lost, or that left the page, can continue it: its
+        state, its expiry (Unix epoch seconds on the Backend's clock), the fleet, the role, the account that binds it and the
+        assignee (the same account for a Companion; null for a Repeater, which is assigned to nobody). Visible to the Fleet
+        Owner who opened it and to every owner of its fleet; anyone else, the account it names included, and an enrolment
+        that does not exist, is `not_found`. It carries no secret: the binding nonce is returned by `createEnrolment` and its
+        replay and never by a read.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/EnrolmentId' }
+      responses:
+        '200':
+          description: 'The enrolment, with no secret.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentState' }
+              examples:
+                open: { externalValue: fixtures/enrolment-state.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /enrolments/{enrolment_id}/bind:
     post:
@@ -237,7 +284,8 @@ paths:
         authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
         record takes its first provisioning over the USB cable only, so a bind over BLE is `cable_required` and the enrolment
         stays open. The answer names the device the Backend now knows it as and carries the provisioning the Reader writes over
-        the same connection, in order: the steps of `before`, then `deployment.provision` with `deployment_text`. The job is
+        the same connection, in order: the steps of `before`, each a typed request (a broker profile, then the anchor of its
+        broker), then `deployment.provision` with `deployment_text`, whose `broker_roles` name only profiles the steps wrote. The job is
         then `dispatched` and the nonce is spent; the same device presenting the same signed answer again gets the same answer,
         byte for byte.
       security:
@@ -762,6 +810,38 @@ paths:
                 owner: { externalValue: fixtures/fleets.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
 
+  /fleets/{fleet_id}/accounts:
+    get:
+      tags: [fleets]
+      operationId: listFleetAccounts
+      summary: The accounts of one fleet, for choosing the assignee of an enrolment or an assignment
+      description: |
+        A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+        a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. The enabled owners and members of the
+        fleet, each as an account id and a display name and nothing else: no address, no role, no device. Ordered by display
+        name, then id. Not paged.
+
+        Coder's note: this is a read of the fleet's own accounts and may move to the settings and fleet scopes contract, which
+        owns fleet membership; it is here because the Reader needs it to name the assignee of an enrolment and of an
+        assignment, and the answer would not change.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/FleetId' }
+      responses:
+        '200':
+          description: 'The accounts of the fleet.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountList' }
+              examples:
+                owner: { externalValue: fixtures/fleet-accounts.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /fleets/{fleet_id}/devices:
     get:
       tags: [fleets]
@@ -915,7 +995,7 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe]
+      enum: [enrolment.create, enrolment.complete, enrolment.read, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, fleet.accounts, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe]
     JobOperation:
       type: string
       enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot, console.run]
@@ -1124,8 +1204,41 @@ components:
         expires_at: { type: integer, minimum: 0 }
         device_id: { type: [string, 'null'] }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
-        binding_nonce: { type: string, pattern: '^[0-9a-f]{32}$', description: 'This enrolment''s nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict.' }
+        binding_nonce: { type: [string, 'null'], pattern: '^[0-9a-f]{32}$', description: 'This enrolment''s nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; no read (`getEnrolment`) returns it.' }
         device_refusal: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,47}$', description: 'The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise.' }
+
+    EnrolmentState:
+      type: object
+      required: [enrolment_id, fleet_id, role, enrolee_id, assignee_id, state, expires_at, device_id, job_id, device_refusal]
+      additionalProperties: false
+      description: 'An enrolment as a read shows it: no secret, and no binding nonce.'
+      properties:
+        enrolment_id: { type: string, pattern: '^enr-[0-9]+$' }
+        fleet_id: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        enrolee_id: { $ref: '#/components/schemas/Id', description: 'The account that binds and confirms it.' }
+        assignee_id: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'The account the device is assigned to when it is enrolled: the enrolee for a Companion, null for a Repeater.' }
+        state: { type: string, enum: [open, bound, completed, failed, cancelled, expired] }
+        expires_at: { type: integer, minimum: 0, description: 'Unix epoch seconds on the Backend''s clock: the end of the window in which the enrolment may be bound. The bind answer''s `provisioning.expires_at` is the end of the confirmation.' }
+        device_id: { type: [string, 'null'] }
+        job_id: { type: string, pattern: '^job-[0-9]+$' }
+        device_refusal: { type: [string, 'null'], pattern: '^[a-z][a-z0-9_]{0,47}$' }
+
+    Account:
+      type: object
+      required: [user_id, display_name]
+      additionalProperties: false
+      properties:
+        user_id: { $ref: '#/components/schemas/Id' }
+        display_name: { type: string, minLength: 1, maxLength: 128 }
+
+    AccountList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      description: 'The enabled owners and members of a fleet, by display name and then id. Not paged. An id and a name each, and nothing else.'
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Account' } }
 
     EnrolmentResult:
       allOf:
@@ -1165,16 +1278,68 @@ components:
             firmware_version: { $ref: '#/components/schemas/Version' }
             capabilities: { type: array, maxItems: 32, items: { type: string, pattern: '^[a-z0-9_.]{1,48}$' } }
 
-    ProvisioningStep:
+    BrokerProfileKeys:
       type: object
-      required: [step, kind, profile, text]
+      minProperties: 1
       additionalProperties: false
-      description: 'One write the Reader makes before `deployment.provision`, in the order of `step`. The text is opaque: the Reader writes it as given, with the firmware''s command for its kind. It never carries a credential (a password, a private key or a token): a broker profile names where and how to connect, and a CA anchor is a public certificate. The person''s own Wi-Fi comes before all of them and is not the Backend''s.'
+      description: 'The keys of `mqtt.profile.<n>.*` the firmware documents, and no other: type, host, port, tls, transport, path, site, user, pwd and priority. `user` and `pwd` are the broker credentials, which the firmware keeps write-only: they are marked secret.'
+      properties:
+        type: { type: string }
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        tls: { type: boolean }
+        transport: { type: string }
+        path: { type: string }
+        site: { type: string }
+        user: { type: string, x-secret: true, description: 'A broker credential. Secret: a client never renders, logs or stores it.' }
+        pwd: { type: string, x-secret: true, description: 'A broker credential. Secret: a client never renders, logs or stores it.' }
+        priority: { type: integer, minimum: 0 }
+
+    BrokerProfileStep:
+      type: object
+      required: [step, kind, profile, keys]
+      additionalProperties: false
+      description: 'The device takes these keys with `config.apply`, as `mqtt.profile.<profile>.<key>`.'
+      properties:
+        step: { type: integer, minimum: 1, description: 'The place of the step in the order the Reader writes them.' }
+        kind: { const: broker_profile }
+        profile: { type: integer, minimum: 0, description: 'The MQTT profile slot the step writes, which `broker_roles` names.' }
+        keys: { $ref: '#/components/schemas/BrokerProfileKeys' }
+
+    CaAnchorStep:
+      type: object
+      required: [step, kind, profile]
+      additionalProperties: false
+      description: 'The broker''s trust anchor, as `mqtt.profile.anchor` takes it: the profile, then exactly one of the CA and a certificate fingerprint. A CA is public, not a secret. The device takes it after the profile it names and before `deployment.provision`.'
       properties:
         step: { type: integer, minimum: 1 }
-        kind: { type: string, enum: [broker_profile, ca_anchor] }
-        profile: { type: integer, minimum: 0, description: 'The MQTT profile slot the step writes, which `broker_roles` names.' }
-        text: { type: string, minLength: 1, maxLength: 4096 }
+        kind: { const: ca_anchor }
+        profile: { type: integer, minimum: 0, description: 'The MQTT profile slot whose anchor this is; a profile an earlier step wrote.' }
+        ca: { type: string, minLength: 1, maxLength: 1920, pattern: '^[A-Za-z0-9+/]+={0,2}$', description: 'The CA as base64 DER, at most 1,920 characters (the one request `mqtt.profile.anchor` takes; the pieces `ca_begin`, `ca_add` and `ca_end` are not modelled).' }
+        fingerprint: { type: string, minLength: 1, maxLength: 128, description: 'A certificate fingerprint, instead of the CA.' }
+      oneOf:
+        - { required: [ca] }
+        - { required: [fingerprint] }
+
+    WifiProfileStep:
+      type: object
+      required: [step, kind, profile, ssid, pwd]
+      additionalProperties: false
+      description: 'The person''s own Wi-Fi, where the board has it: `config.apply` with `wifi.profile.<profile>.ssid` and `.pwd`. It comes before every other step and is the person''s, not the Backend''s: the Backend never issues it in `before`, and holds no Wi-Fi secret. It is here so that a Reader''s steps, the person''s and the Backend''s, are one typed list.'
+      properties:
+        step: { type: integer, minimum: 1 }
+        kind: { const: wifi_profile }
+        profile: { type: integer, minimum: 0 }
+        ssid: { type: string, minLength: 1, maxLength: 32 }
+        pwd: { type: string, maxLength: 128, x-secret: true, description: 'The Wi-Fi secret. Secret: a client never renders, logs or stores it.' }
+        priority: { type: integer, minimum: 0 }
+
+    ProvisioningStep:
+      description: 'One request the Reader makes before `deployment.provision`, in the order of `step`: a broker profile, then the anchor of a broker profile a step before it wrote. Typed, so that a client checks each request exactly. The Backend issues the first two; a Wi-Fi step is the person''s own and is never in `before`. Every member marked `x-secret` is a secret for a client never to render, log or store.'
+      oneOf:
+        - { $ref: '#/components/schemas/BrokerProfileStep' }
+        - { $ref: '#/components/schemas/CaAnchorStep' }
+        - { $ref: '#/components/schemas/WifiProfileStep' }
 
     Deployment:
       type: object

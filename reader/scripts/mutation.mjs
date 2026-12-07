@@ -547,6 +547,12 @@ const MUTANTS = [
     edits: [['className="conv row-line">\n              <span className="conv-title row-title">{c.title}', 'className="conv">\n              <span className="conv-title row-title">{c.title}']] },
   { id: 'cmp4', description: "a device's further facts go back to a line each", file: 'src/devices/ManagedDevices.tsx', tests: T.compact,
     edits: [['<p className="row-sub">', '<p className="state-body">']] },
+  { id: 'cmp5', description: "a conversation row's title and facts are read out as one word", file: 'src/routes/ChatsPage.tsx', tests: T.compact,
+    edits: [["<span className=\"conv-title row-title\">{c.title}</span>{' '}", '<span className="conv-title row-title">{c.title}</span>']] },
+  { id: 'cmp6', description: 'the unread count is read out joined to the time', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
+    edits: [["              {c.unread_count > 0 && ' '}\n", '']] },
+  { id: 'cmp7', description: 'the unread count is read out joined to its word', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
+    edits: [["{c.unread_count}{' '}", '{c.unread_count}']] },
   { id: 'flt3', description: 'a direct /fleet renders the workspace when the session does not show the tab', file: 'src/routes/FleetPage.tsx', tests: T.tabs,
     edits: [["if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;", "if (false as boolean) return <FleetRefused />;"]] },
   // Fleet workspace, slice 1: the read-only inventory

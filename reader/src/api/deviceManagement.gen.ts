@@ -107,8 +107,44 @@ export interface paths {
          *     default) or for a Repeater, which is assigned to nobody. It is a job: `accepted` while it waits for the person who
          *     holds the device. It lives 900 seconds unless `ttl_s` asks for less; it never lives longer, because it is the authority for a physical act,
          *     and the provisioning a bind hands out lives as long. The creator must still own the fleet at the bind and at the confirmation.
+         *
+         *     It carries an `Idempotency-Key`, so that a caller who lost the answer can send it again and learn whether an enrolment
+         *     was opened. The request checks, in this order: the session and the key (400 without one); the fleet (no relation is
+         *     `not_found`, a relation without owning it `forbidden`); the request (`invalid_value`); a replay; the account
+         *     (`user_not_in_fleet`, `assignment_limit`); and the audit (`unavailable`). The same key with the same request by the
+         *     same caller answers 200, not 201, with the first enrolment as it is now, and writes nothing again; the same key with
+         *     another request (another role, assignee, lifetime or fleet) is `idempotency_conflict`. The key belongs to its caller:
+         *     another owner of the fleet sending the same request under the same key opens an enrolment of their own. The
+         *     `binding_nonce` is the first answer's secret and a replay returns it only to the caller who made the key, and only
+         *     while the enrolment is `open`: once it is bound, expired, cancelled or ended the replay carries `binding_nonce: null`. A
+         *     read never carries it (`getEnrolment`).
          */
         post: operations["createEnrolment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrolments/{enrolment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an enrolment's state
+         * @description The state of an enrolment, so that a client whose create answer was lost, or that left the page, can continue it: its
+         *     state, its expiry (Unix epoch seconds on the Backend's clock), the fleet, the role, the account that binds it and the
+         *     assignee (the same account for a Companion; null for a Repeater, which is assigned to nobody). Visible to the Fleet
+         *     Owner who opened it and to every owner of its fleet; anyone else, the account it names included, and an enrolment
+         *     that does not exist, is `not_found`. It carries no secret: the binding nonce is returned by `createEnrolment` and its
+         *     replay and never by a read.
+         */
+        get: operations["getEnrolment"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -141,7 +177,8 @@ export interface paths {
          *     authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
          *     record takes its first provisioning over the USB cable only, so a bind over BLE is `cable_required` and the enrolment
          *     stays open. The answer names the device the Backend now knows it as and carries the provisioning the Reader writes over
-         *     the same connection, in order: the steps of `before`, then `deployment.provision` with `deployment_text`. The job is
+         *     the same connection, in order: the steps of `before`, each a typed request (a broker profile, then the anchor of its
+         *     broker), then `deployment.provision` with `deployment_text`, whose `broker_roles` name only profiles the steps wrote. The job is
          *     then `dispatched` and the nonce is spent; the same device presenting the same signed answer again gets the same answer,
          *     byte for byte.
          */
@@ -519,6 +556,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fleets/{fleet_id}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The accounts of one fleet, for choosing the assignee of an enrolment or an assignment
+         * @description A Fleet Owner of the fleet reads it. A fleet that does not exist, or one the caller has no relation to, is `not_found`;
+         *     a member of the fleet, or an Instance Admin who does not own it, is `forbidden`. The enabled owners and members of the
+         *     fleet, each as an account id and a display name and nothing else: no address, no role, no device. Ordered by display
+         *     name, then id. Not paged.
+         *
+         *     Coder's note: this is a read of the fleet's own accounts and may move to the settings and fleet scopes contract, which
+         *     owns fleet membership; it is here because the Reader needs it to name the assignee of an enrolment and of an
+         *     assignment, and the answer would not change.
+         */
+        get: operations["listFleetAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fleets/{fleet_id}/devices": {
         parameters: {
             query?: never;
@@ -560,7 +624,7 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe";
+        Operation: "enrolment.create" | "enrolment.complete" | "enrolment.read" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "fleet.accounts" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe";
         /** @enum {string} */
         JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "console.run";
         /** @enum {string} */
@@ -720,10 +784,35 @@ export interface components {
             expires_at: number;
             device_id: string | null;
             job_id: string;
-            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. */
-            binding_nonce: string;
+            /** @description This enrolment's nonce, for the device to sign in its `hello`: 128 bits from a CSPRNG, as 32 lowercase hex characters, drawn by the Backend for this enrolment only and used by one bind. It is never derived from anything a caller can learn or predict. A replay of `createEnrolment` returns it only while the enrolment is `open` and null after; no read (`getEnrolment`) returns it. */
+            binding_nonce: string | null;
             /** @description The last refusal code the device gave to the provisioning, while the enrolment stays bound; null otherwise. */
             device_refusal: string | null;
+        };
+        /** @description An enrolment as a read shows it: no secret, and no binding nonce. */
+        EnrolmentState: {
+            enrolment_id: string;
+            fleet_id: components["schemas"]["Id"];
+            role: components["schemas"]["Role"];
+            /** @description The account that binds and confirms it. */
+            enrolee_id: components["schemas"]["Id"];
+            /** @description The account the device is assigned to when it is enrolled: the enrolee for a Companion, null for a Repeater. */
+            assignee_id: string | null;
+            /** @enum {string} */
+            state: "open" | "bound" | "completed" | "failed" | "cancelled" | "expired";
+            /** @description Unix epoch seconds on the Backend's clock: the end of the window in which the enrolment may be bound. The bind answer's `provisioning.expires_at` is the end of the confirmation. */
+            expires_at: number;
+            device_id: string | null;
+            job_id: string;
+            device_refusal: string | null;
+        };
+        Account: {
+            user_id: components["schemas"]["Id"];
+            display_name: string;
+        };
+        /** @description The enabled owners and members of a fleet, by display name and then id. Not paged. An id and a name each, and nothing else. */
+        AccountList: {
+            items: components["schemas"]["Account"][];
         };
         EnrolmentResult: components["schemas"]["EnrolmentView"] & {
             job: components["schemas"]["Job"];
@@ -754,15 +843,56 @@ export interface components {
                 capabilities: string[];
             };
         };
-        /** @description One write the Reader makes before `deployment.provision`, in the order of `step`. The text is opaque: the Reader writes it as given, with the firmware's command for its kind. It never carries a credential (a password, a private key or a token): a broker profile names where and how to connect, and a CA anchor is a public certificate. The person's own Wi-Fi comes before all of them and is not the Backend's. */
-        ProvisioningStep: {
+        /** @description The keys of `mqtt.profile.<n>.*` the firmware documents, and no other: type, host, port, tls, transport, path, site, user, pwd and priority. `user` and `pwd` are the broker credentials, which the firmware keeps write-only: they are marked secret. */
+        BrokerProfileKeys: {
+            type?: string;
+            host?: string;
+            port?: number;
+            tls?: boolean;
+            transport?: string;
+            path?: string;
+            site?: string;
+            /** @description A broker credential. Secret: a client never renders, logs or stores it. */
+            user?: string;
+            /** @description A broker credential. Secret: a client never renders, logs or stores it. */
+            pwd?: string;
+            priority?: number;
+        };
+        /** @description The device takes these keys with `config.apply`, as `mqtt.profile.<profile>.<key>`. */
+        BrokerProfileStep: {
+            /** @description The place of the step in the order the Reader writes them. */
             step: number;
-            /** @enum {string} */
-            kind: "broker_profile" | "ca_anchor";
+            /** @constant */
+            kind: "broker_profile";
             /** @description The MQTT profile slot the step writes, which `broker_roles` names. */
             profile: number;
-            text: string;
+            keys: components["schemas"]["BrokerProfileKeys"];
         };
+        /** @description The broker's trust anchor, as `mqtt.profile.anchor` takes it: the profile, then exactly one of the CA and a certificate fingerprint. A CA is public, not a secret. The device takes it after the profile it names and before `deployment.provision`. */
+        CaAnchorStep: {
+            step: number;
+            /** @constant */
+            kind: "ca_anchor";
+            /** @description The MQTT profile slot whose anchor this is; a profile an earlier step wrote. */
+            profile: number;
+            /** @description The CA as base64 DER, at most 1,920 characters (the one request `mqtt.profile.anchor` takes; the pieces `ca_begin`, `ca_add` and `ca_end` are not modelled). */
+            ca?: string;
+            /** @description A certificate fingerprint, instead of the CA. */
+            fingerprint?: string;
+        } & (unknown | unknown);
+        /** @description The person's own Wi-Fi, where the board has it: `config.apply` with `wifi.profile.<profile>.ssid` and `.pwd`. It comes before every other step and is the person's, not the Backend's: the Backend never issues it in `before`, and holds no Wi-Fi secret. It is here so that a Reader's steps, the person's and the Backend's, are one typed list. */
+        WifiProfileStep: {
+            step: number;
+            /** @constant */
+            kind: "wifi_profile";
+            profile: number;
+            ssid: string;
+            /** @description The Wi-Fi secret. Secret: a client never renders, logs or stores it. */
+            pwd: string;
+            priority?: number;
+        };
+        /** @description One request the Reader makes before `deployment.provision`, in the order of `step`: a broker profile, then the anchor of a broker profile a step before it wrote. Typed, so that a client checks each request exactly. The Backend issues the first two; a Wi-Fi step is the person's own and is never in `before`. Every member marked `x-secret` is a secret for a client never to render, log or store. */
+        ProvisioningStep: components["schemas"]["BrokerProfileStep"] | components["schemas"]["CaAnchorStep"] | components["schemas"]["WifiProfileStep"];
         /** @description The `deployment` object of the firmware's `deployment.provision`, as the firmware's authority contract (section 6.1) defines it. This contract carries it; it does not redefine it. */
         Deployment: {
             /** @constant */
@@ -1403,6 +1533,7 @@ export interface operations {
             header: {
                 /** @description The Reader API's CSRF token, on every state-changing request. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
                 fleet_id: components["parameters"]["FleetId"];
@@ -1415,6 +1546,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The same key and the same request again: the first enrolment, with its state now. The nonce is in it only while the enrolment is open. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentResult"];
+                };
+            };
             /** @description The enrolment is open. */
             201: {
                 headers: {
@@ -1424,12 +1564,38 @@ export interface operations {
                     "application/json": components["schemas"]["EnrolmentResult"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    getEnrolment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: components["parameters"]["EnrolmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The enrolment, with no secret. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrolmentState"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     bindEnrolment: {
@@ -1928,6 +2094,32 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+        };
+    };
+    listFleetAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fleet_id: components["parameters"]["FleetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts of the fleet. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listFleetDevices: {

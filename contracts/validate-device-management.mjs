@@ -20,7 +20,7 @@ import addFormats from 'ajv-formats';
 import {
   Backend, mergeWorld, CONTRACT_VERSION, PRINCIPALS, OPERATIONS, SYSTEM_OPERATIONS, JOB_STATES, TERMINAL, TRANSITIONS, OUTCOME_REASONS, JOB_OPERATIONS, UPDATE_METHODS, UPDATE_PHASES, UPDATE_FINAL_PHASES, CANCELLABLE_PHASES, ENROLMENT_STATES,
   FEATURES, FEATURE_STATES, AUDIT_ACTIONS, ERRORS, PREVIEW_TTL_S, JOB_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER, MAX_OPEN_READS, LOG_LINES_DEFAULT, LOG_LINES_MAX, PROVISION_MAX_BYTES,
-  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS, CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
+  INVENTORY_LIMIT_DEFAULT, INVENTORY_LIMIT_MAX, FLEET_OPERATIONS, STEP_KINDS, ISSUED_STEP_KINDS, BROKER_PROFILE_KEYS, STEP_MEMBERS, SECRET_STEP_FIELDS, CA_MAX_CHARS, provisioningProblems, CONFIG_KEYS, CONFIG_KINDS, CONFIG_CHANGES_MAX, CONFIG_VALIDITY, CONFIG_OUTCOMES, REBOOT_PHASES, REBOOT_CAPABILITY,
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, PREVIEW_OPERATIONS,
   CONSOLE_CAPABILITY, CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_CLASSES, CONSOLE_STATUSES, CONSOLE_OUTCOMES,
   LOGTAIL_CAPABILITY, LOGTAIL_LEASE_S, LOGTAIL_MAX_PER_DEVICE, LOGTAIL_MAX_PER_CALLER, LOGTAIL_BUFFER, LOG_EVENTS, LOG_CALLERS, LOGTAIL_END_REASONS,
@@ -33,8 +33,8 @@ export function subset(want, have) {
   if (Array.isArray(want)) return Array.isArray(have) && have.length === want.length && want.every((w, i) => subset(w, have[i]));
   return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
 }
-const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine' };
-const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult' };
+const OPERATION = { capabilities: 'getCapabilities', device: 'getDevice', releases: 'listReleases', enrol: 'createEnrolment', bind: 'bindEnrolment', confirm: 'confirmEnrolment', preview: 'previewOperation', apply: 'applyPreview', read: 'startRead', job: 'getJob', jobs: 'listJobs', cancel: 'cancelJob', audit: 'readAudit', fleets: 'listFleets', inventory: 'listFleetDevices', configuration: 'getConfiguration', subscribe: 'subscribeLogTail', renew: 'renewLogTail', unsubscribe: 'endLogTail', tail: 'readLogTail', console: 'sendConsoleLine', enrolment: 'getEnrolment', accounts: 'listFleetAccounts' };
+const OK_SCHEMA = { getCapabilities: 'Capabilities', getDevice: 'DeviceView', listReleases: 'ReleaseList', createEnrolment: 'EnrolmentResult', bindEnrolment: 'BindResult', confirmEnrolment: 'EnrolmentResult', previewOperation: 'Preview', applyPreview: 'ApplyResult', startRead: 'ReadResult', getJob: 'Job', listJobs: 'JobList', cancelJob: 'Job', readAudit: 'AuditPage', listFleets: 'FleetList', listFleetDevices: 'InventoryPage', getConfiguration: 'Configuration', subscribeLogTail: 'LogTailSubscription', renewLogTail: 'LogTailSubscription', endLogTail: 'LogTailSubscription', readLogTail: 'LogTailBatch', sendConsoleLine: 'ConsoleResult', getEnrolment: 'EnrolmentState', listFleetAccounts: 'AccountList' };
 const REQUEST_SCHEMA = { createEnrolment: 'CreateEnrolmentRequest', bindEnrolment: 'BindRequest', confirmEnrolment: 'ConfirmRequest', previewOperation: 'PreviewRequest', applyPreview: 'ApplyRequest', startRead: 'StartReadRequest', sendConsoleLine: 'ConsoleRequest' };
 const WORLD_ACTIONS = new Set(['tick', 'world', 'deliver', 'event', 'hello', 'sweep', 'sync', 'peek']);
 
@@ -85,7 +85,9 @@ export function replayCase(c, ctx) {
       case 'capabilities': op = 'getCapabilities'; r = d.capabilities(st.actor, { device_id: st.device }); break;
       case 'device': op = 'getDevice'; r = d.getDevice(st.actor, st.device); break;
       case 'releases': op = 'listReleases'; r = d.listReleases(st.actor, { device_id: st.device }); break;
-      case 'enrol': op = 'createEnrolment'; r = d.createEnrolment(st.actor, st.fleet, st.body); break;
+      case 'enrol': op = 'createEnrolment'; r = d.createEnrolment(st.actor, st.fleet, st.body, { idempotency_key: st.idem }); break;
+      case 'enrolment': op = 'getEnrolment'; r = d.getEnrolment(st.actor, st.enrolment); break;
+      case 'accounts': op = 'listFleetAccounts'; r = d.listFleetAccounts(st.actor, st.fleet); break;
       case 'bind': op = 'bindEnrolment'; r = d.bindEnrolment(st.actor, st.enrolment, st.body); break;
       case 'confirm': op = 'confirmEnrolment'; r = d.confirmEnrolment(st.actor, st.enrolment, st.body); break;
       case 'preview': op = 'previewOperation'; r = d.previewOperation(st.actor, st.device, st.body); if (st.as && r.body) vars[st.as] = { id: r.body.preview_id, token: r.body.confirm_token }; break;
@@ -207,7 +209,15 @@ export function replayCase(c, ctx) {
         if (JSON.stringify(parsed) !== JSON.stringify(p.deployment) || p.deployment_text !== JSON.stringify(p.deployment)) errors.push(`${where}: deployment_text is not the exact text of deployment`);
         if (p.deployment.node_public_key !== st.body.device.node_key) errors.push(`${where}: the provisioning names another node key than the device presented`);
         if (Buffer.byteLength(p.deployment_text, 'utf8') > PROVISION_MAX_BYTES) errors.push(`${where}: the provisioning is larger than ${PROVISION_MAX_BYTES} bytes`);
+        // The steps are the firmware's typed requests in order, the Backend issues no Wi-Fi step, and broker_roles name only profiles the steps wrote.
+        for (const m of provisioningProblems(p)) errors.push(`${where}: ${m}`);
+        for (const sx of p.before) seen.stepKinds.add(sx.kind);
       }
+      // A read of an enrolment carries no binding nonce; a list of a fleet's accounts carries an id and a display name only.
+      if (op === 'getEnrolment' && r.status === 200) for (const m of d.enrolmentReadProblems(r.body)) errors.push(`${where}: ${m}`);
+      if (op === 'listFleetAccounts' && r.status === 200) for (const m of d.accountsProblems(st.fleet, r.body)) errors.push(`${where}: ${m}`);
+      // A replay of a create is 200 and no first answer is; a replay names the first enrolment.
+      if (op === 'createEnrolment' && r.status === 200 && !r.body.enrolment_id) errors.push(`${where}: a replay that names no enrolment`);
       // No list of fleets or inventory ever carries a key, a secret, a location or a message text of the world, a fleet the caller does not own, or a device of another fleet.
       if (op === 'listFleets' && r.status === 200) for (const m of d.fleetListProblems(st.actor, r.body)) errors.push(`${where}: ${m}`);
       if (op === 'listFleetDevices' && r.status === 200) for (const m of d.inventoryProblems(st.fleet, r.body)) errors.push(`${where}: ${m}`);
@@ -238,9 +248,9 @@ export function replayCase(c, ctx) {
 
 /** The widest each operation may be, read from the roles and permissions, access model and fleet owner documents, never from the table it checks. */
 export const CEILING = {
-  'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
+  'enrolment.create': ['fleet_owner'], 'enrolment.complete': ['enrolee'], 'enrolment.read': ['fleet_owner'], 'device.read': ['assigned_user', 'fleet_owner'], 'releases.list': ['fleet_owner'], 'audit.read': ['fleet_owner'],
   'health.read': ['assigned_user', 'fleet_owner'], 'diagnostics.read': ['fleet_owner'], 'logs.read': ['fleet_owner'], 'firmware.update': ['fleet_owner'], 'device.assign': ['fleet_owner'], 'device.unassign': ['fleet_owner'],
-  'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'],
+  'fleets.list': ['fleet_owner'], 'fleet.inventory': ['fleet_owner'], 'fleet.accounts': ['fleet_owner'],
   'device.move': ['fleet_owner'], 'device.remove': ['fleet_owner'], 'device.revoke': ['fleet_owner'], 'device.report_lost': ['fleet_owner'],
   'config.read': ['fleet_owner'], 'config.apply': ['fleet_owner'], 'region.set': ['fleet_owner'], 'power.saving': ['fleet_owner'], 'device.reboot': ['fleet_owner'],
   'console.run': ['fleet_owner'], 'logtail.subscribe': ['fleet_owner'],
@@ -302,6 +312,7 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const r of ['terminal', 'not_dispatched', 'wrong_result', 'out_of_order', 'unknown_event', 'not_requested', 'not_owner', 'unsigned', 'no_boot_evidence']) if (!seen.ignored.has(r)) gaps.push(`no case asserts the ignored answer ${r}`);
   if (!seen.ignored.has('revoked')) gaps.push('no case asserts the ignored answer revoked');
   if (!seen.noVersion) gaps.push('no case shows a device that never reported its version');
+  for (const k of ISSUED_STEP_KINDS) if (!seen.stepKinds.has(k)) gaps.push(`no case shows a bind that issues a ${k} step`);
   for (const s of LIFECYCLE_STATES) if (!seen.lifecycle.has(s)) gaps.push(`no case shows a device ${s}`);
   for (const o of LIFECYCLE_OPERATIONS) if (!seen.lifecycleApplied.has(o)) gaps.push(`no case applies ${o}`);
   for (const v of CONFIG_VALIDITY) if (!seen.validity.has(v)) gaps.push(`no case previews a change that is ${v}`);
@@ -341,7 +352,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'event') for (const line of st.ev?.data?.lines ?? []) if (typeof line === 'string' && line.includes('PLANTED')) planted.push(line);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, stepKinds: new Set(), console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }
@@ -400,6 +411,16 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   if (!same(S.ConsoleJobView?.properties?.outcome?.enum, CONSOLE_OUTCOMES) || !same(S.ConsoleJobView?.properties?.class?.enum, CONSOLE_CLASSES) || S.ConsoleJobView?.properties?.lines?.maxItems !== CONSOLE_OUTPUT_LINES_MAX) fail('openapi.yaml: a console job differs from the reference');
   if (!same(S.LogLine?.properties?.event?.enum, LOG_EVENTS) || !same(S.LogLine?.properties?.caller?.enum, LOG_CALLERS)) fail('openapi.yaml: a log line differs from the reference');
   if (!same(S.LogTailEndReason?.enum, LOGTAIL_END_REASONS) || S.LogTailSubscription?.properties?.lease_s?.const !== LOGTAIL_LEASE_S) fail('openapi.yaml: a live log subscription differs from the reference');
+  // the steps of an enrolment: the kinds, the keys of a broker profile, the members of each step and the secrets are the reference's (and the firmware's)
+  const stepSchemas = { broker_profile: S.BrokerProfileStep, ca_anchor: S.CaAnchorStep, wifi_profile: S.WifiProfileStep };
+  if (!same((S.ProvisioningStep?.oneOf ?? []).map((x) => x.$ref), ['BrokerProfileStep', 'CaAnchorStep', 'WifiProfileStep'].map((n) => `#/components/schemas/${n}`)) || !same(STEP_KINDS.map((k) => stepSchemas[k]?.properties?.kind?.const), STEP_KINDS)) fail('openapi.yaml: the kinds of an enrolment step differ from the reference');
+  for (const k of STEP_KINDS) if (!sameSet(Object.keys(stepSchemas[k]?.properties ?? {}), STEP_MEMBERS[k]) || stepSchemas[k]?.additionalProperties !== false) fail(`openapi.yaml: the members of a ${k} step differ from the reference, or the step takes others`);
+  if (!sameSet(Object.keys(S.BrokerProfileKeys?.properties ?? {}), Object.keys(BROKER_PROFILE_KEYS)) || S.BrokerProfileKeys?.additionalProperties !== false) fail('openapi.yaml: the keys of a broker profile step differ from the firmware\'s, or it takes others');
+  if (S.CaAnchorStep?.properties?.ca?.maxLength !== CA_MAX_CHARS || !same(S.CaAnchorStep?.oneOf, [{ required: ['ca'] }, { required: ['fingerprint'] }])) fail('openapi.yaml: an anchor does not carry exactly one of ca and fingerprint, or its CA bound differs from the reference');
+  // every secret of a step is marked as one in the schema, and nothing else is
+  const marked = (schema, key) => schema?.properties?.[key]?.['x-secret'] === true;
+  for (const [kind, fields] of Object.entries(SECRET_STEP_FIELDS)) for (const f of fields) if (!marked(kind === 'broker_profile' ? S.BrokerProfileKeys : stepSchemas[kind], f)) fail(`openapi.yaml: the secret ${f} of a ${kind} step is not marked x-secret`);
+  for (const [name, schema] of Object.entries({ BrokerProfileKeys: S.BrokerProfileKeys, ...Object.fromEntries(Object.entries(stepSchemas).map(([k, v]) => [k, v])) })) for (const [f, def] of Object.entries(schema?.properties ?? {})) if ((def['x-secret'] === true) !== (SECRET_STEP_FIELDS[name === 'BrokerProfileKeys' ? 'broker_profile' : name] ?? []).includes(f)) fail(`openapi.yaml: ${name}.${f} is marked secret, or not, against the reference`);
   // the lifecycle: the states a device view shows and a preview names, and the operations that change it
   if (!same(S.DeviceView.properties.lifecycle?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states of a device differ from the reference');
   if (!same(S.Preview.properties.change.properties.lifecycle_after?.enum, LIFECYCLE_STATES) || !same(S.Preview.properties.change.properties.lifecycle_before?.enum, LIFECYCLE_STATES)) fail('openapi.yaml: the lifecycle states a preview names differ from the reference');
@@ -414,6 +435,7 @@ export function validateDeviceManagement(dir = DIR, { write = false } = {}) {
   const pairs = [['principals', PRINCIPALS], ['job_operations', JOB_OPERATIONS], ['job_states', JOB_STATES], ['terminal_states', TERMINAL], ['transitions', TRANSITIONS], ['outcome_reasons', OUTCOME_REASONS], ['update_methods', UPDATE_METHODS], ['update_phases', UPDATE_PHASES], ['update_final_phases', UPDATE_FINAL_PHASES], ['cancellable_phases', CANCELLABLE_PHASES], ['enrolment_states', ENROLMENT_STATES], ['features', FEATURES], ['feature_states', FEATURE_STATES], ['audit_actions', AUDIT_ACTIONS], ['errors', ERRORS]];
   for (const [k, v] of pairs) if (!same(profile[k], v)) fail(`profile.json ${k} differ from the reference`);
   if (!same(profile.parameters, { preview_ttl_s: PREVIEW_TTL_S, job_ttl_s: JOB_TTL_S, enrolment_ttl_s: ENROLMENT_TTL_S, read_ttl_s: READ_TTL_S, abandon_s: ABANDON_S, max_devices_per_user: MAX_DEVICES_PER_USER, max_open_reads: MAX_OPEN_READS, log_lines_default: LOG_LINES_DEFAULT, log_lines_max: LOG_LINES_MAX, inventory_limit_default: INVENTORY_LIMIT_DEFAULT, inventory_limit_max: INVENTORY_LIMIT_MAX, config_changes_max: CONFIG_CHANGES_MAX, console_line_max_bytes: CONSOLE_LINE_MAX_BYTES, console_reply_max_bytes: CONSOLE_REPLY_MAX_BYTES, console_output_lines_max: CONSOLE_OUTPUT_LINES_MAX, console_ttl_s: CONSOLE_TTL_S, logtail_lease_s: LOGTAIL_LEASE_S, logtail_max_per_device: LOGTAIL_MAX_PER_DEVICE, logtail_max_per_caller: LOGTAIL_MAX_PER_CALLER, logtail_buffer: LOGTAIL_BUFFER })) fail('profile.json parameters differ from the reference');
+  if (!same(profile.steps, { kinds: STEP_KINDS, issued: ISSUED_STEP_KINDS, members: STEP_MEMBERS, broker_profile_keys: BROKER_PROFILE_KEYS, secret_fields: SECRET_STEP_FIELDS, ca_max_chars: CA_MAX_CHARS })) fail('profile.json steps differ from the reference');
   if (!same(profile.console, { capability: CONSOLE_CAPABILITY, classes: CONSOLE_CLASSES, statuses: CONSOLE_STATUSES, outcomes: CONSOLE_OUTCOMES })) fail('profile.json console differs from the reference');
   if (!same(profile.logtail, { capability: LOGTAIL_CAPABILITY, events: LOG_EVENTS, callers: LOG_CALLERS, end_reasons: LOGTAIL_END_REASONS })) fail('profile.json logtail differs from the reference');
   const cfg = profile.configuration ?? {};

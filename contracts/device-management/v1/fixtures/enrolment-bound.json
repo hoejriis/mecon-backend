@@ -35,13 +35,17 @@
     "step": 1,
     "kind": "broker_profile",
     "profile": 1,
-    "text": "{\"host\":\"broker.example.invalid\",\"port\":8883,\"tls\":true}"
+    "keys": {
+     "host": "broker.example.invalid",
+     "port": 8883,
+     "tls": true
+    }
    },
    {
     "step": 2,
     "kind": "ca_anchor",
     "profile": 1,
-    "text": "-----BEGIN CERTIFICATE-----\nSYNTHETIC-CA-ANCHOR-db79a6da3fdb540e6080c900a889570e\n-----END CERTIFICATE-----\n"
+    "ca": "U1lOVEhFVElDLUNBLUFOQ0hPUi1kYjc5YTZkYTNmZGI1NDBlNjA4MGM5MDBhODg5NTcwZQ=="
    }
   ],
   "deployment": {

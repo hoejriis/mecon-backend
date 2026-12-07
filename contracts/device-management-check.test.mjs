@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { validateDeviceManagement, replayCase, buildContext, allowlistProblems, systemOperationProblems, coverageGaps, subset, CEILING } from './validate-device-management.mjs';
 import { fold, KINDS } from './federation-reference.mjs';
+import { parse } from 'yaml';
 import {
   Backend, SYSTEM, SYSTEM_OPERATIONS, stampOf, compareStamps, toFederationEvent, mergeWorld, cmpVersion, OPERATIONS, PRINCIPALS, ERRORS, JOB_TTL_S, PREVIEW_TTL_S, ENROLMENT_TTL_S, READ_TTL_S, ABANDON_S, MAX_DEVICES_PER_USER,
   MAX_OPEN_READS, LOG_LINES_MAX, TRANSITIONS, TERMINAL, OUTCOME_REASONS, UPDATE_PHASES, JOB_STATES, CANCELLABLE_PHASES,
@@ -22,8 +23,14 @@ import {
   LIFECYCLE_OPERATIONS, LIFECYCLE_STATES, LIFECYCLE_ACTIONS, AUDIT_ACTIONS, JOB_OPERATIONS,
   CONSOLE_LINE_MAX_BYTES, CONSOLE_REPLY_MAX_BYTES, CONSOLE_OUTPUT_LINES_MAX, CONSOLE_TTL_S, CONSOLE_OUTCOMES, consoleLineOk,
   LOGTAIL_LEASE_S, LOGTAIL_MAX_PER_DEVICE, LOGTAIL_MAX_PER_CALLER, LOGTAIL_BUFFER, LOG_EVENTS, LOG_CALLERS, LOGTAIL_END_REASONS,
+  STEP_KINDS, ISSUED_STEP_KINDS, BROKER_PROFILE_KEYS, STEP_MEMBERS, SECRET_STEP_FIELDS, CA_MAX_CHARS, stepProblems, provisioningProblems, syntheticCa,
 } from './device-management-reference.mjs';
 import { WORLD } from './scripts/device-management/world.mjs';
+
+// Opening an enrolment needs an Idempotency-Key (draft.9). The tests that are not about the key give each call a key of its own; one that passes options (even empty) is not given one.
+const createEnrolmentKeyed = Backend.prototype.createEnrolment;
+let autoKey = 0;
+Backend.prototype.createEnrolment = function createEnrolment(actor, fleetId, body, o) { return createEnrolmentKeyed.call(this, actor, fleetId, body, o ?? { idempotency_key: `k-auto-${++autoKey}` }); };
 
 /** A bind of the device `label` over the USB cable, signed by its node key for the nonce of enrolment `enr` at the peer `w`. */
 const signedBind = (w, enr, label = 'new-0001', o = {}, dev = {}) => {
@@ -63,10 +70,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 194 cases', () => {
+test('the Device Management API contract validates, with 207 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 194);
+  assert.equal(r.cases, 207);
   assert.ok(r.cases >= 40);
 });
 
@@ -1022,6 +1029,11 @@ test('the replay checks every provisioning a bind hands out, and an answer a cas
   run((p) => ({ ...p, deployment_text: JSON.stringify({ ...p.deployment, dak: '0'.repeat(64) }) }), /not the exact text/);
   run((p) => { const deployment = { ...p.deployment, node_public_key: '0'.repeat(64) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /another node key/);
   run((p) => { const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /larger than 4096 bytes/);
+  // the steps and roles: broker_roles naming a profile no step writes, and a Wi-Fi step the Backend never issues. The replay
+  // checks the bind's answer itself ("(bind): …"), not only through the reference's invariant ("the provisioning of …"),
+  // so a Backend that does not check itself is still caught.
+  run((p) => { const deployment = { ...p.deployment, broker_roles: [...p.deployment.broker_roles, { ...(p.deployment.broker_roles[0] ?? {}), profile: 9 }] }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /\(bind\): broker_roles names profile 9, which no step writes/);
+  run((p) => ({ ...p, before: [...p.before, { step: p.before.length + 1, kind: 'wifi_profile', profile: 0, ssid: 'x', pwd: 'y' }] }), /\(bind\): step \d+ is a wifi_profile, which the Backend does not issue/);
   // the reference's own invariant refuses a provisioning that would not fit the device
   Backend.prototype.provisioningFor = function provisioningFor(en) { const p = orig.call(this, en); const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; };
   try {
@@ -1049,7 +1061,7 @@ test('the replay checks every answer and every audit entry against its schema, a
   stub('AuditEntry', /does not match AuditEntry/, 'assign', 'asg-01');
   stub('AuditStandalone', /does not match schemas\/audit-entry/, 'audit', 'aud-01');
   stub('FederationAssignment', /does not match the assignment entity/, 'assign', 'asg-01');
-  for (const [name, file, id] of [['Capabilities', 'discovery', 'cap-01'], ['DeviceView', 'access', 'acc-04'], ['ReleaseList', 'update', 'upd-02'], ['EnrolmentResult', 'enrol', 'enr-01'], ['BindResult', 'enrol', 'enr-01'], ['Preview', 'assign', 'asg-01'], ['ApplyResult', 'assign', 'asg-01'], ['ReadResult', 'reads', 'rd-01'], ['Job', 'reads', 'rd-01'], ['JobList', 'jobs', 'job-01'], ['AuditPage', 'audit', 'aud-01']]) stub(name, /answer does not match/, file, id);
+  for (const [name, file, id] of [['Capabilities', 'discovery', 'cap-01'], ['DeviceView', 'access', 'acc-04'], ['ReleaseList', 'update', 'upd-02'], ['EnrolmentResult', 'enrol', 'enr-01'], ['EnrolmentState', 'enrol', 'enr-26'], ['AccountList', 'fleets', 'fac-01'], ['BindResult', 'enrol', 'enr-01'], ['Preview', 'assign', 'asg-01'], ['ApplyResult', 'assign', 'asg-01'], ['ReadResult', 'reads', 'rd-01'], ['Job', 'reads', 'rd-01'], ['JobList', 'jobs', 'job-01'], ['AuditPage', 'audit', 'aud-01']]) stub(name, /answer does not match/, file, id);
   for (const [name, file, id] of [['CreateEnrolmentRequest', 'enrol', 'enr-01'], ['BindRequest', 'enrol', 'enr-01'], ['ConfirmRequest', 'enrol', 'enr-01'], ['PreviewRequest', 'assign', 'asg-01'], ['ApplyRequest', 'assign', 'asg-01'], ['StartReadRequest', 'reads', 'rd-01']]) stub(name, /request body does not match/, file, id);
   // the device list, the device map and the feature map a case may assert
   const ctx = buildContext();
@@ -1252,7 +1264,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.8', 'version: 1.0.0-draft.9')), /version 1\.0\.0-draft\.9 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.9', 'version: 1.0.0-draft.10')), /version 1\.0\.0-draft\.10 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1273,7 +1285,7 @@ test('the validator refuses a document that differs from the reference', () => {
   refuses(yaml((t) => t.replace('enum: [enrolment.create, enrolment.complete,', 'enum: [enrolment.complete,')), /operations differ/, 'operations');
   refuses(yaml((t) => t.replace('enum: [device.enrol, device.assign,', 'enum: [device.assign,')), /job operations differ/, 'job operations');
   refuses(yaml((t) => t.replace("        '401': { $ref: '#/components/responses/Unauthenticated' }\n        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:", "        '404': { $ref: '#/components/responses/NotFound' }\n\n  /devices/{device_id}:")), /no 401 declared/, 'no 401');
-  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments/{enrolment_id}/bind:", "\n  /enrolments/{enrolment_id}/bind:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
+  refuses(yaml((t) => t.replace("        '503': { $ref: '#/components/responses/Unavailable' }\n\n  /enrolments/{enrolment_id}:", "\n  /enrolments/{enrolment_id}:")), /declares|createEnrolment/, 'a status no longer declared is a status that a case produces undeclared');
   refuses(yaml((t) => `${t}\n`.replace("'422': { $ref: '#/components/responses/Unprocessable' }\n        '501'", "'422': { $ref: '#/components/responses/Unprocessable' }\n        '418': { $ref: '#/components/responses/Unprocessable' }\n        '501'")), /declares 418 and no case produces it/, 'a declared status no case produces');
 });
 
@@ -1356,11 +1368,11 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
 test('no choice is open; eleven questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.equal(profile.open_choices.length, 0);
-  assert.equal(profile.decided.length, 37);
+  assert.equal(profile.decided.length, 41);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
   assert.equal(owner.length, 11);
-  assert.equal(coder.length, 26);
+  assert.equal(coder.length, 30);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
@@ -1387,7 +1399,7 @@ test('no choice is open; eleven questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-logtail-end-audit-down']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1414,10 +1426,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: a hundred and ninety-four cases, in thirteen files', () => {
+test('the case files are what the README says: two hundred and seven cases, in thirteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 13);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 194);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 207);
   assert.equal(ctx.files['console.json'].cases.length, 17);
   assert.equal(ctx.files['logtail.json'].cases.length, 13);
   assert.equal(ctx.files['config.json'].cases.length, 32);
@@ -2094,7 +2106,7 @@ test('the replay checks every inventory and every list of fleets: a leak, anothe
 });
 
 test('the reads of a fleet are rows of the allowlist that no device lists, and the profile and README name both', () => {
-  assert.deepEqual(FLEET_OPERATIONS, ['fleets.list', 'fleet.inventory']);
+  assert.deepEqual(FLEET_OPERATIONS, ['fleets.list', 'fleet.inventory', 'fleet.accounts']);
   for (const op of FLEET_OPERATIONS) { assert.equal(OPERATIONS[op].kind, 'direct'); assert.deepEqual(OPERATIONS[op].allow, ['fleet_owner']); }
   const w = world();
   for (const actor of ['u-owner-a', 'u-owner-b', 'u-both', 'u-user-1']) for (const d of w.capabilities(actor).body.devices) for (const op of FLEET_OPERATIONS) assert.ok(!d.operations.some((x) => x.operation === op), `${actor} ${d.device_id} lists ${op}`);
@@ -3787,4 +3799,334 @@ test('review of draft.8: a short secret such as a PIN is removed as a whole toke
   a.auditDown = false;
   a.sweepJobs();
   assert.deepEqual([a.audit.at(-1).action, a.audit.at(-1).at], ['logtail_ended', endedAt]);
+});
+
+// ---- draft.9: the opening of an enrolment under an Idempotency-Key, the read of an enrolment, the accounts of a fleet, and the typed steps before the provisioning
+const openKey = (w, key, body = { role: 'companion' }, actor = 'u-owner-a', fleet = 'fl-a') => w.createEnrolment(actor, fleet, body, { idempotency_key: key });
+
+test('the opening of an enrolment needs a key; the same key and request replay the first enrolment, another request under the key conflicts, and a key is its caller\'s own', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  assert.equal(w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }, {}).error.code, 'bad_request');
+  assert.equal(w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' }, { idempotency_key: '' }).error.code, 'bad_request');
+  assert.equal(w.createEnrolment(null, 'fl-a', { role: 'companion' }, {}).error.code, 'unauthenticated', 'the session is looked at before the key');
+  assert.equal(w.createEnrolment('u-user-1', 'fl-a', { role: 'companion' }, {}).error.code, 'bad_request', 'the key is looked at before the fleet');
+  const first = openKey(w, 'k1');
+  assert.equal(first.status, 201);
+  const replay = openKey(w, 'k1');
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.body, first.body);
+  assert.equal(replay.body.binding_nonce, nonceFor('peer-a', 'enr-1'));
+  assert.equal(w.jobs.length, 1);
+  assert.equal(w.audit.length, 1);
+  // another request, or the same one for another fleet, is a conflict, and the first is still answered
+  for (const body of [{ role: 'repeater' }, { role: 'companion', ttl_s: 60 }, { role: 'companion', assign_to: 'u-user-4' }]) assert.equal(openKey(w, 'k1', body).error.code, 'idempotency_conflict', JSON.stringify(body));
+  assert.equal(w.jobs.length, 1);
+  assert.equal(openKey(w, 'k1').body.enrolment_id, 'enr-1');
+  const z = world();
+  assert.equal(openKey(z, 'kz', { role: 'repeater' }, 'u-owner-b', 'fl-b').status, 201);
+  assert.equal(openKey(z, 'kz', { role: 'repeater' }, 'u-owner-b', 'fl-d').error.code, 'idempotency_conflict');
+  // another request under a key used for something else is a conflict too, and the other way round
+  w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k-read' });
+  assert.equal(openKey(w, 'k-read').error.code, 'idempotency_conflict');
+  assert.equal(w.startRead('u-owner-a', 'dev-1', { operation: 'health.read' }, { idempotency_key: 'k1' }).error.code, 'idempotency_conflict');
+  // the key is its caller's own: a co-owner's identical request opens an enrolment of their own, with a nonce of its own
+  const other = openKey(w, 'k1', { role: 'companion' }, 'u-owner-a2');
+  assert.equal(other.status, 201);
+  assert.equal(other.body.enrolment_id, 'enr-2');
+  assert.notEqual(other.body.binding_nonce, first.body.binding_nonce);
+  assert.equal(openKey(w, 'k1', { role: 'companion' }, 'u-owner-a2').body.binding_nonce, other.body.binding_nonce);
+  // who is not an owner is refused or not found whatever the key, and is shown nothing of an owner's enrolment
+  assert.equal(openKey(w, 'k1', { role: 'companion' }, 'u-user-1').error.code, 'forbidden');
+  assert.equal(openKey(w, 'k1', { role: 'companion' }, 'u-outsider').error.code, 'not_found');
+  assert.equal(openKey(w, 'k1', { role: 'companion' }, 'u-owner-b').error.code, 'not_found');
+  assert.deepEqual(w.invariants([]), []);
+});
+
+test('a replay carries the nonce only while the enrolment is open, writes nothing, and needs neither the account nor the audit; the caller must still own the fleet', () => {
+  const w = world({ devices: Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`dev-q${i}`, { ...WORLD.devices['dev-3'], fingerprint: `fp-q-000${i}`, assigned: 'u-user-4', node_key: syntheticKey(`q${i}`).public_hex, uid: syntheticUid(`q${i}`) }])) });
+  const open = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
+  assert.equal(open.status, 201);
+  assert.equal(openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' }).body.binding_nonce, open.body.binding_nonce);
+  // a fifth device was assigned meanwhile, and the audit is down: the replay is still the first answer, and a new request is not
+  w.devices['dev-3'].assigned = 'u-user-4';
+  assert.equal(openKey(w, 'k2', { role: 'companion', assign_to: 'u-user-4' }).error.code, 'assignment_limit');
+  assert.equal(openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' }).status, 200);
+  w.auditDown = true;
+  const audits = w.audit.length;
+  assert.equal(openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' }).status, 200);
+  assert.equal(openKey(w, 'k3', { role: 'repeater' }).error.code, 'unavailable');
+  w.auditDown = false;
+  assert.equal(w.audit.length, audits);
+  w.devices['dev-3'].assigned = null;
+  // bound, then completed: the nonce is spent and the replay says so
+  assert.equal(w.bindEnrolment('u-user-4', 'enr-1', signedBind(w, 'enr-1')).status, 200);
+  const bound = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
+  assert.deepEqual([bound.status, bound.body.state, bound.body.binding_nonce, bound.body.device_id], [200, 'bound', null, 'dev-101']);
+  assert.equal(w.confirmEnrolment('u-user-4', 'enr-1', readBack(w)).status, 200);
+  const done = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
+  assert.deepEqual([done.body.state, done.body.binding_nonce, done.body.job.state], ['completed', null, 'succeeded']);
+  // expired and cancelled
+  openKey(w, 'k4', { role: 'repeater', ttl_s: 60 });
+  w.now += 60;
+  assert.deepEqual([openKey(w, 'k4', { role: 'repeater', ttl_s: 60 }).body].map((b) => [b.state, b.binding_nonce, b.job.state])[0], ['expired', null, 'expired']);
+  const c = openKey(w, 'k5', { role: 'repeater' });
+  w.cancelJob('u-owner-a', c.body.job.id);
+  assert.deepEqual([openKey(w, 'k5', { role: 'repeater' }).body].map((b) => [b.state, b.binding_nonce])[0], ['cancelled', null]);
+  // an owner who was demoted, and an account that was disabled, are refused whatever they replay
+  w.fleets['fl-a'].owners = ['u-owner-a2'];
+  w.fleets['fl-a'].members.push('u-owner-a');
+  assert.equal(openKey(w, 'k5', { role: 'repeater' }).error.code, 'forbidden');
+  w.users['u-owner-a'].disabled = true;
+  assert.equal(openKey(w, 'k5', { role: 'repeater' }).error.code, 'unauthenticated');
+  assert.deepEqual(w.invariants([]), []);
+});
+
+test('an enrolment is read by the owner who opened it and every owner of its fleet, with no secret, and by nobody else', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] } } });
+  const open = openKey(w, 'k1', { role: 'companion', assign_to: 'u-user-4' });
+  const read = w.getEnrolment('u-owner-a', 'enr-1');
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body, { enrolment_id: 'enr-1', fleet_id: 'fl-a', role: 'companion', enrolee_id: 'u-user-4', assignee_id: 'u-user-4', state: 'open', expires_at: open.body.expires_at, device_id: null, job_id: open.body.job_id, device_refusal: null });
+  assert.deepEqual(w.getEnrolment('u-owner-a2', 'enr-1').body, read.body);
+  for (const actor of ['u-user-4', 'u-user-1', 'u-admin', 'u-both', 'u-owner-b', 'u-outsider']) assert.equal(w.getEnrolment(actor, 'enr-1').error.code, 'not_found', actor);
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-9').error.code, 'not_found');
+  assert.equal(w.getEnrolment('u-owner-a', '').error.code, 'not_found');
+  assert.equal(w.getEnrolment(null, 'enr-1').error.code, 'unauthenticated');
+  assert.equal(w.getEnrolment('u-gone', 'enr-1').error.code, 'unauthenticated');
+  assert.equal(w.getEnrolment('system', 'enr-1').error.code, 'unauthenticated');
+  // a Repeater is assigned to nobody
+  openKey(w, 'k2', { role: 'repeater' });
+  assert.deepEqual([w.getEnrolment('u-owner-a', 'enr-2').body.enrolee_id, w.getEnrolment('u-owner-a', 'enr-2').body.assignee_id], ['u-owner-a', null]);
+  // no state of an enrolment, and no reader, ever has the nonce
+  const nonce = nonceFor('peer-a', 'enr-1');
+  const seenStates = new Set();
+  const look = () => { for (const actor of ['u-owner-a', 'u-owner-a2']) for (const id of ['enr-1', 'enr-2']) { const r = w.getEnrolment(actor, id); assert.equal(r.status, 200); seenStates.add(r.body.state); assert.ok(!JSON.stringify(r.body).includes(nonce)); assert.ok(!('binding_nonce' in r.body)); assert.deepEqual(w.enrolmentReadProblems(r.body), []); } };
+  look();
+  w.bindEnrolment('u-user-4', 'enr-1', signedBind(w, 'enr-1'));
+  look();
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-1').body.device_id, 'dev-101');
+  w.confirmEnrolment('u-user-4', 'enr-1', { outcome: 'refused', code: 'bad_broker_roles' });
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-1').body.device_refusal, 'bad_broker_roles');
+  w.confirmEnrolment('u-user-4', 'enr-1', readBack(w));
+  w.cancelJob('u-owner-a', 'job-2');
+  look();
+  assert.deepEqual([...seenStates].sort(), ['bound', 'cancelled', 'completed', 'open'].sort().filter((x) => seenStates.has(x)));
+  assert.ok(['completed', 'cancelled', 'open'].every((x) => seenStates.has(x)));
+  w.now += 2000;
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-1').body.state, 'completed');
+  // the read sees an expiry that came; the creator reads after losing the fleet and a stranger does not
+  openKey(w, 'k3', { role: 'repeater', ttl_s: 30 });
+  w.now += 30;
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-3').body.state, 'expired');
+  w.fleets['fl-a'].owners = ['u-owner-a2'];
+  assert.equal(w.getEnrolment('u-owner-a', 'enr-3').status, 200);
+  assert.equal(w.getEnrolment('u-owner-a2', 'enr-3').status, 200);
+  assert.equal(w.getEnrolment('u-user-1', 'enr-3').error.code, 'not_found');
+  // the read's own check names the nonce and the member
+  const probe = world();
+  openKey(probe, 'k1');
+  assert.deepEqual(probe.enrolmentReadProblems({ x: nonceFor('peer-a', 'enr-1') }), ['a read of an enrolment carries a binding nonce']);
+  assert.deepEqual(probe.enrolmentReadProblems({ binding_nonce: null }), ['a read of an enrolment has a binding_nonce member']);
+});
+
+test('the accounts of a fleet are a Fleet Owner\'s: an id and a display name each, the enabled owners and members once, by name then id, and no address', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'], members: ['u-user-4', 'u-user-1', 'u-owner-a', 'u-gone', 'u-user-2'] } } });
+  const r = w.listFleetAccounts('u-owner-a', 'fl-a');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.items.map((x) => x.user_id), ['u-owner-a', 'u-owner-a2', 'u-user-1', 'u-user-2', 'u-user-4']);
+  assert.ok(r.body.items.every((x) => Object.keys(x).sort().join() === 'display_name,user_id'));
+  assert.ok(!JSON.stringify(r.body).includes('planted-address'));
+  assert.deepEqual(w.accountsProblems('fl-a', r.body), []);
+  assert.deepEqual(w.listFleetAccounts('u-owner-a2', 'fl-a').body, r.body);
+  assert.equal(w.listFleetAccounts('u-user-1', 'fl-a').error.code, 'forbidden');
+  assert.equal(w.listFleetAccounts('u-admin', 'fl-a').error.code, 'forbidden');
+  assert.equal(w.listFleetAccounts('u-both', 'fl-a').error.code, 'forbidden');
+  for (const actor of ['u-owner-b', 'u-outsider', 'u-user-3']) assert.equal(w.listFleetAccounts(actor, 'fl-a').error.code, 'not_found', actor);
+  assert.equal(w.listFleetAccounts('u-owner-a', 'fl-nobody').error.code, 'not_found');
+  assert.equal(w.listFleetAccounts(null, 'fl-a').error.code, 'unauthenticated');
+  assert.equal(w.listFleetAccounts('u-gone', 'fl-a').error.code, 'unauthenticated');
+  assert.equal(w.listFleetAccounts('u-both', 'fl-c').status, 200);
+  // ordered by display name then id, and a nameless account is shown by its id
+  const o = world({ users: { 'u-user-1': { name: 'Sam' }, 'u-user-2': { name: 'Sam' }, 'u-user-4': { name: 'Abe' }, 'u-zed': {} }, fleets: { 'fl-a': { members: ['u-zed', 'u-user-2', 'u-user-1', 'u-user-4'] } } });
+  assert.deepEqual(o.listFleetAccounts('u-owner-a', 'fl-a').body.items.map((x) => [x.user_id, x.display_name]), [['u-user-4', 'Abe'], ['u-owner-a', 'Cleo Owner (synthetic)'], ['u-user-1', 'Sam'], ['u-user-2', 'Sam'], ['u-zed', 'u-zed']]);
+  // the answer's own check names a leak, a stranger, a disabled account and a repeat
+  const p = (items) => w.accountsProblems('fl-a', { items });
+  assert.ok(p([{ user_id: 'u-owner-a', display_name: 'x', email: 'y' }]).some((m) => /more than an id and a display name/.test(m)));
+  assert.ok(p([{ user_id: 'u-owner-b', display_name: 'x' }]).some((m) => /who is not of the fleet/.test(m)));
+  assert.ok(p([{ user_id: 'u-gone', display_name: 'x' }]).some((m) => /disabled/.test(m)));
+  assert.ok(p([{ user_id: 'u-owner-a', display_name: 'x' }, { user_id: 'u-owner-a', display_name: 'x' }]).some((m) => /twice/.test(m)));
+  assert.ok(p([{ user_id: 'u-owner-a', display_name: 'planted-address-owner-a@example.invalid' }]).some((m) => /address/.test(m)));
+  // an owner who was demoted is refused from the next request
+  w.fleets['fl-a'].owners = ['u-owner-a2'];
+  assert.equal(w.listFleetAccounts('u-owner-a', 'fl-a').error.code, 'forbidden');
+  // the two reads are rows of the allowlist that are a Fleet Owner's alone, and no device lists them
+  assert.deepEqual(OPERATIONS['enrolment.read'], { allow: ['fleet_owner'], kind: 'enrol' });
+  assert.deepEqual(OPERATIONS['fleet.accounts'], { allow: ['fleet_owner'], kind: 'direct' });
+  assert.deepEqual(CEILING['enrolment.read'], ['fleet_owner']);
+  assert.deepEqual(CEILING['fleet.accounts'], ['fleet_owner']);
+  for (const d of world().capabilities('u-owner-a').body.devices) assert.ok(!d.operations.some((x) => ['enrolment.read', 'fleet.accounts'].includes(x.operation)));
+});
+
+const GOOD_STEPS = {
+  broker: { step: 1, kind: 'broker_profile', profile: 1, keys: { type: 'mqtt', host: 'broker.example.invalid', port: 8883, tls: true, transport: 'tcp', path: '/mqtt', site: 'north', user: 'u', pwd: 'p', priority: 0 } },
+  ca: { step: 2, kind: 'ca_anchor', profile: 1, ca: 'QUJD' },
+  fp: { step: 2, kind: 'ca_anchor', profile: 1, fingerprint: 'AB:CD:EF:01' },
+  wifi: { step: 1, kind: 'wifi_profile', profile: 0, ssid: 'home', pwd: 'secret', priority: 1 },
+};
+test('a step is the firmware\'s typed request and nothing else: its kind, its members, its keys and their values, one of ca and fingerprint, and the bounds', () => {
+  const ctx = buildContext();
+  const agree = (step, ok, re, why) => {
+    const mine = stepProblems(step);
+    assert.equal(mine.length === 0, ok, `${why}: ${JSON.stringify(mine)}`);
+    if (re) assert.ok(mine.some((m) => re.test(m)), `${why}: ${JSON.stringify(mine)}`);
+    assert.equal(ctx.check.ProvisioningStep(step), ok, `${why} by the schema: ${JSON.stringify(ctx.check.ProvisioningStep.errors?.slice(0, 2))}`);
+  };
+  for (const [name, step] of Object.entries(GOOD_STEPS)) agree(step, true, null, name);
+  const bk = (keys) => ({ ...GOOD_STEPS.broker, keys });
+  agree(bk({ host: 'h' }), true, null, 'a profile with one key');
+  agree(bk({ host: 'h', colour: 'red' }), false, /colour is not one the firmware documents/, 'a key the firmware does not document');
+  agree(bk({}), false, /no keys/, 'a profile with no keys');
+  agree(bk({ 'mqtt.profile.1.host': 'h' }), false, /not one the firmware documents/, 'a key written as the device\'s setting');
+  agree(bk({ tls: 'yes' }), false, /tls is not a boolean/, 'a flag that is text');
+  agree(bk({ port: '8883' }), false, /port is not a integer/, 'a port that is text');
+  agree(bk({ port: 0 }), false, /port is outside/, 'port 0');
+  agree(bk({ port: 65536 }), false, /port is outside/, 'port 65536');
+  agree(bk({ port: 65535 }), true, null, 'port 65535');
+  agree(bk({ priority: -1 }), false, /priority is not a integer/, 'a negative priority');
+  agree(bk({ host: 5 }), false, /host is not a string/, 'a host that is a number');
+  agree({ ...GOOD_STEPS.broker, extra: 1 }, false, /carries extra, which the firmware does not document/, 'a member the firmware does not document');
+  agree({ ...GOOD_STEPS.broker, ca: 'QUJD' }, false, /carries ca/, 'a broker profile with a CA');
+  agree({ ...GOOD_STEPS.ca, text: 'x' }, false, /carries text/, 'the old opaque text');
+  agree({ ...GOOD_STEPS.broker, profile: -1 }, false, /profile is not a number/, 'a negative profile');
+  agree({ ...GOOD_STEPS.broker, profile: 1.5 }, false, /profile is not a number/, 'a fractional profile');
+  agree({ ...GOOD_STEPS.broker, kind: 'dns' }, false, /kind dns/, 'a kind that is not one');
+  // exactly one of ca and fingerprint
+  agree({ ...GOOD_STEPS.ca, fingerprint: 'AB' }, false, /exactly one of ca and fingerprint/, 'both');
+  agree({ step: 2, kind: 'ca_anchor', profile: 1 }, false, /exactly one of ca and fingerprint/, 'neither');
+  agree({ ...GOOD_STEPS.ca, ca: 'A'.repeat(CA_MAX_CHARS) }, true, null, 'a CA of 1,920 characters');
+  agree({ ...GOOD_STEPS.ca, ca: 'A'.repeat(CA_MAX_CHARS + 1) }, false, /at most 1920 characters/, 'a CA of 1,921 characters');
+  agree({ ...GOOD_STEPS.ca, ca: 'not base64!' }, false, /not base64/, 'a CA that is not base64');
+  agree({ ...GOOD_STEPS.ca, ca: '' }, false, /not base64/, 'an empty CA');
+  agree({ ...GOOD_STEPS.fp, fingerprint: '' }, false, /fingerprint is not 1 to 128/, 'an empty fingerprint');
+  agree({ ...GOOD_STEPS.fp, fingerprint: 'A'.repeat(129) }, false, /fingerprint is not 1 to 128/, 'a fingerprint of 129 characters');
+  // the person's Wi-Fi
+  agree({ ...GOOD_STEPS.wifi, ssid: '' }, false, /ssid is not 1 to 32 bytes/, 'an empty ssid');
+  agree({ ...GOOD_STEPS.wifi, ssid: 'a'.repeat(33) }, false, /ssid is not 1 to 32 bytes/, 'a long ssid');
+  agree({ ...GOOD_STEPS.wifi, ssid: 'a'.repeat(32) }, true, null, 'an ssid of 32 bytes');
+  agree({ ...GOOD_STEPS.wifi, pwd: undefined }, false, /Wi-Fi secret/, 'no Wi-Fi secret');
+  agree({ ...GOOD_STEPS.wifi, pwd: 'a'.repeat(129) }, false, /Wi-Fi secret/, 'a long Wi-Fi secret');
+  agree({ ...GOOD_STEPS.wifi, pwd: '' }, true, null, 'an open network');
+  agree({ ...GOOD_STEPS.wifi, priority: -1 }, false, /priority is not a number/, 'a negative Wi-Fi priority');
+  assert.deepEqual(stepProblems(null), ['a step is not an object']);
+  assert.deepEqual(stepProblems([]), ['a step is not an object']);
+  // the vocabulary is the reference's and the document's
+  assert.deepEqual(STEP_KINDS, ['broker_profile', 'ca_anchor', 'wifi_profile']);
+  assert.deepEqual(ISSUED_STEP_KINDS, ['broker_profile', 'ca_anchor']);
+  assert.deepEqual(Object.keys(BROKER_PROFILE_KEYS), ['type', 'host', 'port', 'tls', 'transport', 'path', 'site', 'user', 'pwd', 'priority']);
+  assert.deepEqual(Object.fromEntries(Object.entries(STEP_MEMBERS).map(([k, v]) => [k, v.length])), { broker_profile: 4, ca_anchor: 5, wifi_profile: 6 });
+  assert.deepEqual(SECRET_STEP_FIELDS, { broker_profile: ['user', 'pwd'], wifi_profile: ['pwd'] });
+  assert.equal(CA_MAX_CHARS, 1920);
+});
+
+test('every secret of a step is marked secret in the schema, and nothing else is; the schema names the steps, the keys and the anchor\'s one-of exactly as the reference does', () => {
+  const doc9 = parse(readFileSync('device-management/v1/openapi.yaml', 'utf8')).components.schemas;
+  assert.equal(doc9.BrokerProfileKeys.properties.pwd['x-secret'], true);
+  assert.equal(doc9.BrokerProfileKeys.properties.user['x-secret'], true);
+  assert.equal(doc9.WifiProfileStep.properties.pwd['x-secret'], true);
+  const marked = [];
+  for (const [name, schema] of Object.entries({ BrokerProfileKeys: doc9.BrokerProfileKeys, BrokerProfileStep: doc9.BrokerProfileStep, CaAnchorStep: doc9.CaAnchorStep, WifiProfileStep: doc9.WifiProfileStep })) for (const [k, def] of Object.entries(schema.properties)) if (def['x-secret'] === true) marked.push(`${name}.${k}`);
+  assert.deepEqual(marked.sort(), ['BrokerProfileKeys.pwd', 'BrokerProfileKeys.user', 'WifiProfileStep.pwd']);
+  // the validator refuses a document that marks one less, or one more, or names other steps, keys or members
+  const yaml = (edit) => (read, write, dir) => { const path = join(dir, 'openapi.yaml'); writeFileSync(path, edit(readFileSync(path, 'utf8'))); };
+  refuses(yaml((t) => t.replace("pwd: { type: string, x-secret: true, description: 'A broker credential.", "pwd: { type: string, description: 'A broker credential.")), /secret pwd of a broker_profile step is not marked x-secret/, 'a broker password not marked');
+  refuses(yaml((t) => t.replace("user: { type: string, x-secret: true,", "user: { type: string,")), /secret user of a broker_profile step is not marked x-secret/, 'a broker user not marked');
+  refuses(yaml((t) => t.replace("pwd: { type: string, maxLength: 128, x-secret: true,", "pwd: { type: string, maxLength: 128,")), /secret pwd of a wifi_profile step is not marked x-secret/, 'a Wi-Fi secret not marked');
+  refuses(yaml((t) => t.replace("host: { type: string }", "host: { type: string, x-secret: true }")), /BrokerProfileKeys\.host is marked secret, or not/, 'a host marked secret');
+  refuses(yaml((t) => t.replace("        - { $ref: '#/components/schemas/WifiProfileStep' }\n", "")), /kinds of an enrolment step differ/, 'a step kind missing');
+  refuses(yaml((t) => t.replace("        keys: { $ref: '#/components/schemas/BrokerProfileKeys' }\n", "        keys: { $ref: '#/components/schemas/BrokerProfileKeys' }\n        text: { type: string }\n")), /members of a broker_profile step differ/, 'a member the reference does not have');
+  refuses(yaml((t) => t.replace("      minProperties: 1\n      additionalProperties: false\n", "      minProperties: 1\n      additionalProperties: true\n")), /keys of a broker profile step differ from the firmware's, or it takes others/, 'a broker profile that takes other keys');
+  refuses(yaml((t) => t.replace("        host: { type: string }\n", "        host: { type: string }\n        colour: { type: string }\n")), /keys of a broker profile step differ/, 'a key the firmware does not document');
+  refuses(yaml((t) => t.replace("      oneOf:\n        - { required: [ca] }\n        - { required: [fingerprint] }\n", "      anyOf:\n        - { required: [ca] }\n        - { required: [fingerprint] }\n")), /exactly one of ca and fingerprint/, 'an anchor with both allowed');
+  refuses(yaml((t) => t.replace("maxLength: 1920,", "maxLength: 4096,")), /CA bound differs/, 'a CA bound');
+  refuses((read, write) => { const p = read('profile.json'); p.steps.secret_fields.broker_profile = ['pwd']; write('profile.json', p); }, /profile\.json steps differ from the reference/, 'a secret field of the profile');
+  refuses((read, write) => { const p = read('profile.json'); p.steps.broker_profile_keys.colour = 'string'; write('profile.json', p); }, /profile\.json steps differ from the reference/, 'a key of the profile');
+});
+
+test('the provisioning a bind hands out is typed steps in order that name the profile the broker roles name: no other step, no step out of place, no role for a profile no step wrote', () => {
+  const w = world();
+  openKey(w, 'k1');
+  const p = w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).body.provisioning;
+  assert.deepEqual(p.before, [{ step: 1, kind: 'broker_profile', profile: 1, keys: { host: 'broker.example.invalid', port: 8883, tls: true } }, { step: 2, kind: 'ca_anchor', profile: 1, ca: syntheticCa('dep-sample-1') }]);
+  assert.deepEqual(p.deployment.broker_roles, [{ profile: 1, role: 'primary' }]);
+  assert.deepEqual(provisioningProblems(p), []);
+  assert.deepEqual(w.invariants([]), []);
+  const ctx = buildContext();
+  for (const st of p.before) assert.equal(ctx.check.ProvisioningStep(st), true);
+  assert.equal(ctx.check.BindResult({ ...w.bindEnrolment('u-owner-a', 'enr-1', signedBind(w, 'enr-1')).body }), true);
+  const bad = (edit, re) => { const q = clone(p); edit(q); const m = provisioningProblems(q); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  bad((q) => { q.deployment.broker_roles = [{ profile: 2, role: 'primary' }]; }, /broker_roles names profile 2, which no step writes: the device refuses it \(bad_broker_roles\)/);
+  bad((q) => { q.deployment.broker_roles = [{ profile: 1, role: 'primary' }, { profile: 0, role: 'local' }]; }, /names profile 0, which no step writes/);
+  bad((q) => { q.deployment.broker_roles = [{ profile: 1, role: 'primary' }, { profile: 1, role: 'secondary' }]; }, /names profile 1 twice/);
+  bad((q) => { q.before = []; }, /names profile 1, which no step writes/);
+  bad((q) => { q.before[1].profile = 2; }, /anchors profile 2, which no step before it writes/);
+  bad((q) => { q.before.reverse(); q.before[0].step = 1; q.before[1].step = 2; }, /anchors profile 1, which no step before it writes/);
+  bad((q) => { q.before.push({ step: 3, kind: 'broker_profile', profile: 1, keys: { host: 'h' } }); }, /writes profile 1 again/);
+  bad((q) => { q.before[1].step = 5; }, /step 2 is numbered 5/);
+  bad((q) => { q.before.unshift({ ...GOOD_STEPS.wifi, step: 1 }); q.before.forEach((s, i) => { s.step = i + 1; }); }, /a wifi_profile, which the Backend does not issue/);
+  bad((q) => { q.before[0].keys.colour = 'x'; }, /colour is not one the firmware documents/);
+  bad((q) => { delete q.before[1].ca; }, /exactly one of ca and fingerprint/);
+  // a fingerprint is an anchor too, and a second profile with its own anchor is in order
+  const fp = clone(p);
+  fp.before[1] = { step: 2, kind: 'ca_anchor', profile: 1, fingerprint: 'AB:CD' };
+  fp.before.push({ step: 3, kind: 'broker_profile', profile: 2, keys: { host: 'h2', port: 1883, tls: false } }, { step: 4, kind: 'ca_anchor', profile: 2, ca: 'QUJD' });
+  fp.deployment.broker_roles.push({ profile: 2, role: 'secondary' });
+  assert.deepEqual(provisioningProblems(fp), []);
+  // the reference's own invariant names a provisioning that would be refused, and the replay of a bind refuses it
+  const orig = Backend.prototype.provisioningFor;
+  const rig = (patch) => { Backend.prototype.provisioningFor = function provisioningFor(en) { return patch(orig.call(this, en)); }; };
+  try {
+    rig((q) => { const deployment = { ...q.deployment, broker_roles: [{ profile: 2, role: 'primary' }] }; return { ...q, deployment, deployment_text: JSON.stringify(deployment) }; });
+    const x = world();
+    openKey(x, 'k1');
+    x.bindEnrolment('u-owner-a', 'enr-1', signedBind(x, 'enr-1'));
+    assert.ok(x.invariants([]).some((m) => /the provisioning of enr-1: broker_roles names profile 2, which no step writes/.test(m)));
+    assert.ok(replayCase(findCase(doc('enrol'), 'enr-28'), buildContext()).some((m) => /broker_roles names profile 2, which no step writes/.test(m)));
+    rig((q) => ({ ...q, before: [{ ...GOOD_STEPS.wifi, step: 1 }, { ...q.before[0], step: 2 }, { ...q.before[1], step: 3 }] }));
+    assert.ok(replayCase(findCase(doc('enrol'), 'enr-28'), buildContext()).some((m) => /a wifi_profile, which the Backend does not issue/.test(m)));
+    rig((q) => ({ ...q, before: [{ ...q.before[0], keys: { ...q.before[0].keys, colour: 'x' } }, q.before[1]] }));
+    assert.ok(replayCase(findCase(doc('enrol'), 'enr-28'), buildContext()).some((m) => /colour is not one the firmware documents/.test(m)));
+  } finally { Backend.prototype.provisioningFor = orig; }
+});
+
+test('the replay checks a read of an enrolment and a list of accounts: a nonce, an address and a stranger are refused, and the coverage needs each issued step', () => {
+  const run = (method, impl, caseFile, id, re, stubs = []) => {
+    const orig = Backend.prototype[method];
+    Backend.prototype[method] = impl(orig);
+    try {
+      const ctx = buildContext();
+      for (const name of stubs) ctx.check[name] = () => true;
+      const m = replayCase(findCase(clone(doc(caseFile)), id), ctx);
+      assert.ok(m.some((x) => re.test(x)), `${method} ${re}: ${JSON.stringify(m).slice(0, 600)}`);
+    } finally { Backend.prototype[method] = orig; }
+  };
+  assert.deepEqual(replayCase(findCase(clone(doc('enrol')), 'enr-26'), buildContext()), []);
+  assert.deepEqual(replayCase(findCase(clone(doc('fleets')), 'fac-01'), buildContext()), []);
+  // a read that carries the nonce, in a member the schema would take, is refused by the read's own check
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, device_refusal: `${this.enrolments.get(id).nonce}` }; return r; }, 'enrol', 'enr-26', /a read of an enrolment carries a binding nonce/, ['EnrolmentState']);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, binding_nonce: null }; return r; }, 'enrol', 'enr-26', /has a binding_nonce member/, ['EnrolmentState']);
+  run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, binding_nonce: this.enrolments.get(id).nonce }; return r; }, 'enrol', 'enr-26', /does not match EnrolmentState/);
+  run('listFleetAccounts', (orig) => function listFleetAccounts(actor, fleetId) { const r = orig.call(this, actor, fleetId); if (r.body) r.body = { items: r.body.items.map((x) => ({ ...x, display_name: this.users[x.user_id].email ?? x.display_name })) }; return r; }, 'fleets', 'fac-01', /carries a key, a secret, a location, a message text or an address/);
+  run('listFleetAccounts', (orig) => function listFleetAccounts(actor, fleetId) { const r = orig.call(this, actor, fleetId); if (r.body) r.body = { items: [...r.body.items, { user_id: 'u-user-3', display_name: 'x' }] }; return r; }, 'fleets', 'fac-01', /who is not of the fleet/);
+  // the coverage needs a case that shows each step the Backend issues
+  const ctx = buildContext();
+  for (const f of Object.values(ctx.files)) for (const c of f.cases) replayCase(c, ctx);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  const fresh = () => ({ seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] });
+  assert.deepEqual(coverageGaps(fresh()), []);
+  for (const k of ISSUED_STEP_KINDS) { const g = fresh(); g.seen.stepKinds.delete(k); assert.ok(coverageGaps(g).some((x) => new RegExp(`issues a ${k} step$`).test(x)), k); }
+  for (const r of ['dm-enrol-replay', 'dm-enrol-read', 'dm-enrol-steps', 'dm-fleet-accounts']) { const g = fresh(); g.cited.delete(r); assert.ok(coverageGaps(g).some((x) => new RegExp(`exercises the rule ${r}$`).test(x)), r); }
+  for (const op of ['getEnrolment', 'listFleetAccounts']) { const g = fresh(); g.seen.ops.delete(op); assert.ok(coverageGaps(g).some((x) => x === `no case calls ${op}`), op); }
+  const g = fresh();
+  g.seen.statuses.delete('createEnrolment:200');
+  assert.ok(coverageGaps(g).some((x) => /createEnrolment declares 200 and no case produces it/.test(x)));
 });

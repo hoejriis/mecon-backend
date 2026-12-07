@@ -148,6 +148,67 @@ test.describe(`${SIMULATED}: local sends from the Chats composer`, () => {
     await expect(page.getByRole('button', { name: 'Send again' })).toBeVisible();
     await page.screenshot({ path: 'e2e-artifacts/local-send-unknown.png' });
   });
+
+  test('the device goes away before Send: nothing is sent, the draft is kept, the Backend is not chosen for the user, and the device path comes back when it reconnects', async ({ page }) => {
+    const sim = await installSim(page, { sim: SIM });
+    const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
+    await page.goto('/chats');
+    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await expect(page.getByText('Hello from the peer')).toBeVisible();
+    await connectBluetooth(page);
+    await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
+    await chooseAlice(page);
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.fill('written before the device went away');
+
+    await sim.dropLink();
+    await expect(page.getByTestId('path-gone')).toHaveText('Bluetooth is no longer available. Choose a path to send; nothing is sent another way for you.');
+    await expect(page.getByRole('radio', { name: 'Backend' })).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(box).toHaveValue('written before the device went away');
+    await page.waitForTimeout(1500);
+    expect(await sim.sendWrites()).toBe(0);
+    expect(msg.posts).toHaveLength(0);
+
+    // Reconnected: the device path is shown again and still the choice; the send goes once, to the device.
+    await connectBluetooth(page);
+    await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
+    await expect(page.getByTestId('path-gone')).toHaveCount(0);
+    await chooseAlice(page);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText('You · not yet in history · via Bluetooth')).toBeVisible();
+    expect(await sim.sendWrites()).toBe(1);
+    expect(msg.posts).toHaveLength(0);
+  });
+
+  test('the link drops after the device took the send: outcome unknown, one device write, no resend on reconnect, and nothing moves to the Backend', async ({ page }) => {
+    const sim = await installSim(page, { sim: SIM });
+    const msg = await mockMessagingBackend(page, { identityPrefix: OWN_KEY_PREFIX });
+    await page.goto('/chats');
+    await page.getByRole('link', { name: /Demo Peer \(merged pair\)/ }).click();
+    await expect(page.getByText('Hello from the peer')).toBeVisible();
+    await connectBluetooth(page);
+    await expect(page.getByRole('radio', { name: 'Bluetooth' })).toBeChecked();
+    await chooseAlice(page);
+    await sim.disconnectOnSend('after_device'); // the device processes it (and transmits), then the link drops before any reply
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('the link dropped');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+    await expect(page.getByText('Outcome unknown — not resent')).toBeVisible({ timeout: 15_000 });
+    expect(await sim.sendWrites()).toBe(1);
+    expect(await sim.rfCount()).toBe(1); // it did go out; the Reader cannot know that, and says unknown
+    await expect(page.getByTestId('path-gone')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Backend' })).not.toBeChecked();
+
+    // Reconnecting writes nothing by itself: a new send is a new user action.
+    await sim.disconnectOnSend(null);
+    await connectBluetooth(page);
+    await page.waitForTimeout(3000);
+    expect(await sim.sendWrites()).toBe(1);
+    expect(msg.posts).toHaveLength(0);
+    await expect(page.getByText('Outcome unknown — not resent')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send again' })).toBeVisible();
+  });
 });
 
 test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => {
@@ -188,6 +249,28 @@ test.describe(`${SIMULATED}: offline local sends are gated by the lease`, () => 
     await expect(page.getByText('You · via Bluetooth')).toBeVisible();
     await expect(page.getByText('Acknowledged by the recipient device')).toBeVisible();
     expect(await sim.totalWrites()).toBe(0); // the reloaded page has a fresh simulated device: nothing was written to it
+  });
+
+  test('a revoked lease: once the Reader has seen the signing key revoked, offline sending is blocked with the reason and nothing is written', async ({ page, context }) => {
+    const sim = await installSim(page, { sim: SIM });
+    const be = await signedInAndCached(page, context);
+    // The operator revokes the key that signed the stored lease, and the Backend issues no new one.
+    be.keyRevoked = true;
+    be.refuseLeases = true;
+    const keyReadsBefore = be.keyRequests;
+    // A later visit, online: unlocked, the Reader reads the keys again, and the stored lease no longer verifies.
+    await page.goto(`${ORIGIN}/settings`);
+    await page.getByRole('button', { name: 'Unlock with passkey' }).click();
+    await expect.poll(() => be.keyRequests, { timeout: 10_000 }).toBeGreaterThan(keyReadsBefore);
+    await page.waitForTimeout(500); // the new key list is written to the cache
+    await goOffline(page, context, be);
+    await page.getByRole('button', { name: 'Unlock with passkey' }).click();
+    await page.getByRole('button', { name: /Demo Peer \(merged pair\)/ }).click();
+    await expect(page.getByTestId('local-send-blocked')).toContainText('signed by a key this Reader does not know');
+    await expect(page.getByText('Hello from the peer')).toBeVisible(); // still readable
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+    expect(await sim.totalWrites()).toBe(0);
+    expect(be.msg.posts).toHaveLength(0);
   });
 
   test('offline with an expired lease: blocked and read-only, with the reason, and no way to write to a device', async ({ page, context }) => {

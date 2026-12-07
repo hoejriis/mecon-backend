@@ -382,6 +382,17 @@ function MessageThread({ conversation, target }: { conversation: Conversation | 
   useLayoutEffect(() => {
     if (threadRef.current) lastHeight.current = threadRef.current.scrollHeight;
   });
+  // The thread's own height changes (a phone's keyboard opens, the composer grows): a reader at the newest
+  // message stays there; one reading older history keeps their place.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const onScroll = () => {
     const el = threadRef.current;
     if (!el) return;
@@ -670,37 +681,40 @@ function Composer({ target, defaultIdentityId }: { target: Target; defaultIdenti
           This region is not available for this send. Choose another; nothing is sent in a different region.
         </p>
       )}
-      <div className="composer-row">
-        <label className="composer-field composer-text">
-          Message
-          <textarea
-            rows={1}
-            value={text}
-            aria-describedby="compose-budget"
-            aria-invalid={line.over || undefined}
-            onChange={(e) => m.setDraftText(target, e.target.value)}
-            onFocus={options.retry}
-          />
-        </label>
-        <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over || scopeBlocked}>
-          Send
-        </button>
+      {/* The box, its byte count and a refusal stay together, in view at the bottom of a short composer. */}
+      <div className="composer-entry">
+        <div className="composer-row">
+          <label className="composer-field composer-text">
+            Message
+            <textarea
+              rows={1}
+              value={text}
+              aria-describedby="compose-budget"
+              aria-invalid={line.over || undefined}
+              onChange={(e) => m.setDraftText(target, e.target.value)}
+              onFocus={options.retry}
+            />
+          </label>
+          <button type="submit" className="btn" disabled={!chosen || text.trim() === '' || !path.route || !!path.blocked || line.over || scopeBlocked}>
+            Send
+          </button>
+        </div>
+        {/* Not a live region: the count is tied to the box (aria-describedby) and read on demand, not on every key. */}
+        <p id="compose-budget" className={line.over ? 'state-meta budget budget-over' : 'state-meta budget'}>
+          {line.text}
+        </p>
+        {/* Only the move into "too long" is announced: the alert is inserted once, when the text crosses the budget. */}
+        {line.over && (
+          <p className="sr-only" role="alert">
+            Too long to send.
+          </p>
+        )}
+        {refusal && (
+          <p className="state-meta" role="alert" data-testid="send-refused">
+            Not sent: {refusal} Your message is kept.
+          </p>
+        )}
       </div>
-      {/* Not a live region: the count is tied to the box (aria-describedby) and read on demand, not on every key. */}
-      <p id="compose-budget" className={line.over ? 'state-meta budget budget-over' : 'state-meta budget'}>
-        {line.text}
-      </p>
-      {/* Only the move into "too long" is announced: the alert is inserted once, when the text crosses the budget. */}
-      {line.over && (
-        <p className="sr-only" role="alert">
-          Too long to send.
-        </p>
-      )}
-      {refusal && (
-        <p className="state-meta" role="alert" data-testid="send-refused">
-          Not sent: {refusal} Your message is kept.
-        </p>
-      )}
       {/* Location sharing is out of scope for the Reader API until its consent rules are settled: shown, not offered. */}
       <p className="state-meta" data-testid="location-unavailable">
         Share location: not available yet. Messages from here never include your location.

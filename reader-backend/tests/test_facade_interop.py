@@ -113,6 +113,12 @@ def test_failure_signatures_mask_fresh_ids_and_times_only():
     assert failure_signature(a) == failure_signature(b)
     assert failure_signature(a) != failure_signature(a.replace("step 8", "step 9"))
     assert failure_signature(a) != failure_signature(a.replace("counts 0", "counts 2"))
+    # error codes and field names are not ids: a failure that differs only in one is a different failure
+    c = "CaseFailed: x-03 step 4: expected code path_conflict, got rate_limited"
+    assert failure_signature(c) == c
+    assert failure_signature(c) != failure_signature(c.replace("rate_limited", "auth_required"))
+    assert failure_signature(a.replace("/at", "/last_seen_at")) != failure_signature(a)
+    assert failure_signature("send_authorization 'msg_l12'") == "send_authorization 'msg_l12'"
 
 
 def test_a_harness_fault_on_an_expected_failure_does_not_match_the_in_process_failure(tmp_path):

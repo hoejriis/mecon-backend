@@ -20,6 +20,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoPath, selectChanged } from './lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'device-management-reference.mjs';
@@ -1133,10 +1134,18 @@ const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((x) => x.trim()).f
 const SELECTED = ONLY.length ? MUTANTS.filter((m) => ONLY.some((p) => (/[0-9]$/.test(p) ? m.id === p : new RegExp(`^${p.replace(/[^a-z]/g, '')}[0-9]+$`).test(m.id)))) : MUTANTS;
 if (!SELECTED.length) { console.error(`MUTATION_ONLY=${ONLY.join(',')} selects no mutant`); process.exit(2); }
 
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does. Selected before sharding.
+const CHANGED = selectChanged(SELECTED, {
+  fileOf: (m) => repoPath(m.file, ROOT),
+  patternsOf: (m) => m.edits.map(([from]) => from),
+  always: ['scripts/mutation-device-management.mjs', 'device-management-check.test.mjs', 'federation-reference.mjs', 'scripts/device-management/world.mjs'].map((p) => repoPath(p, ROOT)),
+});
+if (CHANGED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
+
 // MUTATION_SHARD=i/n runs only every n-th mutant from the i-th (1-based), so a long set can be run in parts.
 const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
 if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) { console.error('MUTATION_SHARD must be i/n with 1 <= i <= n'); process.exit(2); }
-const RUN = SELECTED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
+const RUN = CHANGED.filter((_, k) => k % Number(shard[2]) === Number(shard[1]) - 1);
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -1191,5 +1200,5 @@ try {
 }
 console.log(lines.join('\n'));
 const after = await runTests(ROOT);
-console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+console.log(`${killed} of ${RUN.length} mutants killed${RUN.length === MUTANTS.length ? '' : ` (of ${MUTANTS.length}${ONLY.length ? `, filtered by MUTATION_ONLY=${ONLY.join(',')}` : ''}${process.env.MUTATION_BASE?.trim() ? `, ${CHANGED.length} selected by MUTATION_BASE` : ''}${shard[2] !== '1' ? `, shard ${shard[1]}/${shard[2]}` : ''})`}; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
 process.exit(killed === RUN.length && after.status === 0 ? 0 : 1);

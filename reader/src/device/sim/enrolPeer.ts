@@ -15,6 +15,8 @@ export interface EnrolPeerOptions {
   hello?: 'ok' | 'silent' | 'wrong-nonce' | 'bad-sig' | 'refuse' | 'incomplete-once';
   provision?: 'ok' | 'silent' | 'unsigned' | 'refuse' | 'not-provisioned' | 'unsigned-everywhere';
   refuseWith?: string;
+  /** How the device answers the setup requests (`config.apply`, `mqtt.profile.anchor`). */
+  setup?: 'ok' | 'silent' | 'refuse-apply' | 'refuse-anchor' | 'wrong-anchor' | 'wrong-staged' | 'silent-anchor';
   limits?: { rx_bytes?: number; line_bytes?: number };
 }
 
@@ -35,6 +37,11 @@ export class EnrolPeer implements SerialPeer {
   private seq = 0;
   private incompleteSent = false;
   deployed = false;
+  /** The settings the device took, by key. */
+  readonly settings = new Map<string, unknown>();
+  /** The anchor held per profile, and a CA being staged. */
+  readonly anchors = new Map<number, 'ca' | 'fingerprint'>();
+  private staging: { profile: number; data: string } | null = null;
 
   constructor(readonly o: EnrolPeerOptions = {}) {}
 
@@ -150,6 +157,45 @@ export class EnrolPeer implements SerialPeer {
       const body = ok(deployment(), { op: 'deployment.provision' });
       return this.emit(o.provision === 'unsigned' || o.provision === 'unsigned-everywhere' ? JSON.stringify(body) : this.signed(body));
     }
+    if (env.op === 'config.apply' || env.op === 'mqtt.profile.anchor') return this.setupRequest(env, id);
     return this.emit(JSON.stringify({ v: 1, id, status: 'unknown-op' }));
+  }
+
+  private setupRequest(env: Envelope, id: string): void {
+    const o = this.o.setup ?? 'ok';
+    const send = (status: string, extra: Record<string, unknown>) => this.emit(JSON.stringify({ v: 1, id, status, ...extra }));
+    if (o === 'silent') return;
+    const args = (env.args ?? {}) as Record<string, unknown>;
+    if (env.op === 'config.apply') {
+      if (o === 'refuse-apply') return send('invalid', { error: 'bad-key' });
+      for (const [k, v] of Object.entries((args.set ?? {}) as Record<string, unknown>)) this.settings.set(k, v);
+      return send('ok', { result: { applied: Object.keys((args.set ?? {}) as object).length } });
+    }
+    const profile = args.profile as number;
+    if (o === 'silent-anchor') return;
+    if (o === 'refuse-anchor') return send('invalid', { error: 'bad-ca' });
+    if (typeof args.fingerprint === 'string' || typeof args.ca === 'string') {
+      const anchor = typeof args.ca === 'string' ? 'ca' : 'fingerprint';
+      this.anchors.set(profile, anchor);
+      return send('ok', { result: { profile, anchor: o === 'wrong-anchor' ? 'unset' : anchor } });
+    }
+    if (args.ca_begin) {
+      this.staging = { profile, data: '' };
+      return send('ok', { result: { profile, staged: 0 } });
+    }
+    if (args.ca_add) {
+      const add = args.ca_add as { offset: number; data: string };
+      if (!this.staging || this.staging.profile !== profile) return send('invalid', { error: 'not-staged' });
+      if (add.offset !== this.staging.data.length) return send('invalid', { error: 'offset' });
+      this.staging.data += add.data;
+      return send('ok', { result: { profile, staged: this.staging.data.length + (o === 'wrong-staged' ? 1 : 0) } });
+    }
+    if (args.ca_end === true) {
+      if (!this.staging || this.staging.profile !== profile) return send('invalid', { error: 'not-staged' });
+      this.staging = null;
+      this.anchors.set(profile, 'ca');
+      return send('ok', { result: { profile, anchor: 'ca' } });
+    }
+    return send('invalid', { error: 'one-of' });
   }
 }

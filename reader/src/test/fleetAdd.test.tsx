@@ -259,7 +259,7 @@ describe('add device: the flow', () => {
     await click('Open an enrolment');
     await click('Connect over USB cable');
     expect(fake.opened).toEqual(['usb']);
-    expect(fake.hello).toHaveBeenCalledWith(NONCE);
+    expect(fake.hello).toHaveBeenCalledWith(NONCE, 'companion');
     const body = bindBody(b);
     expect(body).toMatchObject({ fleet_id: 'fl-a', binding_nonce: NONCE, connection: { transport: 'usb' }, device: DEVICE });
     expect(fake.provision).toHaveBeenCalledWith(enrolmentBound.provisioning);

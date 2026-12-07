@@ -297,7 +297,7 @@ test('infrastructure: an Instance Admin reads the nodes and a node page, read-on
   await expect(group.getByRole('list', { name: 'Nodes' }).getByRole('link')).toHaveCount(7);
   await group.getByRole('link', { name: /Broker secondary/ }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Broker secondary' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Node' })).toContainText('Down');
+  await expect(page.getByRole('list', { name: 'Node', exact: true })).toContainText('Down');
   await expect(page.getByRole('region', { name: 'Fleet detail' }).getByRole('button')).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to fleet' }).click();
   await expect(group).toBeVisible();

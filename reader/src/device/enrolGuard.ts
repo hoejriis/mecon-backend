@@ -16,16 +16,74 @@ import type { ByteTransport } from './serialBytes';
  * What a capability can permit, and nothing else (the firmware's device interface contract):
  *  - `hello` with `args` of exactly `{nonce}`, the enrolment's 32 lowercase hex characters
  *  - `deployment.get` with no `args` (an open read: the device's own word on its Deployment record)
+ *  - `config.apply` with `args` of exactly `{set: {...}}`: 1 to 16 keys, each a Wi-Fi or broker profile key
+ *    (`wifi.profile.<n>.ssid|pwd|priority`, `mqtt.profile.<n>.type|host|port|tls|transport|path|site|user|pwd|priority`),
+ *    each value a string, a whole number or a boolean; never `confirm`, `dry` or any other setting
+ *  - `mqtt.profile.anchor` with `args` of `{profile}` and exactly one of `ca`, `fingerprint`, `ca_begin`, `ca_add`
+ *    or `ca_end`, in the firmware's form; never `clear`
  *  - `deployment.provision` with `args` of exactly `{deployment: <object>}`
  * and never an `auth` member, a version other than 1, or any other member of the envelope.
+ *
+ * The firmware takes the profiles and the anchor as ordinary cable requests before the first provisioning
+ * (its "Enrolling over the cable, step by step"). The device checks each value again; the guard keeps an
+ * enrolment from writing anything but these setup keys.
  */
 
 export type EnrolCarriage = 'console-line' | 'companion-frames';
 
 const ID = /^[0-9A-Za-z._:-]{1,32}$/;
 export const ENROL_NONCE = /^[0-9a-f]{32}$/;
-const OPS = ['hello', 'deployment.get', 'deployment.provision'] as const;
+const OPS = ['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
 export type EnrolOp = (typeof OPS)[number];
+
+/** The firmware's limit on keys in one `config.apply`. */
+export const ENROL_APPLY_MAX_KEYS = 16;
+/** A setup key an enrolment may write: a Wi-Fi or broker profile key, profile index 0 to 99. */
+export const ENROL_SETUP_KEY =
+  /^(?:wifi\.profile\.(?:0|[1-9][0-9]?)\.(?:ssid|pwd|priority)|mqtt\.profile\.(?:0|[1-9][0-9]?)\.(?:type|host|port|tls|transport|path|site|user|pwd|priority))$/;
+const HEX64 = /^[0-9a-fA-F]{64}$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** The firmware's anchor limits: a whole CA in one request, a staged CA's DER size, one piece. */
+export const ENROL_CA_MAX_CHARS = 1920;
+export const ENROL_CA_MAX_DER = 1440;
+export const ENROL_CA_PIECE_MAX = 1024;
+
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const isWhole = (x: unknown, min: number, max: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max;
+
+function checkApply(args: unknown): void {
+  if (!isObj(args) || Object.keys(args).length !== 1 || !('set' in args)) return refuse('config.apply may carry only a set of setup keys');
+  const set = args.set;
+  if (!isObj(set)) return refuse('config.apply may carry only a set of setup keys');
+  const keys = Object.keys(set);
+  if (keys.length < 1 || keys.length > ENROL_APPLY_MAX_KEYS) return refuse(`config.apply must set 1 to ${ENROL_APPLY_MAX_KEYS} keys`);
+  for (const k of keys) {
+    if (!ENROL_SETUP_KEY.test(k)) return refuse('config.apply names a key that is not a Wi-Fi or broker profile key');
+    const v = set[k];
+    if (!(typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isInteger(v)))) return refuse('a setup value is not a string, a whole number or a boolean');
+  }
+}
+
+function checkAnchor(args: unknown): void {
+  if (!isObj(args) || !isWhole(args.profile, 0, 99)) return refuse('mqtt.profile.anchor must name a profile');
+  const forms = Object.keys(args).filter((k) => k !== 'profile');
+  const form = forms[0];
+  if (forms.length !== 1 || form === undefined) return refuse('mqtt.profile.anchor must carry exactly one anchor form');
+  const v = args[form];
+  if (form === 'ca') {
+    if (typeof v !== 'string' || v.length < 1 || v.length > ENROL_CA_MAX_CHARS || !BASE64.test(v)) return refuse('the CA is not base64 of at most 1,920 characters');
+  } else if (form === 'fingerprint') {
+    if (typeof v !== 'string' || !HEX64.test(v)) return refuse('the fingerprint is not 64 hex characters');
+  } else if (form === 'ca_begin') {
+    if (!isObj(v) || Object.keys(v).length !== 2 || !isWhole(v.size, 1, ENROL_CA_MAX_DER) || typeof v.sha256 !== 'string' || !HEX64.test(v.sha256))
+      return refuse('ca_begin must carry exactly a size and a sha256');
+  } else if (form === 'ca_add') {
+    if (!isObj(v) || Object.keys(v).length !== 2 || !isWhole(v.offset, 0, ENROL_CA_MAX_CHARS) || typeof v.data !== 'string' || v.data.length < 1 || v.data.length > ENROL_CA_PIECE_MAX || !BASE64.test(v.data))
+      return refuse('ca_add must carry exactly an offset and a base64 piece');
+  } else if (form === 'ca_end') {
+    if (v !== true) return refuse('ca_end must be true');
+  } else return refuse('mqtt.profile.anchor carries a form an enrolment does not send');
+}
 
 const refuse = (why: string): never => {
   throw new BleError('bad_argument', `enrolment refused a write: ${why}`);
@@ -70,7 +128,7 @@ export function hasDuplicateMember(text: string): boolean {
   return false;
 }
 
-/** Throws unless `text` is one of the three enrolment requests. Returns its operation. Never echoes the text. */
+/** Throws unless `text` is one of the enrolment requests. Returns its operation. Never echoes the text. */
 export function validateEnrolRequest(text: string): EnrolOp {
   let env: unknown;
   try {
@@ -94,6 +152,10 @@ export function validateEnrolRequest(text: string): EnrolOp {
   } else if (op === 'hello') {
     if (!argKeys || argKeys.length !== 1 || argKeys[0] !== 'nonce' || typeof (args as { nonce?: unknown }).nonce !== 'string' || !ENROL_NONCE.test((args as { nonce: string }).nonce))
       return refuse('hello may carry only the enrolment nonce');
+  } else if (op === 'config.apply') {
+    checkApply(args);
+  } else if (op === 'mqtt.profile.anchor') {
+    checkAnchor(args);
   } else if (op === 'deployment.provision') {
     const dep = argKeys && argKeys.length === 1 && argKeys[0] === 'deployment' ? (args as { deployment?: unknown }).deployment : undefined;
     if (!dep || typeof dep !== 'object' || Array.isArray(dep)) return refuse('deployment.provision must carry exactly one deployment object');

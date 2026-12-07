@@ -44,6 +44,8 @@ export async function mockMessagingBackend(
     send?: 'available' | 'unavailable';
     /** Synthetic conversations listed after the two demo ones, so that the list is longer than its pane. */
     moreConversations?: number;
+    /** A synthetic conversation with this title, listed first, unread: a name too long for one row on a phone. */
+    longTitle?: string;
     /** Older synthetic messages in the demo DM, so that its history is longer than its pane. */
     olderDmMessages?: number;
     /** Serve the demo DM's history in pages of this many messages (default: one page). */
@@ -53,6 +55,16 @@ export async function mockMessagingBackend(
   const session = fixture('session-device-user');
   session.capabilities = { devices: 'available', messaging: 'available', send: opts.send ?? 'available', events: 'available', observations: 'unavailable' };
   const conversations = [
+    ...(opts.longTitle
+      ? [{
+          id: 'conv_long_0001',
+          identity_id: 'ident_demo_0001',
+          target: { kind: 'contact', id: 'contact_demo_0001' },
+          title: opts.longTitle,
+          unread_count: 3,
+          last_activity_at: '2030-01-15T09:59:00Z',
+        }]
+      : []),
     ...fixture('conversations-merged-pair').items,
     {
       id: 'conv_demo_0002',

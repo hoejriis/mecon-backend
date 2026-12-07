@@ -15,7 +15,7 @@ import { createBackend, json, sessionWith, type Backend } from './backend';
 /*
  * Add Device in the Fleet workspace: createEnrolment for the selected fleet, then the device's side
  * of the bind and confirm over a transport the browser has. The device's steps are a fake driver:
- * the Reader's own device layer has no signed hello with a nonce and no provisioning write.
+ * the USB driver is tested on its own and with Add Device in fleetEnrolDriver.test.tsx.
  */
 
 const NONCE = enrolmentOpen.binding_nonce;

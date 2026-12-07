@@ -9,7 +9,7 @@
 //                       federation catch-up (events, cursors, chunks, tombstones, deterministic convergence)
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 
 // Bounds the contract states. Retention is deliberately not here: it is an owner policy and a deployment setting.
 export const PARAMS = {

@@ -2,7 +2,7 @@
 
 How mobile coverage observations reach a full Backend, and how the full peers of one Deployment converge on the same raw records. Three entry points: a **native** MECON client that uploads on its own and retries durably; an **unmodified third-party mapping app** (MeshMapper) whose custom HTTP forwarding feeds a compatibility route; and the **stateless Cloud Proxy** that forwards both upload routes without keeping anything. One federation read, between same-Deployment peers only.
 
-**Status: draft, version `1.0.0-draft.1`.** Interface and synthetic conformance only. No Backend serves it: nothing in `capture/`, `reader-backend/` or any other directory implements it, and the only code that runs the cases is a fake Deployment in `contracts/`. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
+**Status: draft, version `1.0.0-draft.2`.** Draft 2 adds group commit (section 4.1) and the storage layout of section 7.7, both **proposed** with ADR-025 and awaiting the owner's acceptance; they change no answer a client sees. Interface and synthetic conformance only. No Backend serves it: nothing in `capture/`, `reader-backend/` or any other directory implements it, and the only code that runs the cases is a fake Deployment in `contracts/`. Statements marked **(verified)** were read in the pinned upstream files of section 5.1; statements marked **(inferred)** were not, and say what they rest on. The fixtures are synthetic: every coordinate, key and identifier is made up.
 
 | File | What it is |
 | --- | --- |
@@ -85,6 +85,21 @@ A MECON client never needs the third-party cloud, and the compatibility route ne
 **Offline replay.** A record captured while offline is uploaded later with its original `captured_at`. It is accepted while it is inside the Deployment's retention and no more than 300 seconds in the future; outside retention it is rejected `expired`, beyond the skew `time_in_future` (`offline-replay`). The client's outbox bounds are its own.
 
 **Position and time.** WGS84 decimal degrees in range; exactly 0,0 is refused. `captured_at` is not before 2020-01-01.
+
+### 4.1 Group commit (proposed)
+
+**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** It changes when a reply is sent, never what it means.
+
+- **One shared durable write.** Requests that arrive close together, on either upload route, share one durable write to the coverage database. A request joins the open group once its items are judged (section 4, partial acceptance).
+- **At most 1 second of waiting.** A group's write starts no later than 1 second after its first request joined it, or earlier when the group holds 5,000 items. So a request waits at most 1 second for its write to start. Both numbers are draft values.
+- **The reply still waits for durability.** A request's 2xx reply is sent only after the group's write has committed with a full sync. `durable: true` keeps its meaning exactly (`durable-ack`).
+- **A failed group write fails every request in it.** Each answers 503 `storage_unavailable` with `Retry-After`, and nothing of any of them is stored. No request in a group is accepted while another in the same write fails: there is no partial acceptance across a group. Per-item rejections of section 4 are decided before the write and are unchanged.
+- **Only storage fails a group.** Items are judged before they join, so one request's bad item can never fail another request's write.
+- **Identifiers in one group.** When two requests in one group carry the same identifier, the first to join is `accepted` and the later one `duplicate`, as if they had been written one after the other (`dedup`).
+- **Retry is unchanged.** A client retries a 503 with the same batch and the same identifiers, as in section 4. The Backend does not retry a failed group write on its own behalf.
+- **Backpressure is unchanged.** A Backend that cannot take more requests into a group answers 429 `rate_limited` or 503, and stores nothing (`backpressure`).
+
+A client cannot tell a group write from a single one, and needs no change.
 
 ## 5. The compatibility route for an unmodified MeshMapper app
 
@@ -220,6 +235,15 @@ Off by default and not defined. A peer credential is bound to one Deployment; a 
 
 Credentials, sources, consent and revocation are application state and move between peers by the application-state federation, which is not defined here. This contract needs from it that a revocation or a consent withdrawal reaches every peer, and that a `source_retired` event is only issued by a peer that applied the withdrawal. The bound on how long a peer may keep honouring a revoked credential is open (section 12).
 
+### 7.7 Storage layout (proposed)
+
+**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** The coverage database of ADR-024 is the coverage **inbox**: one writer, sharing no database file and no write lock with the application database.
+
+- It is a series of **time-split files**, one per UTC day or per UTC week of when a record was stored. The writer writes only to the current file. A deletion (a tombstone or a retired source) removes the record from whichever file holds it, at once.
+- **Retention is a file delete.** A record is eligible only inside retention, whatever file holds it (section 7.4). A file is deleted once every record in it is outside retention. Because `captured_at` is at most 300 seconds after storage, that is at most one file period and 300 seconds after its last record expired. An expired record is never served, sent or read in the meantime.
+- A file is never deleted while it holds records the processor has not taken ([observation processing](../../observation-processing/v1/README.md), section 10).
+- The federation log, its cursors and its events are unchanged. How the identifier check of `dedup` finds an identifier stored in an earlier file is open (section 12).
+
 ## 8. Through the Proxy
 
 The two upload routes are forwarded by the Proxy; the federation route never is. The Proxy answers success only by passing on the Backend's own success, so the acknowledgment of section 4 is the Backend's. It never retries, never queues and answers 502 `outcome_unknown` or 504 `upstream_timeout` when it lost a request after sending it; the uploader sends the same batch again and the identifiers de-duplicate it.
@@ -320,3 +344,6 @@ Each rule is exercised by at least one case in `cases/`; a rule no case exercise
 - **The third party's server contract** (section 5.1) was not available.
 - **Coordinates are stored at the precision sent.** Only a fleet owner's read is coarsened (section 10); the reading surface itself is not defined.
 - **Aggregation, tiling and publication** are other contracts.
+- **Group commit and the storage layout are not checked by a case** (sections 4.1 and 7.7). The fake Deployment writes each request on its own and has no files. A case needs new steps in the fake and its validator: requests held in one group, a failed group write, and a file past retention. These are follow-ups.
+- **Finding an identifier across time-split files** (section 7.7): whether a small identifier index is kept beside the files is not settled.
+- **The group values** (1 second, 5,000 items) are draft values, not measured.

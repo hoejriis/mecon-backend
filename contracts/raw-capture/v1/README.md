@@ -2,7 +2,7 @@
 
 How a capture producer (the [observation ingester](../../observation-subscription/v1/README.md), or the device path for eligible reception reports) hands raw messages to the **archive**, and what the archive answers. A raw capture is the message as received: its bytes unchanged, where it came from, when it arrived. Parsing, normalization and deduplication happen downstream, from what the archive has committed.
 
-**Status: draft, version `1.0.0-draft.3`.** The text is derived from a Backend's raw-first capture. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 7 lists where it falls short. The fixtures are synthetic.
+**Status: draft, version `1.0.0-draft.4`.** The text is derived from a Backend's raw-first capture. Statements marked **(observed)** describe that implementation today and are SHOULD here; section 7 lists where it falls short. The fixtures are synthetic. Section 8, the inbox and the flush rule, is **proposed** with ADR-025 and awaits the owner's acceptance; it is a target and is not built.
 
 | File | What it is |
 | --- | --- |
@@ -17,7 +17,7 @@ How a capture producer (the [observation ingester](../../observation-subscriptio
 | `fixtures/C-storage-unavailable.json` | Fixture C: storage unavailable; nothing committed. |
 | `fixtures/F-arrived-stubbed-and-undecodable.json` | Fixture F: a capture that arrives as a stub is committed as one; a payload that does not decode and a topic with no UTF-8 encoding are rejected alone. |
 | `fixtures/D-counters-after-a-b-c.json` | Fixture D: the counters after A, B and C. |
-| `fixtures/E-invalid.json` | Fixture E: documents the schemas reject. |
+| `fixtures/E-invalid.json` | Fixture E: documents the schemas reject, among them an append of 5,001 captures. |
 
 `npm test` in `contracts/` validates every schema and fixture, replays the rules below on fixtures A to D, and fails on a schema or fixture file this README does not reference.
 
@@ -39,7 +39,7 @@ How a capture producer (the [observation ingester](../../observation-subscriptio
 
 ## 2. An append
 
-`schemas/append-request.schema.json`: a `batch_id` the caller chooses and 1 to 500 captures.
+`schemas/append-request.schema.json`: a `batch_id` the caller chooses and 1 to 5,000 captures. (Draft 3 allowed at most 500. An archive that conforms to draft 3 refuses more, so a producer sends no more than its archive accepts.)
 
 - The archive checks each capture against `capture.schema.json`, and also that `payload_b64` really decodes as base64 (the pattern alone admits strings that do not) and that `topic` is valid Unicode with a UTF-8 encoding (the content hash needs one).
   - One that fails is **rejected alone**, with its index and the reason `malformed`.
@@ -87,7 +87,7 @@ The validator checks:
 
 ## 6. Budgets
 
-Capture bursts must not delay device control or user requests. An archive SHOULD commit within about a second of arrival and hold its write lock briefly per batch (observed: chunks of 100 rows, each one transaction, flushed every second). Measured budgets for a host are set when a block moves, not here.
+Capture bursts must not delay device control or user requests. An archive holds its write lock briefly per batch (observed: chunks of 100 rows, each one transaction, flushed every second). Under section 8 (proposed), a capture is committed within about 5 seconds of arrival instead of about one second, and the archive is an inbox no other writer shares. Measured budgets for a host are set when a block moves, not here.
 
 ## 7. Gaps in the observed implementation
 
@@ -96,3 +96,29 @@ Capture bursts must not delay device control or user requests. An archive SHOULD
 - A full in-memory buffer (5,000 rows) writes through synchronously on the receiving thread instead of answering `unavailable`.
 - There is no payload size limit, no counters beyond a total row count, and no lag figure.
 - A hard crash loses the in-memory buffer, at most about a second of captures.
+
+## 8. The inbox and the flush rule (proposed)
+
+**Proposed with ADR-025, awaiting the owner's acceptance. Target, not built.** The capture implementation in this repository flushes about every second, at most 500 captures per commit, into one archive file.
+
+**The inbox.**
+- The archive is an **inbox**: append-only, with exactly **one per receiver**. A receiver is one writer process. Nothing else writes to its inbox, and the inbox shares no database file, and so no write lock, with the application or with another receiver.
+- Rows are never changed after commit. The only removal is retention (below).
+- The inbox is a series of **time-split files**: one file per UTC day or per UTC week, chosen by `received_at`. The writer writes only to the file of the current period. An earlier file is closed and never written again.
+- `capture_id` runs on **across files**: the first capture of a new file has a higher `capture_id` than the last of the file before. So one number orders the whole inbox.
+- **Retention is a file delete.** A file is deleted once every capture in it is older than the Deployment's retention for raw captures. So a capture is kept at most one file period longer than retention. A file is never deleted while it holds a capture past a reader's cursor (below): unprocessed captures are not removed by retention.
+
+**The flush rule.**
+- A producer flushes its buffer to the inbox about **every 5 seconds or at about 5,000 captures, whichever comes first**.
+- When more than 5,000 captures are buffered, the next flush follows at once, without waiting for the interval.
+- **One flush is one append and one durable commit.** The commit survives a power loss once it returns: in SQLite terms, write-ahead logging with a full sync. A flush is never split into several commits, and two flushes never share one.
+- A producer's buffer bound is larger than one flush, so a full flush does not shed captures while it commits.
+- **What a crash loses.** A capture the inbox has answered `available` for is never lost. A crash loses only what is still in the producer's buffer: at most about one flush interval, about 5 seconds, of messages, plus anything held while the inbox could not be written. Broker captures are QoS 0, which is best effort already.
+
+**What a reader of the inbox may assume.** The reader is the processor ([observation processing](../../observation-processing/v1/README.md), section 10).
+- **Committed rows only.** A reader never sees a capture of a flush that has not committed, and never sees part of a flush.
+- **In order.** Captures are read in `capture_id` order. Because the inbox has one writer and each flush commits whole, a capture committed later always has a higher `capture_id` than every capture a reader has already seen. A reader never finds a new capture below its position.
+- **A resumable cursor.** A reader's position is the last `capture_id` it has taken. It reads the captures above it, across file boundaries, and resumes there after a restart. The inbox stores no reader position; the reader stores its own.
+- A capture that retention has removed is gone. A reader that has fallen behind retention is not protected by the cursor; the rule above keeps unprocessed files instead.
+
+**Checked by the fixtures:** the append bound of 5,000 (fixture E). **Not checked yet**, and listed as validator follow-ups: the flush trigger by time and by count, one commit per flush, the order and the cursor across files, and retention as a file delete. Each needs a new fixture kind and validator code.

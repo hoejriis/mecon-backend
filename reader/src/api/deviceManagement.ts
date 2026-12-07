@@ -9,7 +9,7 @@ import type { ApiErrorBody } from './types';
  * reads: the fleets the caller owns, one fleet's inventory, a device's health, diagnostics and log
  * reads, the cancel of a job, and a device's or a fleet's audit; and the Fleet Owner's changes of
  * one device: the releases it could be updated to, the preview of an assignment, an unassignment or
- * an update, and the apply of a preview. Opening an enrolment is not built here.
+ * an update, and the apply of a preview. Opening an enrolment is the Fleet Owner's (createEnrolment).
  *
  * Same origin and session as the Reader API: the session cookie, and the Reader API's CSRF token
  * on every POST, refetched once on `csrf_failed`. No request is ever repeated on its own: a POST
@@ -30,6 +30,7 @@ export type DmBindRequest = S['BindRequest'];
 export type DmBindResult = S['BindResult'];
 export type DmConfirmRequest = S['ConfirmRequest'];
 export type DmEnrolmentResult = S['EnrolmentResult'];
+export type DmCreateEnrolmentRequest = S['CreateEnrolmentRequest'];
 export type DmFleetSummary = S['FleetSummary'];
 export type DmFleetList = S['FleetList'];
 export type DmInventoryItem = S['InventoryItem'];
@@ -64,6 +65,8 @@ const LOG_LINES_MAX = 200;
 /** The contract's bounds on an inventory page and its cursor. */
 const INVENTORY_LIMIT_MAX = 200;
 const CURSOR_MAX = 512;
+/** The contract's bound on an enrolment's lifetime in seconds. */
+const ENROLMENT_TTL_MAX = 900;
 
 /** The Backend does not serve this API (no route, or another major version). Not a refusal. */
 export class DmNotServedError extends Error {
@@ -126,6 +129,12 @@ export interface DeviceManagementClient {
   cancelJob(jobId: string): Promise<{ answer: 'at_once' | 'requested'; job: DmJob }>;
   /** The audit of one device or one fleet, the entries after `after` (an entry id), in order. */
   readAudit(scope: { deviceId: string } | { fleetId: string }, after?: string): Promise<DmAuditPage>;
+  /**
+   * Open the enrolment of one device into a fleet. The contract gives this operation no
+   * Idempotency-Key, so one call is one enrolment: an AmbiguousSendError is never repeated by the
+   * client. The answer carries the enrolment's binding nonce, a secret of the physical act.
+   */
+  createEnrolment(fleetId: string, req: DmCreateEnrolmentRequest): Promise<DmEnrolmentResult>;
   bindEnrolment(enrolmentId: string, req: DmBindRequest): Promise<DmBindResult>;
   confirmEnrolment(enrolmentId: string, req: DmConfirmRequest): Promise<DmEnrolmentResult>;
   /** The fleets the caller owns (empty when none). A Backend without the route is DmNotServedError. */
@@ -329,6 +338,23 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
         q.set('after', after);
       }
       return get<DmAuditPage>(`/audit?${q.toString()}`);
+    },
+    async createEnrolment(fleetId, req) {
+      const path = `/fleets/${checkId(fleetId, ID, 'fleet_id')}/enrolments`;
+      const r = req as { role?: unknown; assign_to?: unknown; ttl_s?: unknown };
+      if (r?.role !== 'companion' && r?.role !== 'repeater') throw new DmArgumentError('role must be companion or repeater');
+      const body: DmCreateEnrolmentRequest = { role: r.role };
+      if (r.assign_to !== undefined) {
+        checkId(r.assign_to as string, ID, 'assign_to');
+        body.assign_to = r.assign_to as string;
+      }
+      if (r.ttl_s !== undefined) {
+        if (!Number.isInteger(r.ttl_s) || (r.ttl_s as number) < 1 || (r.ttl_s as number) > ENROLMENT_TTL_MAX) {
+          throw new DmArgumentError(`ttl_s must be a whole number from 1 to ${ENROLMENT_TTL_MAX}`);
+        }
+        body.ttl_s = r.ttl_s as number;
+      }
+      return (await post<DmEnrolmentResult>(path, body)).body;
     },
     async bindEnrolment(enrolmentId, req) {
       return (await post<DmBindResult>(`/enrolments/${checkId(enrolmentId, ENROLMENT_ID, 'enrolment_id')}/bind`, req)).body;

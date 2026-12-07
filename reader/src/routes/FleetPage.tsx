@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { deviceManagementFor, type DeviceManagementClient, type DmDevice } from '../api/deviceManagement';
 import { ROLE_TEXT } from '../devices/ManagedDevices';
 import { DeviceReads } from '../fleet/DeviceReads';
+import { AddDevice } from '../fleet/AddDevice';
 import { FleetActions } from '../fleet/FleetActions';
 import type { DeviceOffers } from '../fleet/reads';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
@@ -55,6 +56,8 @@ interface FleetCtx {
   shown: FleetRow[];
   /** The one fleet the overview is of (chosen, or the only one), else null. */
   scopeFleet: string | null;
+  /** Read the whole inventory again (a device was added). */
+  reload: () => void;
 }
 
 type Ready = Extract<Inventory, { status: 'ready' }>;
@@ -285,10 +288,18 @@ function FleetSidebar({
 }
 
 function FleetOverview() {
-  const { dm, inventory, rows, shown, scopeFleet, landDevice } = useOutletContext<FleetCtx>();
+  const { dm, inventory, rows, shown, scopeFleet, landDevice, reload } = useOutletContext<FleetCtx>();
   const online = useOnline();
   const [sort, setSort] = useState<{ col: ColumnId; dir: SortDir }>({ col: 'name', dir: 'ascending' });
   const sorted = useMemo(() => sortRows(shown, sort.col, sort.dir), [shown, sort]);
+  if (inventory.status === 'ready' && rows.length === 0 && scopeFleet !== null) {
+    // An empty fleet is where a first device is added.
+    return (
+      <div className="fleet-overview">
+        <AddDevice key={scopeFleet} dm={dm} fleetId={scopeFleet} capsSource={inventory.source === 'capabilities' ? inventory.caps : null} online={online} onAdded={reload} />
+      </div>
+    );
+  }
   if (inventory.status !== 'ready' || rows.length === 0) return <p className="state-body">Nothing selected.</p>;
   const toggle = (col: ColumnId) =>
     setSort((s) => ({ col, dir: s.col === col && s.dir === 'ascending' ? 'descending' : 'ascending' }));
@@ -334,6 +345,9 @@ function FleetOverview() {
         </table>
       </div>
       {sorted.length === 0 && <Empty title="No matching devices" body="No device of the chosen fleet matches the search and filter." />}
+      {scopeFleet !== null && (
+        <AddDevice key={`add-${scopeFleet}`} dm={dm} fleetId={scopeFleet} capsSource={inventory.source === 'capabilities' ? inventory.caps : null} online={online} onAdded={reload} />
+      )}
       {scopeFleet === null ? (
         <section className="fleet-section" aria-labelledby="fleet-actions-h">
           <h3 id="fleet-actions-h">Fleet actions</h3>
@@ -508,7 +522,7 @@ function FleetLayout() {
   const chosen = fleet !== null && fleets.length > 1 && fleets.some((f) => f.id === fleet) ? fleet : null;
   const shown = useMemo(() => queryRows(rows, { fleet: chosen, search, filter }), [rows, chosen, search, filter]);
   const scopeFleet = chosen ?? (fleets.length === 1 ? fleets[0]!.id : null);
-  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown, scopeFleet };
+  const ctx: FleetCtx = { dm, landDevice, inventory, rows, shown, scopeFleet, reload };
 
   return (
     <section className={hasDetail ? 'split fleet has-detail' : 'split fleet'} aria-labelledby="h-fleet">

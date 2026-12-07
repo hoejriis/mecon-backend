@@ -12,6 +12,7 @@ import { createBackend, json, sessionWith, type Backend } from '../test/backend'
 import capabilities from '../../../contracts/device-management/v1/fixtures/capabilities.json';
 import device from '../../../contracts/device-management/v1/fixtures/device.json';
 import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
+import enrolmentOpen from '../../../contracts/device-management/v1/fixtures/enrolment-open.json';
 import enrolmentCompleted from '../../../contracts/device-management/v1/fixtures/enrolment-completed.json';
 import errorForbidden from '../../../contracts/device-management/v1/fixtures/error-forbidden.json';
 import errorNotFound from '../../../contracts/device-management/v1/fixtures/error-not-found.json';
@@ -339,6 +340,27 @@ describe('device management: audit', () => {
 });
 
 describe('device management: enrolment', () => {
+  it('opens an enrolment for a fleet with the body the contract has, no Idempotency-Key, and never repeats it', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/fleets/fl-a/enrolments', json(enrolmentOpen, 201));
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'u-member' })).resolves.toEqual(enrolmentOpen);
+    expect(JSON.parse(b.calls[0]!.body!)).toEqual({ role: 'companion', assign_to: 'u-member' });
+    expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBe(CSRF);
+    expect(b.calls[0]!.headers.get('Idempotency-Key')).toBeNull();
+    route(b, 'POST', '/fleets/fl-b/enrolments', text(504, 'Gateway Timeout'));
+    await expect(dm.createEnrolment('fl-b', { role: 'repeater' })).rejects.toBeInstanceOf(AmbiguousSendError);
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it('refuses a malformed enrolment request before sending anything', async () => {
+    const { b, dm } = setup();
+    await expect(dm.createEnrolment('../x', { role: 'companion' })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'room' as never })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', assign_to: 'a b' })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.createEnrolment('fl-a', { role: 'companion', ttl_s: 901 })).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toHaveLength(0);
+  });
+
   it('binds with the body as given and returns the provisioning the Reader writes', async () => {
     const { b, dm } = setup();
     route(b, 'POST', '/enrolments/enr-1/bind', json(enrolmentBound, 200));

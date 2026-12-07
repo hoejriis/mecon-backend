@@ -142,6 +142,35 @@ test('device page: a health read is followed to its result', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: 'Read jobs again' })).toBeVisible();
 });
 
+test('add device: an enrolment is opened once for the chosen fleet, and nothing is offered that the Reader or the browser lacks', async ({ page }) => {
+  // Add Device sits in the overview pane, which a phone does not show yet (Issue #306); a wide viewport reaches it.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The browser has Web Serial and no Web Bluetooth; the transport itself is not run.
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as unknown as Record<string, unknown>).bluetooth;
+    Object.defineProperty(navigator, 'serial', { value: {}, configurable: true });
+  });
+  await fleetOwner(page);
+  const opened: string[] = [];
+  await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => {
+    const asked = route.request().postData() ?? '';
+    opened.push(asked);
+    // The Backend opens the enrolment for the role asked for.
+    const body = { ...dmFixture('enrolment-open'), role: (JSON.parse(asked) as { role: string }).role };
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = page.getByRole('region', { name: 'Add device' });
+  await add.getByRole('radio', { name: 'Repeater' }).check();
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await expect(add.getByText(/Enrolment enr-1 is open for a Repeater/)).toBeVisible();
+  expect(opened).toEqual([JSON.stringify({ role: 'repeater' })]);
+  await expect(add.getByRole('list', { name: 'Transports of this browser' })).toContainText('This browser has no Web Bluetooth');
+  await expect(add.getByRole('button', { name: /Connect over/ })).toHaveCount(0);
+  await expect(add.getByText(/not shown/)).toBeVisible();
+});
+
 for (const vp of VIEWPORTS) {
   test(`fleet inventory at ${vp.width}x${vp.height}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });

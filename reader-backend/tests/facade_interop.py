@@ -52,8 +52,10 @@ from replay import BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay 
 from stub_core import StubCore, serve  # noqa: E402
 from stub_reader_core import StubReaderCore  # noqa: E402
 
-COOKIE_DOMAIN = "reader.example.test"
-_IDS = re.compile(r"\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")
+COOKIE_DOMAIN = httpx.URL(BASE).host
+# A fresh id: a short prefix and a tail with a digit in it. Error codes and field names (`path_conflict`, `last_seen_at`)
+# have no digit and stay, so two failures that differ only in the code or the field never share a signature.
+_IDS = re.compile(r"\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}")
 _TIMES = re.compile(r"\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})")
 
 
@@ -353,13 +355,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--revocation-settle-s", type=float, default=0.3,
                    help="how long to wait after end-session for the core's revocation feed")
     args = p.parse_args(argv)
-    if args.driver == "stub":
-        import tempfile
-        driver: Driver = StubDriver(pathlib.Path(tempfile.mkdtemp(prefix="facade-interop-")))
-    else:
-        driver = load_driver(args.driver)
-    report = asyncio.run(replay_all(driver, set(args.case) or None, stream_bound_s=args.stream_bound_s,
-                                    revocation_settle_s=args.revocation_settle_s))
+    with contextlib.ExitStack() as stack:
+        if args.driver == "stub":
+            import tempfile
+            tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="facade-interop-"))
+            driver: Driver = StubDriver(pathlib.Path(tmp))
+        else:
+            driver = load_driver(args.driver)
+        report = asyncio.run(replay_all(driver, set(args.case) or None, stream_bound_s=args.stream_bound_s,
+                                        revocation_settle_s=args.revocation_settle_s))
     args.report.write_text("\n".join(report.lines()) + "\n", encoding="utf-8")
     print(json.dumps(report.summary()))
     return 1 if report.summary()["fail"] else 0  # a difference is worth a non-zero exit

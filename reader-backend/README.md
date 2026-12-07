@@ -200,7 +200,7 @@ The core owns the world, so a **driver** on the core's side seeds each case's wo
 PYTHONPATH=src python tests/facade_interop.py --driver some_module:make_driver --report report.jsonl
 ```
 
-The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. The report judges nothing against a list: every difference is for a person to read and to file or explain. No run against a real core has been done yet.
+The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. A stream read counts as caught up at its first heartbeat, so set the stream bound above the core's heartbeat interval, or every stream read waits out the bound. In `first_failure`, an id is a short prefix and a tail with a digit; error codes and field names are kept. The report judges nothing against a list: every difference is for a person to read and to file or explain. No run against a real core has been done yet.
 
 ## What CI proves, and what it does not
 

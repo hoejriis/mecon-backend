@@ -633,6 +633,11 @@ MUTANTS = [
     ("pm83", "public map: a core URL without its token file is accepted", "public_map_main.py",
      [("    if bool(args.fleet_receivers_url) != bool(args.service_token_file):\n",
        "    if not args.fleet_receivers_url and args.service_token_file:\n")]),
+    # ---- the interop harness's failure signature ----
+    ("fi1", "the interop failure signature masks any prefixed word as an id (error codes and field names too)",
+     "../../tests/facade_interop.py",
+     [('_IDS = re.compile(r"\\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{6,}")',
+       '_IDS = re.compile(r"\\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")')]),
 ]
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",

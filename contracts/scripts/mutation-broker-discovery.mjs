@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoPath, selectChanged } from './lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'broker-discovery-reference.mjs';
@@ -128,6 +129,14 @@ const MUTANTS = [
   { id: 'vd20', description: 'an unknown step is accepted', file: V, edits: [["default: errors.push(`${at}: unknown step`); return;", "default: return;"]] },
 ];
 
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.
+const SELECTED = selectChanged(MUTANTS, {
+  fileOf: (m) => repoPath(m.file, ROOT),
+  patternsOf: (m) => m.edits.map(([from]) => from),
+  always: ['scripts/mutation-broker-discovery.mjs', 'broker-discovery-check.test.mjs'].map((p) => repoPath(p, ROOT)),
+});
+if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothing to run'); process.exit(0); }
+
 const runTests = () => {
   const r = spawnSync('node', ['--test', '--test-reporter=spec', 'broker-discovery-check.test.mjs'], { cwd: ROOT, encoding: 'utf8', timeout: 180000 });
   const out = `${r.stdout}\n${r.stderr}`;
@@ -146,7 +155,7 @@ console.log('control passed');
 let killed = 0;
 const survivors = [];
 const inconclusive = [];
-for (const m of MUTANTS) {
+for (const m of SELECTED) {
   const path = join(ROOT, m.file);
   const backup = readFileSync(path, 'utf8');
   try {
@@ -169,5 +178,5 @@ for (const m of MUTANTS) {
   }
 }
 const after = runTests();
-console.log(`${killed} of ${MUTANTS.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
-process.exit(killed === MUTANTS.length && after.status === 0 ? 0 : 1);
+console.log(`${killed} of ${SELECTED.length} mutants killed; survivors: ${survivors.join(', ') || 'none'}; inconclusive: ${inconclusive.join(', ') || 'none'}; baseline after: ${after.status === 0 ? 'passes' : 'FAILS'}`);
+process.exit(killed === SELECTED.length && after.status === 0 ? 0 : 1);

@@ -10,12 +10,20 @@ import json
 
 import pytest
 
-from facade_interop import InteropReplay, Report, StubDriver, main, replay_one
-from replay import NotApplicable, load_cases
+from facade_interop import InteropReplay, Report, StubDriver, failure_signature, main, replay_one
+from replay import READER, NotApplicable, Replay, load_cases
 from test_cases import EXPECTED_FAILURES, NOT_APPLICABLE
 
 CASES = [c for _, c in load_cases()]
 BY_ID = {c["id"]: c for c in CASES}
+
+
+def in_process_failure(case):
+    try:
+        asyncio.run(Replay(case).run())
+    except Exception as e:  # noqa: BLE001 - the in-process replay's failure, whatever it is
+        return failure_signature(f"{type(e).__name__}: {e}")
+    return None
 
 
 def run(case, driver, **kw):
@@ -29,7 +37,10 @@ def test_the_verdict_over_http_equals_the_in_process_replay(case, tmp_path):
     if case["id"] in NOT_APPLICABLE:
         assert r.outcome == "not_applicable", r.detail
     elif case["id"] in EXPECTED_FAILURES:
+        # Not any failure: the same step and the same unmet expectation as in process, so a harness fault (a lost
+        # cookie, a broken stream read, a refused connection) cannot hide behind an expected failure.
         assert r.outcome == "fail", f"{case['id']} passes over HTTP but is an expected failure in process"
+        assert r.first_failure == in_process_failure(case), r.detail
     else:
         assert r.outcome == "pass", r.detail
 
@@ -94,3 +105,51 @@ def test_report_summary_counts_each_outcome():
     rep = Report([Result("a", "pass"), Result("b", "fail", "x"), Result("c", "fail", "y"), Result("d", "not_applicable")])
     assert rep.summary() == {"pass": 1, "fail": 2, "not_applicable": 1}
     assert json.loads(rep.lines()[-1]) == {"summary": {"pass": 1, "fail": 2, "not_applicable": 1}}
+
+
+def test_failure_signatures_mask_fresh_ids_and_times_only():
+    a = "CaseFailed: x-02 step 8: match {'/attempt_id': 'att_a34a6019afa9c793', '/at': '2026-12-07T21:47:58Z'} counts 0\nlog"
+    b = "CaseFailed: x-02 step 8: match {'/attempt_id': 'att_39fc931c3eededd0', '/at': '2026-12-07T21:48:01.5Z'} counts 0"
+    assert failure_signature(a) == failure_signature(b)
+    assert failure_signature(a) != failure_signature(a.replace("step 8", "step 9"))
+    assert failure_signature(a) != failure_signature(a.replace("counts 0", "counts 2"))
+
+
+def test_a_harness_fault_on_an_expected_failure_does_not_match_the_in_process_failure(tmp_path):
+    case = BY_ID["identities-02"]
+    expected = in_process_failure(case)
+    assert expected is not None and "step 8" in expected
+    assert run(case, WrongCredential(tmp_path)).first_failure != expected
+
+
+def test_an_action_this_harness_does_not_map_is_not_applicable(tmp_path, monkeypatch):
+    monkeypatch.setattr(READER, "actions", READER.actions + ("new-action",))
+    case = {**BY_ID["devices-01"], "steps": [{"action": "new-action"}, *BY_ID["devices-01"]["steps"]]}
+    r = run(case, StubDriver(tmp_path))
+    assert r.outcome == "not_applicable" and "not mapped by this harness" in r.detail
+
+
+def test_a_failing_run_exits_one_and_unknown_case_ids_are_refused(tmp_path, monkeypatch):
+    mod = tmp_path / "interop_wrong_driver_for_test.py"
+    mod.write_text("import pathlib, tempfile\nfrom test_facade_interop import WrongCredential\n"
+                   "def make():\n    return WrongCredential(pathlib.Path(tempfile.mkdtemp()))\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    out = tmp_path / "r.jsonl"
+    assert main(["--driver", "interop_wrong_driver_for_test:make", "--report", str(out), "--case", "devices-01"]) == 1
+    row = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
+    assert row["outcome"] == "fail" and row["first_failure"].startswith("CaseFailed: devices-01 step")
+    with pytest.raises(SystemExit, match="no-such-case"):
+        main(["--driver", "stub", "--report", str(out), "--case", "no-such-case"])
+
+
+def test_the_waits_are_options(tmp_path, monkeypatch):
+    seen = {}
+    real = InteropReplay.__init__
+
+    def spy(self, case, driver, **kw):
+        seen.update(kw)
+        real(self, case, driver, **kw)
+    monkeypatch.setattr(InteropReplay, "__init__", spy)
+    main(["--driver", "stub", "--report", str(tmp_path / "r.jsonl"), "--case", "session-01",
+          "--stream-bound-s", "7.5", "--revocation-settle-s", "1.25"])
+    assert seen == {"stream_bound_s": 7.5, "revocation_settle_s": 1.25}

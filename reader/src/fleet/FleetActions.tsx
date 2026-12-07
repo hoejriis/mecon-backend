@@ -231,7 +231,7 @@ export function FleetActions({
       readAgain(id);
       // An update always makes a job; an answer without one is the Backend's fault, and nothing is followed.
       if (result.job) track('upgrade', id, result.job, replayed, release);
-      else put('upgrade', id, { k: 'failed', step: 'apply', release, failure: { kind: 'failed', message: 'The Backend took the update but named no job to follow. Read the device to see where it stands.', requestId: null } });
+      else put('upgrade', id, { k: 'applied_no_job', release, replayed });
     } catch (e) {
       const failure = changeFailure(e);
       if (failure.kind === 'ambiguous') put('upgrade', id, { k: 'unknown_send', step: 'apply', key, release, preview });
@@ -451,6 +451,14 @@ export function FleetActions({
             >
               Check again
             </button>
+          </span>
+        );
+      case 'applied_no_job':
+        return (
+          <span>
+            {row.replayed && 'The Backend had this already; this is its first answer. '}
+            The Backend accepted the update to {row.release.version} but named no job, so there is nothing to follow. The device is read again; open it to
+            see where it stands.
           </span>
         );
       case 'job': {

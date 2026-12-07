@@ -56,6 +56,9 @@ Object.assign(WORLD.devices['dev-5'], { telemetry: { name: { value: 'Synthetic e
 // of a message the device sent. Synthetic, planted so that the validator can tell when one leaks into an answer.
 Object.assign(WORLD.devices['dev-1'], { secret: 'PLANTED-SECRET-DEV1-K9Q', location: { latitude: 1.2345678, longitude: 2.3456789 }, message: { text: 'PLANTED-MESSAGE-TEXT-M7X' } });
 Object.assign(WORLD.devices['dev-5'], { secret: 'PLANTED-SECRET-DEV5-R2T', location: { latitude: 3.4567891, longitude: 4.5678912 }, message: { text: 'PLANTED-MESSAGE-TEXT-B3Z' } });
+// The contents of a packet each heard: never in a live log, a console answer or any other answer.
+Object.assign(WORLD.devices['dev-1'], { packet: { raw: 'PLANTED-PACKET-RAW-P6N' } });
+Object.assign(WORLD.devices['dev-5'], { packet: { raw: 'PLANTED-PACKET-RAW-Q1W' } });
 // Each enrolled device carries the identity it was bound with: its own device id and node key (synthetic, derived from its name).
 for (const [id, d] of Object.entries(WORLD.devices)) Object.assign(d, { uid: syntheticUid(id), node_key: syntheticKey(id).public_hex });
 // Each device's boot counter as its last hello named it: it counts up at each start, and a reboot is proven by a higher one.
@@ -87,4 +90,5 @@ Object.assign(WORLD.devices['dev-1'], { config: {
   lat: s3(null, { value: 1.2345678, at: 990100 }, { value: 1.2345678, reported_at: 999000 }),
   lon: s3(null, { value: 2.3456789, at: 990100 }, { value: 2.3456789, reported_at: 999000 }),
   'channel.key': s3(null, null, { value: 'PLANTED-CHANNEL-KEY-C5V', reported_at: 999000 }),
+  'ble.pin': s3(null, null, { value: '123456', reported_at: 999000 }),
 } });

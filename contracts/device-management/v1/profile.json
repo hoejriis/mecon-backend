@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.7",
+ "version": "1.0.0-draft.8",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -177,6 +177,21 @@
     "fleet_owner"
    ],
    "kind": "change"
+  },
+  {
+   "operation": "console.run",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "run"
+  },
+  {
+   "operation": "logtail.subscribe",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "stream",
+   "capability": "stream.logs"
   }
  ],
  "system_operations": [
@@ -201,7 +216,8 @@
   "config.apply",
   "region.set",
   "power.saving",
-  "device.reboot"
+  "device.reboot",
+  "console.run"
  ],
  "job_states": [
   "accepted",
@@ -338,7 +354,12 @@
   "device_moved",
   "device_removed",
   "credentials_revoked",
-  "device_reported_lost"
+  "device_reported_lost",
+  "console_requested",
+  "logtail_started",
+  "logtail_renewed",
+  "logtail_ended",
+  "logtail_expired"
  ],
  "errors": {
   "bad_request": 400,
@@ -357,6 +378,8 @@
   "not_reachable": 409,
   "not_cancellable": 409,
   "device_revoked": 409,
+  "subscription_limit": 409,
+  "subscription_ended": 409,
   "stale_preview": 409,
   "preview_expired": 409,
   "preview_consumed": 409,
@@ -387,7 +410,15 @@
   "log_lines_max": 200,
   "inventory_limit_default": 50,
   "inventory_limit_max": 200,
-  "config_changes_max": 16
+  "config_changes_max": 16,
+  "console_line_max_bytes": 159,
+  "console_reply_max_bytes": 512,
+  "console_output_lines_max": 64,
+  "console_ttl_s": 600,
+  "logtail_lease_s": 900,
+  "logtail_max_per_device": 2,
+  "logtail_max_per_caller": 4,
+  "logtail_buffer": 200
  },
  "rules": [
   {
@@ -400,11 +431,11 @@
   },
   {
    "id": "dm-allowlist",
-   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment, the audit, the inventory of a fleet, a move, a removal, a revocation of credentials and a report of loss are the Fleet Owner's; the list of fleets holds only the fleets where the caller is a Fleet Owner; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
+   "text": "Each operation names the principals that may ask for it, and a caller who holds none of them is refused. The principals are `assigned_user`, `enrolee`, `fleet_owner` and `instance_admin`. Reading the device and asking for its health are the assigned user's and the owner's; diagnostics, logs, the releases, a firmware update, an assignment, an unassignment, the opening of an enrolment, the audit, the inventory of a fleet, a move, a removal, a revocation of credentials, a report of loss, a console line and a live log tail are the Fleet Owner's; the list of fleets holds only the fleets where the caller is a Fleet Owner; completing an enrolment is its enrolee's; no operation is the Instance Admin's. A caller who is a Fleet Owner of the fleet and the assigned user of the device holds both principals. No operation grants more than the roles and permissions document does, and a check on the table fails when a row names a principal beyond what that document allows."
   },
   {
    "id": "dm-no-widen",
-   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, not a move, a removal, a revocation or a report of loss, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
+   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, not a move, a removal, a revocation or a report of loss, not a console line and not a live log tail, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
   },
   {
    "id": "dm-co-equal",
@@ -492,7 +523,7 @@
   },
   {
    "id": "dm-idempotent",
-   "text": "An apply and a read need an `Idempotency-Key` (400 `bad_request` without). The same key with the same preview or the same read returns the first answer and does nothing again; the same key with another preview or another read is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`. A key is one caller's own."
+   "text": "An apply, a read and a console line need an `Idempotency-Key` (400 `bad_request` without). The same key with the same preview, the same read or the same line returns the first answer and does nothing again; the same key with another preview or another read is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`. A key is one caller's own."
   },
   {
    "id": "dm-order",
@@ -564,7 +595,7 @@
   },
   {
    "id": "dm-job-expiry",
-   "text": "A job that has stayed `accepted` for its lifetime becomes `expired` on its owner, with a `job_expired` audit entry, and is never delivered afterwards. The lifetime is at most seven days (604800 seconds, the job lifetime of the settings and fleet scopes contract): 7 days for an update and an assignment, 600 seconds for a read unless the request asks for less, and 900 seconds at most for an enrolment. A request for more is refused. A job that was sent is not expired. Nothing revives the old job: a new request makes a new one."
+   "text": "A job that has stayed `accepted` for its lifetime becomes `expired` on its owner, with a `job_expired` audit entry, and is never delivered afterwards. The lifetime is at most seven days (604800 seconds, the job lifetime of the settings and fleet scopes contract): 7 days for an update and an assignment, 600 seconds for a read unless the request asks for less and for a console line, and 900 seconds at most for an enrolment. A request for more is refused. A job that was sent is not expired. Nothing revives the old job: a new request makes a new one."
   },
   {
    "id": "dm-job-abandon",
@@ -584,15 +615,15 @@
   },
   {
    "id": "dm-audit-write",
-   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority, recovery flag, move, removal, revocation and report of loss is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
+   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority, recovery flag, move, removal, revocation, report of loss, console line, and subscribe, renewal and end of a live log tail is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
   },
   {
    "id": "dm-audit-fail-closed",
-   "text": "An audit that is down refuses every request that would write, with 503 `unavailable`, retryable and with nothing changed, and refuses no read; when it is back the same request is accepted."
+   "text": "An audit that is down refuses every request that would write, with 503 `unavailable`, retryable and with nothing changed, and refuses no read; when it is back the same request is accepted. The one exception is the end of a live log subscription, which only narrows access: it ends at once and its entry is written when the audit is back (`dm-logtail-audit`)."
   },
   {
    "id": "dm-audit-ids-only",
-   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported; the entry of a system unassignment adds the id of the revocation that caused it, and the entry of a move the fleet it left (`from_fleet_id`). The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
+   "text": "An audit entry carries its own id, the time, the actor, the action and the ids involved (fleet, device, job, preview, enrolment, release, target account) and the request id; never a version, a name, a log line, a result or any content a device reported; the entry of a system unassignment adds the id of the revocation that caused it, and the entry of a move the fleet it left (`from_fleet_id`), the entry of a console line its length in bytes (`line_bytes`, never its text) and the entry of a live log tail its subscription (`subscription_id`). The schema refuses every other property, and the validator plants what a device reported and fails when it shows up in an entry, an event or a preview."
   },
   {
    "id": "dm-audit-read",
@@ -680,11 +711,55 @@
   },
   {
    "id": "dm-revoked",
-   "text": "On a device whose credentials are revoked (revoked, lost or removed) the Backend refuses everything that would treat it as live: an answer, a phase, a hello or an agent's report for any of its jobs is ignored and counted (`revoked`); a hello outside a job and an unsigned report of its settings are not recorded; no job is made for it and none is delivered; a bind that presents its node key is `already_enrolled`, because a revoked node key is never accepted again; and a preview, an apply or a request of anything that would send to it or change it (a health, diagnostics or log read, an update, an assignment or an unassignment, a change of settings, a reboot, a move, a second revocation) is 409 `device_revoked`, which the capabilities list as `unsupported` with that reason, as the configuration lists each of its keys. What the Backend holds of it (its version, its settings, the boot and sequence of its last signed result) does not change afterwards. A Fleet Owner of its fleet still reads it, its releases, its configuration and its audit, removes it, and reports a revoked device lost. A removed device is told to nobody. A federated `assignment` put that wins on such a device keeps its stamp and gives it no assignee, so a sync never brings one back: nobody holds `assigned_user` toward it, and it counts toward nobody's five. A cancel of one of its jobs is `device_revoked` (nothing is sent to it, a cancel included), a connection to it is not taken (it is not shown online), and a job of it is never delivered."
+   "text": "On a device whose credentials are revoked (revoked, lost or removed) the Backend refuses everything that would treat it as live: an answer, a phase, a hello or an agent's report for any of its jobs is ignored and counted (`revoked`); a hello outside a job and an unsigned report of its settings are not recorded; no job is made for it and none is delivered; a bind that presents its node key is `already_enrolled`, because a revoked node key is never accepted again; and a preview, an apply or a request of anything that would send to it or change it (a health, diagnostics or log read, an update, an assignment or an unassignment, a change of settings, a reboot, a move, a second revocation, a console line, a live log tail) is 409 `device_revoked`, which the capabilities list as `unsupported` with that reason, as the configuration lists each of its keys. What the Backend holds of it (its version, its settings, the boot and sequence of its last signed result) does not change afterwards. A Fleet Owner of its fleet still reads it, its releases, its configuration and its audit, removes it, and reports a revoked device lost. A removed device is told to nobody. A federated `assignment` put that wins on such a device keeps its stamp and gives it no assignee, so a sync never brings one back: nobody holds `assigned_user` toward it, and it counts toward nobody's five. A cancel of one of its jobs is `device_revoked` (nothing is sent to it, a cancel included), a connection to it is not taken (it is not shown online), and a job of it is never delivered."
   },
   {
    "id": "dm-reboot",
    "text": "A reboot is a change: `previewOperation` with `device.reboot`, whose answer states the consequence (`offline_until_return`: the device is offline until it returns), then `applyPreview` once, with the token, which makes one job and writes one `reboot_requested` entry. The device must advertise `reboot`; an update, or a change of settings or a reboot that has not ended, open on it is `device_busy`. The device's acknowledgement of the request moves the job to `running` (`rebooting`) and no further. A hello before that acknowledgement leaves the job as it is (a reconnect after a blip is not a reboot). After it, the job is `succeeded`, and its reboot `confirmed`, only on a hello whose boot counter (`boot`, which the device counts up at each start) is higher than the device's boot counter when the job was dispatched; a hello without that evidence is ignored and counted (`no_boot_evidence`) and the job stays `running`. A result is not a return. A job that nothing settles ends `unknown` at the abandon deadline with its reboot `not_confirmed`, as does a job that ends any other way."
+  },
+  {
+   "id": "dm-console",
+   "text": "A Fleet Owner of the device's fleet sends one console line to it (`console.run`, `sendConsoleLine`) as one job, made at once under an `Idempotency-Key`, with no preview and no confirmation: the owner decided on 2026-12-06 that a line runs as soon as it is sent and is still audited. A preview of `console.run` is `invalid_value`. The job leaves as the firmware's signed `cli.run` with the line exactly as typed and is decided on the device by the firmware's own CLI privilege table for the signed principal: the Backend allows or refuses no line by what it says. With no preview, the request makes every check a preview would, in this order: the session and the key (`bad_request` without one); the right, a Fleet Owner of the device's fleet (a caller with no relation `not_found`; a Device User, a member of the fleet and an Instance Admin who does not own it `forbidden`); the lifecycle (`device_revoked` unless the device's credentials are accepted); `cli.run` listed (`unsupported`); the line's bounds (`invalid_value`); a replay (the same key and the same line answer 200 with the first job, another line under the same key is `idempotency_conflict`), before the device is found busy, because the job a replay names is what makes it busy; one console line, change of settings or reboot open on the device, or an update (`device_busy`); and the audit (`unavailable`). The job lives 600 seconds if it is never delivered and the caller's right is checked again before it leaves. One open console line per device is, by choice, the Console's only rate bound of its own: the firmware adds the bounds of every signed write. It writes one `console_requested` entry, with the length of the line and never its text."
+  },
+  {
+   "id": "dm-console-bounds",
+   "text": "A console line is a string of 1 to 159 bytes of UTF-8 (the firmware's console line buffer), one line, with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029) and no format character (Unicode category Cf: zero-width spaces and joiners, bidi controls), so that a line is one line and shows as what is sent, and not only spaces; anything else is `invalid_value` and no preview is made. These are the only bounds the Backend puts on a line."
+  },
+  {
+   "id": "dm-console-unsupported",
+   "text": "A device that does not list `cli.run` among its capabilities is `unsupported` for the Console, with that reason, in the capabilities and when a line is sent (501), and no job is made: the Console needs the firmware's signed `cli.run`, which a device lists only when its firmware has it."
+  },
+  {
+   "id": "dm-console-line-kept",
+   "text": "The Backend keeps the line of a console job apart from it, only until the job leaves (or ends without leaving), and then not at all: no job, answer, event or audit entry holds it, and a replay is told by a hash of the line kept with its key. The delivery sends it exactly as typed."
+  },
+  {
+   "id": "dm-console-result",
+   "text": "A console job ends on the device's signed result for that job, verified with its enrolled node key: a line that ran ends `succeeded` with the outcome `ran`, or `unknown_command` when the console did not know it, the line's `class` in the firmware's table and the console's reply as lines; a line the firmware refused (by its privilege table, such as `secret-class` or `not-permitted`, or as invalid) ends `refused` with the reason `nothing_ran`, the outcome `refused` and the firmware's reason. An unsigned answer, one signed by another key, one naming another job, a reply longer than 512 bytes or of another shape is ignored and counted, and a refusal after the device said the line was running is out of order. A job that nothing settles ends `unknown` and its outcome with it; one that never left shows `refused` with `not_delivered`. The outcome is the creator's while they hold the right to the device, and withheld after."
+  },
+  {
+   "id": "dm-console-secrets",
+   "text": "The reply is shown to the Fleet Owner as at most 64 lines with no control character, and the Backend removes from it every secret, key, message text, packet and position it holds, each replaced by `***`, and says so (`redacted`): one of 8 characters or more wherever it occurs, the longest first so that no part of a longer one is left showing, and a stored secret shorter than 8 characters (a PIN) where it is a whole token, a maximal run of letters and digits equal to it, so that `ble.pin = 123456` loses the PIN and the number `1234567` stays. The firmware already masks the secret arguments of a line in its reply and refuses the secret class; the Backend's removal is the same as the live log's and does not rely on it. The validator plants secrets, message texts and packets in the world and fails when one is in a job, an apply or a console answer."
+  },
+  {
+   "id": "dm-logtail",
+   "text": "A Fleet Owner of the device's fleet subscribes to its live log (`logtail.subscribe`); a Device User, a member of the fleet and an Instance Admin who does not own it are `forbidden`, a caller with no relation `not_found`. The device must list `stream.logs` (else `unsupported`, 501) and be held online by the peer asked (else `not_reachable`); a device whose credentials are revoked is `device_revoked`. A subscription is its creator's alone: anyone else is told `not_found` when they renew, end or read it. It is not a job. It is read as a server-sent event stream, as the Reader API's events are: an `id` per event, a resume after `Last-Event-ID`, a heartbeat at least every 25 seconds, and one final `ended` event."
+  },
+  {
+   "id": "dm-logtail-lease",
+   "text": "A subscription has a lease of 900 seconds from its making or its last renewal, never longer and never added to what is left; the page renews it while it is open. It ends when its caller ends it (the page is left, `client`), when its lease runs out unrenewed (`expired`), when its caller no longer holds the right to the device (`authority`), when the device's credentials end by a revocation, a report of loss or a removal (`revoked`) and when the device moves to another fleet (`moved`). After its end nothing is passed to it and it is not renewed (`subscription_ended`); a new one is made. A caller who lost the right is answered what the device rule tells them now."
+  },
+  {
+   "id": "dm-logtail-content",
+   "text": "The Backend passes to a subscription only lines of the device's own log, the firmware's `logs` stream, and of each only the firmware's named fields: `ts`, `event` and `caller` (each of the firmware's names, else the line is withheld), `what`, `count` and `dropped`. Nothing else the device sent is copied, so no message text and no packet contents can pass, and an event of any other stream (packets, telemetry) is never passed. `what` passes only as a short name (1 to 32 of `a-z`, `0-9`, `.`, `_`, `-`) holding none of the secrets, keys, message texts, packets or positions the Backend holds (one of 8 characters or more anywhere in it, a shorter stored secret such as a PIN as a whole token); otherwise the Backend removes it (null) and says so (`redacted`). A device whose credentials are revoked passes nothing. The validator plants secrets, message texts and packets and fails when one is in a live log."
+  },
+  {
+   "id": "dm-logtail-bound",
+   "text": "At most two subscriptions are open on one device and four by one caller at once (`subscription_limit`), and a subscription keeps at most 200 lines for its reader, dropping the oldest. A resume after lines were dropped starts with one `gap` event that says how many were dropped after the reader's last event, under the id of the last of them, so that the client can show that some lines were not delivered."
+  },
+  {
+   "id": "dm-logtail-audit",
+   "text": "Every subscribe (`logtail_started`), renewal (`logtail_renewed`) and end (`logtail_ended`, by its caller or by the peer; `logtail_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and never a line. A subscribe and a renewal are refused with the audit down (`unavailable`); an end is never refused for the audit: the subscription ends at once and its entry, stamped with the time it ended, is written when the audit is back."
   }
  ],
  "decisions": [
@@ -1002,6 +1077,39 @@
    "rules": [
     "dm-reboot"
    ]
+  },
+  {
+   "id": "dc-console-signed-cli-run",
+   "by": "the owner, 2026-12-06, and the coder for the readings the answer left open",
+   "decision": "The owner's answer: \"Any console line, sent as the firmware's signed cli.run once that ships, under the firmware's own privilege table.\" The coder's readings: the Backend filters no line by what it says, because only the firmware knows a line's class and a second, different table in the Backend would refuse what the firmware allows or allow what it refuses; it bounds only what makes a line one line the firmware can take. A line waits at most 600 seconds, because one typed now and run days later is not what was typed for. The Console is unsupported until the device lists `cli.run`, which is on the firmware's main branch and in no public release. The owner also decided, on 2026-12-06, that a line runs as soon as it is sent, with no confirmation step, and is still audited; so the request itself makes every check a preview would, in a stated order, and a replay is told by the key and a hash of the line.",
+   "rules": [
+    "dm-console",
+    "dm-console-bounds",
+    "dm-console-unsupported",
+    "dm-console-result"
+   ]
+  },
+  {
+   "id": "dc-console-line-not-kept",
+   "by": "decided by the coder",
+   "decision": "A console line is the caller's own text and may carry a secret (a password set by hand). The audit names its length and never its text or a hash: an unkeyed hash of a short line can be reversed by trying likely lines. The line is kept apart from the job and only until it is sent; a replay under the same key is told by a hash of the line kept with the key, in memory, never in an answer or the audit. The output has secrets removed as the live log's lines are, whatever the firmware already masks.",
+   "rules": [
+    "dm-console-line-kept",
+    "dm-console-secrets",
+    "dm-audit-ids-only"
+   ]
+  },
+  {
+   "id": "dc-logtail-lease",
+   "by": "the owner, 2026-12-06, and the coder for the readings the answer left open",
+   "decision": "The owner's answer: \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\" The coder's readings: the shape is a subscription with a lease, renewed by the page and ended by it, read as the Reader API's server-sent event stream with its heartbeat and resume, so that a page that vanishes without saying so costs at most one lease. What passes is an allowlist of the firmware's named fields and names, not a filter of free text, so that nothing the device adds can pass by accident; `what` is removed rather than the line withheld, so that the owner still sees that something happened. A secret too short to search for is removed where it is a whole token. Lines the buffer dropped are said on a resume, not skipped silently. The bounds per device and per caller keep one owner from flooding a device's stream or a peer. An end is never refused for the audit, since refusing it would keep a stream open that the owner closed.",
+   "rules": [
+    "dm-logtail",
+    "dm-logtail-lease",
+    "dm-logtail-content",
+    "dm-logtail-bound",
+    "dm-logtail-audit"
+   ]
   }
  ],
  "unchanged": {
@@ -1060,6 +1168,14 @@
   {
    "contract": "the firmware",
    "need": "The way back for a device that was removed, revoked or reported lost is a factory reset by cable, which makes a new node key and device id and wipes its settings, then a new enrolment. The firmware's maintainers state: a cable factory reset (an erase, `CMD_FACTORY_RESET`, or `device.reset` with the scope `factory`) makes a new node key and device id; `deployment.reset` (an unenrol) keeps the node key; an app-only reflash keeps it, and only a full chip erase gives a new one; `identity.rotate` (signed, and needing a readable record) gives a new key and keeps the device id; and an exported key can be written back with `set prv.key` on an unenrolled device, which is why the Backend's refusal of a revoked node key is the guard. None of this has been checked against a device here."
+  },
+  {
+   "contract": "device-dispatch/v1 and the firmware",
+   "need": "The Console needs the firmware's signed `cli.run` (`{\"line\"}`) as an op of the catalogue, with its signed result for the job (`{class, status, reply, truncated}`) or its refusal with the firmware's reason, correlated to the job as any signed answer is. The firmware has it on its main branch and in no public release; until a device lists it, the Console is unsupported on that device."
+  },
+  {
+   "contract": "device-dispatch/v1 and the firmware",
+   "need": "The live log needs the device's own `logs` stream (`sub.start` with `stream: logs`, signed by a Deployment member, over a TLS-verified broker session or another link the firmware allows for the `posture` class), started while any subscription of the device is open, renewed within the firmware's lifetime of at most 600 seconds and stopped when the last one ends, and its events delivered to the peer that serves the tail."
   }
  ],
  "residual_risks": [
@@ -1092,6 +1208,10 @@
   "A move, a removal, a revocation and a report of loss are the record of the peer that accepted them until the federation contract carries a `device` kind: another peer that holds the device's connection keeps accepting it until then. The end of the assignment does travel, as an `assignment` put, so the assignee's access ends at every peer that receives it, and a peer that holds the device may then send it the retirement of that identity.",
   "A moved device keeps its configuration record (desired, acknowledged and observed values), which the owners of the destination read, and its node key. What was audited before the move stays with the fleet it left and is not shown to the destination's owners.",
   "A job of a revoked device that was already sent cannot be recalled: the device may still act on it, and the job ends `unknown` at its abandon deadline because nothing the device says about it is accepted.",
+  "A console line runs as typed, at once, with no revert window: a line that changes the radio, the power or a link can cut the manager's path to the device, and nothing here puts it back. A change of settings with its confirmation is the safe path for those keys; the Console sends a line as soon as it is sent, with no step that says so, as the owner decided.",
+  "The Backend removes from a console reply and a log line only the secrets it holds. A secret it does not hold (one typed on the device's own console, or a setting it never received) is removed only by the firmware, which masks secret arguments in its reply, refuses the secret class and keeps no argument in its log ring.",
+  "A signed console request is not encrypted: a line that sets a password crosses every link the request crosses. The firmware says to send one only over a link that may carry it; the Backend does not know which links a request will take.",
+  "A subscription to the live log lasts up to its lease after a page vanishes without ending it: at most 900 seconds of lines go to a stream nobody reads, and the caller who made it can read them when they return.",
   "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data."
  ],
  "not_established": [
@@ -1112,6 +1232,8 @@
   "Room servers: the firmware gives them the Repeater's settings table, and this contract has no role for them.",
   "Rate limits other than the bounds stated, and the retention of the audit itself.",
   "Two peers in the cases are two instances of one reference exchanging events by a step; no real transport, ordering or loss is modelled, and the stamp is a Lamport counter and an instance id, not the federation contract's signed stamp.",
+  "The Console depends on the firmware's signed `cli.run`, which is on the firmware's main branch and has not shipped in a public firmware release: until a device runs a release that lists it, every device answers the Console `unsupported`. Its request, its signed result (`{class, status, reply, truncated}`, or a refusal with the firmware's reason) and the refusal codes are taken from the firmware's public operations contract and its result schema; the reference signs a synthetic object (`op`, `job_id`, then those members, or `error`) with the device's node key, as for a change of settings. Nothing of the Console or of the live log has run against a device or the firmware.",
+  "The live log: how the Backend starts, renews and stops the device's own `logs` subscription (the firmware's `sub.start` takes a lifetime of 10 to 600 seconds, so the Backend renews it while any subscription of the device is open) and how its events reach the peer that serves the tail are the device dispatch contract's and the Backend's. The reference models the stream as a read of the events after `Last-Event-ID`; the heartbeat, the reconnect and the transport of a real stream are not modelled. A tail is served by the peer that holds the device's connection, and is not federated.",
   "The cases replay one reference; no second implementation has run them."
  ],
  "decided": [
@@ -1169,7 +1291,7 @@
    "date": "2026-12-06",
    "question": "In the Fleet workspace's device Console, what may a Fleet Owner type?",
    "answer": "Any line via cli.run",
-   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any console line, sent as the firmware's signed cli.run once that ships, under the firmware's own privilege table.\". Coder's note: the Console is in a later draft; the coder reads it as unsupported on a device until the device lists `cli.run`."
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"Any console line, sent as the firmware's signed cli.run once that ships, under the firmware's own privilege table.\". Coder's note: this draft implements it as `console.run` (`previewOperation` and `applyPreview`, then `getJob`): one line, bounded only to be one line the firmware takes, sent as the signed `cli.run` and decided by the firmware's table; unsupported on a device until it lists `cli.run`, which is in no public firmware release yet (`dm-console`, `dm-console-unsupported`, `dm-console-result`)."
   },
   {
    "by": "owner",
@@ -1177,7 +1299,15 @@
    "date": "2026-12-06",
    "question": "What may a live log tail of a device show, and to whom?",
    "answer": "Fleet Owner only",
-   "effect": "Decided by the owner, 2026-12-06, the option worded \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\". Coder's note: the live tail is in a later draft."
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"The Fleet Owner only. It shows the device's own log lines, with secrets removed by the Backend and no message text or packet contents. A subscription lasts at most 15 minutes, renewable, ends when the page is left, and is recorded in the audit.\". Coder's note: this draft implements it as `logtail.subscribe` (`subscribeLogTail`, `renewLogTail`, `endLogTail` and the stream `readLogTail`): a lease of 900 seconds, renewed by the page and ended when it is left, the firmware's named fields of a `logs` event only, secrets removed, each subscribe, renewal and end audited (`dm-logtail`, `dm-logtail-lease`, `dm-logtail-content`, `dm-logtail-audit`)."
+  },
+  {
+   "by": "owner",
+   "id": "dd-console-runs-when-sent",
+   "date": "2026-12-06",
+   "question": "In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent?",
+   "answer": "Runs when sent",
+   "effect": "Decided by the owner, 2026-12-06, the option worded \"A line runs as soon as it is sent, with no confirmation step, and is still audited.\". Coder's note: `console.run` is a direct job (`sendConsoleLine`, `POST /devices/{device_id}/console`, under an `Idempotency-Key`, answering 202 with the job), not a preview and an apply; the request makes every check a preview would, a replay is the same job and another line under the same key is `idempotency_conflict`, and each line is audited by its length (`dm-console`)."
   },
   {
    "by": "coder",
@@ -1346,9 +1476,120 @@
    "question": "Is a move, a removal, a revocation or a report of loss a job?",
    "answer": "No: each is done at the apply, which answers job null",
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Each is the Backend's own record and waits for no device, and a job that is never delivered would only expire; a job in force at once has no move of the job lifecycle to take. A move that ends an assignment answers with the identity job of that unassignment, which is a job of its own (`dm-lifecycle-owners`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-console-audit-length",
+   "date": "2026-12-06",
+   "question": "What does the audit record of a console line?",
+   "answer": "Its length in bytes, never its text or a hash",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading. A line may carry a secret typed by hand, and an unkeyed hash of a short line can be reversed by trying likely lines; the length and the job say that a line was sent and by whom. The firmware keeps its own masked record of the line on the device (`dm-console`, `dm-console-line-kept`, `dm-audit-ids-only`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-console-output-secrets",
+   "date": "2026-12-06",
+   "question": "Does the Backend remove secrets from what the console answers?",
+   "answer": "Yes, as from the live log",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. The firmware refuses the secret class and masks secret arguments in its reply, but the Backend does not rely on another component for what it shows: every secret, key, message text, packet and position it holds is replaced by `***` in the reply, and the job says so, the same removal as the live log's (`dm-console-secrets`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-console-wait",
+   "date": "2026-12-06",
+   "question": "How long may a console line wait to be delivered, and may two be open on a device?",
+   "answer": "600 seconds, and one at a time",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. A line typed now and run days later is not what was typed for, so a console job lives 600 seconds undelivered, as a read does, not seven days. One console line, change of settings or reboot is open on a device at a time, so that answers are never crossed and a line never runs during a change that waits for its confirmation (`dm-console`, `dm-job-expiry`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-logtail-shape",
+   "date": "2026-12-06",
+   "question": "How is the live log carried?",
+   "answer": "A subscription with a lease, read as a server-sent event stream",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, following the Reader API's event stream. Subscribe, renew and end are requests; the lines come on a stream with an id per event, a resume after `Last-Event-ID`, a heartbeat and one final `ended` event. A page that vanishes without ending it costs at most one lease of 900 seconds. It is not a job: nothing is asked of the device once per line (`dm-logtail`, `dm-logtail-lease`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-logtail-bounds",
+   "date": "2026-12-06",
+   "question": "How many live log subscriptions may be open at once?",
+   "answer": "Two per device and four per caller, each keeping 200 lines",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Draft values, so that one owner cannot fill a device's stream or a peer: a second subscription on a device allows two owners, or two tabs; the buffer bounds what a reader that falls behind holds (`dm-logtail-bound`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-logtail-what-passes",
+   "date": "2026-12-06",
+   "question": "What exactly does the Backend pass of a device's log line?",
+   "answer": "Only the firmware's named fields, and what only as a short name holding no secret",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner, the narrower reading of \"secrets removed by the Backend and no message text or packet contents\". An allowlist, not a filter: `ts`, `event` and `caller` of the firmware's names, `what`, `count` and `dropped`, and nothing else the device sent; only the `logs` stream, never packets. A `what` that is not a short name, or holds a secret, key, message text, packet or position the Backend holds, is removed and the line marked `redacted` (`dm-logtail-content`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-logtail-end-audit-down",
+   "date": "2026-12-06",
+   "question": "Is the end of a live log subscription refused while the audit is down?",
+   "answer": "No: it ends at once and its entry is written when the audit is back",
+   "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Refusing the end would keep a stream open that its owner closed, which is the opposite of what the audit is for; a subscribe and a renewal, which widen access, are refused while it is down (`dm-logtail-audit`, `dm-audit-fail-closed`)."
   }
  ],
  "open_choices": [],
+ "console": {
+  "capability": "cli.run",
+  "classes": [
+   "read",
+   "write",
+   "secret",
+   "posture",
+   "destructive",
+   "reboot",
+   "private",
+   "update"
+  ],
+  "statuses": [
+   "ran",
+   "unknown-command"
+  ],
+  "outcomes": [
+   "pending",
+   "ran",
+   "unknown_command",
+   "refused",
+   "unknown"
+  ]
+ },
+ "logtail": {
+  "capability": "stream.logs",
+  "events": [
+   "posture",
+   "refused",
+   "login-fail",
+   "reset",
+   "mode",
+   "low-mem",
+   "unlock",
+   "clock-back",
+   "cli-run"
+  ],
+  "callers": [
+   "cable",
+   "ble",
+   "net",
+   "remote-admin",
+   "remote-cli",
+   "button",
+   "mqtt",
+   "system"
+  ],
+  "end_reasons": [
+   "client",
+   "expired",
+   "authority",
+   "revoked",
+   "moved"
+  ]
+ },
  "lifecycle": {
   "states": [
    "active",

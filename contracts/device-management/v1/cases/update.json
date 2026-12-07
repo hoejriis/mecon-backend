@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.7",
+ "contract": "mecon-device-management/1.0.0-draft.8",
  "synthetic": true,
  "group": "update",
  "cases": [
@@ -2255,6 +2255,18 @@
           "operation": "device.report_lost",
           "allowed": true,
           "availability": "available"
+         },
+         {
+          "operation": "console.run",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list cli.run: the Console is unsupported until its firmware has the signed cli.run."
+         },
+         {
+          "operation": "logtail.subscribe",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device does not list stream.logs: it has no live log to tail."
          }
         ]
        }

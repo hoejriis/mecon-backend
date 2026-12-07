@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import type { AdminApiClient, AdminBroker, AdminCapabilities, AdminNode, AdminPeer, AdminProxy } from '../api/adminApi';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable } from '../components/States';
 import { formatBackendTime, NOT_REPORTED } from './inventory';
+import { NodeActionControls } from './NodeActions';
+import type { NodeAction } from './nodeActionRules';
 import { settle, type Infra, type Load } from './useInfra';
 
 /*
@@ -11,7 +13,7 @@ import { settle, type Infra, type Load } from './useInfra';
  * each, and the broker, Proxy and federation status. It is its own group: a node is never a device, is
  * not in the device list, the overview table or a device count, and no bulk action reaches it. A value
  * the Backend does not report says "not reported"; nothing is estimated. Every time shown is the
- * Backend's last observation, never the state now.
+ * Backend's last observation, never the state now. The actions of a node are on its page (NodeActions.tsx).
  */
 
 export const INFRA_PATH = '/fleet/infra';
@@ -180,7 +182,7 @@ export function InfraOverview({ infra, online }: { infra: Infra; online: boolean
       <h2 className="conv-heading">Infrastructure status</h2>
       <p className="state-body">
         What the Backend last reported about the Deployment, not a live view. A value it does not report says {`"${NOT_REPORTED}"`}; nothing
-        is estimated. Nothing here changes anything: actions on nodes are not offered here yet.
+        is estimated. Nothing here changes anything: the actions are on each node's page.
       </p>
       <section className="fleet-section" aria-labelledby="infra-fed-h">
         <h3 id="infra-fed-h">Federation</h3>
@@ -229,25 +231,22 @@ function lastActionText(n: AdminNode): string {
   return a ? `${a.action}, ${a.state} (${formatBackendTime(a.at)})` : NOT_REPORTED;
 }
 
-/** The actions the Backend lists for nodes: named, never offered here. */
-function NodeActions({ caps }: { caps: Load<AdminCapabilities> }) {
-  const shown = ReadState({ load: caps, what: 'the actions the Backend lists' });
-  const list = caps.kind === 'ready' ? caps.value.actions.filter((a) => a.target === 'node') : null;
+/** The actions of one node: offered where the Backend lists them for the caller and the contract says they apply, else not offered with a reason. */
+function NodeActions({ node, caps, admin, online, onChanged }: { node: AdminNode; caps: Load<AdminCapabilities>; admin: AdminApiClient; online: boolean; onChanged: (a: NodeAction) => void }) {
+  const shown = ReadState({ load: caps, what: 'the actions the Backend lists', online });
   return (
     <section className="fleet-section" aria-labelledby="infra-act-h">
       <h3 id="infra-act-h">Actions</h3>
       {shown}
-      {list === null ? (
-        shown === null && <p className="state-body">The actions the Backend lists for nodes: {NOT_REPORTED}.</p>
-      ) : (
+      {caps.kind === 'ready' ? (
         <>
-          <p className="state-body">Not offered here yet. The Backend lists these actions on a node; none can be run from this page.</p>
-          <ul className="cap-list" aria-label="Actions not offered here yet">
-            {list.map((a) => (
-              <Field key={a.action} label={a.action} value={a.destructive ? 'Needs a preview and a confirmation; not offered here yet' : 'Not offered here yet'} />
-            ))}
-          </ul>
+          <p className="state-body">
+            Each action is confirmed before it is sent. A destructive one is previewed first. Nothing here acts on a device.
+          </p>
+          <NodeActionControls node={node} caps={caps.value} admin={admin} online={online} onChanged={onChanged} />
         </>
+      ) : (
+        shown === null && <p className="state-body">The actions the Backend lists for this node: {NOT_REPORTED}.</p>
       )}
     </section>
   );
@@ -272,6 +271,11 @@ export function InfraNodePage({ nodeId, admin, infra, online }: { nodeId: string
       <Link to="/fleet">Back to fleet</Link>
     </p>
   );
+  /** After an action: the infrastructure reads again (never the devices'), and this node unless it was removed. */
+  const changed = (action: NodeAction) => {
+    infra.reload();
+    if (action !== 'node.remove') setAttempt((n) => n + 1);
+  };
   if (node.kind !== 'ready') {
     return (
       <div className="fleet-device">
@@ -328,7 +332,7 @@ export function InfraNodePage({ nodeId, admin, infra, online }: { nodeId: string
           {proxy.kind === 'ready' && (proxyRow ? <ProxyRows p={proxyRow} /> : <p className="state-body">This Proxy is {NOT_REPORTED} in the Proxy status.</p>)}
         </section>
       )}
-      <NodeActions caps={caps} />
+      <NodeActions node={n} caps={caps} admin={admin} online={online} onChanged={changed} />
     </div>
   );
 }

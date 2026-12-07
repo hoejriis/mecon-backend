@@ -298,7 +298,9 @@ test('infrastructure: an Instance Admin reads the nodes and a node page, read-on
   await group.getByRole('link', { name: /Broker secondary/ }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Broker secondary' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Node', exact: true })).toContainText('Down');
-  await expect(page.getByRole('region', { name: 'Fleet detail' }).getByRole('button')).toHaveCount(0);
+  // Its actions are controls of this node alone, and no device bulk action is on the page.
+  await expect(page.getByRole('list', { name: 'Node actions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Upgrade All|Health Ping/ })).toHaveCount(0);
   await page.getByRole('link', { name: 'Back to fleet' }).click();
   await expect(group).toBeVisible();
 
@@ -307,4 +309,34 @@ test('infrastructure: an Instance Admin reads the nodes and a node page, read-on
   await owner.goto('/fleet/infra');
   await expect(owner.getByText('Infrastructure is not available to your account')).toBeVisible();
   await expect(owner.getByRole('navigation', { name: 'Infrastructure' })).toHaveCount(0);
+});
+
+test('infrastructure: a destructive node action goes through preview, confirmation and one apply', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await instanceAdmin(page);
+  const sent: string[] = [];
+  const preview = {
+    preview_id: 'prv-1',
+    action: 'node.restart',
+    target_id: 'node-3',
+    admin_rev: 0,
+    expires_at: 4102444800,
+    confirm_token: `ct_${'c'.repeat(32)}`,
+    effects: { interrupts: true },
+  };
+  await page.route('**/api/admin/v1/actions/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/admin/v1', '');
+    sent.push(`${route.request().method()} ${path} ${route.request().headers()['idempotency-key'] ?? '-'}`);
+    const body = path === '/actions/previews' ? preview : { action: 'node.restart', target_id: 'node-3', result: 'applied', audit_id: 'aud-1', admin_rev: 1 };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/fleet/infra/node-3');
+  await page.getByRole('button', { name: /^Preview Restart Broker primary/ }).click();
+  await expect(page.getByText('It interrupts the node: what it serves is interrupted.')).toBeVisible();
+  // The preview wrote nothing and applied nothing.
+  expect(sent).toEqual(['POST /actions/previews -']);
+  await page.getByRole('button', { name: 'Confirm restart of Broker primary' }).click();
+  await expect(page.getByText(/Applied: the Backend answered that node\.restart was applied to node-3/)).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatch(/^POST \/actions\/previews\/prv-1\/apply adm-/);
 });

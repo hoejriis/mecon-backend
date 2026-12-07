@@ -194,6 +194,12 @@ test('an action uses only captured values, and its capture can be used after it'
   failsOnly(check(addCase([SIGN_IN, later, { action: 'events-checkpoint', capture: 'cp' }])), /request uses \$\{cp\} before it is captured/);
 });
 
+test('a capture name may hold digits and underscores, as the case schema allows', () => {
+  const later = step('streamEvents', { status: 200, schema: 'EventEnvelope', stream: {} }, { query: { cursor: '${cp_2}' } });
+  passes(check(addCase([SIGN_IN, { action: 'events-checkpoint', capture: 'cp_2' }, later])));
+  failsOnly(check(addCase([SIGN_IN, later, { action: 'events-checkpoint', capture: 'cp_2' }])), /request uses \$\{cp_2\} before it is captured/);
+});
+
 test('a capture of one case is not visible in the next', () => {
   const later = step('streamEvents', { status: 200, schema: 'EventEnvelope', stream: {} }, { query: { cursor: '${cp}' } });
   const r = check(both(addCase([{ action: 'events-checkpoint', capture: 'cp' }], { id: 'session-98' }), addCase([later])));
@@ -228,6 +234,11 @@ test('a request gives exactly the path parameters of its template', () => {
 test('a request gives only declared query parameters', () => {
   failsOnly(check(addCase([{ request: { operation: 'getHealth', query: { verbose: 1 } }, expect: HEALTH.expect }])), /query verbose is not a parameter of getHealth/);
   passes(check(addCase([step('listDevices', { status: 200, schema: 'DeviceList' }, { query: { limit: 10 } })])));
+});
+
+test('a header parameter is not a query parameter', () => {
+  const asQuery = step('streamEvents', { status: 200, schema: 'EventEnvelope', stream: {} }, { query: { 'Last-Event-ID': 'e1' } });
+  failsOnly(check(addCase([SIGN_IN, asQuery])), /query Last-Event-ID is not a parameter of streamEvents/);
 });
 
 test('a request gives its required query parameters, unless it is marked invalid', () => {
@@ -274,6 +285,28 @@ test('a body fits the request schema, with captures substituted', () => {
   // A capture stands for a value of the right shape: `${cp}` itself would not fit an opaque id.
   const read = step('markConversationRead', { status: 404, schema: 'Error' }, { path: { conversation_id: 'conv_x' }, body: { up_to: '${cp}' } });
   passes(check(addCase([SIGN_IN, { action: 'events-checkpoint', capture: 'cp' }, read])));
+});
+
+test('every capture in a body is substituted before the schema check, not only the first', () => {
+  // ReadRequest made to take a second value, both of a shape that a literal `${name}` does not have (no `$`).
+  const word = { type: 'string', pattern: '^[^$]+$' };
+  const two = editDoc((doc) => {
+    doc.components.schemas.ReadRequest = { type: 'object', required: ['up_to'], additionalProperties: false, properties: { up_to: word, also: word } };
+  });
+  const captures = [{ action: 'events-checkpoint', capture: 'a' }, { action: 'events-checkpoint', capture: 'b' }];
+  const read = (body) => step('markConversationRead', { status: 404, schema: 'Error' }, { path: { conversation_id: 'conv_x' }, body });
+  passes(check(both(two, addCase([SIGN_IN, ...captures, read({ up_to: '${a}', also: '${b}' })]))));
+  // The schema is strict enough to tell: a literal `$` in the second value fails it.
+  failsOnly(check(both(two, addCase([SIGN_IN, ...captures, read({ up_to: '${a}', also: 'cost$' })]))), /session-99 step 4: body fails the request schema/);
+});
+
+test('a body is checked only against JSON request content; any other is a body the case may not send', () => {
+  const plain = editDoc((doc) => {
+    const rb = doc.paths['/login'].post.requestBody;
+    rb.content = { 'text/plain': rb.content['application/json'] };
+  });
+  // `fails`, not `failsOnly`: the shipped session cases also send startLogin a body, and fail the same way.
+  fails(check(both(plain, addCase([LOGIN({ email: 'alice@example.test' })]))), /session-99 step 1: startLogin takes no body; a case sending one marks it invalid/);
 });
 
 test('a body marked invalid must fail the request schema and expect 422', () => {

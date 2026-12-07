@@ -18,6 +18,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repoPath, selectChanged } from '../../contracts/scripts/lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TIMEOUT_MS = 10 * 60 * 1000;
@@ -736,6 +737,27 @@ if (process.argv.includes('--check-patterns')) {
   process.exit(bad ? 1 : 0);
 }
 
+// On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.
+// A change to this script, a test file or a test helper selects every mutant. A directory in a `tests:` array is
+// expanded to the files git tracks under it, minus the source files the mutants edit (those are selected by line).
+const mutatedFiles = new Set(MUTANTS.map((m) => repoPath(m.file, ROOT)));
+const alwaysFiles = new Set(['scripts/mutation.mjs', 'vite.config.ts', 'src/test/setup.ts', 'src/test/backend.ts', 'src/test/m2.ts'].map((p) => repoPath(p, ROOT)));
+for (const entry of new Set(Object.values(T).flat())) {
+  alwaysFiles.add(repoPath(entry, ROOT));
+  const ls = spawnSync('git', ['ls-files', '--', entry], { cwd: ROOT, encoding: 'utf8' });
+  if (ls.status === 0) for (const f of ls.stdout.split('\n').filter(Boolean)) alwaysFiles.add(repoPath(f, ROOT));
+}
+const CHANGED = selectChanged(SELECTED, {
+  fileOf: (m) => repoPath(m.file, ROOT),
+  patternsOf: (m) => m.edits.map(([from]) => from),
+  always: [...alwaysFiles].filter((f) => !mutatedFiles.has(f)),
+});
+if (CHANGED.length === 0) {
+  console.log('no mutants in the changed code; nothing to run');
+  rmSync(tmp, { recursive: true, force: true });
+  process.exit(0);
+}
+
 console.log('Control: unmutated suite');
 const control = runVitest([]);
 if (control.kind !== 'pass') {
@@ -746,7 +768,7 @@ if (control.kind !== 'pass') {
 console.log(`control ok (${control.detail})\n`);
 
 try {
-  for (const m of SELECTED) {
+  for (const m of CHANGED) {
     const path = join(ROOT, m.file);
     const src = readFileSync(path, 'utf8');
     let text = src;

@@ -1,0 +1,12 @@
+{
+ "enrolment_id": "enr-1",
+ "fleet_id": "fl-a",
+ "role": "companion",
+ "enrolee_id": "u-user-4",
+ "assignee_id": "u-user-4",
+ "state": "open",
+ "expires_at": 1000900,
+ "device_id": null,
+ "job_id": "job-1",
+ "device_refusal": null
+}

@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.8';
+export const CONTRACT_VERSION = '1.0.0-draft.9';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -31,7 +31,7 @@ export const LOG_LINES_MAX = 200;
 export const INVENTORY_LIMIT_DEFAULT = 50;
 export const INVENTORY_LIMIT_MAX = 200;
 /** The operations that are about a fleet and not about one device: they are in the allowlist, and the capabilities of a device do not list them. */
-export const FLEET_OPERATIONS = ['fleets.list', 'fleet.inventory'];
+export const FLEET_OPERATIONS = ['fleets.list', 'fleet.inventory', 'fleet.accounts'];
 export const JOB_STATES = ['accepted', 'dispatched', 'running', 'succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 export const TERMINAL = ['succeeded', 'failed', 'refused', 'cancelled', 'expired', 'unknown'];
 /** The moves of the job lifecycle contract. A terminal state never changes. */
@@ -89,6 +89,7 @@ const READ_OPS = { 'health.read': 'health.read', 'diagnostics.read': 'diagnostic
 export const OPERATIONS = {
   'enrolment.create': { allow: ['fleet_owner'], kind: 'enrol' },
   'enrolment.complete': { allow: ['enrolee'], kind: 'enrol' },
+  'enrolment.read': { allow: ['fleet_owner'], kind: 'enrol' },
   'device.read': { allow: ['assigned_user', 'fleet_owner'], kind: 'direct' },
   'releases.list': { allow: ['fleet_owner'], kind: 'direct' },
   'audit.read': { allow: ['fleet_owner'], kind: 'direct' },
@@ -100,6 +101,7 @@ export const OPERATIONS = {
   'device.unassign': { allow: ['fleet_owner'], kind: 'change' },
   'fleets.list': { allow: ['fleet_owner'], kind: 'direct' },
   'fleet.inventory': { allow: ['fleet_owner'], kind: 'direct' },
+  'fleet.accounts': { allow: ['fleet_owner'], kind: 'direct' },
   'config.read': { allow: ['fleet_owner'], kind: 'direct' },
   'config.apply': { allow: ['fleet_owner'], kind: 'change' },
   'region.set': { allow: ['fleet_owner'], kind: 'change' },
@@ -346,6 +348,82 @@ const DEVICE_REFUSAL = /^[a-z][a-z0-9_]{0,47}$/;
 const CONFIG_REFUSAL = /^[a-z][a-z0-9_-]{0,47}$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/;
+
+// ---- the steps of an enrolment: ordered, typed requests the device takes over the cable before `deployment.provision`
+/** The kinds of step, as the firmware's step-by-step enrolment lists its requests: Wi-Fi where the board has it, then a broker profile and its anchor. */
+export const STEP_KINDS = ['broker_profile', 'ca_anchor', 'wifi_profile'];
+/** The kinds the Backend issues in `before`. The person's own Wi-Fi comes first and is never the Backend's: it has no such step to give. */
+export const ISSUED_STEP_KINDS = ['broker_profile', 'ca_anchor'];
+/** The keys of `mqtt.profile.<n>.*` the firmware documents, with the kind of value each takes here; no other key is a step's. */
+export const BROKER_PROFILE_KEYS = { type: 'string', host: 'string', port: 'integer', tls: 'boolean', transport: 'string', path: 'string', site: 'string', user: 'string', pwd: 'string', priority: 'integer' };
+/** The members a step may carry, by kind. `keys` of a broker profile are the firmware's; the anchor carries exactly one of `ca` and `fingerprint`. */
+export const STEP_MEMBERS = { broker_profile: ['step', 'kind', 'profile', 'keys'], ca_anchor: ['step', 'kind', 'profile', 'ca', 'fingerprint'], wifi_profile: ['step', 'kind', 'profile', 'ssid', 'pwd', 'priority'] };
+/** What the firmware keeps write-only, by kind of step: marked secret in the schema, for a client never to render, log or store. */
+export const SECRET_STEP_FIELDS = { broker_profile: ['user', 'pwd'], wifi_profile: ['pwd'] };
+/** The longest CA the device takes as one request, in characters of base64 DER (`ca_begin`, `ca_add` and `ca_end` carry a longer one in pieces, which this contract does not model). */
+export const CA_MAX_CHARS = 1920;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** The (synthetic) CA anchor a Deployment gives: not a certificate, only text that is base64 as a DER would be, derived from the Deployment's id so that cases can name it. */
+export const syntheticCa = (deploymentId) => Buffer.from(`SYNTHETIC-CA-ANCHOR-${sha(`ca|${deploymentId}`).slice(0, 32)}`, 'utf8').toString('base64');
+const byteLen = (v) => Buffer.byteLength(v, 'utf8');
+/** What is wrong with one step, as a list of sentences (empty when it is right): a kind that is not one, a member the firmware does not document, a key outside the firmware's ten or of the wrong kind of value, an anchor with both or neither of `ca` and `fingerprint`, a value out of its bound. */
+export function stepProblems(step) {
+  if (step === null || typeof step !== 'object' || Array.isArray(step)) return ['a step is not an object'];
+  if (!STEP_KINDS.includes(step.kind)) return [`a step of the kind ${step.kind}, which is not one of ${STEP_KINDS.join(', ')}`];
+  const bad = [];
+  for (const k of Object.keys(step)) if (!STEP_MEMBERS[step.kind].includes(k)) bad.push(`a ${step.kind} step carries ${k}, which the firmware does not document`);
+  if (!Number.isInteger(step.profile) || step.profile < 0) bad.push('the profile is not a number from 0');
+  if (step.kind === 'broker_profile') {
+    const keys = step.keys;
+    if (keys === null || typeof keys !== 'object' || Array.isArray(keys) || Object.keys(keys).length === 0) bad.push('a broker profile has no keys');
+    else {
+      for (const [k, v] of Object.entries(keys)) {
+        if (!Object.hasOwn(BROKER_PROFILE_KEYS, k)) bad.push(`the broker profile key ${k} is not one the firmware documents`);
+        else if (BROKER_PROFILE_KEYS[k] === 'integer' ? !Number.isInteger(v) || v < 0 : typeof v !== BROKER_PROFILE_KEYS[k]) bad.push(`the broker profile key ${k} is not a ${BROKER_PROFILE_KEYS[k]}`);
+      }
+      if (Number.isInteger(keys.port) && (keys.port < 1 || keys.port > 65535)) bad.push('the port is outside 1 to 65535');
+    }
+  } else if (step.kind === 'ca_anchor') {
+    const hasCa = step.ca !== undefined;
+    const hasFp = step.fingerprint !== undefined;
+    if (hasCa === hasFp) bad.push('an anchor carries exactly one of ca and fingerprint');
+    if (hasCa && (typeof step.ca !== 'string' || !BASE64.test(step.ca) || step.ca.length > CA_MAX_CHARS)) bad.push(`the CA is not base64 of at most ${CA_MAX_CHARS} characters`);
+    if (hasFp && (typeof step.fingerprint !== 'string' || step.fingerprint.length < 1 || step.fingerprint.length > 128)) bad.push('the fingerprint is not 1 to 128 characters');
+  } else {
+    if (typeof step.ssid !== 'string' || step.ssid.length < 1 || byteLen(step.ssid) > 32) bad.push('the ssid is not 1 to 32 bytes');
+    if (typeof step.pwd !== 'string' || step.pwd.length > 128) bad.push('the Wi-Fi secret is not a string of at most 128 characters');
+    if (step.priority !== undefined && (!Number.isInteger(step.priority) || step.priority < 0)) bad.push('the priority is not a number from 0');
+  }
+  return bad;
+}
+/**
+ * What is wrong with the provisioning a bind hands out, as a list of sentences: its steps are numbered from 1 in order, are all
+ * of a kind the Backend issues (the person's own Wi-Fi is not among them), each broker profile is written once, each anchor
+ * names a broker profile written before it, and every profile that `broker_roles` names exists among the steps, because the
+ * device refuses `deployment.provision` with `bad_broker_roles` for one it does not hold.
+ */
+export function provisioningProblems(p) {
+  const bad = [];
+  const profiles = new Set();
+  p.before.forEach((s, i) => {
+    for (const m of stepProblems(s)) bad.push(`step ${i + 1}: ${m}`);
+    if (s.step !== i + 1) bad.push(`step ${i + 1} is numbered ${s.step}`);
+    if (!ISSUED_STEP_KINDS.includes(s.kind)) bad.push(`step ${i + 1} is a ${s.kind}, which the Backend does not issue`);
+    if (s.kind === 'broker_profile') {
+      if (profiles.has(s.profile)) bad.push(`step ${i + 1} writes profile ${s.profile} again`);
+      profiles.add(s.profile);
+    }
+    if (s.kind === 'ca_anchor' && !profiles.has(s.profile)) bad.push(`step ${i + 1} anchors profile ${s.profile}, which no step before it writes`);
+  });
+  const roles = p.deployment.broker_roles;
+  const named = new Set();
+  for (const r of roles) {
+    if (!profiles.has(r.profile)) bad.push(`broker_roles names profile ${r.profile}, which no step writes: the device refuses it (bad_broker_roles)`);
+    if (named.has(r.profile)) bad.push(`broker_roles names profile ${r.profile} twice`);
+    named.add(r.profile);
+  }
+  return bad;
+}
 
 export class Backend {
   constructor(setup) {
@@ -1103,6 +1181,7 @@ export class Backend {
   /** What no inventory answer may carry, read from the world: every key, secret, location and message text a device holds. */
   privateLiterals() {
     const out = [];
+    for (const u of Object.values(this.users)) if (typeof u.email === 'string') out.push(u.email);
     for (const d of Object.values(this.devices)) {
       for (const k of [d.node_key, d.secret, d.message?.text, d.packet?.raw]) if (typeof k === 'string' && k.length >= 8) out.push(k);
       if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
@@ -1181,6 +1260,29 @@ export class Backend {
     }
     return bad;
   }
+  /** What must hold of every list of a fleet's accounts: only the id and the display name of each, only accounts of that fleet and enabled, each once, and no private literal (an address, among them). */
+  accountsProblems(fleetId, body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const s of this.privateLiterals()) if (text.includes(s)) bad.push('a list of accounts carries a key, a secret, a location, a message text or an address');
+    const seen = new Set();
+    for (const it of body.items ?? []) {
+      if (Object.keys(it).sort().join() !== 'display_name,user_id') bad.push(`the accounts of ${fleetId} carry more than an id and a display name`);
+      if (!(this.owns(it.user_id, fleetId) || this.isMember(it.user_id, fleetId))) bad.push(`the accounts of ${fleetId} list ${it.user_id}, who is not of the fleet`);
+      if (!this.enabled(it.user_id)) bad.push(`the accounts of ${fleetId} list ${it.user_id}, whose account is disabled`);
+      if (seen.has(it.user_id)) bad.push(`the accounts of ${fleetId} list ${it.user_id} twice`);
+      seen.add(it.user_id);
+    }
+    return bad;
+  }
+  /** What must hold of every read of an enrolment: the nonce of any enrolment is nowhere in it, and it names no member the read does not define. */
+  enrolmentReadProblems(body) {
+    const bad = [];
+    const text = JSON.stringify(body);
+    for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a read of an enrolment carries a binding nonce');
+    if ('binding_nonce' in body) bad.push('a read of an enrolment has a binding_nonce member');
+    return bad;
+  }
   /** What must hold of every list of fleets: only fleets the caller owns, each once, and no private literal. */
   fleetListProblems(actor, body) {
     const bad = [];
@@ -1199,6 +1301,10 @@ export class Backend {
   enrolmentView(en) {
     return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, binding_nonce: en.nonce, device_refusal: en.refusal ?? null };
   }
+  /** What a read says of an enrolment: its state and who and what it is for, and no secret. The binding nonce is returned by the create and its replay and never by a read. */
+  enrolmentState(en) {
+    return { enrolment_id: en.id, fleet_id: en.fleet, role: en.role, enrolee_id: en.enrolee, assignee_id: en.role === 'companion' ? en.enrolee : null, state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };
+  }
   /** What the Deployment hands every device it provisions, the same at each of its peers. Synthetic: the reference derives it from the Deployment id; a Backend reads its own record. The authority set travels as the exact text its signature covers. */
   deploymentRecord() {
     const dak = syntheticKey(`dak|${this.id}`);
@@ -1207,21 +1313,31 @@ export class Backend {
     return {
       deployment_name: 'Sample deployment', dak: dak.public_hex, authority_epoch: 1, authority_set,
       authority_set_sig: edSign(null, Buffer.from(authority_set, 'utf8'), dak.priv).toString('base64'),
-      broker: { profile: 1, role: 'primary', profile_text: '{"host":"broker.example.invalid","port":8883,"tls":true}', ca_anchor_text: `-----BEGIN CERTIFICATE-----\nSYNTHETIC-CA-ANCHOR-${sha(`ca|${this.id}`).slice(0, 32)}\n-----END CERTIFICATE-----\n` },
+      broker: { profile: 1, role: 'primary', keys: { host: 'broker.example.invalid', port: 8883, tls: true }, ca: syntheticCa(this.id) },
     };
   }
-  /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
+  /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, as typed steps, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
   provisioningFor(en) {
     const r = this.deploymentRecord();
     const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] };
     return {
       expires_at: en.provisioning_expires_at,
-      before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, text: r.broker.profile_text }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, text: r.broker.ca_anchor_text }],
+      before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }],
       deployment,
       deployment_text: JSON.stringify(deployment),
     };
   }
-  createEnrolment(actor, fleetId, body) {
+  /**
+   * A Fleet Owner opens the enrolment of one device, under an `Idempotency-Key`. It checks, in this order: the session and the
+   * key (400 without one), the fleet (no relation is `not_found`, a relation without owning it `forbidden`), the request
+   * (`invalid_value`), a replay (the same key and the same request by the same caller answer 200 with the first enrolment, the
+   * nonce still in it only while the enrolment is open; the same key with another request is `idempotency_conflict`), the
+   * account (`user_not_in_fleet`, `assignment_limit`) and the audit (`unavailable`). The key belongs to its caller: another
+   * owner's identical request under the same key opens an enrolment of their own and is told nothing of the first.
+   */
+  createEnrolment(actor, fleetId, body, { idempotency_key: idem } = {}) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');
     const o = this.openFleet(actor, fleetId);
     if (o.err) return o.err;
     if (!this.owns(actor, fleetId)) return this.fail('forbidden');
@@ -1229,6 +1345,15 @@ export class Backend {
     if (!['companion', 'repeater'].includes(role) || (body.assign_to !== undefined && typeof body.assign_to !== 'string')) return this.fail('invalid_value');
     if (role === 'repeater' && body.assign_to !== undefined) return this.fail('invalid_value');
     if (body.ttl_s !== undefined && (!Number.isInteger(body.ttl_s) || body.ttl_s < 1 || body.ttl_s > ENROLMENT_TTL_S)) return this.fail('invalid_value');
+    const fingerprint = canon({ op: 'enrolment.create', fleetId, role, assign_to: body.assign_to ?? null, ttl_s: body.ttl_s ?? null });
+    const seen = this.idem.get(`${actor}|${idem}`);
+    if (seen) {
+      if (seen.fingerprint !== fingerprint) return this.fail('idempotency_conflict');
+      // the enrolment as it is now: the nonce is the first answer's secret, kept for the caller while the enrolment is open and not spent
+      this.sweepJobs();
+      const en = this.enrolments.get(seen.enrolment);
+      return this.ok(200, { ...this.enrolmentView(en), binding_nonce: en.state === 'open' ? en.nonce : null, job: this.jobView(this.jobs.find((j) => j.id === en.job_id)), audit_id: seen.audit_id });
+    }
     const enrolee = body.assign_to ?? actor;
     if (role === 'companion') {
       if (!this.enabled(enrolee) || !(this.owns(enrolee, fleetId) || this.isMember(enrolee, fleetId))) return this.fail('user_not_in_fleet');
@@ -1243,7 +1368,34 @@ export class Backend {
     const en = { id, fleet: fleetId, role, enrolee, created_by: actor, job_id: job.id, state: 'open', expires_at: job.expires_at, device_id: null, fingerprint: null, nonce: nonceFor(this.instance, id), refusal: null };
     this.enrolments.set(id, en);
     const audit_id = this.writeAudit(actor, 'enrolment_created', { fleet_id: fleetId, enrolment_id: id, job_id: job.id, target_user_id: enrolee });
+    this.idem.set(`${actor}|${idem}`, { fingerprint, enrolment: id, audit_id });
     return this.ok(201, { ...this.enrolmentView(en), job: this.jobView(job), audit_id });
+  }
+  /**
+   * An enrolment's state, for the Fleet Owner who opened it and for any owner of its fleet: the state, the expiry (Unix epoch
+   * seconds on this Backend's clock), the fleet, the role and the assignee. Anyone else, and an enrolment that does not exist, is
+   * `not_found`. It carries no secret: the binding nonce is never in a read.
+   */
+  getEnrolment(actor, enrolmentId) {
+    if (!this.session(actor)) return this.fail('unauthenticated');
+    this.sweepJobs();
+    const en = this.enrolments.get(enrolmentId);
+    if (!en || !(en.created_by === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet)))) return this.fail('not_found');
+    return this.ok(200, this.enrolmentState(en));
+  }
+  /**
+   * The accounts of a fleet, for choosing the assignee of an enrolment or an assignment: its enabled owners and members, each as
+   * an id and a display name and nothing else (no address, no role, no device), ordered by name then id. The fleet is looked up
+   * as for its inventory: no relation is `not_found`, a member or an Instance Admin who does not own it is `forbidden`.
+   */
+  listFleetAccounts(actor, fleetId) {
+    const o = this.openFleet(actor, fleetId);
+    if (o.err) return o.err;
+    if (!this.allowed('fleet.accounts', this.fleetHeld(actor, fleetId))) return this.fail('forbidden');
+    const ids = [...new Set([...o.fleet.owners, ...o.fleet.members])].filter((u) => this.enabled(u));
+    const items = ids.map((u) => ({ user_id: u, display_name: this.users[u].name ?? u }))
+      .sort((a, b) => (a.display_name < b.display_name ? -1 : a.display_name > b.display_name ? 1 : a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));
+    return this.ok(200, { items });
   }
   /** An enrolment is the authority of the owner who opened it: when that owner no longer owns the fleet the enrolment is void, its job is refused and nothing is bound or confirmed. */
   creatorLost(en) {
@@ -1881,6 +2033,7 @@ export class Backend {
     for (const e of this.audit) if ((e.config_keys !== undefined) !== (e.action === 'config_requested')) bad.push(`audit entry ${e.id} names keys without being a configuration request, or is one that names none`);
     for (const e of this.audit) if (!AUDIT_ACTIONS.includes(e.action)) bad.push(`audit action ${e.action} is not in the contract`);
     for (const en of this.enrolments.values()) if (en.bound_answer && Buffer.byteLength(en.bound_answer.provisioning.deployment_text, 'utf8') > PROVISION_MAX_BYTES) bad.push(`the provisioning of ${en.id} is larger than the firmware takes`);
+    for (const en of this.enrolments.values()) if (en.bound_answer) for (const m of provisioningProblems(en.bound_answer.provisioning)) bad.push(`the provisioning of ${en.id}: ${m}`);
     const nonces = [...this.enrolments.values()].map((en) => en.nonce);
     if (new Set(nonces).size !== nonces.length) bad.push('two enrolments share a binding nonce');
     const keys = Object.values(this.devices).map((d) => d.node_key).filter(Boolean);

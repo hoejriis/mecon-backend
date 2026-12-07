@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.8",
+ "contract": "mecon-device-management/1.0.0-draft.9",
  "synthetic": true,
  "group": "fleets",
  "cases": [
@@ -1171,6 +1171,489 @@
          "name": "Empty fleet (synthetic)",
          "device_count": 1,
          "owner_count": 1
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fac-01",
+   "title": "A Fleet Owner lists the accounts of their fleet for choosing an assignee: each enabled owner and member once, as an id and a display name and nothing else, ordered by name",
+   "rules": [
+    "dm-fleet-accounts"
+   ],
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "fixture": "fleet-accounts",
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a",
+         "display_name": "Cleo Owner (synthetic)"
+        },
+        {
+         "user_id": "u-user-1",
+         "display_name": "Finn User (synthetic)"
+        },
+        {
+         "user_id": "u-user-2",
+         "display_name": "Gus User (synthetic)"
+        },
+        {
+         "user_id": "u-user-4",
+         "display_name": "Ida User (synthetic)"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-b",
+     "fleet": "fl-d",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-b",
+         "display_name": "Zed Owner (synthetic)"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-user-3",
+         "display_name": "Hana User (synthetic)"
+        },
+        {
+         "user_id": "u-owner-b",
+         "display_name": "Zed Owner (synthetic)"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "fac-02",
+   "title": "Every owner of a fleet lists its accounts alike, an owner who is also listed as a member appears once, and an account that is disabled is not listed",
+   "rules": [
+    "dm-fleet-accounts",
+    "dm-co-equal"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a",
+       "u-gone"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a",
+         "display_name": "Cleo Owner (synthetic)"
+        },
+        {
+         "user_id": "u-owner-a2",
+         "display_name": "Dan Owner (synthetic)"
+        },
+        {
+         "user_id": "u-user-1",
+         "display_name": "Finn User (synthetic)"
+        },
+        {
+         "user_id": "u-user-2",
+         "display_name": "Gus User (synthetic)"
+        },
+        {
+         "user_id": "u-user-4",
+         "display_name": "Ida User (synthetic)"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a",
+         "display_name": "Cleo Owner (synthetic)"
+        },
+        {
+         "user_id": "u-owner-a2",
+         "display_name": "Dan Owner (synthetic)"
+        },
+        {
+         "user_id": "u-user-1",
+         "display_name": "Finn User (synthetic)"
+        },
+        {
+         "user_id": "u-user-2",
+         "display_name": "Gus User (synthetic)"
+        },
+        {
+         "user_id": "u-user-4",
+         "display_name": "Ida User (synthetic)"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "fac-03",
+   "title": "A member, a Device User and an Instance Admin who does not own the fleet are refused; another fleet's owner, an outsider and a fleet that does not exist are not found; and nobody without a session is answered",
+   "rules": [
+    "dm-fleet-accounts",
+    "dm-hide",
+    "dm-no-widen",
+    "dm-session"
+   ],
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-user-4",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-admin",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-both",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-outsider",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": null,
+     "fleet": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-gone",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-both",
+     "fleet": "fl-c",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-both",
+         "display_name": "Bea Both (synthetic)"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "fac-04",
+   "title": "An owner who was demoted lists the accounts of the fleet no more, from that request on; they are a member and are refused, not found",
+   "rules": [
+    "dm-fleet-accounts",
+    "dm-revoke-now"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-owner-a2"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-owner-a"
+        },
+        {
+         "user_id": "u-owner-a2"
+        },
+        {
+         "user_id": "u-user-1"
+        },
+        {
+         "user_id": "u-user-2"
+        },
+        {
+         "user_id": "u-user-4"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fac-05",
+   "title": "The accounts are ordered by display name and then by id whatever order the fleet keeps them in, and an account with no display name is shown by its id",
+   "rules": [
+    "dm-fleet-accounts"
+   ],
+   "setup": {
+    "users": {
+     "u-user-1": {
+      "name": "Sam (synthetic)"
+     },
+     "u-user-2": {
+      "name": "Sam (synthetic)"
+     },
+     "u-user-4": {
+      "name": "Abe (synthetic)"
+     },
+     "u-zed": {}
+    },
+    "fleets": {
+     "fl-a": {
+      "members": [
+       "u-zed",
+       "u-user-2",
+       "u-user-1",
+       "u-user-4"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "accounts",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "user_id": "u-user-4",
+         "display_name": "Abe (synthetic)"
+        },
+        {
+         "user_id": "u-owner-a",
+         "display_name": "Cleo Owner (synthetic)"
+        },
+        {
+         "user_id": "u-user-1",
+         "display_name": "Sam (synthetic)"
+        },
+        {
+         "user_id": "u-user-2",
+         "display_name": "Sam (synthetic)"
+        },
+        {
+         "user_id": "u-zed",
+         "display_name": "u-zed"
         }
        ]
       }

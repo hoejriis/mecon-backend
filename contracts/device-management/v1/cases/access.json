@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.8",
+ "contract": "mecon-device-management/1.0.0-draft.9",
  "synthetic": true,
  "group": "access",
  "cases": [
@@ -43,6 +43,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e1",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
@@ -269,6 +270,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e2",
      "expect": {
       "status": 404,
       "code": "not_found"
@@ -281,6 +283,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e3",
      "expect": {
       "status": 404,
       "code": "not_found"
@@ -398,6 +401,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e4",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -650,6 +654,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e5",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -785,6 +790,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e6",
      "expect": {
       "status": 201,
       "body": {

@@ -74,7 +74,7 @@ describe('TabBar', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sends the retired Nodes path to Settings, where the account\'s devices are', () => {
+  it('sends the retired Nodes path to Device Settings, where the account\'s devices are', () => {
     renderAt('/nodes');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 2, name: 'Your devices' })).toBeInTheDocument();

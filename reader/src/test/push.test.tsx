@@ -27,9 +27,9 @@ let backend: Backend;
 const sub = (current: boolean) => ({ id: 'psub_1', endpoint_origin: 'https://push.example.test', current, created_at: '2030-01-01T00:00:00Z', last_delivered_at: null });
 const prefs = (over = {}) => ({ direct: true, channels: false, muted_conversation_ids: [], revision: 0, ...over });
 
-function mount() {
+function mount(path = '/settings/app') {
   return render(
-    <MemoryRouter initialEntries={['/settings']}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
         <App />
       </AuthProvider>
@@ -59,7 +59,7 @@ describe('Web Push in the Reader', () => {
   it('shows no panel and does nothing on start when the Backend does not serve Web Push', async () => {
     backend.on('GET /session', json(sessionWith({ web_push: 'unavailable' })));
     mount();
-    await screen.findByRole('button', { name: 'Sign out' });
+    await screen.findByRole('heading', { name: 'App Settings' });
     expect(screen.queryByRole('heading', { name: 'Notifications' })).toBeNull();
     expect(push.syncPush).not.toHaveBeenCalled();
     expect(backend.calls.some((c) => c.path.startsWith('/push'))).toBe(false);
@@ -129,7 +129,7 @@ describe('Web Push in the Reader', () => {
     });
     backend.on('POST /logout', empty());
     const user = userEvent.setup();
-    mount();
+    mount('/settings/user');
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(backend.count('POST /logout')).toBe(1));
     expect(push.pushOnSignOut).toHaveBeenCalledTimes(1);

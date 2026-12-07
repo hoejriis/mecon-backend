@@ -220,6 +220,35 @@ for (const vp of VIEWPORTS) {
       expect(await thread.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     });
 
+    test('the on-screen keyboard: the composer and the header stay in view above it, and the newest message stays at the bottom', async ({ page }) => {
+      test.skip(vp.name !== 'phone', 'phone only');
+      // SIMULATED keyboard: with `interactive-widget=resizes-content` the browser shrinks the layout viewport
+      // while the keyboard is open, which is what resizing the viewport here does. Hardware check still to run.
+      await mockMessagingBackend(page, { olderDmMessages: 60 });
+      await page.goto('/chats/c/conv_demo_0001');
+      // The page asks the browser to resize the layout for the keyboard; without it the keyboard covers the page instead.
+      expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain('interactive-widget=resizes-content');
+      const thread = page.locator('.chats .thread');
+      const gap = () => thread.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      await box.focus();
+      await page.setViewportSize({ width: vp.width, height: 480 }); // the keyboard opens
+      await expect(box).toBeInViewport();
+      await expect(box).toBeFocused();
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+      await expect(page.getByRole('heading', { name: /Demo Peer/ })).toBeInViewport();
+      await expect.poll(gap).toBeLessThanOrEqual(2); // still at the newest message
+      await expect(page.getByText('Hello from the peer')).toBeInViewport();
+      expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.querySelector('.content')!.scrollTop])).toEqual([0, 0]);
+      await send(page, 'typed with the keyboard open');
+      await expect(page.getByText('typed with the keyboard open')).toBeAttached();
+      await expect.poll(gap).toBeLessThanOrEqual(2); // the send is shown at the bottom (it can be taller than the thread here)
+      await expect(box).toBeInViewport();
+      await page.setViewportSize({ width: vp.width, height: vp.height }); // the keyboard closes
+      await expect.poll(gap).toBeLessThanOrEqual(2);
+    });
+
     test('the message box is one line that grows with the text up to a limit, and the composer stays in view', async ({ page }) => {
       await mockMessagingBackend(page, { olderDmMessages: 60 });
       await page.goto('/chats/c/conv_demo_0001');

@@ -1029,6 +1029,11 @@ test('the replay checks every provisioning a bind hands out, and an answer a cas
   run((p) => ({ ...p, deployment_text: JSON.stringify({ ...p.deployment, dak: '0'.repeat(64) }) }), /not the exact text/);
   run((p) => { const deployment = { ...p.deployment, node_public_key: '0'.repeat(64) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /another node key/);
   run((p) => { const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /larger than 4096 bytes/);
+  // the steps and roles: broker_roles naming a profile no step writes, and a Wi-Fi step the Backend never issues. The replay
+  // checks the bind's answer itself ("(bind): …"), not only through the reference's invariant ("the provisioning of …"),
+  // so a Backend that does not check itself is still caught.
+  run((p) => { const deployment = { ...p.deployment, broker_roles: [...p.deployment.broker_roles, { ...(p.deployment.broker_roles[0] ?? {}), profile: 9 }] }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; }, /\(bind\): broker_roles names profile 9, which no step writes/);
+  run((p) => ({ ...p, before: [...p.before, { step: p.before.length + 1, kind: 'wifi_profile', profile: 0, ssid: 'x', pwd: 'y' }] }), /\(bind\): step \d+ is a wifi_profile, which the Backend does not issue/);
   // the reference's own invariant refuses a provisioning that would not fit the device
   Backend.prototype.provisioningFor = function provisioningFor(en) { const p = orig.call(this, en); const deployment = { ...p.deployment, authority_set: 'y'.repeat(4096) }; return { ...p, deployment, deployment_text: JSON.stringify(deployment) }; };
   try {

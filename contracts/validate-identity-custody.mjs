@@ -6,9 +6,18 @@
 // - every refusal code the README's table lists is in the refusal schema, and the reverse;
 // - the export refusals keep the order of ic-export-accept: the KEK check right before the seal is opened;
 // - every rule id the README cites is defined once in its Rules list, and every defined rule is cited outside that list.
-// The cases and the reference model are the next part of the draft. Called from validate.mjs.
-import { readFileSync } from 'node:fs';
+// Part two adds the profile and the cases:
+// - the profile fits its schema, names contracts that exist, and agrees with the reference model, the README's refusal tables and
+//   the schemas (one source of truth for the version, suite, states, uses, ends and both refusal orders);
+// - every case file fits the case schema, and every case is replayed against the reference model (identity-custody-reference.mjs):
+//   each step's answer meets its `expect`, every audit entry fits the audit schema, every status view fits its schema, no export
+//   refused before the seal opened a seal, no carrier can open or change an export, and after every step no private key material
+//   is visible anywhere anyone can read, and no nonce or sealed value outside the federated events;
+// - coverage: every rule the README defines is cited by a case, and the cases reach every refusal, state, end and carrier.
+// Called from validate.mjs.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import * as REFERENCE from './identity-custody-reference.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { isSecretName } from './federation-reference.mjs';
@@ -60,7 +69,10 @@ export function readmeFacts(text) {
   return { defined, cited, codes, exportOrder };
 }
 
-export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(dir, 'README.md'), 'utf8'), examples = read(join(dir, 'fixtures/examples.json')), patchSchemas = null } = {}) {
+const caseFiles = (dir) => readdirSync(join(dir, 'cases')).filter((f) => f.endsWith('.json') && f !== 'cases.schema.json').sort().map((f) => ({ file: f, doc: read(join(dir, 'cases', f)) }));
+
+export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(dir, 'README.md'), 'utf8'), examples = read(join(dir, 'fixtures/examples.json')), patchSchemas = null,
+  profile = read(join(dir, 'profile.json')), cases = caseFiles(dir), model = REFERENCE } = {}) {
   let checked = 0;
   const errors = [];
   const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -104,6 +116,199 @@ export function validateIdentityCustody({ dir = DIR, readme = readFileSync(join(
   for (const c of schemaCodes) if (!codes.has(c)) errors.push(`identity-custody: the refusal schema's ${c} is not in the README`);
   checked += 1;
 
+  // ---- part two: the profile ----
+  const profileSchema = read(join(dir, 'profile.schema.json'));
+  const casesSchema = read(join(dir, 'cases', 'cases.schema.json'));
+  const vProfile = ajv.compile(profileSchema);
+  const vCases = ajv.compile(casesSchema);
+  checked += 1;
+  if (!vProfile(profile)) errors.push(`identity-custody profile: ${ajv.errorsText(vProfile.errors)}`);
+  for (const p of profileProblems(profile, model)) errors.push(`identity-custody ${p}`);
+  if (JSON.stringify(profile.export_refusals) !== JSON.stringify(exportOrder)) errors.push(`identity-custody profile export_refusals ${JSON.stringify(profile.export_refusals)} are not the README's order ${JSON.stringify(exportOrder)}`);
+  const useCodes = [...codes].filter((c) => !exportOrder.includes(c) || c === 'custody_unavailable');
+  if (JSON.stringify([...(profile.use_refusals ?? [])].sort()) !== JSON.stringify(useCodes.sort())) errors.push(`identity-custody profile use_refusals ${JSON.stringify(profile.use_refusals)} are not the README's use refusals ${JSON.stringify(useCodes)}`);
+  if (JSON.stringify(profile.states) !== JSON.stringify(docs.custody.$defs.state.enum)) errors.push('identity-custody profile states are not the custody schema\'s');
+  for (const [k, v] of Object.entries(profile.builds_on ?? {})) if (!existsSync(join(dir, '..', '..', v))) errors.push(`identity-custody profile builds_on ${k}: no contract ${v}`);
+
+  // ---- part two: the cases, replayed against the reference model ----
+  const statusCheck = ajv.compile({ $ref: `${docs.custody.$id}#/$defs/status_view` });
+  const ctx = { model, check: { audit: check.audit, status: statusCheck }, seen: newSeen() };
+  const citedByCases = new Set();
+  const ids = new Set();
+  if (!cases.length) errors.push('identity-custody: no case file');
+  for (const { file, doc } of cases) {
+    checked += 1;
+    if (!vCases(doc)) { errors.push(`identity-custody cases ${file}: ${ajv.errorsText(vCases.errors)}`); continue; }
+    for (const c of doc.cases) {
+      checked += 1;
+      if (ids.has(c.id)) errors.push(`identity-custody cases ${file}: the case id ${c.id} is used twice`);
+      ids.add(c.id);
+      c.rules.forEach((r) => citedByCases.add(r));
+      for (const e of replayCase(c, ctx)) errors.push(`identity-custody case ${e}`);
+    }
+  }
+  for (const g of coverageGaps({ seen: ctx.seen, defined, cited: citedByCases, model })) errors.push(`identity-custody coverage: ${g}`);
+
   for (const e of errors) console.error(e);
   return { checked, failures: errors.length, errors };
+}
+
+// ---- part two: the profile, and the cases replayed against the reference model ----------------------------------------
+
+/** Whether every member `want` names is in `have` with an equal value, at any depth (arrays element by element). */
+export function subset(want, have) {
+  if (want === null || typeof want !== 'object') return Object.is(want, have) || want === have;
+  if (Array.isArray(want)) return Array.isArray(have) && want.length === have.length && want.every((w, i) => subset(w, have[i]));
+  return have !== null && typeof have === 'object' && Object.entries(want).every(([k, v]) => subset(v, have[k]));
+}
+
+/** Steps that change the world and answer nothing a case must assert. Every other step needs an `expect`. */
+export const ACTIONS = new Set(['export', 'sync', 'cut', 'heal', 'tick', 'join', 'retire', 'revoke_device', 'age_out']);
+export const CARRIERS = ['broker', 'connector', 'reader', 'proxy'];
+const RECOVERY_ENDS = ['no_assignment_after_recovery', 'node_key_revoked'];
+
+/** Everything a step's answer and the world now show to anyone: answers, logs, audit, records, status views, use counts and
+ * backups. Federated events are left out: a custody event carries sealed copies by design (ic-federate). */
+function visible(world, got) {
+  const peers = Object.values(world.peers).map((p) => ({ log: p.log, audit: p.audit, records: [...p.records.values()], uses: [...p.uses], status: Object.keys(world.devices).map((d) => p.status(d)) }));
+  return JSON.stringify({ got, peers, backups: [...world.backups.values()] });
+}
+
+/**
+ * One case, replayed against a fresh CustodyWorld. Returns the errors; adds to `seen` what the coverage checks count.
+ * A value written `$name` is a variable an earlier step stored with `as`; `$name.field` is one of its members.
+ */
+export function replayCase(c, { model, check, seen }) {
+  const errors = [];
+  const world = new model.CustodyWorld(c.setup ?? {});
+  const vars = {};
+  const secrets = new Set(); // nonces and sealed values: never in an audit entry, a log, a status view or an answer
+  const val = (v) => {
+    if (typeof v !== 'string' || !v.startsWith('$')) return v;
+    const [name, field] = v.slice(1).split('.');
+    if (!(name in vars)) throw new Error(`variable ${name} is not defined before use`);
+    return field ? vars[name]?.[field] : vars[name];
+  };
+  const deep = (v) => (Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : val(v));
+  const noteAudit = () => {
+    for (const p of Object.values(world.peers)) for (const e of p.audit) {
+      if (!check.audit(e)) errors.push(`${c.id}: audit entry ${JSON.stringify(e)} fails the audit schema`);
+      if (e.kind === 'custody_ended') seen.endedBy.add(e.ended_by);
+      seen.auditKinds.add(e.kind);
+    }
+  };
+  c.steps.forEach((st, i) => {
+    const where = `${c.id} step ${i + 1} (${st.do})`;
+    const makesPeer = st.do === 'join' || st.do === 'recover'; // these name the peer they create
+    const peer = st.peer && !makesPeer ? world.peers[st.peer] : null;
+    if (st.peer && !makesPeer && !peer) { errors.push(`${where}: peer ${st.peer} is not in the world`); return; }
+    let got;
+    try {
+      switch (st.do) {
+        case 'assign': got = peer.assign({ device: st.device, user: st.user, maySend: st.may_send ?? true }); break;
+        case 'export': {
+          got = world.makeExport({ device: st.device, jobPeer: st.peer, jobId: val(st.job), tamper: deep(st.tamper ?? {}) });
+          for (const [k, v] of Object.entries(deep(st.mutate ?? {}))) got[k] = v;
+          secrets.add(got.nonce); secrets.add(got.sealed_key?.ciphertext); secrets.add(got.sealed_key?.enc);
+          break;
+        }
+        case 'deliver': {
+          let x = val(st.export);
+          if (st.via) {
+            if (!CARRIERS.includes(st.via)) { errors.push(`${where}: unknown carrier ${st.via}`); return; }
+            const bytes = JSON.stringify(x);
+            if (world.opensWith(x.sealed_key, `carrier:${st.via}`)) errors.push(`${where}: the ${st.via} can open the export's seal (ic-carriers-blind)`);
+            x = JSON.parse(bytes);
+            if (JSON.stringify(x) !== bytes) errors.push(`${where}: the ${st.via} changed the export (ic-carriers-blind)`);
+            seen.carriers.add(st.via);
+          }
+          const opened = peer.opened;
+          got = peer.acceptExport(x);
+          const at = model.EXPORT_REFUSALS.indexOf(got.refused);
+          if (at >= 0 && at < model.EXPORT_REFUSALS.indexOf('seal_failed') && peer.opened !== opened) errors.push(`${where}: refused ${got.refused} after opening the seal (ic-export-accept)`);
+          if (got.refused) seen.exportRefusals.add(got.refused);
+          break;
+        }
+        case 'sync': got = world.sync(); break;
+        case 'cut': world.cut(st.a, st.b); break;
+        case 'heal': world.heal(st.a, st.b); break;
+        case 'tick': world.advance(st.seconds); break;
+        case 'join': got = world.join(st.peer); break;
+        case 'retire': got = world.retire(st.peer); break;
+        case 'revoke_device': got = world.revokeDevice(st.device); break;
+        case 'use': got = peer.use({ device: st.device, use: st.use, forUser: st.user }); if (got.refused) seen.useRefusals.add(got.refused); break;
+        case 'send': got = peer.startSend({ device: st.device, forUser: st.user }); break;
+        case 'transmit': got = peer.transmit(val(st.attempt)); if (got.refused) seen.useRefusals.add(got.refused); break;
+        case 'counts': got = peer.countsFor(st.device); break;
+        case 'status': {
+          got = peer.status(st.device, st.actor);
+          if (got && !got.refused) {
+            if (!check.status(got)) errors.push(`${where}: the status view fails its schema`);
+            seen.states.add(got.state);
+          }
+          break;
+        }
+        case 'end': got = peer.endAssignment({ device: st.device, how: st.how, by: st.by }); break;
+        case 'kek_lost': got = peer.loseKek(); break;
+        case 'rotate': got = peer.rotateKek(); break;
+        case 'keks': got = peer.keks(); break;
+        case 'backup': got = world.backup(st.peer, st.name); break;
+        case 'age_out': world.ageOut(st.name); break;
+        case 'recover': got = world.recover({ backup: st.backup, peer: st.peer, kek: st.kek }); break;
+        case 'confirm': got = world.confirm({ device: st.device, peer: st.peer }); break;
+        case 'audit': {
+          const entries = peer.audit;
+          got = { counts: Object.fromEntries([...new Set(entries.map((e) => e.kind))].map((k) => [k, entries.filter((e) => e.kind === k).length])) };
+          for (const want of st.includes ?? []) if (!entries.some((e) => subset(deep(want), e))) errors.push(`${where}: no audit entry matches ${JSON.stringify(want)}`);
+          if (!st.includes && !st.expect) errors.push(`${where}: an audit read that asserts nothing`);
+          break;
+        }
+        default: errors.push(`${where}: unknown step`); return;
+      }
+    } catch (e) {
+      errors.push(`${where}: ${e.message}`);
+      return;
+    }
+    seen.steps.add(st.do);
+    if (st.as) vars[st.as] = got;
+    if (st.expect !== undefined) {
+      const want = deep(st.expect);
+      if (!subset(want, got)) errors.push(`${where}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+    } else if (!ACTIONS.has(st.do) && st.do !== 'audit') errors.push(`${where}: a step that asserts nothing`);
+    // ic-no-other-use, ic-audit-no-material: no private key anywhere anyone can read; no nonce or sealed value outside the events.
+    const shown = visible(world, st.do === 'export' ? null : got);
+    if (shown.includes(model.PRIVATE_MARK)) errors.push(`${where}: private key material is visible (ic-no-other-use)`);
+    for (const s of secrets) if (s && shown.includes(s)) errors.push(`${where}: a nonce or sealed value is visible outside the events (ic-audit-no-material)`);
+  });
+  noteAudit();
+  return errors;
+}
+
+/** Coverage over every case: rules cited, refusals, states, ends and carriers reached. */
+export function coverageGaps({ seen, defined, cited, model }) {
+  const gaps = [];
+  for (const r of defined) if (!cited.has(r)) gaps.push(`the rule ${r} is cited by no case`);
+  for (const r of cited) if (!defined.includes(r)) gaps.push(`a case cites ${r}, which the README does not define`);
+  for (const code of model.EXPORT_REFUSALS) if (!seen.exportRefusals.has(code)) gaps.push(`no case reaches the export refusal ${code}`);
+  for (const code of model.USE_REFUSALS) if (!seen.useRefusals.has(code)) gaps.push(`no case reaches the use refusal ${code}`);
+  for (const s of model.STATES) if (!seen.states.has(s)) gaps.push(`no status view shows the state ${s}`);
+  for (const e of [...model.ENDED_BY, ...RECOVERY_ENDS]) if (!seen.endedBy.has(e)) gaps.push(`no case ends custody by ${e}`);
+  for (const v of CARRIERS) if (!seen.carriers.has(v)) gaps.push(`no export is carried by the ${v}`);
+  return gaps;
+}
+
+export const newSeen = () => ({ exportRefusals: new Set(), useRefusals: new Set(), states: new Set(), endedBy: new Set(), carriers: new Set(), steps: new Set(), auditKinds: new Set() });
+
+/** The profile against the reference model: one source of truth for the version, suite, states, uses, ends and both orders. */
+export function profileProblems(profile, model) {
+  const out = [];
+  const same = (name, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`profile ${name} is ${JSON.stringify(a)}, the reference model has ${JSON.stringify(b)}`); };
+  same('contract', `${profile.contract}/${profile.version}`, model.CONTRACT);
+  same('suite', profile.suite, model.SUITE);
+  same('states', profile.states, model.STATES);
+  same('uses', profile.uses, model.USES);
+  same('ended_by', profile.ended_by, model.ENDED_BY);
+  same('export_refusals', profile.export_refusals, model.EXPORT_REFUSALS);
+  same('use_refusals', profile.use_refusals, model.USE_REFUSALS);
+  return out;
 }

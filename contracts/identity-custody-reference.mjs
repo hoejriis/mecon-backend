@@ -91,13 +91,13 @@ export class Peer {
   }
 
   /** The identity job of an assignment made at this peer, which holds the device's connection. */
-  assign({ device, user, mayStend = true, by = 'usr_owner' }) {
+  assign({ device, user, maySend = true, by = 'usr_owner' }) {
     const d = this.world.devices[device];
     const lamport = this.world.tick();
     this.seq += 1;
     const assignment = { event_id: `${this.id}:${this.seq}`, lamport };
-    const identityId = `idn_${device}_${lamport}`;
-    const put = { device_id: device, user_id: user, assignment, identity_id: identityId, may_send: mayStend };
+    const identityId = `idn_${device}_${String(lamport).padStart(4, '0')}`;
+    const put = { device_id: device, user_id: user, assignment, identity_id: identityId, may_send: maySend };
     this.applyAssignment(put);
     this.events.push({ id: assignment.event_id, origin: this.id, lamport, kind: 'assignment', entity_id: device, op: 'put', data: put });
     this.seen.add(assignment.event_id);
@@ -216,8 +216,11 @@ export class Peer {
     if (r.state !== 'held') return { refused: 'custody_unavailable' };
     const priv = this.unwrap(id);
     if (!priv) return { refused: 'custody_unavailable' };
-    const key = `${id}|${use}|${Math.floor(this.world.now / DAY_S)}`;
-    this.uses.set(key, (this.uses.get(key) ?? 0) + 1);
+    const day = Math.floor(this.world.now / DAY_S);
+    const key = `${id}|${use}|${day}`;
+    const count = (this.uses.get(key) ?? 0) + 1;
+    this.uses.set(key, count);
+    this.note('use_counted', { identity_id: id, use, day: new Date(day * DAY_S * 1000).toISOString().slice(0, 10), count });
     return { ok: true, use };
   }
 
@@ -229,9 +232,10 @@ export class Peer {
   }
 
   /** The status view: what a Fleet Owner, an Instance Admin or the assigned user reads (ic-status-view). */
-  status(device) {
+  status(device, actor) {
     const r = [...this.records.values()].filter((x) => x.device_id === device).sort((x, y) => y.assignment.lamport - x.assignment.lamport)[0] ?? null;
     if (!r) return null;
+    if (actor !== undefined && !this.world.mayReadStatus(actor, r)) return { refused: 'forbidden' };
     return { kind: 'custody_status', identity_id: r.identity_id, identity_public_key_fingerprint: r.identity_public_key ? fingerprint(r.identity_public_key) : null, device_id: r.device_id, user_id: r.user_id, state: r.state, custodian_count: r.state === 'held' ? r.custodians.length : 0, state_changed_at: r.state_changed_at, limits: ['history_kept', 'companion_copy_until_retired', 'operator_copy_unrecallable', 'isolated_peer_until_it_hears'] };
   }
 
@@ -248,8 +252,40 @@ export class Peer {
     this.events.push({ id: put.assignment.event_id, origin: this.id, lamport, kind: 'assignment', entity_id: device, op: 'put', data: put });
     this.seen.add(put.assignment.event_id);
     this.emit('custody', identityId, 'tombstone', { ended_by: how });
+    this.world.devices[device].lastStamp = put.assignment; // the device's own record of its current assignment
     for (const a of this.world.attempts.values()) if (a.identity_id === identityId && !a.transmitted) a.endedBefore = true;
     return { state: 'ended', identity_id: identityId };
+  }
+
+  /** A restart without its KEK file (ic-kek-missing): custody here stops; the rest of the Backend keeps running. */
+  loseKek() {
+    this.kek = { ...this.kek, usable: false };
+    for (const r of this.records.values()) if (r.state === 'held' || r.state === 'suspended') {
+      Object.assign(r, { state: 'unavailable', state_changed_at: this.world.now });
+      this.note('custody_unavailable', { identity_id: r.identity_id });
+    }
+    return { custody: 'unavailable', backend: 'running' };
+  }
+
+  /** The KEK generations this peer holds: the one in force, the retired ones still kept, and the destroyed ones. */
+  keks() { return { current: this.kekGen, retained: [...this.retainedGens].sort(), destroyed: [...this.destroyedGens].sort() }; }
+
+  /** A send attempt for the assigned user, built later; an end in between refuses it with nothing sent (ic-end). */
+  startSend({ device, forUser }) {
+    const cur = this.assignments.get(device);
+    const id = `att-${this.world.attempts.size + 1}`;
+    this.world.attempts.set(id, { peer: this.id, device, forUser, identity_id: cur?.identity_id ?? null, transmitted: false, endedBefore: false });
+    return { attempt_id: id, state: 'queued' };
+  }
+
+  transmit(attemptId) {
+    const a = this.world.attempts.get(attemptId);
+    if (!a || a.transmitted) return { refused: 'unknown_attempt' };
+    if (a.endedBefore) return { refused: 'identity_ended', sent: false };
+    const r = this.use({ device: a.device, use: 'send', forUser: a.forUser });
+    if (r.refused) return { ...r, sent: false };
+    a.transmitted = true;
+    return { sent: true };
   }
 
   rotateKek() {
@@ -265,7 +301,7 @@ export class Peer {
 
 export class CustodyWorld {
   constructor(setup = {}) {
-    this.now = 0;
+    this.now = setup.now ?? 1767225600; // 2026-01-01T00:00:00Z
     this.clock = 0;
     this.jobSeq = 0;
     this.seals = new Map();
@@ -280,6 +316,13 @@ export class CustodyWorld {
     this.vars = {};
   }
   tick() { this.clock += 1; return this.clock; }
+  /** Who may read a status view (ic-status-view): the Fleet Owner, an Instance Admin and the assigned user. */
+  mayReadStatus(actor, record) { return actor === 'usr_owner' || actor === 'usr_admin' || actor === record.user_id; }
+  /** A peer joins the Deployment: it is a custodian only once it has converged and a custodian sealed it a copy. */
+  join(id) { this.peers[id] = new Peer(this, id); return { peer: id }; }
+  /** A peer starts retiring: no new copy is sealed to it (ic-no-seal-to-retiring). */
+  retire(id) { this.peers[id].retiring = true; return { peer: id, retiring: true }; }
+  revokeDevice(id) { this.devices[id].revoked = true; return { device: id, revoked: true }; }
   nextJob() { this.jobSeq += 1; return this.jobSeq; }
   advance(s) { this.now += s; }
   livePeers() { return Object.values(this.peers).filter((p) => !p.wiped); }
@@ -296,6 +339,8 @@ export class CustodyWorld {
     if (!s || s.recipientKey !== recipientKey || s.info !== info) return null;
     return s.priv;
   }
+  /** Whether a key opens a sealed value: only its recipient's does. A carrier holds no instance key (ic-carriers-blind). */
+  opensWith(sealed, key) { return this.seals.get(sealed?.ciphertext)?.recipientKey === key; }
   linked(a, b) { return !this.cuts.has([a, b].sort().join('|')); }
   cut(a, b) { this.cuts.add([a, b].sort().join('|')); }
   heal(a, b) { this.cuts.delete([a, b].sort().join('|')); }

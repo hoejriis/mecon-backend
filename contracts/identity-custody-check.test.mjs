@@ -1,8 +1,9 @@
 // Unit tests for validate-identity-custody.mjs: the shipped contract passes, and each check refuses what it exists to refuse.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { validateIdentityCustody, readmeFacts } from './validate-identity-custody.mjs';
+import { Peer, CustodyWorld } from './identity-custody-reference.mjs';
 
 const DIR = new URL('./identity-custody/v1/', import.meta.url).pathname;
 const README = readFileSync(`${DIR}README.md`, 'utf8');
@@ -93,4 +94,129 @@ test('a schema that defines a property federation would refuse as a secret is re
   fails(r, /schema audit: the property signing_key is a secret's name/);
   const r2 = run({ patchSchemas: (docs) => { docs.custody.$defs.record.properties.kekSecret = { type: 'string' }; } });
   fails(r2, /schema custody: the property kekSecret is a secret's name/);
+});
+
+// ---- part two: the profile and the cases ----
+
+const PROFILE = JSON.parse(readFileSync(`${DIR}profile.json`, 'utf8'));
+const CASES = readdirSync(`${DIR}cases`).filter((f) => f.endsWith('.json') && f !== 'cases.schema.json').sort()
+  .map((file) => ({ file, doc: JSON.parse(readFileSync(`${DIR}cases/${file}`, 'utf8')) }));
+const cases = () => clone(CASES);
+const findCase = (cs, id) => cs.flatMap((f) => f.doc.cases).find((c) => c.id === id);
+/** Replaces a method of the reference model for the length of one run: a broken implementation the replay must catch. */
+const broken = (cls, name, impl, fn) => {
+  const orig = cls.prototype[name];
+  cls.prototype[name] = function (...a) { return impl.call(this, orig, ...a); };
+  try { return fn(); } finally { cls.prototype[name] = orig; }
+};
+
+test('every case is replayed: the shipped cases cover every rule, refusal, state, end and carrier', () => {
+  const r = run();
+  assert.equal(r.failures, 0, r.errors.join('\n'));
+  assert.ok(r.checked >= 80, `checked ${r.checked}`);
+});
+
+test('a profile that disagrees with the model, the README or the schemas is refused', () => {
+  const p = clone(PROFILE);
+  p.export_refusals = [...p.export_refusals].reverse();
+  const r = run({ profile: p });
+  fails(r, /profile export_refusals .* the reference model has/);
+  fails(r, /profile export_refusals .* are not the README's order/);
+  const p2 = clone(PROFILE);
+  p2.use_refusals = p2.use_refusals.filter((c) => c !== 'send_not_allowed');
+  fails(run({ profile: p2 }), /are not the README's use refusals/);
+  const p3 = clone(PROFILE);
+  p3.suite = 'none';
+  fails(run({ profile: p3 }), /profile suite/);
+  const p4 = clone(PROFILE);
+  p4.user_withdrawal = true;
+  fails(run({ profile: p4 }), /identity-custody profile:/);
+  const p5 = clone(PROFILE);
+  p5.builds_on.federation = 'federation/v9';
+  fails(run({ profile: p5 }), /builds_on federation: no contract federation\/v9/);
+});
+
+test('a case file that breaks the case schema, names another contract or repeats an id is refused', () => {
+  const cs = cases();
+  delete cs[0].doc.cases[0].rules;
+  fails(run({ cases: cs }), new RegExp(`cases ${cs[0].file}:`));
+  const cs2 = cases();
+  cs2[0].doc.contract = 'mecon-identity-custody/0.0.1';
+  fails(run({ cases: cs2 }), new RegExp(`cases ${cs2[0].file}: data/contract must be equal to constant`));
+  const cs3 = cases();
+  cs3[1].doc.cases[0].id = cs3[0].doc.cases[0].id;
+  fails(run({ cases: cs3 }), /is used twice/);
+  fails(run({ cases: [] }), /no case file/);
+});
+
+test('an answer that does not meet its expect, or a step that asserts nothing, is refused', () => {
+  const cs = cases();
+  findCase(cs, 'exp-01').steps[0].expect.state = 'held';
+  fails(run({ cases: cs }), /exp-01 step 1 \(assign\): expected/);
+  const cs2 = cases();
+  delete findCase(cs2, 'exp-01').steps[1].expect;
+  fails(run({ cases: cs2 }), /exp-01 step 2 \(status\): a step that asserts nothing/);
+});
+
+test('a variable used before a step stores it is refused', () => {
+  const cs = cases();
+  findCase(cs, 'exp-01').steps[2].job = '$zz.job_id';
+  fails(run({ cases: cs }), /exp-01 step 3 \(export\): variable zz is not defined before use/);
+});
+
+test('coverage: a rule, a refusal, a state, an end or a carrier no case reaches is refused', () => {
+  const r = run({ cases: cases().filter((f) => f.file !== 'kek.json' && f.file !== 'end.json') });
+  fails(r, /coverage: the rule .* is cited by no case/);
+  fails(r, /coverage: no case ends custody by report_lost/);
+  const cs = cases();
+  for (const f of cs) for (const c of f.doc.cases) for (const st of c.steps) if (st.via === 'proxy') delete st.via;
+  fails(run({ cases: cs }), /coverage: no export is carried by the proxy/);
+  const cs2 = cases();
+  findCase(cs2, 'exp-01').rules.push('ic-nope');
+  fails(run({ cases: cs2 }), /a case cites ic-nope, which the README does not define/);
+});
+
+test('a model that shows private key material anywhere anyone can read is refused', () => {
+  const r = broken(Peer, 'status', function (orig, ...a) {
+    const v = orig.apply(this, a);
+    const rec = [...this.records.values()].find((x) => x.device_id === a[0]);
+    const priv = rec && this.unwrap(rec.identity_id);
+    return v && priv ? { ...v, debug: priv.material } : v;
+  }, () => run());
+  fails(r, /private key material is visible \(ic-no-other-use\)/);
+});
+
+test('a model that logs a nonce or a sealed value is refused', () => {
+  const r = broken(Peer, 'acceptExport', function (orig, x) { this.log.push(`got ${x?.nonce}`); return orig.call(this, x); }, () => run());
+  fails(r, /a nonce or sealed value is visible outside the events \(ic-audit-no-material\)/);
+});
+
+test('a model that writes an audit entry its schema refuses is refused', () => {
+  const r = broken(Peer, 'note', function (orig, kind, data) { return orig.call(this, kind, { ...data, extra: 1 }); }, () => run());
+  fails(r, /audit entry .* fails the audit schema/);
+});
+
+test('a model whose status view breaks its schema is refused', () => {
+  const r = broken(Peer, 'status', function (orig, ...a) { const v = orig.apply(this, a); if (v && !v.refused) delete v.kind; return v; }, () => run());
+  fails(r, /the status view fails its schema/);
+});
+
+test('a model that opens the seal before a refusal that needs no private material is refused', () => {
+  const r = broken(Peer, 'acceptExport', function (orig, x) {
+    try { if (x?.sealed_key) this.open(x.sealed_key, x.identity_public_key); } catch { /* the seal may not be ours */ }
+    return orig.call(this, x);
+  }, () => run());
+  fails(r, /refused \w+ after opening the seal \(ic-export-accept\)/);
+});
+
+test('a carrier that can open an export is refused', () => {
+  const r = broken(CustodyWorld, 'opensWith', function (orig, sealed, key) { return key.startsWith('carrier:') || orig.call(this, sealed, key); }, () => run());
+  fails(r, /the broker can open the export's seal \(ic-carriers-blind\)/);
+});
+
+test('a model that lets the assigned user withdraw, or forgets the KEK order, fails its cases', () => {
+  const r = broken(Peer, 'endAssignment', function (orig, arg) { return orig.call(this, { ...arg, by: 'usr_owner' }); }, () => run());
+  assert.ok(r.failures > 0);
+  const r2 = broken(Peer, 'loseKek', function () { return { custody: 'unavailable', backend: 'running' }; }, () => run());
+  assert.ok(r2.failures > 0);
 });

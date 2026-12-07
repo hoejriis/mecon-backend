@@ -1,0 +1,168 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "kek",
+ "cases": [
+  {
+   "id": "kek-01",
+   "title": "A KEK rotation re-wraps every live copy under a new generation; with no backup needing the old one, it is destroyed at once",
+   "rules": [
+    "ic-kek-rotate",
+    "ic-at-rest",
+    "ic-audit"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "kek_generation": "kek-2",
+      "retired_kek_generation": "kek-1"
+     }
+    },
+    {
+     "do": "keks",
+     "peer": "peer-a",
+     "expect": {
+      "current": "kek-2",
+      "retained": [],
+      "destroyed": [
+       "kek-1"
+      ]
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "kek_rotated",
+       "kek_generation": "kek-2",
+       "retired_kek_generation": "kek-1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "kek-02",
+   "title": "A backup names the generations it needs and never a KEK; a retired generation is kept until the last backup needing it ages out",
+   "rules": [
+    "ic-backup",
+    "ic-kek-rotate"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "name": "b1",
+     "expect": {
+      "kek_generations": [
+       "kek-1"
+      ],
+      "copies": 1
+     }
+    },
+    {
+     "do": "rotate",
+     "peer": "peer-a",
+     "expect": {
+      "kek_generation": "kek-2"
+     }
+    },
+    {
+     "do": "keks",
+     "peer": "peer-a",
+     "expect": {
+      "current": "kek-2",
+      "retained": [
+       "kek-1"
+      ],
+      "destroyed": []
+     }
+    },
+    {
+     "do": "age_out",
+     "name": "b1"
+    },
+    {
+     "do": "keks",
+     "peer": "peer-a",
+     "expect": {
+      "current": "kek-2",
+      "retained": [],
+      "destroyed": [
+       "kek-1"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

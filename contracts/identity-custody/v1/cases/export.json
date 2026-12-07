@@ -1,0 +1,1272 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "export",
+ "cases": [
+  {
+   "id": "exp-01",
+   "title": "An assignment starts pending; the Companion makes the key, seals it to the job's recipient and signs the export; the recipient accepts it over the broker, wraps it and holds it",
+   "rules": [
+    "ic-origin",
+    "ic-pending",
+    "ic-recipient-from-job",
+    "ic-export-signed",
+    "ic-export-accept",
+    "ic-key-matches",
+    "ic-plaintext",
+    "ic-seal",
+    "ic-at-rest",
+    "ic-carriers-blind",
+    "ic-status-view",
+    "ic-audit",
+    "ic-audit-no-material",
+    "ic-no-other-use"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a",
+      "job_id": "job-1"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0,
+      "user_id": "usr_alice"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "custodian_count": 2,
+      "limits": [
+       "history_kept",
+       "companion_copy_until_retired",
+       "operator_copy_unrecallable",
+       "isolated_peer_until_it_hears"
+      ]
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_accepted",
+       "device_id": "dev-1",
+       "job_id": "job-1",
+       "identity_id": "$a1.identity_id"
+      },
+      {
+       "kind": "custody_held",
+       "identity_id": "$a1.identity_id"
+      },
+      {
+       "kind": "copy_sealed",
+       "peer_instance_id": "peer-b"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_accepted": 1,
+       "custody_held": 1,
+       "copy_sealed": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-02",
+   "title": "Every carrier relays the export byte for byte and cannot open it; the same export delivered again is answered as the first time and stores nothing new",
+   "rules": [
+    "ic-carriers-blind",
+    "ic-export-replay",
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "connector",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "reader",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "proxy",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "expect": {
+      "counts": {
+       "export_accepted": 1,
+       "custody_held": 1,
+       "copy_sealed": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-03",
+   "title": "An export that does not fit its schema is refused malformed",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "drop": "nonce"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "malformed"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "malformed",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-04",
+   "title": "An export naming another Deployment is refused",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "foreign": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "foreign_deployment"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "foreign_deployment",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-05",
+   "title": "An export naming another recipient is refused before anything is opened",
+   "rules": [
+    "ic-export-accept",
+    "ic-recipient-from-job"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "recipient": "peer-b"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "wrong_recipient"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "wrong_recipient",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-06",
+   "title": "An export naming the recipient with another peer's key fingerprint is refused",
+   "rules": [
+    "ic-export-accept",
+    "ic-recipient-from-job"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "fingerprint_of": "peer-b"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "wrong_recipient"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "wrong_recipient",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-07",
+   "title": "An export from a device this Deployment does not know is refused",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "mutate": {
+      "device_id": "dev-9"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "unknown_device"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "unknown_device",
+       "device_id": "dev-9"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-08",
+   "title": "An export from a device whose node key is revoked is refused",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "revoke_device",
+     "device": "dev-1"
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "device_revoked"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "device_revoked",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-09",
+   "title": "An export whose signature does not verify under the node key is refused",
+   "rules": [
+    "ic-export-accept",
+    "ic-export-signed"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "bad_signature": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "bad_signature"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "bad_signature",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-10",
+   "title": "An export naming no identity job of this device is refused",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "job_id": "job-99"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "unknown_job"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "unknown_job",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-11",
+   "title": "An export for an assignment a later one overtook is refused stale_assignment, and the later assignment stays pending",
+   "rules": [
+    "ic-export-accept",
+    "ic-pending"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_bob",
+     "as": "a2",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "stale_assignment"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "user_id": "usr_bob",
+      "identity_id": "$a2.identity_id"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-12",
+   "title": "A second export reusing an accepted export's nonce is refused replayed_nonce",
+   "rules": [
+    "ic-export-accept"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x2",
+     "tamper": {
+      "nonce": "$x1.nonce"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x2",
+     "expect": {
+      "refused": "replayed_nonce"
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-13",
+   "title": "A peer without a usable KEK refuses an export before it opens the seal, and the rest of the Backend runs",
+   "rules": [
+    "ic-export-accept",
+    "ic-kek-missing"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "kek_lost",
+     "peer": "peer-a",
+     "expect": {
+      "custody": "unavailable",
+      "backend": "running"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "custody_unavailable"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "custody_unavailable",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-14",
+   "title": "A key sealed to another peer than the job's recipient does not open, and is refused seal_failed",
+   "rules": [
+    "ic-export-accept",
+    "ic-recipient-from-job",
+    "ic-seal"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "seal_to": "peer-b"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "seal_failed"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "seal_failed",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-15",
+   "title": "A seal bound to another recipient's info does not open",
+   "rules": [
+    "ic-export-accept",
+    "ic-seal"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "info_for": "peer-b"
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "seal_failed"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "seal_failed",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-16",
+   "title": "A plaintext of 63 bytes is refused key_mismatch",
+   "rules": [
+    "ic-export-accept",
+    "ic-plaintext",
+    "ic-key-matches"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "length": 63
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "key_mismatch"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "key_mismatch",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-17",
+   "title": "A plaintext whose scalar is not clamped is refused key_mismatch",
+   "rules": [
+    "ic-export-accept",
+    "ic-plaintext",
+    "ic-key-matches"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "unclamped": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "key_mismatch"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "key_mismatch",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-18",
+   "title": "A private key that does not derive the stated public key is refused key_mismatch",
+   "rules": [
+    "ic-export-accept",
+    "ic-key-matches"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1",
+     "tamper": {
+      "other_public": true
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "expect": {
+      "refused": "key_mismatch"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_public_key_fingerprint": null,
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "export_refused",
+       "code": "key_mismatch",
+       "device_id": "dev-1"
+      }
+     ],
+     "expect": {
+      "counts": {
+       "export_refused": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "exp-19",
+   "title": "A second, different key for an assignment that holds one is refused custody_exists; the held key stays",
+   "rules": [
+    "ic-export-accept",
+    "ic-one-key-per-assignment"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x2"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x2",
+     "expect": {
+      "refused": "custody_exists"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "identity_id": "$a1.identity_id"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -2,7 +2,7 @@
 
 How a full Backend comes to hold a delegated copy of a Device User's MeshCore identity key, what it may use that copy for, how the copy is kept at rest and shared with the other full peers of the same Deployment, and how it ends. Version `1.0.0-draft.1`.
 
-**Draft, interface only; target, not built.** No Backend implements any of it. This first part publishes the contract text, the schemas of its documents and golden and refused examples, checked by `npm test`. The cases and a reference model follow in the next draft. The examples are synthetic: no key, signature, ciphertext, device id, host or user in them is real, and the hosts use reserved example domains.
+**Draft, interface only; target, not built.** No Backend implements any of it. It publishes the contract text, the schemas of its documents, golden and refused examples, a profile, and cases replayed against a reference model of the rules, all checked by `npm test`. The reference model is a test oracle written from this text, not an implementation: it seals by bookkeeping, not cryptography. The examples are synthetic: no key, signature, ciphertext, device id, host or user in them is real, and the hosts use reserved example domains.
 
 **Why it exists.** Online messaging goes through the Backend: most Device Users do not carry a powered Companion, and use one directly only in contingency mode (owner, 2026-12-07). The Backend therefore decrypts what is received for a user and builds what that user sends, with a copy of the user's identity key. The decision register (ADR-006) already allows "an explicitly authorized Backend" to hold delegated key material; this contract fixes how.
 
@@ -22,6 +22,24 @@ It builds on five contracts and changes none of them. Where one of them must cha
 | `schemas/sealed-copy.schema.json` | The sealed copy one full peer gives another. |
 | `schemas/audit.schema.json` | An audit entry of custody. |
 | `fixtures/examples.json` | A golden document of each kind and documents the schemas must refuse. |
+| `profile.json`, `profile.schema.json` | The contract's facts in one document: suite, states, uses, ends, both refusal orders, who holds a copy, where the KEK lives, who reads the status view. |
+| `cases/*.json`, `cases/cases.schema.json` | Replayable cases, grouped as export, federate, use, end, KEK and recover. |
+| `../../identity-custody-reference.mjs` | The reference model the cases run against. |
+
+## Cases and profile
+
+A case is a list of steps against a fresh world of full peers, devices and a clock: `assign`, `export` (with `tamper` or `mutate` to break it), `deliver` (optionally `via` a carrier), `sync`, `cut`, `heal`, `tick`, `join`, `retire`, `revoke_device`, `use`, `send`, `transmit`, `counts`, `status`, `end`, `kek_lost`, `rotate`, `keks`, `backup`, `age_out`, `recover`, `confirm` and `audit`. A step may store its answer with `as`; a later step names it `$name` or `$name.field`. Each case cites the rules it exercises.
+
+`npm test` replays every case against the reference model and requires:
+
+- every step that answers has an `expect`, and the answer contains it (a subset, at any depth);
+- every audit entry fits `schemas/audit.schema.json`, and every status view fits its schema;
+- an export refused by a check before `seal_failed` was refused without opening the seal;
+- a carrier (broker, Connector, Reader or Proxy) can neither open nor change an export it carries;
+- after every step, no private key material is visible in any answer, log, audit entry, record, status view, use count or backup, and no nonce or sealed value outside the federated events;
+- coverage: every rule of [Rules](#rules) is cited by a case and every citation names a rule; the cases reach every export and use refusal, every state, every way custody ends (including the two of cold recovery) and every carrier.
+
+The profile must match the reference model, the order of [Refusals](#refusals) and the custody schema's states. Each check has a test in `contracts/identity-custody-check.test.mjs` that breaks it and requires a failure.
 
 ## Terms
 
@@ -256,5 +274,5 @@ No entry carries a private key, a sealed value, a KEK, a nonce or any message co
 ## Not established
 
 - The sealing construction has not run on the firmware.
-- No Backend implements custody.
+- No Backend implements custody. The cases have run only against the reference model.
 - The cost of decrypting every packet for every held identity on a small host is not measured.

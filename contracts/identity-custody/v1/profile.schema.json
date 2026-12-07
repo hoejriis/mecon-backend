@@ -1,0 +1,132 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://mecon.example/contracts/identity-custody/v1/profile.schema.json",
+ "title": "Identity custody profile",
+ "description": "The facts of the contract in one place. The validator requires the README, the schemas and the reference model to agree with it.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "contract",
+  "version",
+  "status",
+  "builds_on",
+  "suite",
+  "plaintext_bytes",
+  "states",
+  "uses",
+  "ended_by",
+  "export_refusals",
+  "use_refusals",
+  "custodians",
+  "kek",
+  "status_readers",
+  "after_cold_recovery",
+  "user_withdrawal"
+ ],
+ "properties": {
+  "contract": {
+   "const": "mecon-identity-custody"
+  },
+  "version": {
+   "type": "string",
+   "pattern": "^1\\.0\\.0-draft\\.[1-9][0-9]*$"
+  },
+  "status": {
+   "type": "string",
+   "minLength": 1
+  },
+  "builds_on": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string",
+    "pattern": "^[a-z-]+/v[0-9]+$"
+   }
+  },
+  "suite": {
+   "const": "hpke-base-x25519-hkdfsha256-chacha20poly1305"
+  },
+  "plaintext_bytes": {
+   "const": 64
+  },
+  "states": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string"
+   }
+  },
+  "uses": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "enum": [
+     "decrypt",
+     "send"
+    ]
+   }
+  },
+  "ended_by": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string"
+   }
+  },
+  "export_refusals": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string",
+    "pattern": "^[a-z_]+$"
+   }
+  },
+  "use_refusals": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string",
+    "pattern": "^[a-z_]+$"
+   }
+  },
+  "custodians": {
+   "const": "every_active_full_peer"
+  },
+  "kek": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "location",
+    "rotation",
+    "retired_generation_kept_until"
+   ],
+   "properties": {
+    "location": {
+     "const": "outside_the_database"
+    },
+    "rotation": {
+     "const": "rewrap_every_live_copy"
+    },
+    "retired_generation_kept_until": {
+     "const": "no_retained_backup_needs_it"
+    }
+   }
+  },
+  "status_readers": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "enum": [
+     "fleet_owner",
+     "instance_admin",
+     "assigned_user"
+    ]
+   }
+  },
+  "after_cold_recovery": {
+   "const": "suspended_until_confirmed"
+  },
+  "user_withdrawal": {
+   "const": false
+  }
+ }
+}

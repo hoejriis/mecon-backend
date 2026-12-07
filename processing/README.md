@@ -52,6 +52,16 @@ Per section of the contract.
 - **Section 6, counters.** `processed` = `receptions` + the sum of `skipped`, counted only after a batch commits; `pending` and `oldest_pending_ms` are read from the input side (the archive) against the progress mark. Served at `GET /healthz` as `counters`, validated against `counters.schema.json` in the tests.
 - **Section 8, budgets.** Batches are at most 500 captures and one short write transaction each. There is no adaptive chunk sizing and no measured budget.
 
+## The public map projection
+
+Beside the outputs the processing contract fixes, the store keeps what the anonymous public map feed (`contracts/public-map/v1`) needs and the contract outputs do not carry. These tables are not part of the processing contract, and with them disabled the contract outputs are the same (a test checks this).
+
+- **`adverts`**: one row per node public key, from the node's own advertisement (`adverts.py`): type, position, name, the advertisement's own timestamp, its signature and the bytes it signs. The newest by the node's own timestamp wins; an equal timestamp keeps the row already held; a newer advertisement without a position withdraws the position. An advertisement that does not decode (no app data, a field cut short, a name that is not UTF-8 or over 64 bytes, a position outside the globe) is still a reception and records no node. The signature is **not** checked here: processing has no cryptography dependency, so the feed server checks it before it lists a node.
+- **`advert_sources`**: per node and source, the last time it was heard; it never moves back. A duplicate report is not a hearing.
+- **`reception_paths`**: for each reception with at least one hop, the path bytes and their hash size (1 to 3). A direct packet gets no row.
+
+Nothing here decides what is published: eligibility, the no-fix filter and relay naming belong to the feed server.
+
 ## Health
 
 `GET http://127.0.0.1:9471/healthz` returns JSON `{"counters": {...}, "progress": <last capture_id processed>}`. Read-only, loopback by default.
@@ -68,7 +78,7 @@ SIGTERM or SIGINT stops the loop after the batch in flight has committed (or rol
 
 ### Mutation check
 
-`python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
+`python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older advertisement replacing a newer one, last heard moving back, each decoding limit, duplicates counted as hearings and the path bytes or their hash size lost, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
 
 ## Known limits
 

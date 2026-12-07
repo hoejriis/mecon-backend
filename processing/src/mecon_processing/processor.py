@@ -10,7 +10,8 @@ from typing import Any, Callable, Protocol
 
 from .adapters import epoch_ms, extract, observer_key
 from .config import MAX_BATCH, ConfigError, validate_sources
-from .framing import packet_id, packet_type_name_of, parse_packet
+from .adverts import parse_advert
+from .framing import ADVERT, packet_id, packet_type_name_of, parse_packet
 from .logutil import Log
 from .store import Store
 
@@ -60,7 +61,7 @@ class Processor:
                       "source": c["source"], "observer_key": observer_key(adapter, c["topic"]),
                       "received_at": c["received_at"], "device_observed_at": x.device_observed_at,
                       "rssi": x.rssi, "snr": x.snr, "hop_count": parsed.hop_count, "route_type": parsed.route_type,
-                      "capture_id": c["capture_id"]}
+                      "capture_id": c["capture_id"], "_parsed": parsed}
 
     def _process_one(self, b: Any, c: dict[str, Any]) -> tuple[str, str | None]:
         try:
@@ -74,7 +75,14 @@ class Processor:
         b.see_packet(r["packet_id"], r["packet_type"], r["received_at"])
         if r["device_observed_at"] is not None and b.has_duplicate(r):
             return "skipped", "duplicate_report"
+        parsed = r.pop("_parsed")
         b.add_reception(r)
+        # The public map projection: it never changes the capture's outcome. A payload that does not decode as an
+        # advertisement leaves the reception as it is and records no advertisement.
+        if parsed.payload_type == ADVERT and (advert := parse_advert(parsed.payload)) is not None:
+            b.add_advert(advert, r["packet_id"], r["source"], r["received_at"])
+        if parsed.hop_count > 0:
+            b.add_path(r["capture_id"], parsed.hash_size, parsed.path)
         return "reception", None
 
     # ---- batches --------------------------------------------------------------------------

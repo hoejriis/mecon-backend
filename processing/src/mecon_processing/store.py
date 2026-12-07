@@ -50,6 +50,35 @@ CREATE TABLE IF NOT EXISTS hours (
     snr_count    INTEGER NOT NULL,
     PRIMARY KEY (source, observer_key, hour)
 );
+-- The projection the anonymous public map feed reads (contracts/public-map/v1). Not part of the processing
+-- contract's outcomes: a capture's outcome never depends on it.
+-- The latest advertisement of each node, by the node's own timestamp; an older one never replaces a newer one.
+CREATE TABLE IF NOT EXISTS adverts (
+    public_key       TEXT    PRIMARY KEY,
+    advert_timestamp INTEGER NOT NULL,
+    signature        TEXT    NOT NULL,
+    signed_hex       TEXT    NOT NULL,
+    node_type        TEXT,
+    latitude         REAL,
+    longitude        REAL,
+    name             TEXT,
+    packet_id        TEXT    NOT NULL,
+    received_at      TEXT    NOT NULL,
+    CHECK ((latitude IS NULL) = (longitude IS NULL))
+);
+-- When each source last heard each node advertise, so the feed can tell which nodes an eligible source heard.
+CREATE TABLE IF NOT EXISTS advert_sources (
+    public_key    TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    last_heard_at TEXT NOT NULL,
+    PRIMARY KEY (public_key, source)
+);
+-- The path a reception carried, for relay pulses; only receptions with at least one hop.
+CREATE TABLE IF NOT EXISTS reception_paths (
+    capture_id INTEGER PRIMARY KEY,
+    hash_size  INTEGER NOT NULL CHECK (hash_size BETWEEN 1 AND 3),
+    path_hex   TEXT    NOT NULL
+);
 CREATE TABLE IF NOT EXISTS progress (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     last_capture_id INTEGER NOT NULL
@@ -58,6 +87,8 @@ CREATE TABLE IF NOT EXISTS progress (
 
 RECEPTION_COLUMNS = ("capture_id", "packet_id", "source", "observer_key", "received_at", "device_observed_at",
                      "rssi", "snr", "hop_count", "route_type")
+ADVERT_COLUMNS = ("public_key", "advert_timestamp", "signature", "signed_hex", "node_type", "latitude", "longitude",
+                  "name", "packet_id", "received_at")
 HOUR_COLUMNS = ("source", "observer_key", "hour", "receptions", "rssi_sum", "rssi_count", "snr_sum", "snr_count")
 
 
@@ -109,6 +140,28 @@ class Batch:
             (r["source"], r["observer_key"], hour_of(r["received_at"]),
              r["rssi"] if r["rssi"] is not None else 0.0, int(r["rssi"] is not None),
              r["snr"] if r["snr"] is not None else 0.0, int(r["snr"] is not None)))
+
+    def add_advert(self, a: Any, packet_id: str, source: str, received_at: str) -> None:
+        """Record that source heard the node advertise, and keep the advertisement if it is the node's newest by
+        its own timestamp. An equal timestamp keeps the one already held: a repeat changes nothing."""
+        self._c.execute(
+            "INSERT INTO advert_sources (public_key, source, last_heard_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (public_key, source) DO UPDATE SET last_heard_at = MAX(last_heard_at, excluded.last_heard_at)",
+            (a.public_key, source, received_at))
+        self._c.execute(
+            "INSERT INTO adverts (public_key, advert_timestamp, signature, signed_hex, node_type, latitude, longitude,"
+            " name, packet_id, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (public_key) DO UPDATE SET advert_timestamp = excluded.advert_timestamp,"
+            " signature = excluded.signature, signed_hex = excluded.signed_hex, node_type = excluded.node_type,"
+            " latitude = excluded.latitude, longitude = excluded.longitude, name = excluded.name,"
+            " packet_id = excluded.packet_id, received_at = excluded.received_at"
+            " WHERE excluded.advert_timestamp > adverts.advert_timestamp",
+            (a.public_key, a.advert_timestamp, a.signature, a.signed_hex, a.node_type, a.latitude, a.longitude,
+             a.name, packet_id, received_at))
+
+    def add_path(self, capture_id: int, hash_size: int, path: bytes) -> None:
+        self._c.execute("INSERT INTO reception_paths (capture_id, hash_size, path_hex) VALUES (?, ?, ?)",
+                        (capture_id, hash_size, path.hex().upper()))
 
     def set_progress(self, capture_id: int) -> None:
         self._c.execute("INSERT INTO progress (id, last_capture_id) VALUES (1, ?)"
@@ -180,6 +233,16 @@ class Store:
     def receptions(self) -> list[dict[str, Any]]:
         return self._rows("SELECT " + ", ".join(RECEPTION_COLUMNS) + " FROM receptions ORDER BY capture_id",
                           RECEPTION_COLUMNS)
+
+    def adverts(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM adverts ORDER BY public_key", ADVERT_COLUMNS)
+
+    def advert_sources(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM advert_sources ORDER BY public_key, source",
+                          ("public_key", "source", "last_heard_at"))
+
+    def reception_paths(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM reception_paths ORDER BY capture_id", ("capture_id", "hash_size", "path_hex"))
 
     def hours(self) -> list[dict[str, Any]]:
         return self._rows("SELECT " + ", ".join(HOUR_COLUMNS) + " FROM hours ORDER BY source, observer_key, hour",

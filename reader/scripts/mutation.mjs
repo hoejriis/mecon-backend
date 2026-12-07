@@ -10,6 +10,8 @@
  * timeout is "inconclusive", never a kill. Any survivor, inconclusive mutant or failing baseline
  * makes the exit code non-zero.
  *
+ * MUTATION_TIMEOUT_MINUTES=30 raises the 10-minute limit on one vitest run, for a slower runner.
+ *
  * MUTATION_ONLY=fws,flt3 runs only some mutants: a token of letters only is a prefix (fws runs every
  * fws mutant), any other token is one exact id. The control still runs the whole suite.
  */
@@ -21,7 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from '../../contracts/scripts/lib/select-changed.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TIMEOUT_MS = 10 * 60 * 1000;
+// One vitest run's limit. A slower runner sets MUTATION_TIMEOUT_MINUTES (whole minutes, at least 10).
+const TIMEOUT_MS = Math.max(10, Number.parseInt(process.env.MUTATION_TIMEOUT_MINUTES ?? '', 10) || 10) * 60 * 1000;
 
 // Test files that guard these rules. Each mutant runs this set (a superset of what it needs).
 const T = {

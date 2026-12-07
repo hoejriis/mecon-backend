@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
     paths: ['contracts/**', '.github/workflows/contracts.yml']
+  # Every mutant, nightly and on demand. Pull requests run only the mutants in the code they change.
+  schedule:
+    - cron: '45 22 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 # One group per ref. A new push to a pull request cancels that pull request's
@@ -43,6 +47,9 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
@@ -66,18 +73,35 @@ jobs:
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }
           - { name: Reader API case validator, script: mutation-reader-cases.mjs }
+          - { name: Mutation selector, script: mutation-select-changed.mjs }
     name: mutation (${{ matrix.name }})
     defaults:
       run:
         working-directory: contracts
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: contracts/package-lock.json
       - run: npm ci --ignore-scripts
+      - name: Which mutants run
+        # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
+        # (add the label, then re-run the jobs). Pushes to main, the nightly run and a manual run select every mutant.
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
+          if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
+          base=$(git rev-parse HEAD^1)
+          echo "pull request changes since $base"
+          echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: ${{ matrix.name }} checks, mutation check
         env:
           # Only a script that reads it (device management) splits its set; the others run whole.

@@ -407,6 +407,11 @@ MUTANTS = [
      [("return re.compile(_ecma_anchors(pattern), re.ASCII)", "return re.compile(_ecma_anchors(pattern))")]),
     ("hc18", "a schema pattern's $ also matches before a final newline", "core_schema.py",
      [('            c = r"\\Z"\n', '            c = "$"\n')]),
+    # ---- the interop harness's failure signature ----
+    ("fi1", "the interop failure signature masks any prefixed word as an id (error codes and field names too)",
+     "../../tests/facade_interop.py",
+     [('_IDS = re.compile(r"\\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{6,}")',
+       '_IDS = re.compile(r"\\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")')]),
 ]
 
 

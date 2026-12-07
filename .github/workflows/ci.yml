@@ -90,6 +90,9 @@ jobs:
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
+        # The self-hosted runner has 2 CPUs: one full-suite vitest run can pass 10 minutes there.
+        env:
+          MUTATION_TIMEOUT_MINUTES: ${{ runner.environment == 'self-hosted' && '30' || '10' }}
         run: node scripts/mutation.mjs
 
   docker:

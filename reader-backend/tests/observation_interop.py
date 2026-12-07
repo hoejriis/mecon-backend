@@ -7,7 +7,8 @@ implementation on the other. The driver seeds each case's world and performs its
 
 Observer ids are keyed per caller and cursors are opaque, so their values can never be compared across two
 implementations. What can be compared is each case's verdict: the cases themselves check scoping, id forms and cursor
-behaviour, so two servers that scope and page alike give the same verdict on every case. Two reports are compared with
+behaviour, so two servers that scope and page alike give the same verdict on every case, and fail a case (if they
+fail it) at the same step with the same unmet expectation, ids and times masked. Two reports are compared with
 
     python tests/observation_interop.py --compare facade.jsonl reference.jsonl
 
@@ -35,7 +36,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "src"))
 
-from facade_interop import COOKIE_DOMAIN, Report, Result, SocketTransport, load_driver, read_stream  # noqa: E402
+from facade_interop import COOKIE_DOMAIN, Report, Result, SocketTransport, failure_signature, load_driver, read_stream  # noqa: E402
 from mecon_reader_backend import FacadeConfig, create_app  # noqa: E402
 from mecon_reader_backend.app import COOKIE  # noqa: E402
 from replay import BASE, OBSERVATIONS, SAME_ORIGIN, CaseFailed, NotApplicable, Replay  # noqa: E402
@@ -61,10 +62,15 @@ class FacadeDriver:
         self.config = config
         self.world = None
 
+    def prepare(self, world, ports: dict) -> None:
+        """A hook on the freshly built world and observation ports, before the app is built (the tests' broken
+        servers use it)."""
+
     @contextlib.asynccontextmanager
     async def case(self, world_name: str, world: dict) -> AsyncIterator[str]:
         self.world, lookup, core, ports = OBSERVATIONS.build(world)
         self.world.reader_origins = (SAME_ORIGIN,)
+        self.prepare(self.world, ports)
         app = create_app(lookup, core, self.config or FacadeConfig(reader_origins=(SAME_ORIGIN,)), **ports)
         async with serve(app) as url:
             yield url
@@ -89,11 +95,13 @@ class ObservationReplay(Replay):
     """`Replay` for the observation contract, over a socket to the driver's server, with the actions sent to the
     driver."""
 
-    def __init__(self, case: dict, driver: ObservationDriver, *, stream_bound_s: float = 3.0):
+    def __init__(self, case: dict, driver: ObservationDriver, *, stream_bound_s: float = 3.0,
+                 revocation_settle_s: float = 0.3):
         self.case, self.contract, self.driver = case, OBSERVATIONS, driver
         self.captures: dict[str, Any] = {}
         self.clients: dict[str, httpx.AsyncClient] = {}
         self.stream_bound_s = stream_bound_s
+        self.revocation_settle_s = revocation_settle_s
         self.log: list[str] = []
         self.operations_seen: set[str] = set()
         self.csrf_tokens: dict[int, str] = {}
@@ -126,10 +134,14 @@ class ObservationReplay(Replay):
             if credential is None:
                 raise CaseFailed(f"end-session: client {args['client']} holds no session")
             await d.end_session(credential)
+            # A server may learn of the end through a feed, not in this call: give it a moment, as #185's harness does.
+            await asyncio.sleep(self.revocation_settle_s)
         elif name == "add-reception":
             await d.add_reception(args["observer"], args["packet"], args["rssi"])
         elif name == "age-out-events":
             await d.age_out_events()
+        else:
+            raise NotApplicable(f"action {name} is not mapped by this harness")
 
     async def run(self) -> None:
         desc = OBSERVATIONS.worlds["worlds"][self.case["world"]]
@@ -161,7 +173,11 @@ async def replay_one(case: dict, driver: ObservationDriver, **kw) -> Result:
 
 async def replay_all(driver: ObservationDriver, only: set[str] | None = None, **kw) -> Report:
     report = Report()
-    for _, case in OBSERVATIONS.load_cases():
+    cases = OBSERVATIONS.load_cases()
+    unknown = (only or set()) - {c["id"] for _, c in cases}
+    if unknown:
+        raise SystemExit(f"--case names no published case: {', '.join(sorted(unknown))}")
+    for _, case in cases:
         if not only or case["id"] in only:
             report.results.append(await replay_one(case, driver, **kw))
     return report
@@ -170,14 +186,19 @@ async def replay_all(driver: ObservationDriver, only: set[str] | None = None, **
 @dataclass
 class Difference:
     id: str
-    left: str  # the verdict in the first report, or "missing"
+    left: str  # the verdict in the first report, then " at " and its first failure when it failed; or "missing"
     right: str
 
 
-def read_report(path: pathlib.Path) -> dict[str, str]:
-    """case id -> verdict. A line that is neither a case nor the summary is refused, so a damaged report is never
-    read as agreement."""
-    out: dict[str, str] = {}
+def published_ids() -> set[str]:
+    return {c["id"] for _, c in OBSERVATIONS.load_cases()}
+
+
+def read_report(path: pathlib.Path, *, require: set[str] | None = None) -> dict[str, tuple[str, str | None]]:
+    """case id -> (verdict, first failure masked). A line that is neither a case nor the summary is refused, and so
+    is a report with no case, or (with `require`) one that does not cover exactly those cases: a damaged, empty or
+    filtered report is never read as agreement."""
+    out: dict[str, tuple[str, str | None]] = {}
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         row = json.loads(line)
         if "summary" in row:
@@ -186,13 +207,29 @@ def read_report(path: pathlib.Path) -> dict[str, str]:
             raise ValueError(f"{path}:{n}: not a report line")
         if row["id"] in out:
             raise ValueError(f"{path}:{n}: case {row['id']} reported twice")
-        out[row["id"]] = row["outcome"]
+        failure = None
+        if row["outcome"] == "fail":
+            failure = failure_signature(row.get("detail") or "")
+            if not failure:
+                raise ValueError(f"{path}:{n}: a failed case without its failure")
+        out[row["id"]] = (row["outcome"], failure)
+    if not out:
+        raise ValueError(f"{path}: no case in the report")
+    if require is not None and set(out) != require:
+        missing, extra = sorted(require - set(out)), sorted(set(out) - require)
+        raise ValueError(f"{path}: does not cover the published cases (missing {missing}, unknown {extra})")
     return out
 
 
-def compare(left: dict[str, str], right: dict[str, str]) -> list[Difference]:
-    """Every case whose verdict differs, a case one report lacks included, sorted by id."""
-    return [Difference(i, left.get(i, "missing"), right.get(i, "missing"))
+def _show(v: tuple[str, str | None] | None) -> str:
+    if v is None:
+        return "missing"
+    return v[0] if v[1] is None else f"{v[0]} at {v[1]}"
+
+
+def compare(left: dict, right: dict) -> list[Difference]:
+    """Every case whose verdict or first failure differs, a case one report lacks included, sorted by id."""
+    return [Difference(i, _show(left.get(i)), _show(right.get(i)))
             for i in sorted(set(left) | set(right)) if left.get(i) != right.get(i)]
 
 
@@ -202,10 +239,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--report", type=pathlib.Path, help="where to write the JSON lines report")
     p.add_argument("--case", action="append", default=[], help="replay only this case id (repeatable)")
     p.add_argument("--compare", nargs=2, type=pathlib.Path, metavar=("LEFT", "RIGHT"),
-                   help="compare two reports; exit 1 when any verdict differs")
+                   help="compare two reports of every published case; exit 1 when any differs, 2 when one is unusable")
+    p.add_argument("--stream-bound-s", type=float, default=3.0, help="the longest one event stream read waits")
+    p.add_argument("--revocation-settle-s", type=float, default=0.3, help="how long to wait after end-session")
     args = p.parse_args(argv)
     if args.compare:
-        diffs = compare(read_report(args.compare[0]), read_report(args.compare[1]))
+        ids = published_ids()
+        try:
+            diffs = compare(read_report(args.compare[0], require=ids), read_report(args.compare[1], require=ids))
+        except ValueError as e:
+            print(f"compare: {e}", file=sys.stderr)
+            return 2
         for d in diffs:
             print(json.dumps({"id": d.id, "left": d.left, "right": d.right}))
         print(json.dumps({"differences": len(diffs)}))
@@ -213,10 +257,11 @@ def main(argv: list[str] | None = None) -> int:
     if not args.driver or not args.report:
         p.error("--driver and --report are required unless --compare is given")
     driver: ObservationDriver = FacadeDriver() if args.driver == "facade" else load_driver(args.driver)
-    report = asyncio.run(replay_all(driver, set(args.case) or None))
+    report = asyncio.run(replay_all(driver, set(args.case) or None, stream_bound_s=args.stream_bound_s,
+                                    revocation_settle_s=args.revocation_settle_s))
     args.report.write_text("\n".join(report.lines()) + "\n", encoding="utf-8")
     print(json.dumps(report.summary()))
-    return 0
+    return 1 if report.summary()["fail"] else 0
 
 
 if __name__ == "__main__":

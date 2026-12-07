@@ -34,9 +34,12 @@ The tabs:
   - An account with both roles sees both.
   - Fleet Settings is a deep link into Settings.
   - The workspace is specified in the Fleet workspace and Settings designs.
-- **Settings:** a role-aware left menu.
-  - User Settings; App Settings for this browser, Notifications included; and Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
-  - Fleet Settings, User Admin (an Instance Admin and a Fleet Owner, each with distinct rights) and System Settings, each only when the account's role allows it.
+- **Settings:** a role-aware left menu, each section at its own route (`/settings/user`, `/settings/app`, `/settings/devices`, `/settings/fleet`, `/settings/users`, `/settings/system`). Beside the menu on a wide screen, and a drill-down with a Back link on a phone. `/settings` shows the menu with User Settings open. An unknown section, or one the session's role does not show, goes back to `/settings`.
+  - User Settings: who is signed in, Sign out, the session's capabilities (useful for support) and the build.
+  - App Settings for this browser: offline access, Notifications, and the Bluetooth and USB diagnostics.
+  - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
+  - Fleet Settings, shown only when the session's fleet capability is available: a link into the Fleet workspace, with no controls of its own.
+  - User Admin and System Settings, shown only when the session's admin capability is available. Both say plainly that this Backend does not offer them yet; they have no controls. (An Instance Admin and a Fleet Owner will have distinct rights in User Admin.)
   - An ordinary Device User sees only the first three.
 
 Tools is removed without a replacement. Server-side authorization stays authoritative: a tab or a section that shows is never a grant, and private-message isolation from Fleet Owners and Instance Admins is unchanged.

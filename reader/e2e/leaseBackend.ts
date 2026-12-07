@@ -15,9 +15,14 @@ export interface LeaseBackend {
   /** While true every /api call fails like an unreachable Backend. */
   down: boolean;
   leaseRequests: number;
+  keyRequests: number;
   /** Lease timing, relative to now (ms). Default: issued now, 7 days. */
   issuedOffsetMs: number;
   lifeMs: number;
+  /** The operator revoked the signing key: it is dropped from the key list at once (a new key replaces it). */
+  keyRevoked: boolean;
+  /** The Backend no longer issues this user a lease (403). */
+  refuseLeases: boolean;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -30,7 +35,8 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 export async function mockLeaseBackend(page: Page, opts: Partial<Pick<LeaseBackend, 'issuedOffsetMs' | 'lifeMs'>> = {}): Promise<LeaseBackend> {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const x = publicKey.export({ format: 'jwk' }).x as string;
-  const state: LeaseBackend = { down: false, leaseRequests: 0, issuedOffsetMs: opts.issuedOffsetMs ?? 0, lifeMs: opts.lifeMs ?? 7 * 86_400_000 };
+  const state: LeaseBackend = { down: false, leaseRequests: 0, keyRequests: 0, issuedOffsetMs: opts.issuedOffsetMs ?? 0, lifeMs: opts.lifeMs ?? 7 * 86_400_000, keyRevoked: false, refuseLeases: false };
+  const replacement = (generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string);
   const j = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.route('**/api/reader/v1/**', async (route) => {
@@ -38,12 +44,17 @@ export async function mockLeaseBackend(page: Page, opts: Partial<Pick<LeaseBacke
     const path = new URL(route.request().url()).pathname.replace('/api/reader/v1', '');
     const m = route.request().method();
     if (m === 'GET' && path === '/leases/keys') {
-      return route.fulfill(
-        j({ keys: [{ key_id: 'key_e2e_throwaway', algorithm: 'Ed25519', public_key: x, status: 'active', not_before: '2020-01-01T00:00:00Z', not_after: null }], as_of: iso(Date.now()) }),
-      );
+      state.keyRequests += 1;
+      const key = state.keyRevoked
+        ? { key_id: 'key_e2e_replacement', algorithm: 'Ed25519', public_key: replacement, status: 'active', not_before: '2020-01-01T00:00:00Z', not_after: null }
+        : { key_id: 'key_e2e_throwaway', algorithm: 'Ed25519', public_key: x, status: 'active', not_before: '2020-01-01T00:00:00Z', not_after: null };
+      return route.fulfill(j({ keys: [key], as_of: iso(Date.now()) }));
     }
     if (m === 'POST' && path === '/leases') {
       state.leaseRequests += 1;
+      if (state.refuseLeases) {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'forbidden', message: 'No offline access', request_id: 'req_lease', retryable: false }) });
+      }
       const issued = Date.now() + state.issuedOffsetMs;
       const payload = {
         lease_id: `lease_e2e_${state.leaseRequests}`,

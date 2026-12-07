@@ -1,92 +1,11 @@
-import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import type { CapabilityState } from '../api/types';
-import { BUILD_COMMIT } from '../buildInfo';
 import type { TabDef } from '../tabs';
-import { OfflineSettings } from '../offline/OfflineSettings';
-import { PushSettings } from '../push/PushSettings';
 import { MapView } from '../map/MapView';
-import { ManagedDevices } from '../devices/ManagedDevices';
-import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
+import { Empty, Forbidden, Offline, Unavailable, useOnline } from '../components/States';
 
 function CapState({ state }: { state: Exclude<CapabilityState, 'available'> }) {
   return state === 'forbidden' ? <Forbidden /> : <Unavailable />;
-}
-
-/**
- * Device Settings: the account's own devices in one list (formerly the Nodes tab). The Reader API's
- * assigned devices are the entries; the Device Management API's detail joins them inside ManagedDevices.
- */
-function DevicesBody({ state }: { state: CapabilityState }) {
-  const { devices, loadDevices } = useAuth();
-  const online = useOnline();
-  useEffect(() => {
-    if (state === 'available') void loadDevices();
-  }, [state, loadDevices]);
-  if (state !== 'available') {
-    return (
-      <>
-        <CapState state={state} />
-        <ManagedDevices />
-      </>
-    );
-  }
-  if (devices.status === 'error') {
-    return (
-      <>
-        {online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />}
-        <ManagedDevices />
-      </>
-    );
-  }
-  if (devices.status !== 'ready') return online ? <Loading label="Loading your devices" /> : <Offline />;
-  return <ManagedDevices assigned={devices.items} />;
-}
-
-function SettingsBody() {
-  const { session, signOut, signOutError } = useAuth();
-  if (!session) return null;
-  const caps = Object.entries(session.capabilities);
-  return (
-    <div className="settings">
-      <p>
-        Signed in as <strong>{session.user.display_name}</strong>
-      </p>
-      <h2>Capabilities</h2>
-      <ul className="cap-list">
-        {caps.map(([name, state]) => (
-          <li key={name}>
-            <span>{name}</span> <span className={`cap cap-${state}`}>{state}</span>
-          </li>
-        ))}
-      </ul>
-      <section aria-labelledby="h-your-devices">
-        <h2 id="h-your-devices">Your devices</h2>
-        {/* Gated by the session's `devices` capability, which outlived the Nodes tab. */}
-        <DevicesBody state={session.capabilities.devices ?? 'unavailable'} />
-      </section>
-      {signOutError && (
-        <p className="notice" role="alert">
-          {signOutError}
-        </p>
-      )}
-      <OfflineSettings />
-      <PushSettings />
-      <button type="button" className="btn" onClick={() => void signOut()}>
-        Sign out
-      </button>
-      <p>
-        <Link to="/probe/ble">Bluetooth diagnostics</Link>
-      </p>
-      <p>
-        <Link to="/probe/usb">USB diagnostics</Link>
-      </p>
-      <p className="state-body build-stamp">
-        Build: {BUILD_COMMIT ? BUILD_COMMIT.slice(0, 12) : 'local'}
-      </p>
-    </div>
-  );
 }
 
 export function TabPage({ tab }: { tab: TabDef }) {
@@ -96,8 +15,7 @@ export function TabPage({ tab }: { tab: TabDef }) {
 
   const online = useOnline();
   let body;
-  if (tab.id === 'settings') body = <SettingsBody />;
-  else if (state && state !== 'available') body = <CapState state={state} />;
+  if (state && state !== 'available') body = <CapState state={state} />;
   else if (state === 'available' && !online) body = <Offline />;
   else if (state === 'available') {
     body = (

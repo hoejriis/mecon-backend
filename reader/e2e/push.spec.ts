@@ -34,7 +34,7 @@ async function backend(page: Page, webPush: 'available' | 'unavailable') {
 
 test('the Notifications panel reads the settings and changes a preference with its revision', async ({ page }) => {
   const seen = await backend(page, 'available');
-  await page.goto('/settings');
+  await page.goto('/settings/app');
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Direct messages' })).toBeChecked();
   // The box shows the Backend's value, so it turns checked only once the change is answered and read back.
@@ -48,7 +48,7 @@ test('the Notifications panel reads the settings and changes a preference with i
 
 test('turning notifications on stops at a refused permission and registers nothing', async ({ page }) => {
   const seen = await backend(page, 'available');
-  await page.goto('/settings');
+  await page.goto('/settings/app');
   const on = page.getByRole('button', { name: 'Turn on notifications' });
   const blocked = page.getByText('Notifications are blocked for this site');
   await expect(on.or(blocked)).toBeVisible();
@@ -61,8 +61,8 @@ test('turning notifications on stops at a refused permission and registers nothi
 
 test('no panel and no push request when the Backend does not serve Web Push', async ({ page }) => {
   const seen = await backend(page, 'unavailable');
-  await page.goto('/settings');
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.goto('/settings/app');
+  await expect(page.getByRole('heading', { name: 'App Settings' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Notifications' })).toHaveCount(0);
   expect(seen.some((s) => s.path.startsWith('/push'))).toBe(false);
 });

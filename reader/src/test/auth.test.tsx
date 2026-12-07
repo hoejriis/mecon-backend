@@ -146,7 +146,7 @@ describe('signed-in session', () => {
   it('a 401 from any call clears the session and cached data and shows login', async () => {
     backend.on('GET /session', json(fx.session));
     backend.on('GET /devices', json(fx.devicesOne), json(fx.error401, 401));
-    mount('/settings');
+    mount('/settings/devices');
     expect(await screen.findByText('Synthetic Companion')).toBeInTheDocument();
     expect(probe().devices.status).toBe('ready');
 
@@ -162,7 +162,7 @@ describe('signed-in session', () => {
     const item = { ...fx.devicesOne.items[0]!, battery_pct: null };
     backend.on('GET /session', json(fx.session));
     backend.on('GET /devices', json({ ...fx.devicesOne, items: [item] }));
-    mount('/settings');
+    mount('/settings/devices');
     expect(await screen.findByText(/battery unknown/)).toBeInTheDocument();
     expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
   });
@@ -170,7 +170,7 @@ describe('signed-in session', () => {
   it('shows a known battery value', async () => {
     backend.on('GET /session', json(fx.session));
     backend.on('GET /devices', json(fx.devicesOne));
-    mount('/settings');
+    mount('/settings/devices');
     expect(await screen.findByText(/battery 82%/)).toBeInTheDocument();
   });
 
@@ -179,7 +179,7 @@ describe('signed-in session', () => {
       'GET /session',
       json({ ...fx.session, capabilities: { ...fx.session.capabilities, devices: 'forbidden' } }),
     );
-    mount('/settings');
+    mount('/settings/devices');
     expect(await screen.findByText('Not permitted')).toBeInTheDocument();
     expect(backend.count('GET /devices')).toBe(0);
   });

@@ -17,6 +17,7 @@ import { ContactsPage } from './routes/ContactsPage';
 import { Loading } from './components/States';
 import { SkipLink } from './components/SkipLink';
 import { TabPage } from './routes/TabPage';
+import { SettingsRoutes } from './routes/SettingsPage';
 import { FleetRoutes } from './routes/FleetPage';
 import { runStaleShellCheck } from './staleShell';
 import { collectBlockers } from './update/guards';
@@ -53,7 +54,7 @@ export function Shell() {
           <Route path="/chats/*" element={<ChatsRoutes />} />
           <Route path="/" element={<Navigate to={TABS[0]!.path} replace />} />
           {/* Retired tabs (decided 29 November 2026): the account's devices moved to Settings; Tools had no function. */}
-          <Route path="/nodes" element={<Navigate to="/settings" replace />} />
+          <Route path="/nodes" element={<Navigate to="/settings/devices" replace />} />
           <Route path="/tools" element={<Navigate to={TABS[0]!.path} replace />} />
           {BleDevPage && (
             <Route
@@ -87,8 +88,9 @@ export function Shell() {
           )}
           {/* Fleet is routed for every session: one that does not show the tab is refused there, not sent elsewhere. */}
           <Route path="/fleet/*" element={<FleetRoutes />} />
+          <Route path="/settings/*" element={<SettingsRoutes />} />
           {/* A tab the session does not show has no route either: its path falls to the default. */}
-          {visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats' && t.id !== 'fleet').map((tab) => (
+          {visibleTabs(session?.capabilities).filter((t) => t.id !== 'chats' && t.id !== 'fleet' && t.id !== 'settings').map((tab) => (
             <Route key={tab.id} path={tab.path} element={<TabPage tab={tab} />} />
           ))}
           <Route path="*" element={<Navigate to={TABS[0]!.path} replace />} />

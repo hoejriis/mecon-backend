@@ -105,7 +105,7 @@ export default function UsbProbePage() {
             <li>If the port opens but nothing answers, wait for the device to finish starting and run again.</li>
           </ul>
           <p>
-            <Link to="/settings">Back to Settings</Link>
+            <Link to="/settings/app">Back to Settings</Link>
           </p>
         </section>
       </main>

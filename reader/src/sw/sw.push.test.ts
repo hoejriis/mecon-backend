@@ -98,7 +98,7 @@ describe('service worker: Web Push', () => {
     await w.push('not json', true);
     await w.push(message({ conversation_id: '' }));
     expect(w.shown.map((n) => n.options.body)).toEqual(['Notifications work on this device.', 'New message', 'New message', 'New message', 'New message']);
-    expect(w.shown.map((n) => n.options.data.url)).toEqual(['/settings', '/chats', '/chats', '/chats', '/chats']);
+    expect(w.shown.map((n) => n.options.data.url)).toEqual(['/settings/app', '/chats', '/chats', '/chats', '/chats']);
   });
 
   it('escapes the conversation id in the path', async () => {

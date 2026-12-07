@@ -37,6 +37,7 @@ const T = {
   push: ['src/push', 'src/sw/sw.push.test.ts', 'src/test/push.test.tsx', 'src/api/pushclient.test.ts'],
   contacts: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx'],
   channels: ['src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
+  settings: ['src/test/settingsMenu.test.tsx'],
   tabs: ['src/components/TabBar.test.tsx', 'src/test/fleet.test.tsx'],
   fleet: ['src/fleet', 'src/test/fleet.test.tsx', 'src/components/TabBar.test.tsx'],
   fleetInv: ['src/fleet', 'src/test/fleet.test.tsx', 'src/api/deviceManagement.test.ts'],
@@ -501,9 +502,18 @@ const MUTANTS = [
     edits: [["initial: undefined, offered: sendable });", "initial: undefined });"]] },
   // Fleet tab: shown only for a session role that is available; hidden and unrouted otherwise
   { id: 'flt1', description: 'Fleet shows whatever the session roles say', file: 'src/tabs.ts', tests: T.tabs,
-    edits: [["TABS.filter((t) => !t.roles || t.roles.some((r) => capabilities?.[r] === 'available'))", "TABS.filter(() => true)"]] },
+    edits: [["TABS.filter((t) => !t.roles || hasRole(capabilities, t.roles))", "TABS.filter(() => true)"]] },
   { id: 'flt2', description: 'any role state other than unavailable shows Fleet', file: 'src/tabs.ts', tests: T.tabs,
     edits: [["capabilities?.[r] === 'available'", "capabilities?.[r] !== 'unavailable'"]] },
+  // Settings menu: role-gated sections, hidden and redirected otherwise
+  { id: 'set1', description: 'Fleet Settings shows to every session', file: 'src/routes/SettingsPage.tsx', tests: T.settings,
+    edits: [["{ id: 'fleet', label: 'Fleet Settings', roles: ['fleet'] }", "{ id: 'fleet', label: 'Fleet Settings' }"]] },
+  { id: 'set2', description: 'User Admin and System Settings show to every session', file: 'src/routes/SettingsPage.tsx', tests: T.settings,
+    edits: [["{ id: 'users', label: 'User Admin', roles: ['admin'] }", "{ id: 'users', label: 'User Admin' }"], ["{ id: 'system', label: 'System Settings', roles: ['admin'] }", "{ id: 'system', label: 'System Settings' }"]] },
+  { id: 'set3', description: 'a forbidden role counts as available for Settings sections', file: 'src/tabs.ts', tests: T.settings,
+    edits: [["return roles.some((r) => capabilities?.[r] === 'available');", "return roles.some((r) => capabilities?.[r] === 'available' || capabilities?.[r] === 'forbidden');"]] },
+  { id: 'set4', description: 'a gated Settings route renders instead of redirecting', file: 'src/routes/SettingsPage.tsx', tests: T.settings,
+    edits: [["if (!section || (section.roles && !hasRole(session?.capabilities, section.roles))) return <Navigate to=\"/settings\" replace />;", "if (!section) return <Navigate to=\"/settings\" replace />;"]] },
   { id: 'flt3', description: 'a direct /fleet renders the workspace when the session does not show the tab', file: 'src/routes/FleetPage.tsx', tests: T.tabs,
     edits: [["if (!visibleTabs(session?.capabilities).some((t) => t.id === 'fleet')) return <FleetRefused />;", "if (false as boolean) return <FleetRefused />;"]] },
   // Fleet workspace, slice 1: the read-only inventory

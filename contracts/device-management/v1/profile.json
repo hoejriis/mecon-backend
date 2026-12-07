@@ -1154,7 +1154,7 @@
   {
    "id": "dc-enrol-read-owners",
    "by": "decided by the coder, from the issue that asked for it (\"the state, expiry, fleet, role and assignee, with no secrets\") and the fleet owner document",
-   "decision": "An enrolment is read by the Fleet Owner who opened it, even after they stopped owning the fleet (it is their own request), and by every owner of its fleet; no one else, the account it names included, who has the bind and the confirm and no read.",
+   "decision": "An enrolment is read by the Fleet Owner who opened it, even after they stopped owning the fleet (it is their own request), and by every owner of its fleet; no one else, the account it names included, who has the bind and the confirm and no read. A read would not let that account's Reader continue after a reload: the nonce and the device's signed answer lived only in the page that lost them, and the read carries neither. Such an enrolment ends when it expires or an owner cancels it, and an owner opens a new one.",
    "rules": [
     "dm-enrol-read",
     "dm-hide"

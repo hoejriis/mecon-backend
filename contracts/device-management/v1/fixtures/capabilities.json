@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.6",
+ "contract": "mecon-device-management/1.0.0-draft.7",
  "caller": {
   "user_id": "u-owner-a",
   "is_admin": false,
@@ -119,6 +119,26 @@
      "operation": "device.reboot",
      "allowed": true,
      "availability": "available"
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   },
@@ -206,6 +226,26 @@
      "allowed": true,
      "availability": "unsupported",
      "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   },
@@ -293,6 +333,26 @@
      "allowed": true,
      "availability": "unsupported",
      "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   },
@@ -383,6 +443,26 @@
      "allowed": true,
      "availability": "unsupported",
      "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   },
@@ -464,6 +544,26 @@
     },
     {
      "operation": "device.reboot",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
      "allowed": true,
      "availability": "available"
     }
@@ -553,6 +653,26 @@
      "allowed": true,
      "availability": "unsupported",
      "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   },
@@ -640,6 +760,26 @@
      "allowed": true,
      "availability": "unsupported",
      "reason": "The device does not advertise that it can do this."
+    },
+    {
+     "operation": "device.move",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.remove",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.revoke",
+     "allowed": true,
+     "availability": "available"
+    },
+    {
+     "operation": "device.report_lost",
+     "allowed": true,
+     "availability": "available"
     }
    ]
   }

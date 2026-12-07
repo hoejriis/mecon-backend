@@ -160,7 +160,7 @@ export function inventoryRow(item: DmInventoryItem, fleet: DmFleetSummary, stale
   };
 }
 
-/** A time of the contract (whole seconds of the Backend's clock), as the Reader shows times. */
+/** A time of the contract (Unix epoch seconds on the Backend's clock), as the Reader shows times. */
 export function formatBackendTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
 }
@@ -278,7 +278,8 @@ export function cellText(row: FleetRow, col: ColumnId): string {
       if (!view) return detailGap(detail);
       const stale = detail.kind === 'stale' ? ' (stale)' : '';
       if (col === 'online') return `${view.online ? 'Online' : 'Offline'} when last known${stale}`;
-      if (col === 'firmware') return `${view.firmware_version}${stale}`;
+      // a version never reported is not a stale value: it has no age to show
+      if (col === 'firmware') return view.firmware_version === null ? 'Not reported' : `${view.firmware_version}${stale}`;
       return `${view.update ? `In progress: ${view.update.phase}` : 'None open'}${stale}`;
     }
   }

@@ -18,6 +18,10 @@ The workspace is the web Reader's **Fleet** tab, shown to Fleet Owners and Insta
 
 The **fleet owner** controls one setting for the **whole fleet**, not per device or group. New fleets start **not sharing**. An owner may explicitly opt into sharing with other participating fleets, optionally anonymously. An owner who does **not** share cannot consume other owners' shared fleet observations, but can still consume administrator-added public observation sources. Withdrawal stops **new** contributions; previously shared historical observations remain available to currently participating fleets subject to retention. Anonymous sharing conceals owner attribution in ordinary views but retains protected provenance for dedup/abuse controls.
 
+Opting in also covers the **public map**: a sharing fleet's observations may be shown there, under the public live-feed rules. A non-sharing fleet's observations never are.
+
+Sharing is strongly recommended in the community, but it is not mandatory. It stays opt-in because the observation flow can reveal where an observer is, by triangulation. Location is opt-in as a general rule. Most owners announce their approximate location anyway. The setting should say this, so an owner knows what turning it on discloses.
+
 This sharing is about raw reception evidence and operational metadata; it **never grants decrypted private messages or private keys**.
 
 ## Security and user experience

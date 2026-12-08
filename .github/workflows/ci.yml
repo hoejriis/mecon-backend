@@ -53,15 +53,19 @@ jobs:
           path: reader/e2e-artifacts/*.png
           if-no-files-found: warn
 
-  # Node only, and the longest job most pull requests run. Hosted by default; when the hosted queue
-  # is starved, setting the repository variable SELF_HOSTED_OVERFLOW to `on` sends it to the
-  # project's own runner (no keys, no Docker), which is slower but starts at once. Pull requests
-  # from forks always stay on hosted runners, so outside code never runs on the project's machine.
-  reader-mutation:
+  # Node only, and the longest job most pull requests run.
+  # The mutants run in shards side by side on hosted runners (one self-hosted runner would run them one
+  # after another); reader-mutation below is the one stable check name that passes only when every shard did.
+  reader-mutation-shard:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
+    name: reader-mutation-shard (${{ matrix.shard }})
     defaults:
       run:
         working-directory: reader
@@ -90,10 +94,17 @@ jobs:
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
-        # The self-hosted runner has 2 CPUs: one full-suite vitest run can pass 10 minutes there.
         env:
-          MUTATION_TIMEOUT_MINUTES: ${{ runner.environment == 'self-hosted' && '30' || '10' }}
+          MUTATION_SHARD: ${{ matrix.shard }}
         run: node scripts/mutation.mjs
+
+  # One stable check name that passes only when every mutation shard passed.
+  reader-mutation:
+    if: always()
+    needs: reader-mutation-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.reader-mutation-shard.result }}" = "success"
 
   docker:
     runs-on: ubuntu-latest

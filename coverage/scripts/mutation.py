@@ -241,6 +241,19 @@ MUTANTS = [
      [('            except Exception as e:  # never only database errors: any escape would end the task silently', '            except (ArithmeticError, __import__("sqlite3").Error) as e:')]),
     ('s14', 'a failed pass is not counted', 'maintenance.py',
      [('                self.failed_passes += 1\n', '')]),
+    # ---- the runnable service (slice 6) ----
+    ('e1', 'the service runs with no authority named', 'server.py',
+     [('    if not isinstance(cfg.get("authority_file"), str) or not cfg["authority_file"]:\n        raise ConfigError("no authority_file: the service stays off")\n', '')]),
+    ('e2', 'a change to the authority file is not read again (a revocation waits for a restart)', 'fileauthority.py',
+     [('        if seen == self._seen:\n            return\n', '        if self._seen is not None:\n            return\n')]),
+    ('e3', 'a broken authority file keeps the last good credentials', 'fileauthority.py',
+     [('        except (OSError, ValueError) as e:  # json.JSONDecodeError is a ValueError\n            self._ok = False\n', '        except (OSError, ValueError) as e:  # json.JSONDecodeError is a ValueError\n            pass\n')]),
+    ('e4', 'the credential tool stores the token itself', 'credentials.py',
+     [('        entry = {"sha256": token_hash(token), "kind": a.kind, "revoked": False}', '        entry = {"sha256": token_hash(token), "token": token, "kind": a.kind, "revoked": False}')]),
+    ('e5', 'an unknown config key is accepted', 'server.py',
+     [('    if unknown:\n        raise ConfigError', '    if False:\n        raise ConfigError')]),
+    ('e6', 'an authority file that cannot be opened keeps the last good credentials', 'fileauthority.py',
+     [('            self._ok, self._seen = False, (-1, -1)\n            return\n', '            return\n')]),
 ]
 
 

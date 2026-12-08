@@ -275,6 +275,49 @@ describe('drafts keep their id through a reload', { timeout: 20_000 }, () => {
     warn.mockRestore();
   });
 
+  it('a run queued while the cache changes writes the new cache (Issue 340)', async () => {
+    // Two caches of the same user: the second stands for a re-unlock or a user switch. Each is a store of its own,
+    // so what lands in which is unambiguous.
+    const a = await seeded();
+    const second = await seeded();
+    const caps = sessionWith({ messaging: 'available', send: 'available', events: 'unavailable' });
+    const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: caps.capabilities });
+    const auth = { status: 'signedIn', session: caps, api, refreshSession: async () => undefined } as unknown as AuthValue;
+    const tree = (cache: OfflineCache) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={auth}>
+          <OfflineContext.Provider value={{ unlockedUserId: USER, cache } as unknown as OfflineValue}>
+            <MessagingProvider pollMs={0}>
+              <OfflineSync />
+              <Probe />
+            </MessagingProvider>
+          </OfflineContext.Provider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree(a.cache));
+    act(() => live.loadConversations());
+    await waitFor(() => expect(live.conversations.status).toBe('ready'));
+    // Hold the first cache's write of the first text, so the next change queues a run behind it.
+    const realSave = a.cache.saveDraft.bind(a.cache);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held = false;
+    a.cache.saveDraft = async (d: DraftRecord) => {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return realSave(d);
+    };
+    act(() => live.setDraftText(TARGET, 'first'));
+    await waitFor(() => expect(held).toBe(true), CACHE_WAIT);
+    act(() => live.setDraftText(TARGET, 'second')); // queued behind the held run
+    rerender(tree(second.cache)); // the cache changes while that run waits; nothing else changes after this
+    release();
+    await waitFor(async () => expect((await second.cache.listDrafts()).map((x) => x.text)).toEqual(['second']), CACHE_WAIT);
+  });
+
   it('a draft typed before a reload is written under its own id and comes back with that id', async () => {
     const s = await seeded();
     const cache = await reload(s.store, s.keys);

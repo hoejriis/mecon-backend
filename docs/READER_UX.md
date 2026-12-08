@@ -59,4 +59,4 @@ As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restric
 | Fleet workspace | Implemented against the draft device management and Admin API contracts and a mock Backend (see [Fleet Owner](FLEET_OWNER_EXPERIENCE.md) and [Admin](ADMIN_EXPERIENCE.md)); not run against a real Backend. |
 | Map | Real observer locations only, no inferred transmitter position or route. |
 
-Not implemented or not verified: the Device Settings list does not yet mark the device that is connected over USB or Bluetooth (target); a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to look or behave identically.
+Not released or not verified: the Device Settings list marks the device connected over USB or Bluetooth (merged after release v0.9.20, not yet released); a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to look or behave identically.

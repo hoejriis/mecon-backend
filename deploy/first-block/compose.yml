@@ -50,24 +50,32 @@ services:
     image: ghcr.io/hoejriis/mecon-public-map:${MECON_VERSION:?set MECON_VERSION in .env}
     environment:
       MECON_PUBLIC_MAP_STORE: /var/lib/mecon-processing/processing.sqlite3
-      MECON_PUBLIC_MAP_ELIGIBILITY_FILE: /etc/mecon/eligibility.toml
+      MECON_PUBLIC_MAP_ELIGIBILITY_FILE: /etc/mecon/eligibility/eligibility.toml
       MECON_PUBLIC_MAP_PROCESSING_CONFIG: /etc/mecon/processing.toml
-      MECON_PUBLIC_MAP_TRUSTED_PROXIES: ${PUBLIC_MAP_TRUSTED_PROXY:-172.30.41.1}
+      # The reverse proxy's fixed address on the proxy network; only it may set X-Forwarded-For.
+      MECON_PUBLIC_MAP_TRUSTED_PROXIES: ${PUBLIC_MAP_TRUSTED_PROXY:?set PUBLIC_MAP_TRUSTED_PROXY in .env}
       # Off unless the operator sets PUBLIC_MAP_ENABLED=true (both operations answer 404 while off).
       MECON_PUBLIC_MAP_ENABLED: ${PUBLIC_MAP_ENABLED:-false}
       # No MECON_PUBLIC_MAP_FLEET_RECEIVERS_URL: no fleet lookup on this host.
     volumes:
-      - ./eligibility.toml:/etc/mecon/eligibility.toml:ro
+      # The folder, not the file: a replaced or moved-aside file is seen at the next refresh (a single-file bind
+      # mount keeps the old inode).
+      - ./eligibility:/etc/mecon/eligibility:ro
       - ./processing.toml:/etc/mecon/processing.toml:ro
       - /var/lib/mecon-processing:/var/lib/mecon-processing:ro
-    # Loopback only: the host's reverse proxy is the one client.
+    # The reverse proxy reaches it as public-map:8788 on the proxy network. The loopback port is for checks on the
+    # host only.
     ports:
       - "127.0.0.1:8788:8788"
     depends_on: [processing]
     mem_limit: 512m
-    networks: [block]
+    networks: [block, proxy]
 
 networks:
+  # The reverse proxy's own network, created outside this project (its name in PROXY_NETWORK).
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK in .env}
   block:
     driver: bridge
     ipam:

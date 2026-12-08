@@ -60,6 +60,20 @@ def test_a_valid_file_gives_its_eligibility(elig_path):
     assert EligibilityFile(write(elig_path, GOOD))() == GOOD_ELIGIBILITY
 
 
+def test_a_change_to_a_valid_file_is_logged_once_with_counts(elig_path, caplog):
+    """Each valid content is logged once, with counts only: a steady file is not logged again, a changed one is."""
+    f = EligibilityFile(write(elig_path, GOOD))
+    line = "public map eligibility read: "
+    with caplog.at_level(logging.INFO, logger="mecon_reader_backend.public_map"):
+        f(); f()
+        assert caplog.text.count(line) == 1 and "2 sources, 1 other-fleet receivers" in caplog.text
+        write(elig_path, "[eligibility]\nsources = []\n")
+        assert f() == Eligibility()
+        f()
+        assert caplog.text.count(line) == 2 and "0 sources, 0 other-fleet receivers" in caplog.text
+    assert KEY_A not in caplog.text and KEY_A.upper() not in caplog.text and "own-broker" not in caplog.text
+
+
 def test_a_valid_file_with_only_sources_and_an_empty_list_are_read(elig_path):
     assert EligibilityFile(write(elig_path, '[eligibility]\nsources = ["own-broker"]\n'))() == \
         Eligibility(sources=frozenset({"own-broker"}))

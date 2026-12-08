@@ -1,4 +1,4 @@
-# First block: the public map feed's eligibility file. Mounted read-only at /etc/mecon/eligibility.toml.
+# First block: the public map feed's eligibility file. Its folder is mounted read-only at /etc/mecon/eligibility/.
 # Only the public Meshat source publishes. There are no other_fleet_receiver entries: being in a fleet managed by
 # another user does not hide a public advert; only data from privileged routes stays off the public map, and this
 # host has no such source. The feed is not given a fleet receivers URL either.

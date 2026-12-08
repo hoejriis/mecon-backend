@@ -15,7 +15,9 @@ interface Patch {
   body: Json;
 }
 
-async function mockContacts(page: Page, writes: 'available' | 'unavailable') {
+const PAGE_CAP = 200;
+
+async function mockContacts(page: Page, writes: 'available' | 'unavailable', extra = 0) {
   const session = fixture('session-device-user');
   session.capabilities = {
     devices: 'available',
@@ -28,6 +30,10 @@ async function mockContacts(page: Page, writes: 'available' | 'unavailable') {
   const contacts: Json[] = [
     { id: 'contact_demo_0001', display_name: 'Demo Peer', public_key_prefix: 'a1a1a1', kind: 'companion', favourite: false, label: null, revision: 2, last_heard_at: AS_OF },
   ];
+  // `extra` more contacts, so the caller sees more than the Reader's cap; the first of them is a favourite.
+  for (let i = 0; i < extra; i++) {
+    contacts.push({ id: `contact_bulk_${i}`, display_name: `Bulk ${i}`, public_key_prefix: `b${String(i).padStart(5, '0')}`, kind: 'companion', favourite: i === 5, label: null, revision: 0, last_heard_at: AS_OF });
+  }
   const identities = [{ id: 'ident_demo_0001', display_name: 'Demo Companion', public_key_prefix: 'a1b2c3', device_id: 'dev_demo_0001', can_send: true }];
   const patches: Patch[] = [];
   const writeCalls: string[] = [];
@@ -41,7 +47,30 @@ async function mockContacts(page: Page, writes: 'available' | 'unavailable') {
     if (m === 'GET' && path === '/health') return j(route, 200, fixture('health'));
     if (m === 'GET' && path === '/devices') return j(route, 200, fixture('devices-one'));
     if (m === 'GET' && path === '/identities') return j(route, 200, list(identities));
-    if (m === 'GET' && path === '/contacts') return j(route, 200, list(contacts));
+    if (m === 'GET' && path === '/contacts') {
+      const q = new URL(req.url()).searchParams;
+      const from = Number(q.get('cursor') ?? '0');
+      const size = Math.min(Number(q.get('limit') ?? PAGE_CAP), PAGE_CAP);
+      const next = from + size < contacts.length ? String(from + size) : null;
+      return j(route, 200, { items: contacts.slice(from, from + size), next_cursor: next, as_of: AS_OF });
+    }
+    const dw = (kind: string, target: string) => ({ id: `dw_${kind}`, kind, identity_id: 'ident_demo_0001', target: { kind: 'contact', id: target }, status: 'applied', detail: null, slot: 3, created_at: AS_OF, updated_at: AS_OF });
+    if (m === 'POST' && path === '/contacts') {
+      writeCalls.push(`${m} ${path}`);
+      const body = JSON.parse(req.postData() ?? '{}') as { source: { public_key: string; name: string } };
+      // Appended after every listed contact: beyond the Reader's page cap.
+      const c: Json = { id: 'contact_added_1', display_name: body.source.name, public_key_prefix: body.source.public_key.slice(0, 6), kind: 'companion', favourite: false, label: null, revision: 0, last_heard_at: null };
+      contacts.push(c);
+      return j(route, 201, { contact: c, device_write: dw('contact_add', 'contact_added_1') });
+    }
+    const dm = /^\/contacts\/([^/]+)$/.exec(path);
+    if (m === 'DELETE' && dm) {
+      writeCalls.push(`${m} ${path}`);
+      const id = decodeURIComponent(dm[1]!);
+      const at = contacts.findIndex((x) => x.id === id);
+      if (at >= 0) contacts.splice(at, 1);
+      return j(route, 200, { contact: null, device_write: dw('contact_remove', id) });
+    }
     if (m === 'GET' && (path === '/conversations' || path === '/channels')) return j(route, 200, list([]));
     if (m !== 'GET') writeCalls.push(`${m} ${path}`);
     const pm = /^\/contacts\/([^/]+)$/.exec(path);
@@ -96,5 +125,47 @@ test.describe('contacts', () => {
     await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Add a contact' })).toHaveCount(0);
     expect(be.writeCalls).toEqual([]);
+  });
+
+  test('past the page cap: the notice shows, favourites sort first, and an added contact is listed and usable', async ({ page }) => {
+    const be = await mockContacts(page, 'available', 2100);
+    await page.goto('/chats/contacts');
+    const rows = page.getByTestId('contact');
+    await expect(rows).toHaveCount(2000);
+    await expect(page.getByTestId('contacts-truncated')).toHaveText(
+      'Showing the first 2,000 contacts. Your own contacts and the ones you add are listed first.',
+    );
+    // The favourite loaded sixth comes ahead of the demo peer and the others.
+    await expect(rows.first()).toContainText('Bulk 5');
+
+    const key = 'ab'.repeat(32);
+    await page.getByRole('radio', { name: 'Public key' }).check();
+    await page.getByLabel('Public key (64 hex digits)').fill(key);
+    await page.getByLabel('Name', { exact: true }).fill('Added Pal');
+    await page.getByRole('button', { name: 'Add contact' }).click();
+
+    const added = rows.filter({ hasText: 'Added Pal' });
+    await expect(added).toHaveCount(1);
+    // Past the cap on the Backend, so the list never carried it; it is still shown, and the notice stays.
+    await expect(rows).toHaveCount(2001);
+    await expect(page.getByTestId('contacts-truncated')).toBeVisible();
+
+    await added.getByRole('button', { name: 'Favourite Added Pal' }).click();
+    await expect(page.getByRole('button', { name: 'Favourite Added Pal' })).toHaveAttribute('aria-pressed', 'true');
+    expect(be.patches[0]).toEqual({ id: 'contact_added_1', csrf: CSRF, body: { favourite: true, expected_revision: 0 } });
+    // Favourites first: the added favourite leads the favourites, ahead of the loaded one.
+    await expect(rows.nth(0)).toContainText('Added Pal');
+    await expect(rows.nth(1)).toContainText('Bulk 5');
+
+    await rows.filter({ hasText: 'Added Pal' }).getByRole('button', { name: 'Rename' }).click();
+    await page.getByLabel('Your label for Added Pal').fill('Pal');
+    await page.getByRole('button', { name: 'Save label' }).click();
+    await expect(rows.filter({ hasText: 'Advertises as Added Pal' })).toHaveCount(1);
+    expect(be.patches[1]).toEqual({ id: 'contact_added_1', csrf: CSRF, body: { label: 'Pal', expected_revision: 1 } });
+
+    await rows.filter({ hasText: 'Advertises as Added Pal' }).getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('button', { name: 'Remove from Demo Companion' }).click();
+    await expect(rows.filter({ hasText: 'Added Pal' })).toHaveCount(0);
+    expect(be.writeCalls).toContain('DELETE /contacts/contact_added_1');
   });
 });

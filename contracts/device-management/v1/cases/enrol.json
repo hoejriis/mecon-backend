@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.8",
+ "contract": "mecon-device-management/1.0.0-draft.9",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -20,6 +20,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e7",
      "expect": {
       "status": 201,
       "fixture": "enrolment-open",
@@ -250,6 +251,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e8",
      "expect": {
       "status": 201,
       "body": {
@@ -459,6 +461,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e9",
      "expect": {
       "status": 201
      }
@@ -656,6 +659,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e10",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -668,6 +672,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e11",
      "expect": {
       "status": 403,
       "code": "forbidden"
@@ -681,6 +686,7 @@
       "role": "companion",
       "assign_to": "u-user-3"
      },
+     "idem": "k-e12",
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"
@@ -694,6 +700,7 @@
       "role": "companion",
       "assign_to": "u-gone"
      },
+     "idem": "k-e13",
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"
@@ -707,6 +714,7 @@
       "role": "repeater",
       "assign_to": "u-user-1"
      },
+     "idem": "k-e14",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -720,6 +728,7 @@
       "role": "companion",
       "ttl_s": 604801
      },
+     "idem": "k-e15",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -733,6 +742,7 @@
      "body": {
       "role": "phone"
      },
+     "idem": "k-e16",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -770,6 +780,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e17",
      "expect": {
       "status": 201
      }
@@ -1077,6 +1088,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e18",
      "expect": {
       "status": 201
      }
@@ -1280,6 +1292,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e19",
      "expect": {
       "status": 201
      }
@@ -1431,6 +1444,7 @@
       "role": "companion",
       "ttl_s": 100
      },
+     "idem": "k-e20",
      "expect": {
       "status": 201,
       "body": {
@@ -1602,6 +1616,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e21",
      "expect": {
       "status": 201
      }
@@ -1651,6 +1666,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e22",
      "expect": {
       "status": 409,
       "code": "assignment_limit"
@@ -1663,6 +1679,7 @@
      "body": {
       "role": "repeater"
      },
+     "idem": "k-e23",
      "expect": {
       "status": 201
      }
@@ -1684,6 +1701,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e24",
      "expect": {
       "status": 201
      }
@@ -1756,6 +1774,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e25",
      "expect": {
       "status": 201
      }
@@ -1814,6 +1833,7 @@
      "body": {
       "role": "repeater"
      },
+     "idem": "k-e26",
      "expect": {
       "status": 201,
       "body": {
@@ -1921,6 +1941,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e27",
      "expect": {
       "status": 201
      }
@@ -2089,6 +2110,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e28",
      "expect": {
       "status": 201
      }
@@ -2101,6 +2123,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e29",
      "expect": {
       "status": 201
      }
@@ -2265,6 +2288,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e30",
      "expect": {
       "status": 201
      }
@@ -2434,6 +2458,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e31",
      "expect": {
       "status": 201
      }
@@ -2554,6 +2579,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
+     "idem": "k-e32",
      "expect": {
       "status": 201
      }
@@ -2662,6 +2688,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e33",
      "expect": {
       "status": 201,
       "body": {
@@ -2676,6 +2703,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e34",
      "expect": {
       "status": 201,
       "body": {
@@ -2896,6 +2924,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e35",
      "expect": {
       "status": 201
      }
@@ -3132,6 +3161,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e36",
      "expect": {
       "status": 201
      }
@@ -3264,6 +3294,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e37",
      "expect": {
       "status": 201
      }
@@ -3350,6 +3381,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e38",
      "expect": {
       "status": 201
      }
@@ -3439,6 +3471,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e39",
      "expect": {
       "status": 201
      }
@@ -3517,6 +3550,7 @@
      "body": {
       "role": "companion"
      },
+     "idem": "k-e40",
      "expect": {
       "status": 201
      }
@@ -3579,6 +3613,1360 @@
       "body": {
        "state": "bound"
       }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-22",
+   "title": "The opening of an enrolment needs an Idempotency-Key: the same key and request answer 200 with the first enrolment, its nonce and nothing opened or audited again; another request under the key is idempotency_conflict, and no key is 400",
+   "rules": [
+    "dm-enrol-replay",
+    "dm-idempotent"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-open",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "open",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+       "job": {
+        "id": "job-1"
+       },
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-open",
+     "expect": {
+      "status": 200,
+      "same_body_as": 1,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "open",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+       "job": {
+        "id": "job-1"
+       },
+       "audit_id": "aud-1"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-open",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 60
+     },
+     "idem": "k-open",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-open",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-other",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-23",
+   "title": "A key is its caller's own: another owner of the fleet with the same key and request opens an enrolment of their own and is shown nothing of the first, and an account that does not own the fleet is refused or not found whatever the key",
+   "rules": [
+    "dm-enrol-replay",
+    "dm-co-equal",
+    "dm-hide"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2",
+       "enrolee_id": "u-owner-a2",
+       "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a2",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-2",
+       "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-user-1",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-outsider",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-same",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-24",
+   "title": "A replay shows the nonce only while the enrolment is open: after it is bound, completed, expired or cancelled it answers 200 with the state and a null nonce",
+   "rules": [
+    "dm-enrol-replay",
+    "dm-enrol-binding",
+    "dm-enrol-state"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "dabdbff563b8eb7bd794aaeb96760202",
+       "node_key": "c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38",
+       "device_id_sig_nonce": "2an4XfbDZQY2D7Ckuu2fSzLzj+HuT2+bB8B6QYuBNTcayb34L6Zbx3W2nS4CktmzuLhQy4G9TOHR1cMOakKgCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "bound",
+       "binding_nonce": null,
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"dabdbff563b8eb7bd794aaeb96760202\",\"node_key\":\"c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"hGFVk4oGybWdR5xLRiu4pS/ttvcFaUsCaqnjDMcTYNQSwz/9gPoX+exPgYlonShNsOkWX6XqcEOihDS8A/y8AA==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "completed",
+       "binding_nonce": null,
+       "job": {
+        "state": "succeeded"
+       }
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 60
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2"
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 60
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "ttl_s": 60
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-2",
+       "state": "expired",
+       "binding_nonce": null,
+       "job": {
+        "state": "expired"
+       }
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-3"
+      }
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-3",
+       "state": "cancelled",
+       "binding_nonce": null
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-25",
+   "title": "A replay writes nothing, so it is answered before the account and the audit are looked at (a fifth device, an audit that is down), and is still refused once the caller has no session or no longer owns the fleet",
+   "rules": [
+    "dm-enrol-replay",
+    "dm-audit-fail-closed",
+    "dm-revoke-now",
+    "dm-session"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-3",
+     "set": {
+      "assigned": "u-user-4"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-2",
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-3",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-26",
+   "title": "An enrolment is read by the Fleet Owner who opened it and by every owner of its fleet, with its state, expiry, fleet, role and assignee and no nonce; the account it names, a member, an Instance Admin and another fleet's owner are told not_found",
+   "rules": [
+    "dm-enrol-read",
+    "dm-hide",
+    "dm-co-equal",
+    "dm-session"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion",
+      "assign_to": "u-user-4"
+     },
+     "idem": "k-e41",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "fixture": "enrolment-state",
+      "body": {
+       "enrolment_id": "enr-1",
+       "fleet_id": "fl-a",
+       "role": "companion",
+       "enrolee_id": "u-user-4",
+       "assignee_id": "u-user-4",
+       "state": "open",
+       "expires_at": 1000900,
+       "device_id": null,
+       "job_id": "job-1",
+       "device_refusal": null
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a2",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "open",
+       "assignee_id": "u-user-4"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-4",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-1",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-admin",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-b",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-99",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": null,
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-gone",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-e42",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-2"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "role": "repeater",
+       "enrolee_id": "u-owner-a",
+       "assignee_id": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "state": "open"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a2",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-user-1",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-27",
+   "title": "A read follows the enrolment through its life: bound with its device, a refusal the device gave, completed, and expired or cancelled, and a read after any of them is still a read, with no nonce",
+   "rules": [
+    "dm-enrol-read",
+    "dm-enrol-state",
+    "dm-enrol-binding"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e43",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "542ada37c36aca22b0da88889d1ce55e",
+       "node_key": "fe6b0b9d55c2e044a31c6208388ee815f842bbe1badc938756ebb03888b906d0",
+       "device_id_sig_nonce": "FN/rk2/85AdX05Krxx3DQ18aynQe7oVtj9Jrrv5kIptPV7Ecxb48N6gd55YIMSDmATypoJBNLHaFeGA7NOkMBg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101",
+       "device_refusal": null
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "refused",
+      "code": "bad_broker_roles"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_refusal": "bad_broker_roles"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_id": "dev-101",
+       "device_refusal": "bad_broker_roles"
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"542ada37c36aca22b0da88889d1ce55e\",\"node_key\":\"fe6b0b9d55c2e044a31c6208388ee815f842bbe1badc938756ebb03888b906d0\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"mXUliW1gmrUEfb+z+BTG7A74XHfP88hz6AgM9WjXuSMHGaYb6YXOgpWUpUx1yVH++sFpe9//9IhdkQsuFEzOCg==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater",
+      "ttl_s": 30
+     },
+     "idem": "k-e44",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 30
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-2",
+       "state": "expired",
+       "expires_at": 1000030
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-e45",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "cancel",
+     "actor": "u-owner-a",
+     "job": "job-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "cancelled"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-3",
+       "state": "cancelled"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-28",
+   "title": "The steps before the provisioning are typed requests in order: a broker profile with only the firmware's keys, then the anchor of that profile with exactly one of ca and fingerprint, and no Wi-Fi step; broker_roles name only the profile the steps wrote, and a repeated bind gives the same steps",
+   "rules": [
+    "dm-enrol-steps",
+    "dm-enrol-provisioning",
+    "dm-enrol-refusal"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e46",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "provisioning": {
+        "before": [
+         {
+          "step": 1,
+          "kind": "broker_profile",
+          "profile": 1,
+          "keys": {
+           "host": "broker.example.invalid",
+           "port": 8883,
+           "tls": true
+          }
+         },
+         {
+          "step": 2,
+          "kind": "ca_anchor",
+          "profile": 1,
+          "ca": "U1lOVEhFVElDLUNBLUFOQ0hPUi1kYjc5YTZkYTNmZGI1NDBlNjA4MGM5MDBhODg5NTcwZQ=="
+         }
+        ],
+        "deployment": {
+         "broker_roles": [
+          {
+           "profile": 1,
+           "role": "primary"
+          }
+         ]
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "same_body_as": 2
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "refused",
+      "code": "bad_broker_roles"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "device_refusal": "bad_broker_roles"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a79570692980aa8d8417c9357a97a90e",
+       "node_key": "3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb",
+       "device_id_sig_nonce": "2EOZqdwXqmDgeXU99tqm0ks4gliz2Snq9mBMt8wcNxwfBzyOTFeP85vtSgxB3qBdRqX/DCAbQo/VpUztkDyrDw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "same_body_as": 2
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"T/BfHYutvTLK9DBPiDyyp0N0L1I9vDE1wX1fKzCmkDZ3sHXYPyWlJW3RMWE70yoroar1+AdGQuBze89ioBAnAQ==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-29",
+   "title": "The same key for another fleet is another request: an owner of two fleets who sends it again for the second is told idempotency_conflict, and each fleet's own replay still answers",
+   "rules": [
+    "dm-enrol-replay",
+    "dm-idempotent"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-fleet",
+     "expect": {
+      "status": 201,
+      "body": {
+       "enrolment_id": "enr-1",
+       "fleet_id": "fl-b"
+      }
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-d",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-fleet",
+     "expect": {
+      "status": 409,
+      "code": "idempotency_conflict"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "body": {
+      "role": "repeater"
+     },
+     "idem": "k-fleet",
+     "expect": {
+      "status": 200,
+      "body": {
+       "enrolment_id": "enr-1",
+       "fleet_id": "fl-b"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
      }
     }
    ]

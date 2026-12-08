@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.8",
+ "contract": "mecon-device-management/1.0.0-draft.9",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -10,21 +10,44 @@
   },
   "users": {
    "u-admin": {
-    "admin": true
+    "admin": true,
+    "name": "Ada Admin (synthetic)"
    },
    "u-both": {
-    "admin": true
+    "admin": true,
+    "name": "Bea Both (synthetic)"
    },
-   "u-owner-a": {},
-   "u-owner-a2": {},
-   "u-owner-b": {},
-   "u-user-1": {},
-   "u-user-2": {},
-   "u-user-3": {},
-   "u-user-4": {},
-   "u-outsider": {},
+   "u-owner-a": {
+    "name": "Cleo Owner (synthetic)",
+    "email": "planted-address-owner-a@example.invalid"
+   },
+   "u-owner-a2": {
+    "name": "Dan Owner (synthetic)",
+    "email": "planted-address-owner-a2@example.invalid"
+   },
+   "u-owner-b": {
+    "name": "Zed Owner (synthetic)"
+   },
+   "u-user-1": {
+    "name": "Finn User (synthetic)",
+    "email": "planted-address-user-1@example.invalid"
+   },
+   "u-user-2": {
+    "name": "Gus User (synthetic)"
+   },
+   "u-user-3": {
+    "name": "Hana User (synthetic)"
+   },
+   "u-user-4": {
+    "name": "Ida User (synthetic)",
+    "email": "planted-address-user-4@example.invalid"
+   },
+   "u-outsider": {
+    "name": "Jo Outsider (synthetic)"
+   },
    "u-gone": {
-    "disabled": true
+    "disabled": true,
+    "name": "Kit Gone (synthetic)"
    }
   },
   "fleets": {

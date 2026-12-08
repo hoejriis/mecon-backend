@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { OffersBackend, CONTRACT_VERSION, OFFER_OPERATIONS, OFFER_WRITE_OPERATIONS, OFFER_STATES, OFFER_REFUSALS } from './reader-offers-reference.mjs';
+import { OffersBackend, CONTRACT_VERSION, OFFER_OPERATIONS, OFFER_WRITE_OPERATIONS, OFFER_STATES, OFFER_REFUSALS, NEUTRAL_OFFERER } from './reader-offers-reference.mjs';
 import { validateReaderOffers, MIN_CASES, WORLD as WORLD_NAME } from './validate-reader-offers.mjs';
 
 const DIR = 'reader-api/v1';
@@ -28,6 +28,7 @@ const valid = (name, body) => { const v = schemaValidator(name); return v(body) 
 const ONE = 'North companion one (synthetic)';
 const TWO = 'North companion two (synthetic)';
 const THREE = 'North companion three (synthetic)';
+const FOUR = 'North companion four (synthetic)';
 
 /** A backend with pia, quinn and olga signed in, and the calls a test needs. */
 const world = (opts, w = WORLD) => {
@@ -79,7 +80,7 @@ test('the shipped offer cases pass against the reference and name the document v
 // ---- offer-own
 test('offer-own: an account lists only the open offers made to it, newest first, and the offerer lists none of them', () => {
   const w = world();
-  assert.deepEqual(w.offers().map((o) => o.device.label), [TWO, ONE]);
+  assert.deepEqual(w.offers().map((o) => o.device.label), [TWO, ONE, FOUR]);
   assert.deepEqual(w.offers('quinn').map((o) => o.device.label), [THREE]);
   assert.deepEqual(w.offers('olga'), []);
   for (const o of w.offers()) assert.equal(o.state, 'pending');
@@ -168,16 +169,79 @@ test('offer-effect: after an accept the device is in GET /devices and its linked
   assert.deepEqual(w.b.invariantErrors(), []);
 });
 
-test('offer-effect: an accept withdraws every other open offer of the same device', () => {
+test('a device has at most one pending offer: the validator refuses a world with two, and the invariant catches two', () => {
+  const r = withCopy((dir) => {
+    const p = join(dir, 'cases', 'worlds.json');
+    const d = JSON.parse(readFileSync(p, 'utf8'));
+    d.worlds[WORLD_NAME].offers.quinn_offer_one = { device: 'north_companion_1', to: 'quinn', by: 'olga', created_at: '2030-01-01T00:02:00Z', expires_at: '2030-01-08T00:00:00Z' };
+    writeFileSync(p, JSON.stringify(d));
+  });
+  assert.ok(r.out.some((l) => l.includes('worlds.json: a device has two pending offers')), r.out.join('\n'));
+  const w = world();
+  w.b.offers.set('extra', { name: 'extra', device: 'north_companion_1', to: 'quinn', by: 'olga', created_at: '2030-01-01T00:00:00Z', expires_at: '2030-01-08T00:00:00Z', state: 'pending' });
+  w.b.history.set('extra', ['pending']);
+  assert.ok(w.b.invariantErrors().some((e) => e.includes('two pending offers')));
+});
+
+// ---- offer-held
+test('offer-held: an accept of a device another account holds is 409 device_assigned and changes nothing; a decline still works', () => {
+  const w = world();
+  const held = w.idOf(FOUR);
+  const r = w.accept(held, 'k1');
+  assert.deepEqual([r.status, r.body.code, r.body.retryable], [409, 'device_assigned', false]);
+  assert.deepEqual(w.devices(), []);
+  assert.deepEqual(w.devices('quinn').map((d) => d.label), [FOUR]);
+  assert.equal(w.offers().find((o) => o.id === held).state, 'pending');
+  assert.equal(w.decline(held, 'k1').status, 200); // the refusal recorded no key
+  assert.deepEqual(w.devices('quinn').map((d) => d.label), [FOUR]);
+  assert.deepEqual(w.b.invariantErrors(), []);
+});
+
+// ---- expiry by the clock
+test('expiry by the clock: an offer is open until the second before expires_at and expired at it, with no sweep', () => {
+  const w = world();
+  const one = w.idOf(ONE);
+  const two = w.idOf(TWO);
+  w.b.action('advance-clock', { to: '2030-01-07T23:59:59Z' });
+  assert.equal(w.offers().length, 3);
+  assert.equal(w.accept(one, 'k1').status, 200);
+  w.b.action('advance-clock', { to: '2030-01-08T00:00:00Z' });
+  assert.deepEqual(w.offers(), []);
+  for (const r of [w.accept(two, 'k2'), w.decline(two, 'k3')]) assert.deepEqual([r.status, r.body.code], [409, 'offer_expired']);
+  assert.equal(w.devices().length, 1);
+  assert.throws(() => w.b.action('advance-clock', { to: '2030-01-01T00:00:00Z' }));
+});
+
+// ---- offer-order
+test('offer-order: not found before the key, expired before the authority, the authority before device_assigned', () => {
+  const w = world();
+  const q = w.idOf(THREE, 'quinn');
+  const one = w.idOf(ONE);
+  const two = w.idOf(TWO);
+  const held = w.idOf(FOUR);
+  assert.equal(w.accept(one, 'k1').status, 200);
+  assert.equal(w.accept(q, 'k1').body.code, 'not_found');
+  w.b.action('lose-assign-right', { user: 'olga', fleet: 'north' });
+  assert.equal(w.accept(held, 'k2').body.code, 'offer_authority_lost');
+  w.b.action('advance-clock', { to: '2030-01-08T00:00:00Z' });
+  assert.equal(w.accept(two, 'k3').body.code, 'offer_expired');
+  assert.equal(w.accept(one, 'k4').body.code, 'offer_answered');
+});
+
+// ---- the offerer's name
+test('the offerer is named by the display name of the account, or neutrally, and never by anything of the email address', () => {
   const w2 = structuredClone(WORLD);
-  w2.offers.quinn_offer_one = { device: 'north_companion_1', to: 'quinn', by: 'olga', created_at: '2030-01-01T00:02:00Z', expires_at: '2030-01-08T00:00:00Z' };
+  delete w2.users.olga.display_name;
   const w = world({}, w2);
-  const q = w.idOf(ONE, 'quinn');
-  assert.ok(q);
-  assert.equal(w.accept(w.idOf(ONE), 'k1').status, 200);
-  assert.equal(w.offers('quinn').some((o) => o.id === q), false);
-  assert.deepEqual([w.accept(q, 'k2', 'quinn').status, w.accept(q, 'k3', 'quinn').body.code], [409, 'offer_withdrawn']);
-  assert.deepEqual(w.devices('quinn'), []);
+  for (const o of w.offers()) assert.equal(o.offered_by.display_name, NEUTRAL_OFFERER);
+  assert.equal(NEUTRAL_OFFERER, 'a fleet owner');
+  assert.deepEqual(w.b.invariantErrors(), []);
+  const x = world();
+  x.b.sent.push(JSON.stringify({ items: [{ offered_by: { display_name: 'Olga' } }] }));
+  assert.ok(x.b.invariantErrors().some((e) => e.includes('named by their email address')));
+  const y = world();
+  y.b.sent.push(JSON.stringify({ offered_by: { display_name: 'someone@mail' } }));
+  assert.ok(y.b.invariantErrors().some((e) => e.includes('named by their email address')));
 });
 
 // ---- offer-closed
@@ -269,11 +333,11 @@ test('the operations: the writes take the CSRF token and a required key, and eac
   assert.ok(!caps.required.includes('assignment_offers'));
   const examples = doc.components.schemas.Error.properties.code.examples;
   for (const code of Object.keys(OFFER_REFUSALS)) assert.ok(examples.includes(code), code);
-  assert.deepEqual(Object.keys(OFFER_REFUSALS).sort(), ['offer_answered', 'offer_authority_lost', 'offer_expired', 'offer_withdrawn']);
+  assert.deepEqual(Object.keys(OFFER_REFUSALS).sort(), ['device_assigned', 'offer_answered', 'offer_authority_lost', 'offer_expired', 'offer_withdrawn']);
 });
 
 // ---- the invariants
-test('the invariants catch an assignment without an accepted offer, an accept without authority, a final state left and an email in an answer', () => {
+test('the invariants catch an assignment without an accepted offer, an accept without authority or of a held device, a final state left and an email in an answer', () => {
   const a = world();
   a.b.assignee.set('north_companion_1', 'pia');
   assert.ok(a.b.invariantErrors().some((e) => e.includes('without an accepted offer')));
@@ -282,6 +346,11 @@ test('the invariants catch an assignment without an accepted offer, an accept wi
   b.b.offers.get('pia_offer').state = 'accepted';
   b.b.assignee.set('north_companion_1', 'pia');
   assert.ok(b.b.invariantErrors().some((e) => e.includes('after its offerer lost device.assign')));
+  const h = world();
+  h.b.accepted.push({ name: 'pia_offer_held', right: true, holder: 'quinn' });
+  h.b.offers.get('pia_offer_held').state = 'accepted';
+  h.b.assignee.set('north_companion_4', 'pia');
+  assert.ok(h.b.invariantErrors().some((e) => e.includes('took a device another account held')));
   const c = world();
   c.b.record(c.b.offers.get('pia_offer'), 'accepted');
   c.b.record(c.b.offers.get('pia_offer'), 'declined');
@@ -310,6 +379,10 @@ test('the validator requires each refusal, the write refusals, each action and t
   assert.ok(c.out.some((l) => l.includes('no case refuses declineAssignmentOffer for origin:foreign')), c.out.join('\n'));
   const s = withCopy(dropCase('offers-11'));
   assert.ok(s.out.some((l) => l.includes('no case uses the switch assignment_offers')), s.out.join('\n'));
+  const k = withCopy((dir) => editCases(dir, (d) => { d.cases = d.cases.filter((c) => !['offers-13', 'offers-15'].includes(c.id)); }));
+  assert.ok(k.out.some((l) => l.includes('no case uses the action advance-clock')), k.out.join('\n'));
+  const h = withCopy(dropCase('offers-14'));
+  assert.ok(h.out.some((l) => l.includes('no case asserts the refusal device_assigned')), h.out.join('\n'));
 });
 
 test('the validator refuses an accept that never reads the devices afterwards, and a world offer to an account it does not have', () => {

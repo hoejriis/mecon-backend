@@ -55,13 +55,12 @@ const MUTANTS = [
   m('e1', 'an accept does not assign the device', R, ['      this.assignee.set(o.device, user);\n', '']),
   m('e2', 'every device is listed', R, ['Object.keys(this.world.devices).filter((d) => this.assignee.get(d) === user)', 'Object.keys(this.world.devices)']),
   m('e3', 'an identity follows the starting assignment, not the accept', R, ['filter(([, i]) => i.device && this.assignee.get(i.device) === user)', 'filter(([, i]) => i.device && this.initial.get(i.device) === user)']),
-  m('e4', 'an accept leaves the other offers of the device open', R, ["      for (const x of this.offers.values()) if (x !== o && x.device === o.device && x.state === 'pending') this.record(x, 'withdrawn');\n", '']),
   m('e5', 'the offer names the device by another id than GET /devices', R, ["device: { id: this.idOf(o.device, 'dev'),", "device: { id: this.idOf(`${o.device}-offer`, 'dev'),"]),
   m('e6', 'a decline assigns the device', R, ["    if (outcome === 'accepted') {", "    if (outcome === 'declined') this.assignee.set(o.device, user);\n    if (outcome === 'accepted') {"]),
   // offer-closed
   m('c1', 'an expired offer is answered offer_answered', R, ["    if (o.state === 'expired') return err(409, 'offer_expired');\n", '']),
   m('c2', 'a withdrawn offer is answered offer_answered', R, ["    if (o.state === 'withdrawn') return err(409, 'offer_withdrawn');\n", '']),
-  m('c3', 'an answered offer can be answered again', R, ["    if (o.state !== 'pending') return err(409, 'offer_answered');\n", '']),
+  m('c3', 'an answered offer can be answered again', R, ["    if (o.state === 'accepted' || o.state === 'declined') return err(409, 'offer_answered');\n", '']),
   m('c4', 'an expiry also ends answered offers', R, ["for (const o of this.offers.values()) if (o.state === 'pending') this.record(o, 'expired');", "for (const o of this.offers.values()) this.record(o, 'expired');"]),
   m('c5', 'a withdrawal also ends an answered offer', R, ["      if (o.state === 'pending') this.record(o, 'withdrawn');\n", "      this.record(o, 'withdrawn');\n"]),
   m('c6', 'an expiry changes nothing', R, ["if (name === 'expire-offers') { for (const o of this.offers.values()) if (o.state === 'pending') this.record(o, 'expired'); return; }", "if (name === 'expire-offers') return;"]),
@@ -74,8 +73,9 @@ const MUTANTS = [
   m('k6', 'the list needs a CSRF token', R, ["export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer', 'declineAssignmentOffer'];", "export const OFFER_WRITE_OPERATIONS = ['listAssignmentOffers', 'acceptAssignmentOffer', 'declineAssignmentOffer'];"]),
   m('k7', 'a decline needs no CSRF token', R, ["export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer', 'declineAssignmentOffer'];", "export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer'];"]),
   // what an offer carries
-  m('o1', 'the offer names the offerer by email', R, ['offered_by: { display_name: this.world.users[o.by].display_name }', 'offered_by: { display_name: this.world.users[o.by].email }']),
-  m('o2', 'the offer carries the offerer email beside the name', R, ['offered_by: { display_name: this.world.users[o.by].display_name }', 'offered_by: { display_name: this.world.users[o.by].display_name, email: this.world.users[o.by].email }']),
+  m('o1', 'the offer names the offerer by email', R, ['offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER }', 'offered_by: { display_name: this.world.users[o.by].email }']),
+  m('o2', 'the offer carries the offerer email beside the name', R, ['offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER }', 'offered_by: { display_name: this.world.users[o.by].display_name || NEUTRAL_OFFERER, email: this.world.users[o.by].email }']),
+  m('o3', 'a nameless offerer is named by the local part of the email', R, ['display_name || NEUTRAL_OFFERER }', "display_name || this.world.users[o.by].email.split('@')[0] }"]),
   // the invariants
   m('v1', 'the invariant lets an assignment change without an accepted offer', R, ["for (const [d, u] of this.assignee) if (expected.get(d) !== u) out.push(", 'for (const [d, u] of this.assignee) if (false) out.push(']),
   m('v2', 'the invariant lets an accept without authority pass', R, ["      if (!right) out.push(`the offer ${name} was accepted after its offerer lost device.assign`);\n", '']),
@@ -84,7 +84,9 @@ const MUTANTS = [
   // the validator
   m('w1', 'the validator ignores the replay errors', V, ['    for (const e of errors) fail(e);\n', '']),
   m('w2', 'the validator does not require each offer refusal', V, ["for (const code of [...Object.keys(OFFER_REFUSALS), 'conflict',", "for (const code of ['conflict',"]),
-  m('w3', 'the validator does not require each action', V, ["for (const a of ['expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch'])", "for (const a of ['expire-offers', 'lose-assign-right', 'set-switch'])"]),
+  m('w3', 'the validator does not require each action', V, ["for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch'])", "for (const a of ['advance-clock', 'expire-offers', 'lose-assign-right', 'set-switch'])"]),
+  m('w10', 'the validator does not require the clock action', V, ["for (const a of ['advance-clock', 'expire-offers',", "for (const a of ['expire-offers',"]),
+  m('w11', 'the validator accepts a world with two pending offers for one device', V, ["if (new Set(offered).size !== offered.length) fail(", 'if (false) fail(']),
   m('w4', 'the validator does not require the write refusals', V, ["for (const mode of ['csrf:wrong', 'origin:foreign'])", 'for (const mode of [])']),
   m('w5', 'the validator does not require the switch', V, ["if (!switchesUsed.has('assignment_offers')) fail(", 'if (false) fail(']),
   m('w6', 'the validator lets an accept go without reading the devices', V, ["if (firstAccept >= 0 && !c.steps.slice(firstAccept + 1).some((s) => s.request?.operation === 'listDevices')) fail(", 'if (false) fail(']),
@@ -96,14 +98,31 @@ const MUTANTS = [
   m('d2', 'the offerer may carry more than a display name', API, ['        offered_by:\n          type: object\n          required: [display_name]\n          additionalProperties: false\n', '        offered_by:\n          type: object\n          required: [display_name]\n']),
   m('d3', 'an offer may carry any member', API, ['      required: [id, device, offered_by, created_at, expires_at, state]\n      additionalProperties: false\n', '      required: [id, device, offered_by, created_at, expires_at, state]\n']),
   m('d4', 'an offer may be in an unknown state', API, ['      enum: [pending, accepted, declined, withdrawn, expired]', '      enum: [pending, accepted, declined, withdrawn, expired, unknown]']),
-  m('d5', 'an accept takes no CSRF token', API, ["        - A missing or malformed `Idempotency-Key` is 422 `invalid`.\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n", '        - A missing or malformed `Idempotency-Key` is 422 `invalid`.\n      parameters:\n']),
+  m('d5', 'an accept takes no CSRF token', API, ["           reassignment.\n      parameters:\n        - $ref: '#/components/parameters/Csrf'\n", '           reassignment.\n      parameters:\n']),
   m('d6', 'the capability is required of every session', API, ['          required: [devices, messaging, send, events, observations]', '          required: [devices, messaging, send, events, observations, assignment_offers]']),
   m('d7', 'an offer need not say when it expires', API, ['      required: [id, device, offered_by, created_at, expires_at, state]', '      required: [id, device, offered_by, created_at, state]']),
   // the world and the cases
   m('n1', "the identity is linked to Pia's second Companion", WORLDS, ['"public_key_prefix": "d4d4d4d4",\n          "device": "north_companion_1"', '"public_key_prefix": "d4d4d4d4",\n          "device": "north_companion_2"']),
-  m('n2', 'the authority case never takes the right away', CASES, ['{"action": "lose-assign-right", "args": {"user": "olga", "fleet": "north"}}, ', '']),
+  m('n2', 'the authority case never takes the right away', CASES, ['{"action": "lose-assign-right", "args": {"user": "olga", "fleet": "north"}}, {"as": "pia", "request": {"operation": "acceptAssignmentOffer", "path": {"offer_id": "${one}"}', '{"as": "pia", "request": {"operation": "acceptAssignmentOffer", "path": {"offer_id": "${one}"}']),
+  // expiry by the clock
+  m('t1', 'an offer is still open at exactly its expires_at', R, ["this.now >= o.expires_at) this.record(o, 'expired');", "this.now > o.expires_at) this.record(o, 'expired');"]),
+  m('t2', 'the clock is never consulted, only a sweep', R, ['    this.settle();\n    if (!read', '    if (!read']),
+  m('t3', 'the clock does not move', R, ['      this.now = args.to; // no sweep', '      void args.to; // no sweep']),
+  // offer-held
+  m('h1', 'an accept of a device another account holds takes it', R, ["      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n", '']),
+  m('h2', 'a held device is answered offer_withdrawn', R, ["return err(409, 'device_assigned');", "return err(409, 'offer_withdrawn');"]),
+  m('h3', 'a held device ends the offer', R, ["      if (holder !== null && holder !== user) return err(409, 'device_assigned');", "      if (holder !== null && holder !== user) { this.record(o, 'withdrawn'); return err(409, 'device_assigned'); }"]),
+  m('h4', 'the invariant lets an accept take a held device', R, ["      if (holder !== null && holder !== this.offers.get(name).to) out.push(", '      if (false) out.push(']),
+  // offer-order
+  m('r1', 'the authority is checked before the expiry', R, ["    if (o.state === 'expired') return err(409, 'offer_expired');", "    if (outcome === 'accepted' && o.state !== 'accepted' && o.state !== 'declined' && !this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');\n    if (o.state === 'expired') return err(409, 'offer_expired');"]),
+  m('r2', 'a held device is checked before the authority', R, ["      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');\n      const holder = this.assignee.get(o.device);", "      const holder = this.assignee.get(o.device);\n      if (holder !== null && holder !== user) return err(409, 'device_assigned');\n      if (!this.holdsAssign(o.by, o.device)) return err(409, 'offer_authority_lost');"]),
+  m('r3', 'the key is looked up before the offer', R, ["    const o = id128(offerId) ? this.ownOffer(user, offerId) : null;\n    if (!o) return err(404, 'not_found');\n    const held = this.keys.get(`${user}|${key}`);\n    if (held) return held.operation === req.operation && held.offerId === offerId ? structuredClone(held.res) : err(409, 'conflict');\n", "    const held = this.keys.get(`${user}|${key}`);\n    if (held) return held.operation === req.operation && held.offerId === offerId ? structuredClone(held.res) : err(409, 'conflict');\n    const o = id128(offerId) ? this.ownOffer(user, offerId) : null;\n    if (!o) return err(404, 'not_found');\n"]),
+  // the offerer's name
+  m('v5', 'the invariant lets an email local part through as a name', R, ['locals.includes(n.trim().toLowerCase())', 'false']),
+  m('v6', 'the invariant does not check one pending offer per device', R, ["if (new Set(pendingDevices).size !== pendingDevices.length) out.push('a device has two pending offers');", '']),
+  // the cases
+  m('n3', 'the clock case advances past expires_at', CASES, ['{"action": "advance-clock", "args": {"to": "2030-01-07T23:59:59Z"}}', '{"action": "advance-clock", "args": {"to": "2030-01-08T00:00:01Z"}}']),
 ];
-
 // On a pull request (MUTATION_BASE set) only the mutants on changed lines run; otherwise every mutant does.
 const SELECTED = selectChanged(MUTANTS, {
   fileOf: (m) => repoPath(m.file, ROOT),

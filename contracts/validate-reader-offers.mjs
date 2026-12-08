@@ -3,7 +3,7 @@
 // static validation of the same file against the OpenAPI document is validate-reader-cases.mjs. After every step the
 // replay checks what no expectation can forget: an assignment changes only by an accepted offer, an offer is accepted
 // only while its offerer holds device.assign, a final state stays final, and no answer carries an email address. It
-// also refuses a case that cannot fail (a request with no status, an accept that never reads GET /devices afterwards)
+// also refuses a world that gives a device two pending offers, a case that cannot fail (a request with no status, an accept that never reads GET /devices afterwards)
 // and requires every operation, every refusal, every action, the switch, both write refusals (CSRF and origin) and
 // every rule of the section to be exercised by a case. Called from validate.mjs.
 import { readFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import addFormats from 'ajv-formats';
 import { replayCase } from './validate-reader-chat-send.mjs';
 import { OffersBackend, CONTRACT_VERSION, OFFER_OPERATIONS, OFFER_WRITE_OPERATIONS, OFFER_REFUSALS } from './reader-offers-reference.mjs';
 
-export const MIN_CASES = 12;
+export const MIN_CASES = 15;
 export const WORLD = 'assignment-offers';
 
 export function validateReaderOffers(dir = 'reader-api/v1') {
@@ -41,6 +41,9 @@ export function validateReaderOffers(dir = 'reader-api/v1') {
     if (!world.users[o.to] || !world.users[o.by] || !world.devices[o.device]) fail(`worlds.json: the offer ${n} names an account or device the world does not have`);
     if (o.to === o.by) fail(`worlds.json: the offer ${n} is made to its own offerer`);
   }
+  // A device has at most one pending offer, in the world as after every step.
+  const offered = Object.values(world.offers ?? {}).map((o) => o.device);
+  if (new Set(offered).size !== offered.length) fail('worlds.json: a device has two pending offers');
 
   const codes = new Set();
   const ops = new Set();
@@ -81,7 +84,7 @@ export function validateReaderOffers(dir = 'reader-api/v1') {
   for (const op of [...OFFER_OPERATIONS, 'getSession', 'listDevices', 'listIdentities']) if (!ops.has(op)) fail(`no case exercises ${op}`);
   for (const op of OFFER_WRITE_OPERATIONS) for (const mode of ['csrf:wrong', 'origin:foreign']) if (!modes.has(`${op}:${mode}`)) fail(`no case refuses ${op} for ${mode}`);
   for (const code of [...Object.keys(OFFER_REFUSALS), 'conflict', 'not_found', 'unauthenticated', 'csrf_failed', 'origin_rejected']) if (!codes.has(code)) fail(`no case asserts the refusal ${code}`);
-  for (const a of ['expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
+  for (const a of ['advance-clock', 'expire-offers', 'withdraw-offer', 'lose-assign-right', 'set-switch']) if (!actions.has(a)) fail(`no case uses the action ${a}`);
   if (!switchesUsed.has('assignment_offers')) fail('no case uses the switch assignment_offers');
   for (const st of ['pending', 'accepted', 'declined']) if (!states.has(st)) fail(`no case asserts the state ${st}`);
   return { checked, failures };

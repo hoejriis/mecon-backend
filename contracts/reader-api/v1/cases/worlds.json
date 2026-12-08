@@ -1218,7 +1218,7 @@
       ]
     },
     "assignment-offers": {
-      "description": "Device assignment offers (draft 16). The `north` fleet is owned by Olga, who has offered three Companions of it: two to Pia and one to Quinn, both ordinary members of `north` with no device yet. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; `north_companion_2` and `north_companion_3` carry none. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer last) and open until 2030-01-08T00:00:00Z (the lifetime is the Backend's own; no case pins it). Each case starts from a fresh copy with the capability on. `expire-offers` ends the lifetime of every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
+      "description": "Device assignment offers (draft 16). The `north` fleet is owned by Olga, who has offered four Companions of it: three to Pia and one to Quinn, both ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
       "fleets": [
         "north",
         "south"
@@ -1245,7 +1245,9 @@
           "email": "quinn@example.test",
           "display_name": "Quinn (synthetic)",
           "fleet": "north",
-          "devices": [],
+          "devices": [
+            "north_companion_4"
+          ],
           "identities": []
         }
       },
@@ -1265,6 +1267,12 @@
         "north_companion_3": {
           "role": "companion",
           "label": "North companion three (synthetic)",
+          "fleet": "north",
+          "reachable": true
+        },
+        "north_companion_4": {
+          "role": "companion",
+          "label": "North companion four (synthetic)",
           "fleet": "north",
           "reachable": true
         }
@@ -1305,8 +1313,16 @@
           "by": "olga",
           "created_at": "2030-01-01T00:00:00Z",
           "expires_at": "2030-01-08T00:00:00Z"
+        },
+        "pia_offer_held": {
+          "device": "north_companion_4",
+          "to": "pia",
+          "by": "olga",
+          "created_at": "2029-12-31T23:00:00Z",
+          "expires_at": "2030-01-08T00:00:00Z"
         }
-      }
+      },
+      "now": "2030-01-01T00:00:00Z"
     }
   },
   "actions": {
@@ -1465,7 +1481,7 @@
     },
     "expire-offers": {
       "args": [],
-      "description": "The lifetime of every `pending` offer has ended: each is now `expired`, is no longer listed, and is refused on an accept or a decline with 409 `offer_expired`. No case pins a duration."
+      "description": "A sweep: the lifetime of every `pending` offer has ended, whatever the clock says. Each is now `expired`, is no longer listed, and is refused on an accept or a decline with 409 `offer_expired`."
     },
     "withdraw-offer": {
       "args": [
@@ -1479,6 +1495,12 @@
         "fleet"
       ],
       "description": "`user` no longer owns `fleet` (a co-owner removed, or the fleet handed on), so holds `device.assign` on none of its devices. Offers the user made stay `pending`; an accept of one is refused with 409 `offer_authority_lost`."
+    },
+    "advance-clock": {
+      "args": [
+        "to"
+      ],
+      "description": "The Backend's clock moves forward to `to` (an RFC 3339 time, never earlier than now), and nothing else happens: no sweep runs. A pending offer whose `expires_at` is at or before the new time is expired: it is no longer listed and an accept or a decline of it is 409 `offer_expired`."
     }
   },
   "observables": {

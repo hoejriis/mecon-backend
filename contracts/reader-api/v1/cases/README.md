@@ -67,11 +67,11 @@ The extension files test what [the extension section of the contract text](../..
 
 ## Device assignment offer cases
 
-`offers.json` tests the "Device assignment offers" section of the contract (draft 16), 12 cases in the `assignment-offers` world: the `north` fleet's owner has offered three Companions, two to one member and one to another, and one of the Companions carries an identity that becomes the member's on an accept.
+`offers.json` tests the "Device assignment offers" section of the contract (draft 16), 15 cases in the `assignment-offers` world: the `north` fleet's owner has offered four Companions, three to one member (one of them already the other member's) and one to the other member, and one of the Companions carries an identity that becomes the member's on an accept. The world has a clock (`now`); an offer is expired once the clock reaches its `expires_at`.
 
-- **Actions.** `expire-offers` ends the lifetime of every pending offer; `withdraw-offer` is the offerer withdrawing one offer of the world; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices; the `assignment_offers` switch turns the capability off.
+- **Actions.** `advance-clock` moves the clock forward with no sweep, so a Backend that expires offers only by a periodic sweep fails; `expire-offers` is such a sweep, ending every pending offer; `withdraw-offer` is the offerer withdrawing one offer of the world; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices; the `assignment_offers` switch turns the capability off.
 - **What each case reads.** A case that accepts an offer reads `GET /devices` afterwards, and so does a case that is refused an accept, so that "the device is assigned" and "nothing changed" are observed, not assumed. The offer's `device.id` is captured and matched against `GET /devices` and `GET /identities`.
-- **What `contracts/` adds.** The reference model (`reader-offers-reference.mjs`) executes every case, and after every step checks that an assignment changes only by an accepted offer, that no offer is accepted after its offerer lost the right, that a final state stays final and that no answer carries an email address.
+- **What `contracts/` adds.** The reference model (`reader-offers-reference.mjs`) executes every case, and after every step checks that an assignment changes only by an accepted offer, that no offer is accepted after its offerer lost the right or takes a device another account held, that a device has at most one pending offer, that a final state stays final, and that no answer carries an email address or names an offerer by one or by its local part.
 
 ## Adding a case
 

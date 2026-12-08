@@ -155,7 +155,7 @@ EXPECTED_FAILURES = {
     "push-01": NO_PUSH_CAPABILITY,
     **{f"push-{n:02d}": NO_PUSH for n in range(3, 41) if n != 32},
     "offers-01": NO_OFFERS_CAPABILITY,
-    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12)},
+    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {

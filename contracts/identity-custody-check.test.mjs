@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { validateIdentityCustody, readmeFacts } from './validate-identity-custody.mjs';
-import { Peer, CustodyWorld } from './identity-custody-reference.mjs';
+import { validateIdentityCustody, readmeFacts, subset, coverageGaps, newSeen } from './validate-identity-custody.mjs';
+import * as MODEL from './identity-custody-reference.mjs';
+import { Peer, CustodyWorld, PRIVATE_MARK } from './identity-custody-reference.mjs';
 
 const DIR = new URL('./identity-custody/v1/', import.meta.url).pathname;
 const README = readFileSync(`${DIR}README.md`, 'utf8');
@@ -240,4 +241,130 @@ test('a model that lets the assigned user withdraw, or forgets the KEK order, fa
   assert.ok(r.failures > 0);
   const r2 = broken(Peer, 'loseKek', function () { return { custody: 'unavailable', backend: 'running' }; }, () => run());
   assert.ok(r2.failures > 0);
+});
+
+// ---- the checks of the validator, each broken by hand (the mutation script needs each of these to fail) ----
+
+const auditStep = (cs) => findCase(cs, 'exp-01').steps.find((s) => s.do === 'audit');
+
+test('the export refusals must keep the KEK check right before the seal, not only before it somewhere', () => {
+  const kekRow = "| `custody_unavailable` | This peer has no usable KEK (`ic-kek-missing`). |\n";
+  const early = README.replace(kekRow, '').replace('| `malformed` |', `${kekRow}| \`malformed\` |`);
+  assert.notEqual(early, README);
+  fails(run({ readme: early }), /custody_unavailable must come right before seal_failed/);
+});
+
+test('the Rules list is found by its own heading, and refusals named in a sentence are read', () => {
+  assert.equal(run({ readme: README.replace('\n## Rules\n', '\n## Rules of thumb\n\nSee `ic-seal`.\n\n## Rules\n') }).failures, 0);
+  const f = readmeFacts(README.replace('`custody_unavailable` also refuses a use', 'It also refuses with `odd_code` a use'));
+  assert.ok(f.codes.has('odd_code'));
+});
+
+test('the profile is compared with the model field by field, and its states with the schema', () => {
+  const p = clone(PROFILE);
+  p.version = '9.9.9';
+  fails(run({ profile: p }), /profile contract is /);
+  for (const [field, msg] of [['suite', /profile suite is /], ['uses', /profile uses is /], ['ended_by', /profile ended_by is /], ['states', /profile states is /]]) {
+    const q = clone(PROFILE);
+    q[field] = Array.isArray(q[field]) ? [...q[field]].reverse() : 'none';
+    fails(run({ profile: q }), msg);
+  }
+  const u = clone(PROFILE);
+  u.use_refusals = [...u.use_refusals].reverse();
+  fails(run({ profile: u }), /profile use_refusals is /);
+  const s = clone(PROFILE);
+  s.states = [...s.states].reverse();
+  fails(run({ profile: s, model: { ...MODEL, STATES: [...MODEL.STATES].reverse() } }), /profile states are not the custody schema's/);
+});
+
+test('an expect is compared member by member, list place by list place, and by type', () => {
+  assert.equal(subset({ a: 1 }, { a: 1, b: 2 }), true);
+  assert.equal(subset(['a'], ['a', 'b']), false);
+  assert.equal(subset([{ a: 1 }], [{ b: 2 }, { a: 1 }]), false);
+  assert.equal(subset([{ a: 1 }, { b: 2 }], [{ b: 2 }, { a: 1 }]), false);
+  assert.equal(subset(1, '1'), false);
+  assert.equal(subset({ a: 1 }, null), false);
+  assert.equal(subset({ a: 1, b: 2 }, { a: 1 }), false);
+});
+
+test('an audit read that asserts nothing, or wants an entry the peer lacks, is refused', () => {
+  const cs = cases();
+  delete auditStep(cs).includes;
+  delete auditStep(cs).expect;
+  fails(run({ cases: cs }), /an audit read that asserts nothing/);
+  const cs2 = cases();
+  auditStep(cs2).includes[0].job_id = 'job-none';
+  fails(run({ cases: cs2 }), /no audit entry matches/);
+});
+
+test('a step at a peer that is not in the world is refused', () => {
+  const cs2 = cases();
+  findCase(cs2, 'exp-01').steps[1].peer = 'peer-z';
+  fails(run({ cases: cs2 }), /peer peer-z is not in the world/);
+});
+
+test('a variable inside a list is read', () => {
+  const cs = cases();
+  findCase(cs, 'exp-01').steps[1].expect = { ids: ['$a1.identity_id'] };
+  const r = broken(Peer, 'status', function (orig, ...a) { const v = orig.apply(this, a); return v && !v.refused ? { ...v, ids: [v.identity_id] } : v; }, () => run({ cases: cs }));
+  assert.ok(!r.errors.some((e) => /exp-01 step 2 \(status\): expected/.test(e)), r.errors.join('\n'));
+});
+
+test('a sealed ciphertext or an encapsulated key that a model logs is refused', () => {
+  fails(broken(Peer, 'acceptExport', function (orig, x) { this.log.push(`got ${x?.sealed_key?.ciphertext}`); return orig.call(this, x); }, () => run()), /nonce or sealed value is visible/);
+  fails(broken(Peer, 'acceptExport', function (orig, x) { this.log.push(`got ${x?.sealed_key?.enc}`); return orig.call(this, x); }, () => run()), /nonce or sealed value is visible/);
+});
+
+test('private key material is looked for in every answer and every place anyone can read', () => {
+  const leak = /private key material is visible \(ic-no-other-use\)/;
+  fails(broken(Peer, 'countsFor', function (orig, ...a) { return { ...orig.apply(this, a), leak: PRIVATE_MARK }; }, () => run()), leak);
+  fails(broken(Peer, 'note', function (orig, kind, data) { return orig.call(this, kind, { ...data, debug: PRIVATE_MARK }); }, () => run()), leak);
+  fails(broken(Peer, 'assign', function (orig, arg) { const r = orig.call(this, arg); const rec = this.records.get(r.identity_id); if (rec) rec.debug = PRIVATE_MARK; return r; }, () => run()), /exp-01 step 1 \(assign\): private key material is visible/);
+  fails(broken(Peer, 'use', function (orig, arg) { this.uses.set(PRIVATE_MARK, 1); return orig.call(this, arg); }, () => run()), leak);
+  fails(broken(Peer, 'status', function (orig, ...a) { const v = orig.apply(this, a); return v && new Error().stack.includes('visible') ? { ...v, debug: PRIVATE_MARK } : v; }, () => run()), leak);
+  fails(broken(CustodyWorld, 'backup', function (orig, peer, name) { const r = orig.call(this, peer, name); this.backups.get(name).debug = PRIVATE_MARK; return r; }, () => run()), leak);
+});
+
+test('an audit entry is checked once, and also when its step raised an exception', () => {
+  const r = broken(CustodyWorld, 'recover', function (orig, arg) {
+    for (const p of Object.values(this.peers)) p.audit.push({ kind: 'custody_ended', at: this.now, instance_id: p.id, actor: 'system', bogus: true });
+    return orig.call(this, arg);
+  }, () => run());
+  const bogus = r.errors.filter((e) => /"bogus":true/.test(e));
+  assert.ok(bogus.length > 0);
+  assert.equal(new Set(bogus).size, bogus.length, 'an entry is reported once');
+  const r2 = broken(Peer, 'endAssignment', function () { this.note('custody_ended', { ended_by: 'x', bogus: true }); throw new Error('boom'); }, () => run());
+  fails(r2, /audit entry .*"bogus":true.* fails the audit schema/);
+});
+
+test('a refusal a transmit reaches is counted', () => {
+  const file = CASES.find((f) => f.doc.cases.some((c) => c.steps.some((s) => s.do === 'transmit' && s.expect?.refused === 'identity_ended')));
+  const c = file.doc.cases.find((x) => x.steps.some((s) => s.do === 'transmit' && s.expect?.refused === 'identity_ended'));
+  const r = run({ cases: [{ file: file.file, doc: { ...clone(file.doc), cases: [clone(c)] } }] });
+  assert.ok(!r.errors.some((e) => /no case reaches the use refusal identity_ended/.test(e)), r.errors.join('\n'));
+});
+
+test('coverage names each refusal, state, end and carrier that no case reaches', () => {
+  const full = () => {
+    const s = newSeen();
+    MODEL.EXPORT_REFUSALS.forEach((x) => s.exportRefusals.add(x));
+    MODEL.USE_REFUSALS.forEach((x) => s.useRefusals.add(x));
+    MODEL.STATES.forEach((x) => s.states.add(x));
+    [...MODEL.ENDED_BY, 'no_assignment_after_recovery', 'node_key_revoked'].forEach((x) => s.endedBy.add(x));
+    ['broker', 'connector', 'reader', 'proxy'].forEach((x) => s.carriers.add(x));
+    return s;
+  };
+  const gaps = (seen) => coverageGaps({ seen, defined: ['ic-a'], cited: new Set(['ic-a']), model: MODEL });
+  assert.deepEqual(gaps(full()), []);
+  const cases = [
+    ['exportRefusals', MODEL.EXPORT_REFUSALS[0], /export refusal/], ['useRefusals', MODEL.USE_REFUSALS[0], /use refusal/],
+    ['states', MODEL.STATES[0], /the state/], ['endedBy', MODEL.ENDED_BY[0], /ends custody by/],
+    ['endedBy', 'no_assignment_after_recovery', /ends custody by no_assignment_after_recovery/], ['endedBy', 'node_key_revoked', /ends custody by node_key_revoked/],
+    ['carriers', 'proxy', /carried by the proxy/],
+  ];
+  for (const [set, value, re] of cases) {
+    const s = full();
+    s[set].delete(value);
+    assert.ok(gaps(s).some((g) => re.test(g)), `${set} ${value}: ${JSON.stringify(gaps(s))}`);
+  }
 });

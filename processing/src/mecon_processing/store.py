@@ -9,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Any, Iterator
 
 _SCHEMA = """
@@ -50,6 +51,43 @@ CREATE TABLE IF NOT EXISTS hours (
     snr_count    INTEGER NOT NULL,
     PRIMARY KEY (source, observer_key, hour)
 );
+-- The projection the anonymous public map feed reads (contracts/public-map/v1). Not part of the processing
+-- contract's outcomes: a capture's outcome never depends on it.
+-- Every advertisement whose signature verified, one row per distinct advertisement (its packet id, which joins
+-- receptions: who heard it, through which source and observer). `rank` orders the node's advertisements that became
+-- current, 1, 2, ...; the highest is the node's current advertisement. NULL marks one that never became current:
+-- older by the node's clock than the one held when it was first heard, and not a clock reset. It is kept so a
+-- replay of it later is recognised as a repeat and changes nothing.
+CREATE TABLE IF NOT EXISTS adverts (
+    packet_id        TEXT    PRIMARY KEY,
+    public_key       TEXT    NOT NULL,
+    advert_timestamp INTEGER NOT NULL,
+    signature        TEXT    NOT NULL,
+    node_type        TEXT,
+    latitude         REAL,
+    longitude        REAL,
+    name             TEXT,
+    first_heard_at   TEXT    NOT NULL,
+    rank             INTEGER,
+    CHECK ((latitude IS NULL) = (longitude IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS adverts_rank ON adverts (public_key, rank);
+-- When each source and observer last heard each node advertise (a verified advertisement), so the feed can apply
+-- its eligibility rule per source and per receiver. observer_key is '' for a reception that names no observer.
+CREATE TABLE IF NOT EXISTS advert_hearings (
+    public_key    TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    observer_key  TEXT NOT NULL,
+    last_heard_at TEXT NOT NULL,
+    PRIMARY KEY (public_key, source, observer_key)
+);
+-- The path a reception carried, for relay pulses; only receptions with at least one hop, and never a TRACE packet,
+-- whose path bytes are per-hop signal-to-noise values, not hashes.
+CREATE TABLE IF NOT EXISTS reception_paths (
+    capture_id INTEGER PRIMARY KEY,
+    hash_size  INTEGER NOT NULL CHECK (hash_size BETWEEN 1 AND 3),
+    path_hex   TEXT    NOT NULL
+);
 CREATE TABLE IF NOT EXISTS progress (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     last_capture_id INTEGER NOT NULL
@@ -58,7 +96,33 @@ CREATE TABLE IF NOT EXISTS progress (
 
 RECEPTION_COLUMNS = ("capture_id", "packet_id", "source", "observer_key", "received_at", "device_observed_at",
                      "rssi", "snr", "hop_count", "route_type")
+ADVERT_COLUMNS = ("packet_id", "public_key", "advert_timestamp", "signature", "node_type", "latitude", "longitude",
+                  "name", "first_heard_at", "rank")
+HEARING_COLUMNS = ("public_key", "source", "observer_key", "last_heard_at")
 HOUR_COLUMNS = ("source", "observer_key", "hour", "receptions", "rssi_sum", "rssi_count", "snr_sum", "snr_count")
+
+
+# A node without a real-time clock can come back from a restart with its clock set back, so its next
+# advertisements carry older timestamps than the one held. An advertisement first heard more than this long after
+# the held one was first heard replaces it even with an older timestamp, so a node that withdraws its position
+# after such a reset is withdrawn. One hour is well above how late an older advertisement can still arrive by radio
+# (a flood crosses the mesh in seconds to minutes; copies of one advertisement share one row and one first hearing),
+# so a delayed older advertisement is not taken for a reset; and it is short enough that a reset node's withdrawal
+# is published within the hour.
+CLOCK_RESET_MARGIN_S = 3600
+
+
+def _ms(at: str) -> int:
+    return int(datetime.strptime(at, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc).timestamp() * 1000 + 0.5)
+
+
+def supersedes(timestamp: int, first_heard_at: str, held_timestamp: int, held_first_heard_at: str) -> bool:
+    """Whether a verified advertisement replaces the node's current one: a newer timestamp by the node's own
+    clock, or (a clock reset) a first hearing more than CLOCK_RESET_MARGIN_S after the current one's. An equal
+    or older timestamp heard within the margin keeps the current one."""
+    if timestamp > held_timestamp:
+        return True
+    return _ms(first_heard_at) - _ms(held_first_heard_at) > CLOCK_RESET_MARGIN_S * 1000
 
 
 def hour_of(received_at: str) -> str:
@@ -109,6 +173,40 @@ class Batch:
             (r["source"], r["observer_key"], hour_of(r["received_at"]),
              r["rssi"] if r["rssi"] is not None else 0.0, int(r["rssi"] is not None),
              r["snr"] if r["snr"] is not None else 0.0, int(r["snr"] is not None)))
+
+    def is_reception(self, capture_id: int) -> bool:
+        return self._c.execute("SELECT 1 FROM outcomes WHERE capture_id = ? AND outcome = 'reception'",
+                               (capture_id,)).fetchone() is not None
+
+    def add_advert(self, a: Any, packet_id: str, source: str, observer: str | None, received_at: str) -> None:
+        """Record a hearing of a verified advertisement by source and observer. The first hearing of an
+        advertisement stores it, as the node's current one when it supersedes the current one (adverts.supersedes);
+        a later hearing of the same advertisement (the same packet id) changes no advertisement, whenever it comes,
+        so a replay never brings an old one back. Applying the same reception twice changes nothing."""
+        self._c.execute(
+            "INSERT INTO advert_hearings (public_key, source, observer_key, last_heard_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (public_key, source, observer_key)"
+            " DO UPDATE SET last_heard_at = MAX(last_heard_at, excluded.last_heard_at)",
+            (a.public_key, source, observer or "", received_at))
+        if self._c.execute("SELECT 1 FROM adverts WHERE packet_id = ?", (packet_id,)).fetchone() is not None:
+            return
+        held = self._c.execute(
+            "SELECT advert_timestamp, first_heard_at, rank FROM adverts WHERE public_key = ? AND rank IS NOT NULL"
+            " ORDER BY rank DESC LIMIT 1", (a.public_key,)).fetchone()
+        if held is None:
+            rank = 1
+        elif supersedes(a.advert_timestamp, received_at, held[0], held[1]):
+            rank = held[2] + 1
+        else:
+            rank = None
+        self._c.execute(
+            "INSERT INTO adverts (" + ", ".join(ADVERT_COLUMNS) + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (packet_id, a.public_key, a.advert_timestamp, a.signature, a.node_type, a.latitude, a.longitude, a.name,
+             received_at, rank))
+
+    def add_path(self, capture_id: int, hash_size: int, path: bytes) -> None:
+        self._c.execute("INSERT INTO reception_paths (capture_id, hash_size, path_hex) VALUES (?, ?, ?)",
+                        (capture_id, hash_size, path.hex().upper()))
 
     def set_progress(self, capture_id: int) -> None:
         self._c.execute("INSERT INTO progress (id, last_capture_id) VALUES (1, ?)"
@@ -180,6 +278,32 @@ class Store:
     def receptions(self) -> list[dict[str, Any]]:
         return self._rows("SELECT " + ", ".join(RECEPTION_COLUMNS) + " FROM receptions ORDER BY capture_id",
                           RECEPTION_COLUMNS)
+
+    def adverts(self) -> list[dict[str, Any]]:
+        """Every stored advertisement, per node in rank order (those that never became current last)."""
+        return self._rows("SELECT " + ", ".join(ADVERT_COLUMNS) + " FROM adverts"
+                          " ORDER BY public_key, rank IS NULL, rank, first_heard_at, packet_id", ADVERT_COLUMNS)
+
+    def current_adverts(self) -> list[dict[str, Any]]:
+        """Each node's current advertisement: its highest rank."""
+        return self._rows("SELECT " + ", ".join(ADVERT_COLUMNS) + " FROM adverts a WHERE rank ="
+                          " (SELECT MAX(rank) FROM adverts b WHERE b.public_key = a.public_key) ORDER BY public_key",
+                          ADVERT_COLUMNS)
+
+    def advert_hearers(self, packet_id: str) -> list[dict[str, Any]]:
+        """Who heard one advertisement: the distinct source and observer of its receptions (observer None when the
+        reception names none). The feed takes a position only from an advertisement an eligible receiver heard."""
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT source, observer_key FROM receptions WHERE packet_id = ?"
+                                      " ORDER BY source, observer_key", (packet_id,)).fetchall()
+        return [{"source": s, "observer_key": o} for s, o in rows]
+
+    def advert_hearings(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT " + ", ".join(HEARING_COLUMNS) + " FROM advert_hearings"
+                          " ORDER BY public_key, source, observer_key", HEARING_COLUMNS)
+
+    def reception_paths(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM reception_paths ORDER BY capture_id", ("capture_id", "hash_size", "path_hex"))
 
     def hours(self) -> list[dict[str, Any]]:
         return self._rows("SELECT " + ", ".join(HOUR_COLUMNS) + " FROM hours ORDER BY source, observer_key, hour",

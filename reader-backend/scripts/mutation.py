@@ -5,12 +5,17 @@ Each mutant breaks one rule in the source; the tests must then fail. A control r
 tree comes first and must pass, so a failure is never a broken invocation. Every pattern must occur
 exactly once. A mutant counts as killed only when a named test fails (a crash or a collection error is
 not a kill). The file is compared with its backup to prove the edit changed it, restored afterwards
-whatever happens, and compared again; a final control run proves the tree is back.
+whatever happens, and compared again; a final control run proves the tree is back. The public map feed's
+mutants (pm*) run only the feed's own tests (PUBLIC_MAP_TESTS): the feed shares no code with the facade.
 Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
+matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
+without running any test.
 """
 import filecmp
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -407,27 +412,279 @@ MUTANTS = [
      [("return re.compile(_ecma_anchors(pattern), re.ASCII)", "return re.compile(_ecma_anchors(pattern))")]),
     ("hc18", "a schema pattern's $ also matches before a final newline", "core_schema.py",
      [('            c = r"\\Z"\n', '            c = "$"\n')]),
+    # ---- the anonymous public map feed (public_map.py); these run only the feed's own tests ----
+    ("pm1", "public map: a reception through a source that is not eligible counts", "public_map.py",
+     [("        if source not in self.sources:\n            return False\n", "")]),
+    ("pm2", "public map: a receiver of a fleet the owner does not own counts", "public_map.py",
+     [("        if (source, key) in self.other_fleet_receivers:\n            return False\n", "")]),
+    ("pm3", "public map: a reception with no observer key counts", "public_map.py",
+     [("            return False  # a receiver with no key: its fleet cannot be told", "            return True")]),
+    ("pm4", "public map: a node whose newest advertisement has no position keeps its listed position", "public_map.py",
+     [("            if lat is None or lon is None:\n                continue  # its current advertisement carried no position\n",
+       "            if lat is None or lon is None:\n                old = self._listed.get(key)\n                if old is None:\n"
+       "                    continue\n                lat, lon = old.lat, old.lon\n")]),
+    ("pm5", "public map: a node within one degree of (0, 0) on one axis only is dropped", "public_map.py",
+     [("if abs(lat) < 1 and abs(lon) < 1:", "if abs(lat) < 1 or abs(lon) < 1:")]),
+    ("pm6", "public map: the one degree boundary includes exactly 1.0", "public_map.py",
+     [("if abs(lat) < 1 and abs(lon) < 1:", "if abs(lat) <= 1 and abs(lon) <= 1:")]),
+    ("pm7", "public map: a node of no public type is listed", "public_map.py",
+     [("            if a.node_type not in PUBLIC_TYPES:\n                continue\n", "")]),
+    ("pm8", "public map: a node no eligible receiver heard is listed", "public_map.py",
+     [("            if key not in heard:\n                continue  # no eligible receiver heard this advertisement\n", "")]),
+    ("pm9", "public map: a replay of an advertisement first heard long ago gives a pulse", "public_map.py",
+     [("                        and (t - r.advert_first_heard_at).total_seconds() <= LIFETIME_S):",
+       "                        ):")]),
+    ("pm10", "public map: the advertised name is ignored", "public_map.py",
+     [("shown = name if isinstance(name, str) and name.strip() else key[:8].lower()", "shown = key[:8].lower()")]),
+    ("pm11", "public map: the key fingerprint is not the first eight lowercase characters", "public_map.py",
+     [("else key[:8].lower()", "else key[:8]")]),
+    ("pm12", "public map: an event carries the packet id", "public_map.py",
+     [('"links": [self._line(key, t, now) for t in targets]}',
+       '"links": [self._line(key, t, now) for t in targets], "packet_id": p.packet_id}'),
+      ("def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n",
+       "def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n    return dict(body)\n")]),
+    ("pm13", "public map: a line carries the observer's key", "public_map.py",
+     [('return {"ref": held[0], "lat": node.lat, "lon": node.lon}',
+       'return {"ref": held[0], "lat": node.lat, "lon": node.lon, "observer_key": dst}'),
+      ('"links": [{"ref": ln["ref"], "lat": ln["lat"], "lon": ln["lon"]} for ln in body["links"]]}',
+       '"links": [dict(ln) for ln in body["links"]]}')]),
+    ("pm14", "public map: an event carries the reception's source", "public_map.py",
+     [('"links": [self._line(key, t, now) for t in targets]}',
+       '"links": [self._line(key, t, now) for t in targets], "source": p.receptions[0].source}'),
+      ("def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n",
+       "def _copy_event(body: dict[str, Any]) -> dict[str, Any]:\n    return dict(body)\n")]),
+    ("pm15", "public map: last_heard is not floored to the minute", "public_map.py",
+     [('last.strftime("%Y-%m-%dT%H:%M:00Z")', 'last.strftime("%Y-%m-%dT%H:%M:%SZ")')]),
+    ("pm16", "public map: a transmission lives 60 s, not 45", "public_map.py",
+     [("LIFETIME_S = 45  #", "LIFETIME_S = 60  #")]),
+    ("pm17", "public map: an expired transmission is kept and served without a cursor", "public_map.py",
+     [("held = [e for e in self._log if e.expires_at is not None and e.expires_at > now]",
+       "held = [e for e in self._log if e.expires_at is not None]"),
+      ("self._append(body, expires, expires, key, list(targets))",
+       "self._append(body, expires, expires + timedelta(seconds=600), key, list(targets))")]),
+    ("pm18", "public map: occurred_at is the publish time, so old receptions are replayed as new", "public_map.py",
+     [("occurred = p.first.replace(microsecond=0)", "occurred = now.replace(microsecond=0)")]),
+    ("pm19", "public map: a line ref is never renewed (nor dropped when its window ends)", "public_map.py",
+     [("if held is None or (now - held[1]).total_seconds() >= LIFETIME_S:", "if held is None:"),
+      ("self._refs = {k: v for k, v in self._refs.items() if (now - v[1]).total_seconds() < LIFETIME_S}",
+       "self._refs = self._refs")]),
+    ("pm20", "public map: a line ref's life is extended by each use", "public_map.py",
+     [("            self._refs[(src, dst)] = held\n        node = self._listed[dst]",
+       "        self._refs[(src, dst)] = (held[0], now)\n        node = self._listed[dst]")]),
+    ("pm21", "public map: a hash two known nodes share names a relay", "public_map.py",
+     [("        if count != 1:\n", "        if count < 1:\n")]),
+    ("pm22", "public map: a one-byte path names relays", "public_map.py",
+     [("r.hash_size not in (2, 3)", "r.hash_size not in (1, 2, 3)"),
+      ("            for n in (4, 6):\n", "            for n in (2, 4, 6):\n")]),
+    ("pm23", "public map: a direct-routed path names relays", "public_map.py",
+     [("if r.route_type not in FLOOD_ROUTES or r.hash_size", "if r.hash_size")]),
+    ("pm24", "public map: a line joins two relays across an unnamed hop", "public_map.py",
+     [("nxt = named[i + 1] if i + 1 < len(named) else None", "nxt = next((k for k in named[i + 1:] if k), None)")]),
+    ("pm25", "public map: an old cursor is accepted", "public_map.py",
+     [("if age < 0 or age > CURSOR_MAX_AGE_MS:", "if age < 0:")]),
+    ("pm26", "public map: a cursor's signature is not checked", "public_map.py",
+     [("if not hmac.compare_digest(tag, self._mac(payload)):", "if False:")]),
+    ("pm27", "public map: a response is not capped", "public_map.py",
+     [("            carried = held[:cap]\n", "            carried = held\n")]),
+    ("pm28", "public map: a capped response's cursor skips what it did not carry", "public_map.py",
+     [("mark = carried[-1].seq if len(held) > cap else self._seq", "mark = self._seq")]),
+    ("pm29", "public map: the default cap is not 200", "public_map.py",
+     [("MAX_EVENTS = 200\n", "MAX_EVENTS = 250\n")]),
+    ("pm30", "public map: no request limit", "public_map.py",
+     [("            if n >= self.rate_limit:\n", "            if False:\n")]),
+    ("pm31", "public map: the request limit is shared by every address", "public_map.py",
+     [("w, n = self._rate.get(address, (window, 0))", 'w, n = self._rate.get("all", (window, 0))'),
+      ("self._rate[address] = (w, n + 1)", 'self._rate["all"] = (w, n + 1)')]),
+    ("pm32", "public map: a 429 carries no Retry-After", "public_map.py",
+     [('headers={"Retry-After": str(wait)})', "headers=None)")]),
+    ("pm33", "public map: the off switch is ignored", "public_map.py",
+     [("        if not feed.enabled:\n", "        if False:\n")]),
+    ("pm34", "public map: a node that stops being eligible is not announced as revoked", "public_map.py",
+     [("            for key in sorted(gone):\n", "            for key in sorted(gone)[:0]:\n")]),
+    ("pm35", "public map: a revoked node's pulses stay readable", "public_map.py",
+     [("            if gone:\n                self._end(gone)\n", "")]),
+    ("pm36", "public map: the catalogue is answered no-store, not public for 30 s", "public_map.py",
+     [('NODES_CACHE = {"Cache-Control": "public, max-age=30"}', 'NODES_CACHE = {"Cache-Control": "no-store"}')]),
+    ("pm37", "public map: an unlisted transmitter gives a pulse", "public_map.py",
+     [("if tx is not None and tx in self._listed:", "if tx is not None:")]),
+    ("pm38", "public map: who is eligible is not read again", "public_map.py",
+     [("        self._eligibility = eligibility or (lambda: cfg.eligibility)\n",
+       "        _elig = (eligibility or (lambda: cfg.eligibility))()\n        self._eligibility = lambda: _elig\n")]),
+    ("pm39", "public map: a node whose clock went back stays listed at the position it withdrew", "public_map.py",
+     [("if a.first_heard_at is None or (key in later and later[key] - a.first_heard_at > STALE_MARGIN):",
+       "if a.first_heard_at is None:")]),
+    ("pm39b", "public map: the stale margin is zero", "public_map.py",
+     [("STALE_MARGIN = timedelta(seconds=60)", "STALE_MARGIN = timedelta(seconds=0)")]),
+    ("pm39c", "public map: a passed-over advertisement at exactly the margin hides the node", "public_map.py",
+     [("later[key] - a.first_heard_at > STALE_MARGIN", "later[key] - a.first_heard_at >= STALE_MARGIN")]),
+    ("pm44", "public map: an eligibility provider that raises keeps the old catalogue", "public_map.py",
+     [("            return Eligibility(), True\n", "            raise\n")]),
+    ("pm40", "public map: an advertisement passed over through an ineligible receiver hides the node", "public_map.py",
+     [("if first is not None and elig.admits(source, observer) and (key not in later or first > later[key]):",
+       "if first is not None and (key not in later or first > later[key]):")]),
+    ("pm41", "public map: a TRACE packet's path bytes are read as hop hashes", "public_map_store.py",
+     [("if ptype is None or ptype in NO_HASH_PATH_TYPES:", "if ptype is None:")]),
+    ("pm42", "public map: an advertisement that never became current names its transmitter", "public_map_store.py",
+     [(" AND a.rank IS NOT NULL", "")]),
+    ("pm43", "public map: the catalogue reads any advertisement of a node, not its current one", "public_map_store.py",
+     [('            " WHERE " + _CURRENT):\n        yield AdvertRow', '            ""):\n        yield AdvertRow')]),
+    # ---- the runnable public map feed: the eligibility file fails closed, the feed is off by default ----
+    ("pm45", "public map: a refused eligibility file keeps the last good answer", "public_map_eligibility.py",
+     [("            except EligibilityRefused as e:\n                self._cached = None\n",
+       "            except EligibilityRefused as e:\n                if self._cached is not None:\n"
+       "                    return self._cached[1]\n")]),
+    ("pm46", "public map: an unknown top-level key in the eligibility file is accepted", "public_map_eligibility.py",
+     [("    if set(raw) - TOP_KEYS:\n", "    if False:\n")]),
+    ("pm47", "public map: an unknown key in [eligibility] is accepted", "public_map_eligibility.py",
+     [("    if set(sec) - ELIGIBILITY_KEYS:\n", "    if False:\n")]),
+    ("pm48", "public map: an unknown key in an other_fleet_receiver is accepted", "public_map_eligibility.py",
+     [("        if set(r) != RECEIVER_KEYS:\n", "        if not RECEIVER_KEYS <= set(r):\n")]),
+    ("pm49", "public map: sources of the wrong type are accepted", "public_map_eligibility.py",
+     [("    if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):\n",
+       "    if sources is None:\n")]),
+    ("pm50", "public map: a malformed observer key is accepted", "public_map_eligibility.py",
+     [("        if not OBSERVER_KEY_RE.fullmatch(key):\n", "        if False:\n")]),
+    ("pm51", "public map: an observer key is checked by its prefix only", "public_map_eligibility.py",
+     [("        if not OBSERVER_KEY_RE.fullmatch(key):\n", "        if not OBSERVER_KEY_RE.match(key):\n")]),
+    ("pm52", "public map: a source name the processor refuses is accepted", "public_map_eligibility.py",
+     [("    if not all(SOURCE_NAME_RE.fullmatch(s) for s in names):\n", "    if False:\n")]),
+    ("pm53", "public map: a source the processing config does not name is accepted", "public_map_eligibility.py",
+     [("    if known_sources is not None and not names <= known_sources:\n", "    if False:\n")]),
+    ("pm54", "public map: a receiver's source is not checked against the processing config",
+     "public_map_eligibility.py",
+     [("    if known_sources is not None and not names <= known_sources:\n",
+       "    if known_sources is not None and not set(sources) <= known_sources:\n")]),
+    ("pm55", "public map: the processing config is never read", "public_map_eligibility.py",
+     [("        known = None if self.processing_config is None else processing_source_names(self.processing_config)\n",
+       "        known = None\n")]),
+    ("pm56", "public map: a replaced eligibility file of the same size and mtime is not read again",
+     "public_map_eligibility.py",
+     [("    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)\n",
+       "    return (st.st_size, st.st_mtime_ns)\n")]),
+    ("pm57", "public map: a changed processing config is not read again", "public_map_eligibility.py",
+     [("                sig += (_signature(self.processing_config),)\n",
+       "                _signature(self.processing_config)\n")]),
+    ("pm58", "public map: an unforeseen error reading the eligibility file escapes the provider",
+     "public_map_eligibility.py",
+     [("            except Exception as e:  # anything unforeseen fails closed too\n",
+       "            except ZeroDivisionError as e:\n")]),
+    ("pm59", "public map: a change of who is eligible waits for the catalogue's next scheduled re-read",
+     "public_map.py",
+     [("if (failed or self._catalogue_at is None or elig != self._catalogue_elig\n",
+       "if (failed or self._catalogue_at is None\n")]),
+    ("pm60", "public map: the entry point serves the feed by default", "public_map_main.py",
+     [('default=_env_flag(p, "MECON_PUBLIC_MAP_ENABLED"),', "default=True,")]),
+    ("pm61", "public map: an unknown MECON_PUBLIC_MAP_ENABLED value switches the feed on", "public_map_main.py",
+     [("    if value in TRUE:\n", "    if value not in FALSE:\n")]),
+    ("pm62", "public map: the feed is on by default in its config", "public_map.py",
+     [("    enabled: bool = False  #", "    enabled: bool = True  #")]),
+    ("pm63", "public map: --trusted-proxy is not passed to the feed", "public_map_main.py",
+     [("trusted_proxies=tuple(args.trusted_proxy)", "trusted_proxies=()")]),
+    ("pm64", "public map: uvicorn rewrites the peer from X-Forwarded-For before the feed's own rule",
+     "public_map_main.py",
+     [("proxy_headers=False", "proxy_headers=True")]),
+    ("pm65", "public map: importing the package loads the facade", "__init__.py",
+     [("import importlib\n", "import importlib\n\nfrom .app import FacadeConfig, create_app  # noqa: F401\n")]),
+    # ---- fleet membership asked of the core (public_map_fleet.py): who counts, and failing closed ----
+    ("pm66", "public map: a receiver of the owner's own fleet does not count", "public_map.py",
+     [("            return key in self.own_fleet_receivers  #", "            return False  #")]),
+    ("pm67", "public map: a receiver of another owner's fleet counts (the core's sets ignored)", "public_map.py",
+     [("            if key in self.fleeted_receivers:\n", "            if False:\n")]),
+    ("pm68", "public map: an answer with no fleeted set is read as an empty one", "public_map_fleet.py",
+     [('    if set(raw) != ANSWER_KEYS:\n', '    raw.setdefault("fleeted", [])\n    if set(raw) != ANSWER_KEYS:\n')]),
+    ("pm69", "public map: a failed call keeps the last answer for the core's next 304", "public_map_fleet.py",
+     [("        kept, self._kept = self._kept, None  #", "        kept = self._kept  #")]),
+    ("pm70", "public map: a refused status serves the last answer", "public_map_fleet.py",
+     [("        if status != 200:\n", "        if status != 200 and kept is not None:\n            self._kept = kept\n"
+       "            return kept[1], kept[2]\n        if status != 200:\n")]),
+    ("pm71", "public map: a 304 with no answer kept is read as two empty sets", "public_map_fleet.py",
+     [('                raise FleetRefused("not_modified_without_answer")\n',
+       "                return frozenset(), frozenset()\n")]),
+    ("pm72", "public map: a set over the key bound is accepted", "public_map_fleet.py",
+     [("        if len(keys) > MAX_KEYS:\n", "        if False:\n")]),
+    ("pm73", "public map: an answer over the byte bound is read", "public_map_fleet.py",
+     [("                        if len(body) > MAX_BYTES:\n", "                        if False:\n")]),
+    ("pm74", "public map: a fleet key is checked by its prefix only", "public_map_fleet.py",
+     [("        if not all(KEY_RE.fullmatch(k) for k in keys):\n", "        if not all(KEY_RE.match(k) for k in keys):\n")]),
+    ("pm75", "public map: an own receiver missing from the fleeted set is accepted", "public_map_fleet.py",
+     [("    if not sets[0] <= sets[1]:\n", "    if False:\n")]),
+    ("pm76", "public map: the kept answer's version is not sent, so a 304 is never asked for", "public_map_fleet.py",
+     [("            headers[\"If-None-Match\"] = f'\"{kept[0]}\"'\n", "            pass\n")]),
+    ("pm77", "public map: the service token is not sent", "public_map_fleet.py",
+     [('headers = {"Authorization": f"Bearer {_read_token(self.token_file)}", ',
+       '_read_token(self.token_file); headers = {')]),
+    ("pm78", "public map: an empty token file is used", "public_map_fleet.py",
+     [("    if not token:\n", "    if False:\n")]),
+    ("pm85", "public map: with the core, a receiver not named by a public key counts as in no fleet", "public_map.py",
+     [("            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if False:\n")]),
+    ("pm86", "public map: with the core, a receiver key is checked by its prefix only", "public_map.py",
+     [("            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if not _FLEET_KEY_RE.match(key):\n")]),
+    ("pm84", "public map: a token file others can read is used", "public_map_fleet.py",
+     [("            if os.fstat(f.fileno()).st_mode & 0o077:\n", "            if False:\n")]),
+    ("pm79", "public map: an unforeseen error asking the core escapes the provider", "public_map_fleet.py",
+     [("            except Exception as e:  # anything unforeseen fails closed too\n",
+       "            except KeyError as e:\n")]),
+    ("pm80", "public map: the core's sets are not put beside the file's sources", "public_map_fleet.py",
+     [("own_fleet_receivers=own, fleeted_receivers=fleeted)", "own_fleet_receivers=own)")]),
+    ("pm81", "public map: the file's deny list is dropped when the core is asked", "public_map_fleet.py",
+     [("other_fleet_receivers=base.other_fleet_receivers,\n", "\n")]),
+    ("pm82", "public map: the entry point never asks the core", "public_map_main.py",
+     [("    if args.fleet_receivers_url:\n        from .public_map_fleet", "    if False:\n        from .public_map_fleet")]),
+    ("pm83", "public map: a core URL without its token file is accepted", "public_map_main.py",
+     [("    if bool(args.fleet_receivers_url) != bool(args.service_token_file):\n",
+       "    if not args.fleet_receivers_url and args.service_token_file:\n")]),
+    # ---- the interop harness's failure signature ----
+    ("fi1", "the interop failure signature masks any prefixed word as an id (error codes and field names too)",
+     "../../tests/facade_interop.py",
+     [('_IDS = re.compile(r"\\b[a-z]{2,4}_(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{6,}")',
+       '_IDS = re.compile(r"\\b[a-z]{2,4}_[A-Za-z0-9_-]{6,}")')]),
 ]
 
+PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
+                    "tests/test_public_map_fleet.py"]
 
-def run_tests():
+
+def run_tests(paths=()):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
-        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not interop", *paths],
                            cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "(timeout: the suite hung under this mutant)"
     return p.returncode, p.stdout + p.stderr
 
 
+def check_patterns():
+    bad = 0
+    for mid, _desc, fname, edits in MUTANTS:
+        text = (SRC / fname).read_text()
+        for old, new in edits:
+            n = text.count(old)
+            if n != 1 or old == new:
+                bad += 1
+                print(f"{mid}: {n} occurrences of {old[:60]!r}")
+                break
+            text = text.replace(old, new)
+    print(f"{len(MUTANTS)} mutants, {bad} bad pattern(s)")
+    return 1 if bad else 0
+
+
 def main():
+    if "--check-patterns" in sys.argv[1:]:
+        return check_patterns()
+    m = re.fullmatch(r"(\d+)/(\d+)", os.environ.get("MUTATION_SHARD", "1/1"))
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        print("MUTATION_SHARD must be i/n with 1 <= i <= n")
+        return 2
     rc, out = run_tests()
     if rc != 0:
         print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
         return 2
     print("control run: unmutated tree passes")
     only = set(sys.argv[1:])
-    todo = [m for m in MUTANTS if not only or m[0] in only]
+    todo = [x for x in MUTANTS if not only or x[0] in only]
+    todo = [x for i, x in enumerate(todo) if i % int(m[2]) == int(m[1]) - 1]
+    print(f"shard {m[1]}/{m[2]}: {len(todo)} mutants")
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         for mid, desc, fname, edits in todo:
@@ -448,7 +705,7 @@ def main():
                         print(f"{mid}: the edit did not change the file")
                         survivors.append(mid)
                         continue
-                    rc, out = run_tests()
+                    rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else ())
                     failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
                     if rc != 0 and failed:
                         print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")

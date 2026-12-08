@@ -1,7 +1,7 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the Device Management API contract. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor } from '../../device-management-reference.mjs';
+import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor, syntheticCa } from '../../device-management-reference.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, group, cases });
@@ -10,7 +10,11 @@ const e = (status, code, more = {}) => ({ status, ...(code ? { code } : {}), ...
 const caps = (actor, expect, device) => ({ do: 'capabilities', actor, ...(device ? { device } : {}), expect });
 const device = (actor, id, expect) => ({ do: 'device', actor, device: id, expect });
 const releases = (actor, id, expect) => ({ do: 'releases', actor, device: id, expect });
-const enrol = (actor, fleet, body, expect) => ({ do: 'enrol', actor, fleet, body, expect });
+/** Opening an enrolment takes an Idempotency-Key: each step has a key of its own unless it names one (`idem`), or none (`null`). */
+let enrolKeys = 0;
+const enrol = (actor, fleet, body, expect, idem) => ({ do: 'enrol', actor, fleet, body, ...(idem === null ? {} : { idem: idem ?? `k-e${++enrolKeys}` }), expect });
+const getEnrol = (actor, enr, expect) => ({ do: 'enrolment', actor, enrolment: enr, expect });
+const accounts = (actor, fleet, expect) => ({ do: 'accounts', actor, fleet, expect });
 /** A bind body may be made for its enrolment: the device signs that enrolment's nonce. */
 const bind = (actor, enr, body, expect) => ({ do: 'bind', actor, enrolment: enr, body: typeof body === 'function' ? body(enr) : body, expect });
 const confirm = (actor, enr, body, expect) => ({ do: 'confirm', actor, enrolment: enr, body, expect });
@@ -421,6 +425,109 @@ const enrolment = file('enrol', [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
     bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0047'), e(409, 'already_enrolled')),
     bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(200, null, { body: { state: 'bound' } })),
+  ]),
+  c('enr-22', 'The opening of an enrolment needs an Idempotency-Key: the same key and request answer 200 with the first enrolment, its nonce and nothing opened or audited again; another request under the key is idempotency_conflict, and no key is 400', ['dm-enrol-replay', 'dm-idempotent'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-1', state: 'open', binding_nonce: nonceFor('peer-a', 'enr-1'), job: { id: 'job-1' }, audit_id: 'aud-1' } }), 'k-open'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(200, null, { same_body_as: 1, body: { enrolment_id: 'enr-1', state: 'open', binding_nonce: nonceFor('peer-a', 'enr-1'), job: { id: 'job-1' }, audit_id: 'aud-1' } }), 'k-open'),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(409, 'idempotency_conflict'), 'k-open'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 60 }, e(409, 'idempotency_conflict'), 'k-open'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(409, 'idempotency_conflict'), 'k-open'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(400, 'bad_request'), null),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-2' } }), 'k-other'),
+    peek('jobs', { count: 2 }),
+    peek('audit', { count: 2 }),
+  ]),
+  c('enr-23', 'A key is its caller\'s own: another owner of the fleet with the same key and request opens an enrolment of their own and is shown nothing of the first, and an account that does not own the fleet is refused or not found whatever the key', ['dm-enrol-replay', 'dm-co-equal', 'dm-hide'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-1', binding_nonce: nonceFor('peer-a', 'enr-1') } }), 'k-same'),
+    enrol('u-owner-a2', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-2', enrolee_id: 'u-owner-a2', binding_nonce: nonceFor('peer-a', 'enr-2') } }), 'k-same'),
+    enrol('u-owner-a2', 'fl-a', { role: 'companion' }, e(200, null, { body: { enrolment_id: 'enr-2', binding_nonce: nonceFor('peer-a', 'enr-2') } }), 'k-same'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(200, null, { body: { enrolment_id: 'enr-1', binding_nonce: nonceFor('peer-a', 'enr-1') } }), 'k-same'),
+    enrol('u-user-1', 'fl-a', { role: 'companion' }, e(403, 'forbidden'), 'k-same'),
+    enrol('u-outsider', 'fl-a', { role: 'companion' }, e(404, 'not_found'), 'k-same'),
+    enrol('u-owner-b', 'fl-a', { role: 'companion' }, e(404, 'not_found'), 'k-same'),
+    peek('jobs', { count: 2 }),
+  ], COOWNERS),
+  c('enr-24', 'A replay shows the nonce only while the enrolment is open: after it is bound, completed, expired or cancelled it answers 200 with the state and a null nonce', ['dm-enrol-replay', 'dm-enrol-binding', 'dm-enrol-state'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201), 'k-1'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(200, null, { body: { state: 'open', binding_nonce: nonceFor('peer-a', 'enr-1') } }), 'k-1'),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0040'), e(200, null, { body: { state: 'bound', binding_nonce: nonceFor('peer-a', 'enr-1') } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(200, null, { body: { enrolment_id: 'enr-1', state: 'bound', binding_nonce: null, device_id: 'dev-101' } }), 'k-1'),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0040'), e(200, null, { body: { state: 'completed' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(200, null, { body: { enrolment_id: 'enr-1', state: 'completed', binding_nonce: null, job: { state: 'succeeded' } } }), 'k-1'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 60 }, e(201, null, { body: { enrolment_id: 'enr-2' } }), 'k-2'),
+    tick(60),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', ttl_s: 60 }, e(200, null, { body: { enrolment_id: 'enr-2', state: 'expired', binding_nonce: null, job: { state: 'expired' } } }), 'k-2'),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-3' } }), 'k-3'),
+    cancel('u-owner-a', 'job-3', e(200, null, { body: { state: 'cancelled' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(200, null, { body: { enrolment_id: 'enr-3', state: 'cancelled', binding_nonce: null } }), 'k-3'),
+    peek('jobs', { count: 3 }),
+  ]),
+  c('enr-25', 'A replay writes nothing, so it is answered before the account and the audit are looked at (a fifth device, an audit that is down), and is still refused once the caller has no session or no longer owns the fleet', ['dm-enrol-replay', 'dm-audit-fail-closed', 'dm-revoke-now', 'dm-session'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201, null, { body: { enrolment_id: 'enr-1' } }), 'k-1'),
+    world('device', { device: 'dev-3', set: { assigned: 'u-user-4' } }),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(200, null, { body: { enrolment_id: 'enr-1', binding_nonce: nonceFor('peer-a', 'enr-1') } }), 'k-1'),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(409, 'assignment_limit'), 'k-2'),
+    world('audit', { down: true }),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(200, null, { body: { enrolment_id: 'enr-1' } }), 'k-1'),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(503, 'unavailable', { retryable: true }), 'k-3'),
+    world('audit', { down: false }),
+    world('fleet', DEMOTE_A),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(403, 'forbidden'), 'k-1'),
+    world('user', { user: 'u-owner-a', set: { disabled: true } }),
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(401, 'unauthenticated'), 'k-1'),
+    peek('jobs', { count: 1 }),
+    peek('audit', { count: 1 }),
+  ], devs(4)),
+  c('enr-26', 'An enrolment is read by the Fleet Owner who opened it and by every owner of its fleet, with its state, expiry, fleet, role and assignee and no nonce; the account it names, a member, an Instance Admin and another fleet\'s owner are told not_found', ['dm-enrol-read', 'dm-hide', 'dm-co-equal', 'dm-session'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion', assign_to: 'u-user-4' }, e(201, null, { body: { enrolment_id: 'enr-1' } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { fixture: 'enrolment-state', body: { enrolment_id: 'enr-1', fleet_id: 'fl-a', role: 'companion', enrolee_id: 'u-user-4', assignee_id: 'u-user-4', state: 'open', expires_at: 1000900, device_id: null, job_id: 'job-1', device_refusal: null } })),
+    getEnrol('u-owner-a2', 'enr-1', e(200, null, { body: { enrolment_id: 'enr-1', state: 'open', assignee_id: 'u-user-4' } })),
+    getEnrol('u-user-4', 'enr-1', e(404, 'not_found')),
+    getEnrol('u-user-1', 'enr-1', e(404, 'not_found')),
+    getEnrol('u-admin', 'enr-1', e(404, 'not_found')),
+    getEnrol('u-owner-b', 'enr-1', e(404, 'not_found')),
+    getEnrol('u-owner-a', 'enr-99', e(404, 'not_found')),
+    getEnrol(null, 'enr-1', e(401, 'unauthenticated')),
+    getEnrol('u-gone', 'enr-1', e(401, 'unauthenticated')),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-2' } })),
+    getEnrol('u-owner-a', 'enr-2', e(200, null, { body: { role: 'repeater', enrolee_id: 'u-owner-a', assignee_id: null } })),
+    world('fleet', DEMOTE_A),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { enrolment_id: 'enr-1', state: 'open' } })),
+    getEnrol('u-owner-a2', 'enr-1', e(200, null, { body: { enrolment_id: 'enr-1' } })),
+    getEnrol('u-user-1', 'enr-1', e(404, 'not_found')),
+    peek('jobs', { count: 2 }),
+  ], COOWNERS),
+  c('enr-27', 'A read follows the enrolment through its life: bound with its device, a refusal the device gave, completed, and expired or cancelled, and a read after any of them is still a read, with no nonce', ['dm-enrol-read', 'dm-enrol-state', 'dm-enrol-binding'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0041'), e(200)),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
+    confirm('u-owner-a', 'enr-1', refused('bad_broker_roles'), e(200, null, { body: { state: 'bound', device_refusal: 'bad_broker_roles' } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: 'bad_broker_roles' } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0041'), e(200, null, { body: { state: 'completed' } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater', ttl_s: 30 }, e(201)),
+    tick(30),
+    getEnrol('u-owner-a', 'enr-2', e(200, null, { body: { enrolment_id: 'enr-2', state: 'expired', expires_at: 1000030 } })),
+    enrol('u-owner-a', 'fl-a', { role: 'repeater' }, e(201)),
+    cancel('u-owner-a', 'job-3', e(200, null, { body: { state: 'cancelled' } })),
+    getEnrol('u-owner-a', 'enr-3', e(200, null, { body: { enrolment_id: 'enr-3', state: 'cancelled' } })),
+  ]),
+  c('enr-28', 'The steps before the provisioning are typed requests in order: a broker profile with only the firmware\'s keys, then the anchor of that profile with exactly one of ca and fingerprint, and no Wi-Fi step; broker_roles name only the profile the steps wrote, and a repeated bind gives the same steps', ['dm-enrol-steps', 'dm-enrol-provisioning', 'dm-enrol-refusal'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0042'), e(200, null, { body: { provisioning: { before: [
+      { step: 1, kind: 'broker_profile', profile: 1, keys: { host: 'broker.example.invalid', port: 8883, tls: true } },
+      { step: 2, kind: 'ca_anchor', profile: 1, ca: syntheticCa(DEP) },
+    ], deployment: { broker_roles: [{ profile: 1, role: 'primary' }] } } } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0042'), e(200, null, { same_body_as: 2 })),
+    confirm('u-owner-a', 'enr-1', refused('bad_broker_roles'), e(200, null, { body: { state: 'bound', device_refusal: 'bad_broker_roles' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0042'), e(200, null, { same_body_as: 2 })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0042'), e(200, null, { body: { state: 'completed' } })),
+  ]),
+  c('enr-29', 'The same key for another fleet is another request: an owner of two fleets who sends it again for the second is told idempotency_conflict, and each fleet\'s own replay still answers', ['dm-enrol-replay', 'dm-idempotent'], [
+    enrol('u-owner-b', 'fl-b', { role: 'repeater' }, e(201, null, { body: { enrolment_id: 'enr-1', fleet_id: 'fl-b' } }), 'k-fleet'),
+    enrol('u-owner-b', 'fl-d', { role: 'repeater' }, e(409, 'idempotency_conflict'), 'k-fleet'),
+    enrol('u-owner-b', 'fl-b', { role: 'repeater' }, e(200, null, { body: { enrolment_id: 'enr-1', fleet_id: 'fl-b' } }), 'k-fleet'),
+    peek('jobs', { count: 1 }),
   ]),
 ]);
 
@@ -1436,6 +1543,49 @@ const fleetCases = file('fleets', [
     inventory('u-owner-b', 'fl-d', e(200, null, { body: { items: [{ device_id: 'dev-5', fleet_id: 'fl-d' }], next_cursor: null } })),
     fleets('u-owner-b', e(200, null, { body: { items: [fl('fl-b', EAST, 0, 1), fl('fl-d', EMPTY, 1, 1)] } })),
   ]),
+  c('fac-01', 'A Fleet Owner lists the accounts of their fleet for choosing an assignee: each enabled owner and member once, as an id and a display name and nothing else, ordered by name', ['dm-fleet-accounts'], [
+    accounts('u-owner-a', 'fl-a', e(200, null, { fixture: 'fleet-accounts', body: { items: [
+      { user_id: 'u-owner-a', display_name: 'Cleo Owner (synthetic)' }, { user_id: 'u-user-1', display_name: 'Finn User (synthetic)' }, { user_id: 'u-user-2', display_name: 'Gus User (synthetic)' }, { user_id: 'u-user-4', display_name: 'Ida User (synthetic)' },
+    ] } })),
+    accounts('u-owner-b', 'fl-d', e(200, null, { body: { items: [{ user_id: 'u-owner-b', display_name: 'Zed Owner (synthetic)' }] } })),
+    accounts('u-owner-b', 'fl-b', e(200, null, { body: { items: [{ user_id: 'u-user-3', display_name: 'Hana User (synthetic)' }, { user_id: 'u-owner-b', display_name: 'Zed Owner (synthetic)' }] } })),
+    peek('jobs', { count: 0 }),
+    peek('audit', { count: 0 }),
+  ]),
+  c('fac-02', 'Every owner of a fleet lists its accounts alike, an owner who is also listed as a member appears once, and an account that is disabled is not listed', ['dm-fleet-accounts', 'dm-co-equal'], [
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [
+      { user_id: 'u-owner-a', display_name: 'Cleo Owner (synthetic)' }, { user_id: 'u-owner-a2', display_name: 'Dan Owner (synthetic)' }, { user_id: 'u-user-1', display_name: 'Finn User (synthetic)' }, { user_id: 'u-user-2', display_name: 'Gus User (synthetic)' }, { user_id: 'u-user-4', display_name: 'Ida User (synthetic)' },
+    ] } })),
+    accounts('u-owner-a2', 'fl-a', e(200, null, { body: { items: [
+      { user_id: 'u-owner-a', display_name: 'Cleo Owner (synthetic)' }, { user_id: 'u-owner-a2', display_name: 'Dan Owner (synthetic)' }, { user_id: 'u-user-1', display_name: 'Finn User (synthetic)' }, { user_id: 'u-user-2', display_name: 'Gus User (synthetic)' }, { user_id: 'u-user-4', display_name: 'Ida User (synthetic)' },
+    ] } })),
+  ], { fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'], members: ['u-user-1', 'u-user-2', 'u-user-4', 'u-owner-a', 'u-gone'] } } }),
+  c('fac-03', 'A member, a Device User and an Instance Admin who does not own the fleet are refused; another fleet\'s owner, an outsider and a fleet that does not exist are not found; and nobody without a session is answered', ['dm-fleet-accounts', 'dm-hide', 'dm-no-widen', 'dm-session'], [
+    accounts('u-user-1', 'fl-a', e(403, 'forbidden')),
+    accounts('u-user-4', 'fl-a', e(403, 'forbidden')),
+    accounts('u-admin', 'fl-a', e(403, 'forbidden')),
+    accounts('u-both', 'fl-a', e(403, 'forbidden')),
+    accounts('u-owner-b', 'fl-a', e(404, 'not_found')),
+    accounts('u-outsider', 'fl-a', e(404, 'not_found')),
+    accounts('u-owner-a', 'fl-nobody', e(404, 'not_found')),
+    accounts(null, 'fl-a', e(401, 'unauthenticated')),
+    accounts('u-gone', 'fl-a', e(401, 'unauthenticated')),
+    accounts('u-both', 'fl-c', e(200, null, { body: { items: [{ user_id: 'u-both', display_name: 'Bea Both (synthetic)' }] } })),
+    peek('audit', { count: 0 }),
+  ]),
+  c('fac-04', 'An owner who was demoted lists the accounts of the fleet no more, from that request on; they are a member and are refused, not found', ['dm-fleet-accounts', 'dm-revoke-now'], [
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-owner-a2' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    world('fleet', DEMOTE_A),
+    accounts('u-owner-a', 'fl-a', e(403, 'forbidden')),
+    accounts('u-owner-a2', 'fl-a', e(200, null, { body: { items: [{ user_id: 'u-owner-a' }, { user_id: 'u-owner-a2' }, { user_id: 'u-user-1' }, { user_id: 'u-user-2' }, { user_id: 'u-user-4' }] } })),
+    world('fleet', { fleet: 'fl-a', set: { owners: ['u-owner-a2'], members: ['u-user-1', 'u-user-2', 'u-user-4'] } }),
+    accounts('u-owner-a', 'fl-a', e(404, 'not_found')),
+  ], COOWNERS),
+  c('fac-05', 'The accounts are ordered by display name and then by id whatever order the fleet keeps them in, and an account with no display name is shown by its id', ['dm-fleet-accounts'], [
+    accounts('u-owner-a', 'fl-a', e(200, null, { body: { items: [
+      { user_id: 'u-user-4', display_name: 'Abe (synthetic)' }, { user_id: 'u-owner-a', display_name: 'Cleo Owner (synthetic)' }, { user_id: 'u-user-1', display_name: 'Sam (synthetic)' }, { user_id: 'u-user-2', display_name: 'Sam (synthetic)' }, { user_id: 'u-zed', display_name: 'u-zed' },
+    ] } })),
+  ], { users: { 'u-user-1': { name: 'Sam (synthetic)' }, 'u-user-2': { name: 'Sam (synthetic)' }, 'u-user-4': { name: 'Abe (synthetic)' }, 'u-zed': {} }, fleets: { 'fl-a': { members: ['u-zed', 'u-user-2', 'u-user-1', 'u-user-4'] } } }),
 ]);
 
 // ---- the configuration of a device: its three states, the preview and apply of changes, the reboot

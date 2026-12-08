@@ -217,7 +217,7 @@ MUTANTS = [
 # only change what the hold tests cover, so each runs just those files.
 HOLD_TESTS = ["tests/test_hold.py", "tests/test_hold_main.py", "tests/test_hold_contract_fixtures.py", "tests/test_hold_tls.py",
               "tests/test_dfu.py", "tests/test_nordic_dfu.py", "tests/test_dfu_stop.py", "tests/test_dfu_uf2.py",
-             "tests/test_hello_after_dfu.py", "tests/test_config.py"]
+             "tests/test_hello_after_dfu.py", "tests/test_config.py", "tests/test_event_timing.py"]
 HOLD_MUTANTS = [
     # the version in a hello_uploaded line (console hello fields, explicit absence) and the state_dir default
     ("v1", "the firmware key is not read", "hold.py",
@@ -352,7 +352,8 @@ HOLD_MUTANTS = [
     ("h31", "the backoff counter is not reset when a socket opens", "hold.py",
      [("        self._attempt = 0\n        self._refused = None", "        self._refused = None")]),
     ("h32", "an event is dropped without a count when the hold is down", "hold.py",
-     [('            self.m.inc("upstream_dropped_total", 1, "socket_down")\n            return\n        try:', "            return\n        try:")]),
+     [('        if self._state != "connected":\n            self.m.inc("upstream_dropped_total", 1, "socket_down")\n            if timing is not None:',
+       '        if self._state != "connected":\n            if timing is not None:')]),
     ("h33", "the Backend's refusal text is not shown to the operator", "hold.py",
      [('            self._refused = reason if isinstance(reason, str) else "refused"', '            self._refused = "refused"')]),
     ("h34", "a late answer to a request that was not asked is uploaded", "hold.py",
@@ -538,6 +539,39 @@ HOLD_MUTANTS = [
      [('count=self.count)', 'count=self.count + 1)')]),
     ("gb13h", "three failed answers in hold mode keep the hold (the closed state is not for good after probe_failed)", "hold.py",
      [("            self._gate_closed_for_good = True  # every close", "            self._gate_closed_for_good = reason != \"probe_failed\"  # every close")]),
+    # [log] event_timing (Issue 229): off by default, a hash and never the text, every outcome logged once
+    ("et1", "event_timing is on whatever the config says", "hold.py",
+     [("self._timing_on = cfg.event_timing", "self._timing_on = True")]),
+    ("et2", "event_timing is accepted with the MQTT transport", "config.py",
+     [('if event_timing is True and transport != "hold":', "if False:")]),
+    ("et3", "the hash is not the start of SHA-256 over the exact text", "hold.py",
+     [("hashlib.sha256(payload).hexdigest()[:16]", "hashlib.sha256(payload).hexdigest()[-16:]")]),
+    ("et4", "the message text is logged in place of its hash", "hold.py",
+     [("_Timing(hashlib.sha256(payload).hexdigest()[:16], name,", "_Timing(payload.decode()[:200], name,")]),
+    ("et5", "a refused ack is logged as accepted", "hold.py",
+     [('            word = "refused"', '            word = "accepted"')]),
+    ("et6", "a duplicate ack is logged as accepted", "hold.py",
+     [('            word = "duplicate"', '            word = "accepted"')]),
+    ("et7", "an event with no ack is never logged", "hold.py",
+     [("now - t.sent_mono >= EVENT_TIMING_ACK_WAIT_S]", "now - t.sent_mono >= EVENT_TIMING_ACK_WAIT_S * 100]")]),
+    ("et8", "an ack timeout is logged on every step", "hold.py",
+     [('self._timing_line(self._timing.pop(ref), "ack_timeout")', 'self._timing_line(self._timing[ref], "ack_timeout")')]),
+    ("et9", "an upload left unacked when the session ends is not logged", "hold.py",
+     [('        for t in self._timing.values():\n            self._timing_line(t, "uncertain")',
+       '        for t in self._timing.values():\n            pass')]),
+    ("et10", "an event dropped with the socket down is not logged", "hold.py",
+     [('"socket_down")\n            if timing is not None:\n                self._timing_line(timing, "not_sent")\n            return',
+       '"socket_down")\n            return')]),
+    ("et11", "the Backend's refusal text is not cut", "hold.py",
+     [('for c in detail)[:64]', 'for c in detail)[:200]')]),
+    ("et12", "the ack time is not recorded", "hold.py",
+     [("ack_at=self._wall(), detail=", "ack_at=None, detail=")]),
+    ("et13", "the send time is not recorded", "hold.py",
+     [("            timing.sent_at = self._wall()\n", "")]),
+    ("et14", "the boot epoch is not recorded", "hold.py",
+     [("name, _epoch_of(obj), self._wall())", "name, None, self._wall())")]),
+    ("et15", "the timing map is unbounded", "hold.py",
+     [("            if len(self._timing) >= MAX_PENDING_REFS:", "            if False:")]),
 ]
 
 
@@ -591,8 +625,11 @@ def main():
                     print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")
         finally:
             path.write_text(original)
-    rc, _ = run_tests()
+    rc, out = run_tests()
     print("restored; baseline " + ("passes" if rc == 0 else "FAILS"))
+    if rc != 0:
+        # The run after the matrix proves the tree is back; when it fails, say why (a timeout, or the failing test).
+        print(out[-2000:])
     total = len(todo)
     print(f"{total - len(survivors)} of {total} mutants killed ({len(MUTANTS)} transport and packaging, {len(HOLD_MUTANTS)} hold)")
     return 1 if survivors or rc != 0 else 0

@@ -164,6 +164,25 @@ describe('managed devices: what is shown', () => {
     expect(screen.queryByText(/Firmware/)).toBeNull();
   });
 
+  it('puts the device on one row line and every further fact on one muted line', async () => {
+    const b = createBackend();
+    dm(b, 'GET', '/capabilities', json(caps([devCaps()])));
+    dm(b, 'GET', '/jobs', json({ jobs: [] }));
+    dm(b, 'GET', '/devices/dev-1', json({ ...device, identity_sync: 'pending', update: { job_id: 'job-7', release_id: 'rel-3', phase: 'transferring' } }));
+    mount(b);
+    await settle();
+    const item = screen.getByRole('listitem');
+    expect(item.querySelectorAll('.row-line')).toHaveLength(1);
+    expect(item.querySelector('.row-line .row-title')?.textContent).toBe('Companion dev-1');
+    const subs = item.querySelectorAll('.row-sub');
+    expect(subs).toHaveLength(1);
+    expect(subs[0]!.textContent).toBe(
+      'assigned to you · Firmware 0.3.20 · online (as the Backend last knew it) · Its identity change has not reached the device yet. · A firmware update is open: transferring.',
+    );
+    // No fact is left on a line of its own.
+    expect(item.querySelectorAll(':scope > p.state-body')).toHaveLength(0);
+  });
+
   it('says when the device needs a recovery and when its identity step is pending', async () => {
     const b = createBackend();
     dm(b, 'GET', '/capabilities', json(caps([devCaps({ needs_recovery: true })])));
@@ -226,6 +245,8 @@ describe('device settings: one list', () => {
     expect(lists).toHaveLength(1);
     const items = within(lists[0]!).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('.node-label')?.textContent)).toEqual(['Desk companion', 'Pocket companion', 'Companion dev-9']);
+    // An assigned device: its name and its role, reachability and battery on one row line.
+    expect(items[1]!.querySelector('.row-line')?.textContent).toBe('Pocket companioncompanion · online · battery 80%');
     // The matched entry carries the detail and the health read; the unmatched assigned one carries neither.
     expect(within(items[0]!).getByText('assigned to you')).toBeInTheDocument();
     expect(within(items[0]!).getByRole('button', { name: 'Read health' })).toBeInTheDocument();

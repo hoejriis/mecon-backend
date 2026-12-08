@@ -12,12 +12,12 @@
  * test; a crash, a syntax error or a timeout is "inconclusive", never a kill. Several copies run at once
  * (MUTATION_WORKERS, default 4). Any survivor, inconclusive mutant or failing control makes the exit code non-zero.
  */
-import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'reader-chat-send-reference.mjs';
@@ -207,7 +207,7 @@ const MUTANTS = [
   m('x19', 'a match at least one is satisfied by none', V, ["n < m.at_least", "n < 0"]),
   m('x20', 'the history must hold the attempt: pointers are not compared deeply', V, ["const deep = (a, b) => JSON.stringify(a) === JSON.stringify(b);", "const deep = (a, b) => JSON.stringify(a) == JSON.stringify(b) || a === undefined || b === undefined;"]),
   // the published documents
-  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.15", "version: 1.0.0-draft.16"]),
+  m('d1', 'the document version is not the one the cases name', API, ["version: 1.0.0-draft.16", "version: 1.0.0-draft.17"]),
   m('d2', 'the session no longer describes the extensions capability', API, ["            send_extensions:\n              allOf:", "            send_extensions_removed:\n              allOf:"]),
   m('d3', 'the new scope member of a send is required', API, ["required: [client_draft_id, client_attempt_id, identity_id, target, content]\n      additionalProperties: false", "required: [client_draft_id, client_attempt_id, identity_id, target, content, scope_id]\n      additionalProperties: false"]),
   m('d4', 'an identity must state whether it is primary', API, ["required: [id, display_name, public_key_prefix, device_id, can_send]", "required: [id, display_name, public_key_prefix, device_id, can_send, primary]"]),
@@ -352,18 +352,7 @@ if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothin
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = (cwd) => new Promise((done) => {
-  const child = spawn('node', ['--test', '--test-reporter=spec', 'reader-chat-send-check.test.mjs'], { cwd });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
-  child.on('close', (status, signal) => {
-    clearTimeout(timer);
-    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((x) => x[1]))].filter((n) => n !== 'failing tests:');
-    done({ status, signal, named, out });
-  });
-});
+const runTests = makeTestRunner('reader-chat-send-check.test.mjs');
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -413,7 +402,7 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${mu.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests(dir);
+    const r = await runTests.mutant(dir);
     writeFileSync(path, backup);
     let line = `${mu.id}: ${mu.description}\n`;
     if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }

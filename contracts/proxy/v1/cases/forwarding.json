@@ -518,6 +518,84 @@
        }
       }
      }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/assignment-offers",
+     "headers": {
+      "cookie": "session=synthetic-0"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.listAssignmentOffers",
+      "upstream_saw": {
+       "method": "GET",
+       "path": "/api/reader/v1/assignment-offers",
+       "headers": {
+        "cookie": "session=synthetic-0"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/assignment-offers/aoff-1/accept",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-offer-1"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.acceptAssignmentOffer",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/assignment-offers/aoff-1/accept",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-offer-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/assignment-offers/aoff-2/decline",
+     "headers": {
+      "cookie": "session=synthetic-0",
+      "origin": "https://site-a",
+      "x-csrf-token": "synthetic-csrf",
+      "idempotency-key": "k-offer-2"
+     },
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "answered_by": "upstream",
+      "route_id": "reader-api.declineAssignmentOffer",
+      "upstream_saw": {
+       "method": "POST",
+       "path": "/api/reader/v1/assignment-offers/aoff-2/decline",
+       "headers": {
+        "cookie": "session=synthetic-0",
+        "origin": "https://site-a",
+        "x-csrf-token": "synthetic-csrf",
+        "idempotency-key": "k-offer-2"
+       }
+      }
+     }
     }
    ]
   },

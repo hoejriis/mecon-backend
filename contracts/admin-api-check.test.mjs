@@ -62,10 +62,10 @@ const destroy = (w, actor, action, target, key) => {
   return w.applyAction(actor, p.body.preview_id, { idempotency_key: key, confirm_token: p.body.confirm_token });
 };
 
-test('the Admin API contract validates, with 89 cases', () => {
+test('the Admin API contract validates, with 91 cases', () => {
   const r = quiet(() => validateAdminApi());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 89);
+  assert.equal(r.cases, 91);
 });
 
 test('the generated files are what the generators produce', () => {
@@ -160,7 +160,7 @@ test('the Instance Admin is the one principal of the settings contract that ever
   assert.equal(PAGE_DEFAULT, 50);
   assert.equal(PAGE_MAX, 100);
   assert.equal(DAY_S, 86400);
-  assert.equal(CONTRACT_VERSION, '1.0.0-draft.1');
+  assert.equal(CONTRACT_VERSION, '1.0.0-draft.2');
   assert.deepEqual(HEALTH, ['ok', 'stale', 'down', 'unknown', 'inactive']);
   assert.deepEqual(NODE_KINDS, ['backend', 'broker', 'connector', 'proxy']);
   assert.deepEqual(CREDENTIAL_KINDS, ['broker', 'connector', 'proxy']);
@@ -338,11 +338,12 @@ test('a node is stale only after more than 900 seconds, and a source after more 
   const node = (set) => { w.adjust('node', 'node-1', set); return w.getNode(A, 'node-1').body.health; };
   assert.equal(node({ last_report_at: w.now - NODE_STALE_AFTER_S }), 'ok');
   assert.equal(node({ last_report_at: w.now - NODE_STALE_AFTER_S - 1 }), 'stale');
-  assert.equal(node({ last_report_at: 0 }), 'unknown');
+  assert.equal(node({ last_report_at: null }), 'unknown');
+  assert.equal(node({ last_report_at: 0 }), 'stale');
   assert.equal(node({ last_report_at: 1 }), 'stale');
   assert.equal(node({ connectivity: 'unknown', last_report_at: w.now }), 'unknown');
   assert.equal(node({ connectivity: 'unreachable' }), 'down');
-  assert.equal(node({ connectivity: 'unreachable', last_report_at: 0 }), 'down');
+  assert.equal(node({ connectivity: 'unreachable', last_report_at: null }), 'down');
   const src = (set) => { w.adjust('source', 'src-1', set); return w.listSources(A).body.sources.find((s) => s.id === 'src-1').health; };
   assert.equal(src({ last_seen_at: w.now - SOURCE_STALE_AFTER_S }), 'ok');
   assert.equal(src({ last_seen_at: w.now - SOURCE_STALE_AFTER_S - 1 }), 'stale');
@@ -704,7 +705,7 @@ test('the stable parts of a view: an account, a source, a node and a backup', ()
   const w = world();
   assert.deepEqual(w.accountView('u-gone'), { id: 'u-gone', address: 'gone@example.org', state: 'disabled', instance_admin: false, owned_fleets: [], assigned_devices: 0, disabled_at: 900000, purge_at: 3492000 });
   assert.deepEqual(w.sourceView('src-4'), { id: 'src-4', name: 'Public feed D', state: 'active', health: 'unknown', last_seen_at: null });
-  assert.deepEqual(w.nodeView('node-7'), { id: 'node-7', kind: 'connector', label: 'Connector two', connectivity: 'unknown', version: '0.4.0', last_report_at: 0, health: 'unknown', admin_state: 'in_service', serves_count: 0, credential: { state: 'unset' } });
+  assert.deepEqual(w.nodeView('node-7'), { id: 'node-7', kind: 'connector', label: 'Connector two', connectivity: 'unknown', version: '0.4.0', last_report_at: null, health: 'unknown', admin_state: 'in_service', serves_count: 0, credential: { state: 'unset' } });
   assert.deepEqual(w.nodeView('node-3').credential, { state: 'set', rotated_at: 500000 });
   assert.deepEqual(w.nodeView('node-1').credential, undefined);
   assert.equal(w.nodeView('node-2').serves_count, 2);
@@ -991,4 +992,32 @@ test('the status line of a step and the answer schema are checked: an operation 
   assert.deepEqual([...seen.ops], ['getAccount']);
   assert.deepEqual([...seen.statuses], ['getAccount:404']);
   assert.deepEqual([...seen.codes], ['not_found']);
+});
+
+test('a replay of an action is marked as one, with the first answer\'s action id; a first answer and a conflict are not', () => {
+  const w = world();
+  const body = { action: 'account.enable', target_id: 'u-gone' };
+  const first = w.runAction(A, 'k-1', body);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.replayed, false);
+  const again = w.runAction(A, 'k-1', body);
+  assert.deepEqual(again.body, { ...first.body, replayed: true });
+  const conflict = w.runAction(A, 'k-1', { action: 'account.enable', target_id: 'u-gone-admin' });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.error.code, 'idempotency_conflict');
+  assert.equal(conflict.body, undefined);
+  const other = w.runAction(A, 'k-2', { action: 'node.drain', target_id: 'node-3' });
+  assert.notEqual(other.body.action_id, first.body.action_id);
+});
+
+test('each peer names the Backend instance that is it, and no two peers name the same node', () => {
+  const w = world();
+  const ids = () => w.getFederationStatus(A).body.peers.map((p) => p.node_id);
+  const unique = (list) => { const named = list.filter((n) => n !== null); return new Set(named).size === named.length; };
+  assert.deepEqual(ids(), ['node-1', 'node-2', null]);
+  assert.ok(unique(ids()));
+  // A peer with no node of its own never borrows another peer's.
+  w.adjust('node', 'node-2', { instance: 'peer-z' });
+  assert.deepEqual(ids(), ['node-1', null, null]);
+  assert.ok(unique(ids()));
 });

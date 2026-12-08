@@ -15,16 +15,17 @@
  * digit (lc12) only that mutant; every pattern is still checked to occur once. MUTATION_CHECK_ONLY=1 checks the patterns and
  * runs nothing.
  */
-import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'device-management-reference.mjs';
 const V = 'validate-device-management.mjs';
+const Y = 'device-management/v1/openapi.yaml';
 const M = (id, description, file, from, to) => ({ id, description, file, edits: [[from, to]] });
 
 /** @type {Array<{id:string, description:string, file:string, edits:Array<[string,string]>}>} */const MUTANTS = [
@@ -700,7 +701,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('pv13', 'the inventory leaks the secret in place of a name', R, "name: this.reportedFact(t, 'name', ['value', 'reported_at']),", "name: dev.secret ? { value: dev.secret, reported_at: 0 } : this.reportedFact(t, 'name', ['value', 'reported_at']),"),
   M('vf1', 'the replay does not check an inventory answer', V, "if (op === 'listFleetDevices' && r.status === 200) for", "if (false) for"),
   M('vf2', 'the replay does not check a list of fleets', V, "if (op === 'listFleets' && r.status === 200) for", "if (false) for"),
-  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'],\n  'device.move'", "'fleet.inventory': ['fleet_owner', 'assigned_user'],\n  'device.move'"),
+  M('vf3', 'the ceiling lets an assigned user read an inventory', V, "'fleet.inventory': ['fleet_owner'], 'fleet.accounts'", "'fleet.inventory': ['fleet_owner', 'assigned_user'], 'fleet.accounts'"),
   M('vf4', 'the ceiling lets an assigned user list fleets', V, "'fleets.list': ['fleet_owner'], 'fleet.inventory'", "'fleets.list': ['fleet_owner', 'assigned_user'], 'fleet.inventory'"),
   M('vf5', 'a read of a fleet may be of any kind', V, "if (FLEET_OPERATIONS.includes(name) && o.kind !== 'direct') bad.push", "if (false) bad.push"),
   M('vf6', 'the page bounds of the document are not compared', V, "if (lim.minimum !== 1 || lim.maximum !== INVENTORY_LIMIT_MAX || lim.default !== INVENTORY_LIMIT_DEFAULT) fail", "if (false) fail"),
@@ -1100,23 +1101,89 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
   M('cd15', 'cli.run is looked at before the lifecycle', R, '    if (!this.stillAllowed(\'console.run\', o.dev)) return this.fail(\'device_revoked\');\n    const av = this.availability(\'console.run\', o.dev);\n    if (av.availability === \'unsupported\') return this.fail(\'unsupported\', av.reason);\n', '    const av = this.availability(\'console.run\', o.dev);\n    if (av.availability === \'unsupported\') return this.fail(\'unsupported\', av.reason);\n    if (!this.stillAllowed(\'console.run\', o.dev)) return this.fail(\'device_revoked\');\n'),
   M('cd16', 'a console request body is not checked against its schema', V, 'read: st.body, console: st.body,', 'read: st.body,'),
   M('cd17', 'the line is looked at before cli.run', R, '    const av = this.availability(\'console.run\', o.dev);\n    if (av.availability === \'unsupported\') return this.fail(\'unsupported\', av.reason);\n    const line = body?.line;\n    if (!consoleLineOk(line) || Object.keys(body).some((k) => k !== \'line\')) return this.fail(\'invalid_value\');\n', '    const line = body?.line;\n    if (!consoleLineOk(line) || Object.keys(body).some((k) => k !== \'line\')) return this.fail(\'invalid_value\');\n    const av = this.availability(\'console.run\', o.dev);\n    if (av.availability === \'unsupported\') return this.fail(\'unsupported\', av.reason);\n'),
+  // draft.9: the opening of an enrolment under a key, the read of an enrolment, the accounts of a fleet, and the typed steps before the provisioning
+  M('ok1', "a replay is found by the key alone, so another caller is told the first caller's enrolment and nonce", R, "const seen = this.idem.get(`${actor}|${idem}`);\n    if (seen) {\n      if (seen.fingerprint !== fingerprint) return this.fail('idempotency_conflict');", "const seen = [...this.idem.entries()].find(([k]) => k.endsWith(`|${idem}`))?.[1];\n    if (seen) {\n      if (seen.fingerprint !== fingerprint) return this.fail('idempotency_conflict');"),
+  M('ok2', 'a replay is told by the key alone, not the request', R, "canon({ op: 'enrolment.create', fleetId, role, assign_to: body.assign_to ?? null, ttl_s: body.ttl_s ?? null })", "canon({ op: 'enrolment.create' })"),
+  M('ok3', 'a replay is told without the role', R, "canon({ op: 'enrolment.create', fleetId, role, assign_to:", "canon({ op: 'enrolment.create', fleetId, assign_to:"),
+  M('ok4', 'a replay is told without the assignee', R, "role, assign_to: body.assign_to ?? null, ttl_s: body.ttl_s ?? null })", "role, ttl_s: body.ttl_s ?? null })"),
+  M('ok5', 'a replay is told without the lifetime', R, "assign_to: body.assign_to ?? null, ttl_s: body.ttl_s ?? null })", "assign_to: body.assign_to ?? null })"),
+  M('ok6', 'a replay is told without the fleet', R, "canon({ op: 'enrolment.create', fleetId, role,", "canon({ op: 'enrolment.create', role,"),
+  M('ok7', 'a replay gives the nonce after the enrolment is bound, ended, expired or cancelled', R, "binding_nonce: en.state === 'open' ? en.nonce : null,", "binding_nonce: en.nonce,"),
+  M('ok8', 'a replay never gives the nonce', R, "binding_nonce: en.state === 'open' ? en.nonce : null,", "binding_nonce: null,"),
+  M('ok9', 'a replay shows the state as it was before a sweep', R, "      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);", "      const en = this.enrolments.get(seen.enrolment);"),
+  M('ok10', 'the opening of an enrolment needs no key', R, "if (typeof idem !== 'string' || idem.length < 1) return this.fail('bad_request');\n    const o = this.openFleet(actor, fleetId);\n    if (o.err) return o.err;\n    if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n    const role = body?.role;", "const o = this.openFleet(actor, fleetId);\n    if (o.err) return o.err;\n    if (!this.owns(actor, fleetId)) return this.fail('forbidden');\n    const role = body?.role;"),
+  M('ok11', 'a replay needs the audit to be up', R, "      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);", "      if (this.auditDown) return this.fail('unavailable');\n      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);"),
+  M('ok12', 'a replay is refused when the account now holds five devices', R, "      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);", "      if (role === 'companion' && this.assignedCount(body.assign_to ?? actor) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');\n      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);"),
+  M('ok13', 'a replay writes the audit again', R, "      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);", "      this.writeAudit(actor, 'enrolment_created', { fleet_id: fleetId });\n      this.sweepJobs();\n      const en = this.enrolments.get(seen.enrolment);"),
+  M('ok14', 'the key is not kept, so nothing is ever a replay', R, "    this.idem.set(`${actor}|${idem}`, { fingerprint, enrolment: id, audit_id });\n", ""),
+  M('ok15', 'another request under the key is answered as a replay', R, "      if (seen.fingerprint !== fingerprint) return this.fail('idempotency_conflict');\n      // the enrolment as it is now", "      // the enrolment as it is now"),
+  M('ok16', 'the opening of an enrolment is not checked against its schema', V, "{ enrol: st.body, bind: st.body,", "{ bind: st.body,"),
+  M('ge1', 'a read of an enrolment carries the binding nonce', R, "device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };\n  }\n  /** What the Deployment hands", "device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null, binding_nonce: en.nonce };\n  }\n  /** What the Deployment hands"),
+  M('ge2', 'the account an enrolment names reads it', R, "en.created_by === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet))", "en.created_by === actor || en.enrolee === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet))"),
+  M('ge3', 'only the creator reads an enrolment, not the other owners', R, "en.created_by === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet))", "en.created_by === actor"),
+  M('ge4', 'anyone with a session reads an enrolment', R, "!(en.created_by === actor || this.allowed('enrolment.read', this.fleetHeld(actor, en.fleet)))", "false"),
+  M('ge5', 'an Instance Admin reads any enrolment', R, "'enrolment.read': { allow: ['fleet_owner'], kind: 'enrol' },", "'enrolment.read': { allow: ['fleet_owner', 'instance_admin'], kind: 'enrol' },"),
+  M('ge6', 'an enrolment is read with no session', R, "    if (!this.session(actor)) return this.fail('unauthenticated');\n    this.sweepJobs();\n    const en = this.enrolments.get(enrolmentId);\n    if (!en || !(en.created_by", "    this.sweepJobs();\n    const en = this.enrolments.get(enrolmentId);\n    if (!en || !(en.created_by"),
+  M('ge7', 'a read shows an expiry that came as still open', R, "    this.sweepJobs();\n    const en = this.enrolments.get(enrolmentId);\n    if (!en || !(en.created_by", "    const en = this.enrolments.get(enrolmentId);\n    if (!en || !(en.created_by"),
+  M('ge8', "a read gives an expiry other than the enrolment's", R, "state: en.state, expires_at: en.expires_at, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };\n  }\n  /** What the Deployment hands", "state: en.state, expires_at: en.expires_at + 1, device_id: en.device_id ?? null, job_id: en.job_id, device_refusal: en.refusal ?? null };\n  }\n  /** What the Deployment hands"),
+  M('ge9', 'a Repeater is shown an assignee', R, "assignee_id: en.role === 'companion' ? en.enrolee : null,", "assignee_id: en.enrolee,"),
+  M('ge10', 'the replay does not look for a nonce in a read of an enrolment', V, "if (op === 'getEnrolment' && r.status === 200) for (const m of d.enrolmentReadProblems(r.body)) errors.push", "if (false) for (const m of d.enrolmentReadProblems(r.body)) errors.push"),
+  M('ge11', "the read check does not look for the nonce's text", R, "for (const en of this.enrolments.values()) if (text.includes(en.nonce)) bad.push('a read of an enrolment carries a binding nonce');", ""),
+  M('ac1', 'a member lists the accounts of the fleet', R, "    if (!this.allowed('fleet.accounts', this.fleetHeld(actor, fleetId))) return this.fail('forbidden');\n", ""),
+  M('ac2', 'an Instance Admin lists the accounts of any fleet', R, "'fleet.accounts': { allow: ['fleet_owner'], kind: 'direct' },", "'fleet.accounts': { allow: ['fleet_owner', 'instance_admin'], kind: 'direct' },"),
+  M('ac3', 'the list holds a disabled account', R, "].filter((u) => this.enabled(u));", "];"),
+  M('ac4', "the list carries each account's address", R, "display_name: this.users[u].name ?? u }))", "display_name: this.users[u].name ?? u, email: this.users[u].email }))"),
+  M('ac5', 'an owner who is also a member is listed twice', R, "const ids = [...new Set([...o.fleet.owners, ...o.fleet.members])]", "const ids = [...o.fleet.owners, ...o.fleet.members]"),
+  M('ac6', 'the list holds the owners and not the members', R, "[...new Set([...o.fleet.owners, ...o.fleet.members])]", "[...new Set([...o.fleet.owners])]"),
+  M('ac7', 'the list is not ordered', R, "\n      .sort((a, b) => (a.display_name < b.display_name ? -1 : a.display_name > b.display_name ? 1 : a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));\n    return this.ok(200, { items });", "\n    ;\n    return this.ok(200, { items });"),
+  M('ac8', 'the list is ordered by id and not by name', R, "(a.display_name < b.display_name ? -1 : a.display_name > b.display_name ? 1 : a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));\n    return this.ok(200, { items });", "(a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));\n    return this.ok(200, { items });"),
+  M('ac9', 'two accounts of one name are not ordered by id', R, "a.display_name > b.display_name ? 1 : a.user_id < b.user_id ? -1 : a.user_id > b.user_id ? 1 : 0));\n    return this.ok(200, { items });", "a.display_name > b.display_name ? 1 : 0));\n    return this.ok(200, { items });"),
+  M('ac10', 'an account with no display name has none', R, "display_name: this.users[u].name ?? u }", "display_name: this.users[u].name }"),
+  M('ac11', 'the replay does not check a list of accounts', V, "if (op === 'listFleetAccounts' && r.status === 200) for (const m of d.accountsProblems(st.fleet, r.body)) errors.push", "if (false) for (const m of d.accountsProblems(st.fleet, r.body)) errors.push"),
+  M('ac12', 'the check of a list of accounts does not look for an address', R, "for (const u of Object.values(this.users)) if (typeof u.email === 'string') out.push(u.email);\n", ""),
+  M('ac13', 'the list is made for a fleet no one may know of', R, "  listFleetAccounts(actor, fleetId) {\n    const o = this.openFleet(actor, fleetId);\n    if (o.err) return o.err;", "  listFleetAccounts(actor, fleetId) {\n    const o = this.openFleet(actor, fleetId);\n    if (o.err && this.fleets[fleetId] === undefined) return o.err;\n    if (o.err) return { status: 200, body: { items: [] } };"),
+  M('sp1', 'a broker profile key the firmware does not document is accepted', R, "if (!Object.hasOwn(BROKER_PROFILE_KEYS, k)) bad.push(", "if (false) bad.push("),
+  M('sp2', 'a member of a step the firmware does not document is accepted', R, "if (!STEP_MEMBERS[step.kind].includes(k)) bad.push(", "if (false) bad.push("),
+  M('sp3', 'an anchor with both ca and fingerprint is accepted', R, "if (hasCa === hasFp) bad.push(", "if (!hasCa && !hasFp) bad.push("),
+  M('sp4', 'an anchor with neither ca nor fingerprint is accepted', R, "if (hasCa === hasFp) bad.push(", "if (hasCa && hasFp) bad.push("),
+  M('sp5', 'a CA over 1,920 characters is accepted', R, " || step.ca.length > CA_MAX_CHARS)) bad.push(", " )) bad.push("),
+  M('sp6', 'a value of the wrong kind in a broker profile is accepted', R, " : typeof v !== BROKER_PROFILE_KEYS[k]) bad.push(", " : false) bad.push("),
+  M('sp7', 'a port outside 1 to 65535 is accepted', R, "if (Number.isInteger(keys.port) && (keys.port < 1 || keys.port > 65535)) bad.push(", "if (false) bad.push("),
+  M('sp8', 'a provisioning whose broker_roles name no profile is accepted', R, "if (!profiles.has(r.profile)) bad.push(`broker_roles names", "if (false) bad.push(`broker_roles names"),
+  M('sp9', 'the reference gives broker_roles for a profile no step writes', R, "broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] };", "broker_roles: [{ profile: r.broker.profile + 1, role: r.broker.role }] };"),
+  M('sp10', 'an anchor for a profile no step wrote is accepted', R, "if (s.kind === 'ca_anchor' && !profiles.has(s.profile)) bad.push(", "if (false) bad.push("),
+  M('sp11', 'broker_roles naming one profile twice is accepted', R, "if (named.has(r.profile)) bad.push(", "if (false) bad.push("),
+  M('sp12', 'a broker profile written twice is accepted', R, "if (profiles.has(s.profile)) bad.push(", "if (false) bad.push("),
+  M('sp13', 'a Wi-Fi step the Backend issues is accepted', R, "if (!ISSUED_STEP_KINDS.includes(s.kind)) bad.push(", "if (false) bad.push("),
+  M('sp14', "the reference issues the person's Wi-Fi as a step", R, "before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor',", "before: [{ step: 1, kind: 'wifi_profile', profile: 0, ssid: 'x', pwd: 'y' }, { step: 2, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 3, kind: 'ca_anchor',"),
+  M('sp15', 'steps out of order are accepted', R, "if (s.step !== i + 1) bad.push(", "if (false) bad.push("),
+  M('sp16', 'an ssid over 32 bytes is accepted', R, " || byteLen(step.ssid) > 32) bad.push(", ") bad.push("),
+  M('sp17', 'the invariants do not check the provisioning a bind hands out', R, "for (const en of this.enrolments.values()) if (en.bound_answer) for (const m of provisioningProblems(en.bound_answer.provisioning)) bad.push(", "for (const en of this.enrolments.values()) if (false) for (const m of provisioningProblems(en.bound_answer.provisioning)) bad.push("),
+  M('sp18', 'a Wi-Fi secret over 128 characters is accepted', R, "|| step.pwd.length > 128) bad.push(", "|| false) bad.push("),
+  M('sp19', "the reference's anchor is not the Deployment's CA", R, "{ step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }", "{ step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca, fingerprint: 'AB:CD' }"),
+  M('sv1', 'a broker password is not marked secret', Y, "pwd: { type: string, x-secret: true, description: 'A broker credential.", "pwd: { type: string, description: 'A broker credential."),
+  M('sv2', 'a broker user is not marked secret', Y, "user: { type: string, x-secret: true,", "user: { type: string,"),
+  M('sv3', 'a Wi-Fi secret is not marked secret', Y, "pwd: { type: string, maxLength: 128, x-secret: true,", "pwd: { type: string, maxLength: 128,"),
+  M('sv4', 'a host is marked secret', Y, "        host: { type: string }\n", "        host: { type: string, x-secret: true }\n"),
+  M('sv5', 'the validator does not require a secret to be marked', V, "if (!marked(kind === 'broker_profile' ? S.BrokerProfileKeys : stepSchemas[kind], f)) fail(", "if (false) fail("),
+  M('sv6', 'the validator does not refuse a field marked secret that is not one', V, "if ((def['x-secret'] === true) !== (SECRET_STEP_FIELDS[", "if (false && (def['x-secret'] === true) !== (SECRET_STEP_FIELDS["),
+  M('sv7', 'a broker profile takes keys the firmware does not document', Y, "      minProperties: 1\n      additionalProperties: false\n", "      minProperties: 1\n      additionalProperties: true\n"),
+  M('sv8', 'an anchor may carry both ca and fingerprint', Y, "      oneOf:\n        - { required: [ca] }\n        - { required: [fingerprint] }\n", "      anyOf:\n        - { required: [ca] }\n        - { required: [fingerprint] }\n"),
+  M('sv9', "the replay does not check the provisioning's steps and roles", V, "for (const m of provisioningProblems(p)) errors.push(", "for (const m of []) errors.push("),
+  M('sv10', 'the validator does not compare the steps of the profile', V, "if (!same(profile.steps, {", "if (false && !same(profile.steps, {"),
+  M('sv11', 'the validator does not compare the kinds of step', V, "if (!same((S.ProvisioningStep?.oneOf ?? []).map(", "if (false && !same((S.ProvisioningStep?.oneOf ?? []).map("),
+  M('sv12', 'the validator does not compare the members of a step', V, "if (!sameSet(Object.keys(stepSchemas[k]?.properties ?? {}), STEP_MEMBERS[k])", "if (false && !sameSet(Object.keys(stepSchemas[k]?.properties ?? {}), STEP_MEMBERS[k])"),
+  M('sv13', 'the coverage does not need a bind that issues each step', V, "if (!seen.stepKinds.has(k)) gaps.push(", "if (false) gaps.push("),
+  M('sv14', 'the validator does not compare the keys of a broker profile', V, "if (!sameSet(Object.keys(S.BrokerProfileKeys?.properties ?? {}), Object.keys(BROKER_PROFILE_KEYS)) ||", "if (false && !sameSet(Object.keys(S.BrokerProfileKeys?.properties ?? {}), Object.keys(BROKER_PROFILE_KEYS)) ||"),
+  M('sv15', "the validator does not compare the anchor's bound or its one-of", V, "if (S.CaAnchorStep?.properties?.ca?.maxLength !== CA_MAX_CHARS ||", "if (false && S.CaAnchorStep?.properties?.ca?.maxLength !== CA_MAX_CHARS ||"),
+  M('vl12', 'the ceiling lets an Instance Admin list the accounts of a fleet', V, "'fleet.accounts': ['fleet_owner'],", "'fleet.accounts': ['fleet_owner', 'instance_admin'],"),
+  M('vl13', 'the ceiling lets an Instance Admin read an enrolment', V, "'enrolment.read': ['fleet_owner'],", "'enrolment.read': ['fleet_owner', 'instance_admin'],"),
 ];
 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = (cwd) => new Promise((done) => {
-  const child = spawn('node', ['--test', '--test-reporter=spec', 'device-management-check.test.mjs'], { cwd });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
-  child.on('close', (status, signal) => {
-    clearTimeout(timer);
-    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
-    done({ status, signal, named, out });
-  });
-});
+const runTests = makeTestRunner('device-management-check.test.mjs');
 
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];
@@ -1182,7 +1249,7 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${m.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests(dir);
+    const r = await runTests.mutant(dir);
     writeFileSync(path, backup);
     let line = `${m.id}: ${m.description}\n`;
     if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }

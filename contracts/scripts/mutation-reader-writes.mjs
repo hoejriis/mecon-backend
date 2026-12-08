@@ -12,12 +12,12 @@
  * test; a crash, a syntax error or a timeout is "inconclusive", never a kill. Several copies run at once
  * (MUTATION_WORKERS, default 4). Any survivor, inconclusive mutant or failing control makes the exit code non-zero.
  */
-import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'reader-writes-reference.mjs';
@@ -322,11 +322,11 @@ const MUTANTS = [
   m('o18', 'a channel catalogue entry may carry a key', API, ["    ChannelCatalogueEntry:\n      type: object\n      required: [id, name, visibility, joined]\n      additionalProperties: false", "    ChannelCatalogueEntry:\n      type: object\n      required: [id, name, visibility, joined]"]),
   m('o19', 'the new contact members are required', API, ["      required: [id, display_name, public_key_prefix, last_heard_at]\n      properties:\n        id: { $ref: '#/components/schemas/OpaqueId' }\n        display_name: { type: string }\n        public_key_prefix: { type: string, pattern: '^[0-9a-f]{2,16}$' }\n        kind: { type: string, enum: [companion, repeater, room_server, unknown] }", "      required: [id, display_name, public_key_prefix, last_heard_at, label]\n      properties:\n        id: { $ref: '#/components/schemas/OpaqueId' }\n        display_name: { type: string }\n        public_key_prefix: { type: string, pattern: '^[0-9a-f]{2,16}$' }\n        kind: { type: string, enum: [companion, repeater, room_server, unknown] }"]),
   m('o20', 'the capability becomes required', API, ["          required: [devices, messaging, send, events, observations]\n          additionalProperties: { $ref: '#/components/schemas/CapabilityState' }\n          properties:\n            devices: { $ref: '#/components/schemas/CapabilityState' }", "          required: [devices, messaging, send, events, observations, contact_channel_writes]\n          additionalProperties: { $ref: '#/components/schemas/CapabilityState' }\n          properties:\n            devices: { $ref: '#/components/schemas/CapabilityState' }"]),
-  m('o21', 'the document keeps the draft 14 version', API, ["version: 1.0.0-draft.15", "version: 1.0.0-draft.14"]),
+  m('o21', 'the document keeps the draft 15 version', API, ["version: 1.0.0-draft.16", "version: 1.0.0-draft.15"]),
   m('o22', 'the reader-core copy of a contact lacks the label', CORE, ["        label:\n          type: [string, 'null']", "        label_removed:\n          type: [string, 'null']"]),
   m('o23', 'the reader-core copy of a channel lacks can_share', CORE, ["        can_share:\n          type: boolean", "        can_share_removed:\n          type: boolean"]),
   m('o24', 'the reader-core copy keeps the old version', CORE, ["  version: 1.0.0-draft.5", "  version: 1.0.0-draft.4"]),
-  m('o25', 'the error codes do not list the new refusals', API, ["invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected]", "invalid_link, push_endpoint_rejected]"]),
+  m('o25', 'the error codes do not list the new refusals', API, ["invalid_link, already_held, already_member, not_held, not_member, revision_conflict, channel_not_shareable, public_channel_fixed, push_endpoint_rejected,", "invalid_link, push_endpoint_rejected,"]),
   m('o26', 'the leave query may omit the identity', API, ["        - name: channel_id\n          in: path\n          required: true\n          schema: { $ref: '#/components/schemas/OpaqueId' }\n        - name: identity_id\n          in: query\n          required: true", "        - name: channel_id\n          in: path\n          required: true\n          schema: { $ref: '#/components/schemas/OpaqueId' }\n        - name: identity_id\n          in: query\n          required: false"]),
   // the world
   m('w1', 'the second Companion has room for three contacts', WORLDS, ['"contact_capacity": 2,', '"contact_capacity": 3,']),
@@ -349,18 +349,7 @@ if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothin
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = (cwd) => new Promise((done) => {
-  const child = spawn('node', ['--test', '--test-reporter=spec', 'reader-writes-check.test.mjs'], { cwd });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
-  child.on('close', (status, signal) => {
-    clearTimeout(timer);
-    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((x) => x[1]))].filter((n) => n !== 'failing tests:');
-    done({ status, signal, named, out });
-  });
-});
+const runTests = makeTestRunner('reader-writes-check.test.mjs');
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -410,7 +399,7 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${mu.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests(dir);
+    const r = await runTests.mutant(dir);
     writeFileSync(path, backup);
     let line = `${mu.id}: ${mu.description}\n`;
     if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }

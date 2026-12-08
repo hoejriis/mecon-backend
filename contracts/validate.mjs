@@ -15,7 +15,8 @@ import { validateReaderCore } from './validate-reader-core.mjs';
 import { validatePublicMap } from './validate-public-map.mjs';
 
 const docs = ['reader-api/v1/openapi.yaml', 'observations/v1/openapi.yaml', 'session-lookup/v1/openapi.yaml',
-  'reader-core/v1/openapi.yaml', 'public-map/v1/openapi.yaml', 'coverage-ingestion/v1/openapi.yaml'];
+  'reader-core/v1/openapi.yaml', 'public-map/v1/openapi.yaml', 'coverage-ingestion/v1/openapi.yaml',
+  'fleet-receivers/v1/openapi.yaml'];
 // Privacy: no observation fixture or schema may carry these fields (see the contract's description).
 const FORBIDDEN_KEY = /route|path|hop|relay|hash|payload|content|text|transmitter|sender|raw|bytes/i;
 const forbiddenKeys = (v, trail = '') =>
@@ -140,6 +141,12 @@ import { validateReaderPush } from './validate-reader-push.mjs';
 const push = validateReaderPush();
 checked += push.checked;
 failures += push.failures;
+
+// The Reader API's device assignment offer cases, executed against a reference Backend (offers, accepts, declines, assignments).
+import { validateReaderOffers } from './validate-reader-offers.mjs';
+const offers = validateReaderOffers();
+checked += offers.checked;
+failures += offers.failures;
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;
@@ -185,7 +192,9 @@ import { validateAdminApi } from './validate-admin-api.mjs';
 import { validateDeviceManagement } from './validate-device-management.mjs';
 // The identity custody contract: the export, sealed copy, custody and audit schemas against their examples, and the README's rules and refusals.
 import { validateIdentityCustody } from './validate-identity-custody.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody()]) {
+// The fleet receivers contract: every case replayed against the reference core, and the case set's required coverage.
+import { validateFleetReceivers } from './validate-fleet-receivers.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody(), validateFleetReceivers()]) {
   checked += r.checked;
   failures += r.failures;
 }

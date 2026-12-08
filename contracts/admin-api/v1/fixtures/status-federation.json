@@ -4,6 +4,7 @@
  "peers": [
   {
    "instance_id": "peer-a",
+   "node_id": "node-1",
    "self": true,
    "state": "active",
    "last_converged_at": 999990,
@@ -16,6 +17,7 @@
   },
   {
    "instance_id": "peer-b",
+   "node_id": "node-2",
    "self": false,
    "state": "active",
    "last_converged_at": 999000,
@@ -28,6 +30,7 @@
   },
   {
    "instance_id": "peer-c",
+   "node_id": null,
    "self": false,
    "state": "active",
    "last_converged_at": 990000,

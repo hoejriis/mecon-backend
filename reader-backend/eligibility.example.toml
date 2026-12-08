@@ -1,0 +1,22 @@
+# MECON public map feed: who may publish. Every value here is a placeholder (synthetic names and keys).
+# Run the feed with:  python -m mecon_reader_backend.public_map --store <processing.sqlite3> \
+#                         --eligibility-file eligibility.toml [--processing-config <processing config.toml>]
+#
+# The feed reads this file again at every refresh (at most once a second, while it is asked). It FAILS CLOSED:
+# a missing or unreadable file, invalid TOML, an unknown key, a value of the wrong type, an observer key that is not
+# 64 hex digits, a source name the processor would refuse, or (with --processing-config) a source name that config
+# does not declare as [sources.<name>] all make NOTHING eligible: every node the feed listed is revoked at the next
+# refresh and nothing publishes until the file is fixed. Only a reason code is logged, never this file's contents.
+
+[eligibility]
+# The processing source names (as the processor's config names them, [sources.<name>]) whose receptions may
+# publish: the sources the instance's owner operates, and third-party feeds the owner approved for publication.
+# An empty list publishes nothing.
+sources = ["own-broker", "open-feed"]
+
+# A receiver that belongs to a fleet the owner does not own: its receptions never publish, even through a source
+# listed above. One table per receiver: the source it reports through and its public key (64 hex digits, either
+# case). Repeat the table for each such receiver; leave them all out when there are none.
+[[eligibility.other_fleet_receiver]]
+source = "open-feed"
+observer_key = "0000000000000000000000000000000000000000000000000000000000000001"

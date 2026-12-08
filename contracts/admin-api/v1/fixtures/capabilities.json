@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.1",
+ "contract": "mecon-admin-api/1.0.0-draft.2",
  "caller": {
   "user_id": "u-admin"
  },
@@ -42,27 +42,51 @@
   {
    "action": "node.drain",
    "target": "node",
-   "destructive": false
+   "destructive": false,
+   "node_kinds": [
+    "backend",
+    "broker"
+   ]
   },
   {
    "action": "node.resume",
    "target": "node",
-   "destructive": false
+   "destructive": false,
+   "node_kinds": [
+    "backend",
+    "broker"
+   ]
   },
   {
    "action": "node.restart",
    "target": "node",
-   "destructive": true
+   "destructive": true,
+   "node_kinds": [
+    "backend",
+    "broker",
+    "connector",
+    "proxy"
+   ]
   },
   {
    "action": "node.rotate_credential",
    "target": "node",
-   "destructive": true
+   "destructive": true,
+   "node_kinds": [
+    "broker",
+    "connector",
+    "proxy"
+   ]
   },
   {
    "action": "node.remove",
    "target": "node",
-   "destructive": true
+   "destructive": true,
+   "node_kinds": [
+    "broker",
+    "connector",
+    "proxy"
+   ]
   },
   {
    "action": "backup.run",

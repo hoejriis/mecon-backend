@@ -1,6 +1,6 @@
 # Instance Administrator — target product experience
 
-**Post-MVP target, not an active development programme.**
+**Target experience, partly built.** The web Reader's Fleet workspace in release v0.9.20 has a read-only Infrastructure group (nodes, health, broker, Proxy and federation status) and node actions by preview and confirmation, and Settings has User Admin and System Settings sections that say plainly they are not offered yet. These were built against the draft [Admin API contract](../contracts/admin-api/v1/README.md) and a mock Backend; no Backend serves it yet. The rest of this page is target.
 
 The administrator operates one MECON Deployment (one trust domain) and its infrastructure, accounts and public observation sources. This is **operational authority, not access to users' private messages or keys**. Admin and Fleet Owner / Device User are independent capabilities and may coexist on an account.
 

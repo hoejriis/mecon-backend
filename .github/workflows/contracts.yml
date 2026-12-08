@@ -47,6 +47,9 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     runs-on: ubuntu-latest
+    # A full set's slowest shard takes about an hour; a shard still running at two hours is stuck, and without a
+    # limit it held main's concurrency group (and a hosted slot) for GitHub's default six hours.
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: read
@@ -54,7 +57,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The device management set is the largest; it runs in six shards so the slowest shard stays near an hour. Its shards
+          # come first: GitHub starts matrix jobs in order, so under the hosted concurrent-job limit the long ones never wait.
+          - { name: Device management 1/6, shard: 1/6, script: mutation-device-management.mjs }
+          - { name: Device management 2/6, shard: 2/6, script: mutation-device-management.mjs }
+          - { name: Device management 3/6, shard: 3/6, script: mutation-device-management.mjs }
+          - { name: Device management 4/6, shard: 4/6, script: mutation-device-management.mjs }
+          - { name: Device management 5/6, shard: 5/6, script: mutation-device-management.mjs }
+          - { name: Device management 6/6, shard: 6/6, script: mutation-device-management.mjs }
           - { name: Public map, script: mutation-public-map.mjs }
+          - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
           - { name: Broker discovery, script: mutation-broker-discovery.mjs }
           - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }
@@ -64,14 +76,10 @@ jobs:
           - { name: Join and recovery, script: mutation-join-recovery.mjs }
           - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
           - { name: Admin API, script: mutation-admin-api.mjs }
-          # The device management set is the largest; it runs in four shards so each fits the hosted job's time limit.
-          - { name: Device management 1/4, shard: 1/4, script: mutation-device-management.mjs }
-          - { name: Device management 2/4, shard: 2/4, script: mutation-device-management.mjs }
-          - { name: Device management 3/4, shard: 3/4, script: mutation-device-management.mjs }
-          - { name: Device management 4/4, shard: 4/4, script: mutation-device-management.mjs }
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }
+          - { name: Reader assignment offers, script: mutation-reader-offers.mjs }
           - { name: Reader API case validator, script: mutation-reader-cases.mjs }
           - { name: Mutation selector, script: mutation-select-changed.mjs }
     name: mutation (${{ matrix.name }})
@@ -90,13 +98,23 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
-        # (add the label, then re-run the jobs). Pushes to main, the nightly run and a manual run select every mutant.
-        if: github.event_name == 'pull_request'
+        # (add the label, then re-run the jobs). A push to main runs only the mutants on the lines that push changed
+        # (since the commit main was at before it). The nightly run and a manual run select every mutant, so a gap a
+        # changed-only run cannot see (say, a test weakened in a file the selector does not map) is caught within a day.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
           labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
           base=$(git rev-parse HEAD^1)

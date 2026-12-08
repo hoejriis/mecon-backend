@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.1",
+ "contract": "mecon-admin-api/1.0.0-draft.2",
  "synthetic": true,
  "group": "infra",
  "cases": [
@@ -72,6 +72,7 @@
        "node-7": {
         "kind": "connector",
         "connectivity": "unknown",
+        "last_report_at": null,
         "health": "unknown",
         "credential": {
          "state": "unset"
@@ -95,6 +96,22 @@
       "absent": [
        "credential",
        "last_action"
+      ]
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "id": "node-2",
+       "kind": "backend"
+      },
+      "absent": [
+       "credential"
       ]
      }
     },
@@ -176,7 +193,7 @@
      "change": "node",
      "id": "node-1",
      "set": {
-      "last_report_at": 0
+      "last_report_at": null
      }
     },
     {
@@ -188,6 +205,7 @@
       "status": 200,
       "body": {
        "connectivity": "connected",
+       "last_report_at": null,
        "health": "unknown"
       }
      }
@@ -622,8 +640,10 @@
       "status": 200,
       "body": {
        "action": "node.restart",
+       "action_id": "act-1",
        "target_id": "node-3",
-       "result": "requested"
+       "result": "requested",
+       "replayed": false
       }
      }
     },
@@ -637,6 +657,7 @@
       "body": {
        "last_action": {
         "action": "node.restart",
+        "action_id": "act-1",
         "state": "requested",
         "at": 1000000
        }
@@ -650,6 +671,7 @@
      "set": {
       "last_action": {
        "action": "node.restart",
+       "action_id": "act-1",
        "state": "succeeded",
        "at": 1000005
       }
@@ -664,6 +686,7 @@
       "status": 200,
       "body": {
        "last_action": {
+        "action_id": "act-1",
         "state": "succeeded",
         "at": 1000005
        }
@@ -697,6 +720,196 @@
      "expect": {
       "status": 409,
       "code": "preview_required"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-14",
+   "title": "A second restart of the same node has its own action id, so the first one's end is never taken for the second's",
+   "rules": [
+    "ad-action-id",
+    "ad-node-actions"
+   ],
+   "steps": [
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action_id": "act-1",
+       "result": "requested"
+      }
+     }
+    },
+    {
+     "do": "world",
+     "change": "node",
+     "id": "node-3",
+     "set": {
+      "last_action": {
+       "action": "node.restart",
+       "action_id": "act-1",
+       "state": "succeeded",
+       "at": 1000005
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "previewAction",
+     "actor": "u-admin",
+     "body": {
+      "action": "node.restart",
+      "target_id": "node-3"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p2",
+     "key": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action_id": "act-2",
+       "result": "requested"
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "last_action": {
+        "action": "node.restart",
+        "action_id": "act-2",
+        "state": "requested",
+        "at": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "applyAction",
+     "actor": "u-admin",
+     "preview": "$p1",
+     "key": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "action_id": "act-1",
+       "replayed": true
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "last_action": {
+        "action_id": "act-2",
+        "state": "requested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "nod-15",
+   "title": "A broker or a Proxy that has never reported says so with null, never a time",
+   "rules": [
+    "ad-health",
+    "ad-broker-status",
+    "ad-proxy-status"
+   ],
+   "setup": {
+    "nodes": {
+     "node-4": {
+      "last_report_at": null
+     },
+     "node-6": {
+      "connectivity": "unknown",
+      "last_report_at": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "call",
+     "op": "getBrokerStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "node-4": {
+        "last_report_at": null,
+        "health": "down"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getProxyStatus",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "items": {
+       "node-6": {
+        "connectivity": "unknown",
+        "last_report_at": null,
+        "health": "unknown"
+       }
+      }
+     }
+    },
+    {
+     "do": "call",
+     "op": "getNode",
+     "actor": "u-admin",
+     "id": "node-6",
+     "expect": {
+      "status": 200,
+      "body": {
+       "last_report_at": null,
+       "health": "unknown"
+      }
      }
     }
    ]

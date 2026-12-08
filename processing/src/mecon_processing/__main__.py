@@ -1,4 +1,4 @@
-"""Entry point: mecon-processing --config /etc/mecon-processing/config.toml [--once]"""
+"""Entry point: mecon-processing --config /etc/mecon-processing/config.toml [--once | --backfill-adverts]"""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", help="path to config.toml")
     ap.add_argument("--check-config", action="store_true", help="validate the config and exit")
     ap.add_argument("--once", action="store_true", help="process what is pending, then exit")
+    ap.add_argument("--backfill-adverts", action="store_true",
+                    help="replay the processed captures into the public map's advertisement projection, then exit")
     ap.add_argument("--version", action="store_true")
     a = ap.parse_args(argv)
     if a.version:
@@ -49,6 +51,13 @@ def main(argv: list[str] | None = None) -> int:
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
+
+    if a.backfill_adverts:
+        n = proc.backfill_adverts(reader)
+        log.info("backfill_done", adverts=n)
+        print(f"backfill: {n} advertisement receptions replayed")
+        store.close()
+        return 0
 
     if a.once:
         n = proc.drain(reader)

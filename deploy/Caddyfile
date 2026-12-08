@@ -8,6 +8,25 @@ import /etc/caddy/reader-headers.caddy
 :8080 {
 	root * /srv
 	import reader_headers
+	encode zstd gzip
+
+	# Anonymous public map feed (contracts/public-map/v1), enabled once the feed
+	# runs beside this server (reader-backend: python -m
+	# mecon_reader_backend.public_map, off until started with --enabled). Set
+	# PUBLIC_MAP_URL at run time (for example http://127.0.0.1:8788). Its own
+	# block, ahead of /api/*: the browser's cookies and any Authorization header
+	# never reach the feed, a Set-Cookie never comes back from it, and the feed's
+	# Cache-Control is kept (reader_headers leaves /api/* alone). This server
+	# replaces X-Forwarded-For with the client's address, so start the feed with
+	# --trusted-proxy set to the address this server connects from: its
+	# per-address request limit then counts clients, not this proxy.
+	# handle /api/public/v1/* {
+	# 	reverse_proxy {$PUBLIC_MAP_URL} {
+	# 		header_up -Cookie
+	# 		header_up -Authorization
+	# 		header_down -Set-Cookie
+	# 	}
+	# }
 
 	# Backend proxy, enabled once the Reader talks to a Backend. Set BACKEND_URL
 	# at run time (for example https://mecon.cloud).
@@ -15,7 +34,10 @@ import /etc/caddy/reader-headers.caddy
 	# 	reverse_proxy {$BACKEND_URL}
 	# }
 
-	encode zstd gzip
-	try_files {path} /index.html
-	file_server
+	# Everything else is the app. Inside its own handle, so the SPA fallback
+	# (try_files) never rewrites a path one of the blocks above serves.
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
 }

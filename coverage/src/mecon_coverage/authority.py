@@ -29,7 +29,8 @@ class Authority(Protocol):
 def judge(deployment_id: str, credential: dict | None, source: dict | None, kind: str) -> Granted | Denied:
     """The contract's order: unknown or another Deployment's credential, revoked, wrong kind, retired or missing
     source, withdrawn consent, no consent."""
-    if not credential or credential.get("deployment_id", deployment_id) != deployment_id:
+    # A credential this directory cannot place in a Deployment is unknown here: a missing or empty one is refused.
+    if not credential or not credential.get("deployment_id") or credential["deployment_id"] != deployment_id:
         return Denied(401, "unauthenticated")
     if credential.get("revoked"):
         return Denied(401, "credential_revoked")

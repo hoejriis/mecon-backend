@@ -19,8 +19,11 @@ def item(i=1):
 @pytest.fixture
 def env(tmp_path):
     store = Store(str(tmp_path / "c.sqlite3"), clock=lambda: NOW)
-    auth = MemoryAuthority("dep", {"tok": {"kind": "native", "source_id": "src_1"},
-                                   "key": {"kind": "adapter", "source_id": "src_1"}},
+    auth = MemoryAuthority("dep", {"tok": {"kind": "native", "source_id": "src_1", "deployment_id": "dep"},
+                                   "key": {"kind": "adapter", "source_id": "src_1", "deployment_id": "dep"},
+                                   "nodep": {"kind": "native", "source_id": "src_1"},
+                                   "emptydep": {"kind": "native", "source_id": "src_1", "deployment_id": ""},
+                                   "otherdep": {"kind": "native", "source_id": "src_1", "deployment_id": "dep-b"}},
                            {"src_1": {"source_id": "src_1", "consent_record": CONSENT}})
     adm = Admission(max_in_flight=1)
     client = TestClient(create_app(store, auth, adm))
@@ -99,3 +102,11 @@ def test_the_adapter_key_is_not_accepted_as_a_bearer_and_errors_have_the_contrac
     r = post(client, {"observations": [item()]}, token="key")
     assert r.status_code == 403
     assert set(r.json()) == {"code", "message", "request_id", "retryable"} and "retry-after" not in r.headers
+
+
+@pytest.mark.parametrize("token", ["nodep", "emptydep", "otherdep"])
+def test_a_credential_that_cannot_be_placed_in_this_deployment_is_unknown(env, token):
+    store, _, client = env
+    r = post(client, {"observations": [item()]}, token=token)
+    assert r.status_code == 401 and r.json()["code"] == "unauthenticated"
+    assert store.count_all() == 0

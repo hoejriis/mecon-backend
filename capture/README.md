@@ -30,11 +30,11 @@ Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && pytho
 
 ## Run against the public Meshat feed
 
-[`config.meshat.example.toml`](config.meshat.example.toml) is a complete configuration for the MeshCore feed of Meshat.se. No code change was needed: the transport (MQTT over WebSocket on port 443 with TLS, path `/mqtt`) is one the profile already supports.
+[`config.meshat.example.toml`](config.meshat.example.toml) is a complete configuration for the MeshCore feed of Meshat.se. No code change was needed: the transport (MQTT over TCP with TLS on port 8883) is one the profile already supports.
 
 | Fact | Value | Public source |
 | --- | --- | --- |
-| Broker | `meshcore-mqtt.meshat.se`, port 443, TLS, MQTT over WebSocket, path `/mqtt` | [Meshat.se, Anslut till MQTT-servern](https://meshat.se/mqtt/connect-to-mqtt/) and [MeshCore till MQTT](https://meshat.se/mqtt/meshcore-till-mqtt/) (the path is the one the broker's documentation gives) |
+| Broker | `mqtt.meshat.se`, port 8883, MQTT over TCP with TLS, for a subscriber account; it carries the `meshcore/` topics. The MeshCore WebSocket endpoint (`meshcore-mqtt.meshat.se`, port 443, path `/mqtt`) refused a subscriber account in a live connect on 2026-12-08 (CONNACK 135). | [Meshat.se, Anslut till MQTT-servern](https://meshat.se/mqtt/connect-to-mqtt/) and [MeshCore till MQTT](https://meshat.se/mqtt/meshcore-till-mqtt/) (the path is the one the broker's documentation gives) |
 | Topics | `meshcore/<area code>/<observer public key, 64 hex>/<subtopic>`; packets on `packets` | [the broker's protocol document](https://github.com/Bjorkan/meshcore-mqtt-broker/blob/main/docs/protocol.md) |
 | Payload | a JSON envelope with `origin_id`, `direction`, `raw` (packet bytes in hex), `SNR`, `RSSI` | [meshcoretomqtt, example messages](https://github.com/Cisien/meshcoretomqtt) |
 | Access | **no anonymous access**; a subscriber needs an account the broker's operator assigns | the broker's protocol document ("no anonymous access"); confirmed for the general broker `mqtt.meshat.se` by a refused anonymous CONNECT (return code 5) on ports 1883 and 8883 |

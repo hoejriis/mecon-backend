@@ -27,9 +27,16 @@ The checks run in the contract's order:
 
 Then every item is judged on its own. A rejected item does not stop the others.
 
-Everything the request stores goes into one `BEGIN IMMEDIATE` transaction. `journal_mode` is WAL and `synchronous`
-is FULL. The answer says `durable: true` only after `COMMIT` has returned. If the commit fails, the answer is 503 and
-nothing from that request is stored, so the client sends the same batch again.
+**Group commit (section 4.1).** A request whose items are judged joins a group, and the group is one
+`BEGIN IMMEDIATE` transaction. Requests are stored in the order they joined, so when two carry one identifier the
+first is `accepted` and the later one `duplicate`. A write starts as soon as the writer is free, after an optional
+linger of at most 1 second, or at once when the group holds 5,000 items. While a write runs, new requests form the
+next group. Items are judged before joining, so one request's bad item never fails another's write. All database work
+runs on the event loop's thread, on one connection.
+
+Everything a group stores goes into that one transaction. `journal_mode` is WAL and `synchronous`
+is FULL. The answer says `durable: true` only after `COMMIT` has returned. If the commit fails, every request in the group
+is answered 503 and nothing from any of them is stored, so each client sends the same batch again.
 
 Dedup is decided by `observation_id`:
 

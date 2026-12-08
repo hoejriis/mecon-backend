@@ -2,8 +2,9 @@
 catchUpCoverageEvents (the last only for an authenticated peer of this Deployment).
 
 A request is checked in the contract's order: the credential and consent, the size on the wire, the shape, an empty
-batch, the batch bound, admission (429) and storage (503); then every item is judged alone and the stored ones are
-committed in one transaction. ``durable: true`` is written only after the commit has returned.
+batch, the batch bound and admission (429). Then every item is judged alone, and the request joins a group commit
+(section 4.1): its records are written with the group's, and ``durable: true`` is answered only after the group's
+commit has returned. A failed group write is 503 for every request in it, with nothing stored.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from starlette.routing import Route
 from . import params as P
 from .authority import Authority, Denied
 from .federation import CatchUpError, parse_limit, serve
+from .group import GroupCommitter
 from .canon import dumps
 from .items import Judged, judge_native, map_meshmapper_item
 from .store import ACCEPTED, DUPLICATE, StorageUnavailable, Store
@@ -45,10 +47,10 @@ _MESSAGES = {
 
 
 class Admission:
-    """A bound on requests being judged at once. Over it, a request is answered 429 before anything is stored.
+    """A bound on requests being judged or waiting for their group's write at once. Over it, a request is answered 429 before anything is stored.
     ``forced`` turns every request away (operations and tests)."""
 
-    def __init__(self, max_in_flight: int = 8):
+    def __init__(self, max_in_flight: int = 64):
         self.max_in_flight = max_in_flight
         self.in_flight = 0
         self.forced = False
@@ -112,6 +114,7 @@ class Ingest:
     store: Store
     authority: Authority
     admission: Admission
+    group: GroupCommitter
 
     def catch_up(self, request: Request) -> Response:
         """Served only to an authenticated peer of this Deployment."""
@@ -157,37 +160,39 @@ class Ingest:
         if not self.admission.enter():
             return error(429, "rate_limited", retryable=True, retry_after=P.RATE_LIMITED_RETRY_AFTER_S)
         try:
-            return self._commit(items, granted, judge)
+            return await self._commit(items, granted, judge)
         finally:
             self.admission.leave()
 
-    def _commit(self, items: list, granted, judge) -> Response:
+    async def _commit(self, items: list, granted, judge) -> Response:
+        now = self.store.clock()
+        judged = [judge(item, source_id=granted.source_id, now=now, contact_opt_in=granted.contact_opt_in)
+                  for item in items]  # judged before joining: a bad item never fails another request's write
+        to_store = [j.record for j in judged if j.record is not None]
         try:
-            with self.store.transaction() as tx:
-                now = self.store.clock()
-                results = []
-                for index, item in enumerate(items):
-                    j = judge(item, source_id=granted.source_id, now=now, contact_opt_in=granted.contact_opt_in)
-                    if j.ignored_type:
-                        results.append({"index": index, "status": "ignored", "reason": j.ignored_type})
-                        continue
-                    if j.rejected:
-                        results.append({"index": index, "status": "rejected", "reason": j.rejected, "retryable": False})
-                        continue
-                    outcome = tx.store(j.record)
-                    r: dict = {"index": index, "observation_id": j.record["observation_id"]}
-                    if outcome in (ACCEPTED, DUPLICATE):
-                        r["status"] = outcome
-                        if j.ignored_fields:
-                            r["ignored_fields"] = j.ignored_fields
-                        if j.dropped_fields:
-                            r["dropped_fields"] = j.dropped_fields
-                    else:
-                        r.update(status="rejected", reason=outcome, retryable=False)
-                    results.append(r)
-            # the commit has returned: only now is anything acknowledged
+            outcomes = iter(await self.group.submit(to_store))
         except StorageUnavailable:
             return error(503, "storage_unavailable", retryable=True, retry_after=P.STORAGE_RETRY_AFTER_S)
+        # the group's commit has returned: only now is anything acknowledged
+        results = []
+        for index, j in enumerate(judged):
+            if j.ignored_type:
+                results.append({"index": index, "status": "ignored", "reason": j.ignored_type})
+                continue
+            if j.rejected:
+                results.append({"index": index, "status": "rejected", "reason": j.rejected, "retryable": False})
+                continue
+            outcome = next(outcomes)
+            r: dict = {"index": index, "observation_id": j.record["observation_id"]}
+            if outcome in (ACCEPTED, DUPLICATE):
+                r["status"] = outcome
+                if j.ignored_fields:
+                    r["ignored_fields"] = j.ignored_fields
+                if j.dropped_fields:
+                    r["dropped_fields"] = j.dropped_fields
+            else:
+                r.update(status="rejected", reason=outcome, retryable=False)
+            results.append(r)
 
         def count(s: str) -> int:
             return sum(1 for r in results if r["status"] == s)
@@ -197,8 +202,10 @@ class Ingest:
         return Response(dumps(body), status_code=200, media_type="application/json")
 
 
-def create_app(store: Store, authority: Authority, admission: Admission | None = None) -> Starlette:
-    ingest = Ingest(store=store, authority=authority, admission=admission or Admission())
+def create_app(store: Store, authority: Authority, admission: Admission | None = None,
+               group: GroupCommitter | None = None) -> Starlette:
+    ingest = Ingest(store=store, authority=authority, admission=admission or Admission(),
+                    group=group or GroupCommitter(store))
 
     async def native(request: Request) -> Response:
         return await ingest.handle(request, kind="native", field="observations", bound=P.NATIVE_MAX_BATCH,

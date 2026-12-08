@@ -15,8 +15,8 @@ eligible: its fleet cannot be told. A node is left out while an eligible receive
 advertisement that did not become current more than 60 s after its current one was first heard: its clock went
 back, and the processor keeps the older-clock advertisement from becoming current for up to an hour, so the current
 row's position may be one the node has since withdrawn. The name is the advertised name, else the first eight
-characters of the key. The catalogue is re-read at most every `catalogue_refresh_s` (15 s); a node it no longer
-lists is announced once as `node_revoked`.
+characters of the key. The catalogue is re-read at most every `catalogue_refresh_s` (15 s), and at once when who is
+eligible changes; a node it no longer lists is announced once as `node_revoked`.
 
 **Events.** New receptions are read in capture order. Only eligible receptions count. A packet is published once its
 first eligible reception is `SETTLE_S` old: one `advert` pulse when it is a verified advertisement of a listed node
@@ -134,7 +134,7 @@ class Eligibility:
 
 @dataclass(frozen=True)
 class PublicMapConfig:
-    enabled: bool = True  # the off switch: off, both operations answer 404
+    enabled: bool = False  # the off switch, off by default: both operations answer 404 until it is on
     eligibility: Eligibility = field(default_factory=Eligibility)
     rate_limit: int = 120  # requests per client address and window, both operations together
     rate_window_s: int = 60
@@ -190,7 +190,8 @@ class PublicMapFeed:
     """The feed's state: the catalogue, the event log, line refs, cursors and the per-address request limit.
 
     `clock` and `store_path` are injected; `refresh()` is the periodic work (requests run it, at most every
-    `refresh_min_interval_s`; tests call it with force=True). `eligibility` is read again at every catalogue refresh.
+    `refresh_min_interval_s`; tests call it with force=True). `eligibility` is read again at every refresh, and an
+    answer that differs from the one the catalogue was read with re-reads the catalogue at once.
     """
 
     def __init__(self, store_path: str, config: PublicMapConfig | None = None, *,
@@ -209,6 +210,7 @@ class PublicMapFeed:
         self._listed: dict[str, _Node] = {}
         self._prefixes: dict[str, tuple[int, str]] = {}  # 4 or 6 hex digits -> (how many keys share it, one of them)
         self._catalogue_at: datetime | None = None
+        self._catalogue_elig: Eligibility | None = None  # who was eligible when the catalogue was read
         self._last_capture: int | None = None
         self._last_refresh: datetime | None = None
         self._pending: dict[str, _Pending] = {}
@@ -232,7 +234,7 @@ class PublicMapFeed:
             elig, failed = self._read_eligibility()
             conn = store.connect(self.store_path)
             try:
-                if (failed or self._catalogue_at is None
+                if (failed or self._catalogue_at is None or elig != self._catalogue_elig
                         or (now - self._catalogue_at).total_seconds() >= self.config.catalogue_refresh_s):
                     self._reload_catalogue(conn, now, elig)
                 self._read_receptions(conn, now, elig)
@@ -293,7 +295,7 @@ class PublicMapFeed:
             for key in sorted(gone):
                 self._append({"kind": "node_revoked", "public_node_id": key.lower()}, None,
                              now + timedelta(seconds=REVOKED_KEEP_S), key)
-        self._listed, self._prefixes, self._catalogue_at = listed, prefixes, now
+        self._listed, self._prefixes, self._catalogue_at, self._catalogue_elig = listed, prefixes, now, elig
 
     def _read_receptions(self, conn: sqlite3.Connection, now: datetime, elig: Eligibility) -> None:
         if self._last_capture is None:
@@ -575,3 +577,11 @@ def create_public_map_app(feed: PublicMapFeed) -> Starlette:
     app.state.operations = {"getPublicNodes": ("GET", PREFIX + "/nodes"),
                             "getPublicEvents": ("GET", PREFIX + "/events")}
     return app
+
+
+if __name__ == "__main__":  # `python -m mecon_reader_backend.public_map`: run the feed (public_map_main.py)
+    import sys
+
+    from .public_map_main import main
+
+    sys.exit(main())

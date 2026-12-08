@@ -98,7 +98,7 @@ def test_who_is_eligible_is_read_again_and_a_node_no_longer_heard_eligibly_is_re
 
 
 def test_an_unreadable_store_answers_an_empty_catalogue(tmp_path):
-    feed = PublicMapFeed(str(tmp_path / "missing.sqlite"), PublicMapConfig())
+    feed = PublicMapFeed(str(tmp_path / "missing.sqlite"), PublicMapConfig(enabled=True))
     r = get(create_public_map_app(feed), PREFIX + "/nodes")
     assert r.status_code == 200 and r.json()["nodes"] == []
 
@@ -224,7 +224,8 @@ def test_x_forwarded_for_is_believed_only_from_a_trusted_proxy():
 
 
 def test_the_limit_reads_the_forwarded_address_behind_a_trusted_proxy(tmp_path):
-    world = PublicMapWorld(DESC, tmp_path, config=PublicMapConfig(trusted_proxies=("10.0.0.0/8",), rate_limit=1))
+    cfg = PublicMapConfig(enabled=True, trusted_proxies=("10.0.0.0/8",), rate_limit=1)
+    world = PublicMapWorld(DESC, tmp_path, config=cfg)
     hdr = {"X-Forwarded-For": "198.51.100.1"}
     assert get(world.app, PREFIX + "/nodes", address="10.0.0.2", headers=hdr).status_code == 200
     assert get(world.app, PREFIX + "/nodes", address="10.0.0.3", headers=hdr).status_code == 429

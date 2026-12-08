@@ -82,7 +82,7 @@ class PublicMapWorld:
                                        other_fleet_receivers=others)
         for name in self.nodes:
             self.seed(name)
-        self.feed = PublicMapFeed(self.path, config or PublicMapConfig(eligibility=self.eligibility),
+        self.feed = PublicMapFeed(self.path, config or PublicMapConfig(enabled=True, eligibility=self.eligibility),
                                   clock=lambda: self.now, eligibility=lambda: self.eligibility)
         self.feed.refresh(force=True)
         self.app = create_public_map_app(self.feed)

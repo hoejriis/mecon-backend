@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 
 from . import params as P
 from .canon import canonical, digest, dumps
@@ -107,10 +108,13 @@ class StorageUnavailable(Exception):
 @dataclass
 class Faults:
     """A test seam. ``begin`` and ``commit`` raise a real ``sqlite3.OperationalError`` at that step of today's
-    transaction; ``after_commit`` stands for a crash straight after the commit: the follow-up work is not done."""
+    transaction; ``after_commit`` stands for a crash straight after the commit: the follow-up work is not done;
+    ``follow_up`` makes every follow-up step fail with an ``sqlite3.OperationalError`` (no crash): it stays unfinished
+    and is tried again."""
     begin: bool = False
     commit: bool = False
     after_commit: bool = False
+    follow_up: bool = False
 
 
 def day_name(day: int) -> str:
@@ -161,10 +165,15 @@ class Store:
         self._days: dict[int, sqlite3.Connection] = {}
         self._tx_day: int | None = None
         self._after: list[Callable[[], None]] = []
-        # identifiers whose smaller-digest copy is committed in a newer file while the older copy may still be there
-        # (until the follow-up delete, or the next start's sweep): the newer file is always looked at for them
-        self._replacing: dict[str, int] = {}
-        self._replaced_in_tx: dict[str, int] = {}
+        # Follow-up work a commit's pending_delete rows describe, keyed ("tombstone", id), ("retire", source),
+        # ("replace", id, day) or ("compact", epoch). An entry joins at COMMIT (or from the startup sweep) and leaves
+        # only when its work succeeds; until then it is tried again before every commit and by maintenance, and a
+        # pending deletion already guards its identifier or source in every file.
+        self._unfinished: dict[tuple, Callable[[], None]] = {}
+        self._tx_unfinished: dict[tuple, Callable[[], None]] = {}
+        # identifiers whose smaller-digest copy is committed in a newer file while the older copy may still be there:
+        # those newer files are always looked at for them
+        self._replacing: dict[str, set[int]] = {}
         for day in self.existing_days():
             self._open_day(day)
         self.sweep()
@@ -223,6 +232,8 @@ class Store:
         """``BEGIN IMMEDIATE`` ... ``COMMIT`` on today's file. Any failure, at begin, in the body or at commit, rolls
         back and raises ``StorageUnavailable`` (or the body's own exception). Returning from the ``with`` means the
         commit returned; the follow-up work its ``pending_delete`` rows describe is then done before returning."""
+        if self._unfinished:
+            self.finish_pending()  # outside the transaction: these write to other files
         day = self.today()
         try:
             if self.faults.begin:
@@ -231,7 +242,7 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
         except sqlite3.Error as e:
             raise StorageUnavailable(str(e)) from e
-        self._tx_day, self._after, self._replaced_in_tx = day, [], {}
+        self._tx_day, self._after, self._tx_unfinished = day, [], {}
         conflicts_before, seq_before = self.conflicts, self._next_seq
         try:
             yield self
@@ -240,7 +251,7 @@ class Store:
             db.execute("COMMIT")
         except BaseException as e:
             self.conflicts, self._next_seq = conflicts_before, seq_before
-            self._tx_day, self._after, self._replaced_in_tx = None, [], {}
+            self._tx_day, self._after, self._tx_unfinished = None, [], {}
             try:
                 db.execute("ROLLBACK")
             except sqlite3.Error:
@@ -249,15 +260,45 @@ class Store:
                 raise StorageUnavailable(str(e)) from e
             raise
         after, self._tx_day, self._after = self._after, None, []
-        self._replacing.update(self._replaced_in_tx)  # durable now, whatever happens to the follow-up work
-        self._replaced_in_tx = {}
+        done, self._tx_unfinished = self._tx_unfinished, {}
+        self._register(done)  # durable now, whatever happens to the follow-up work
         if self.faults.after_commit:
             return  # a crash here: the sweep finishes it on the next start
         for step in after:
             try:
                 step()
             except sqlite3.Error:
-                pass  # durable already; the pending row stays for the sweep
+                pass  # the index is only a hint
+        self._run_unfinished(list(done))
+
+    def _register(self, work: dict[tuple, Callable[[], None]]) -> None:
+        for key, fn in work.items():
+            self._unfinished[key] = fn
+            if key[0] == "replace":
+                self._replacing.setdefault(key[1], set()).add(key[2])
+
+    def _run_unfinished(self, keys: list[tuple]) -> None:
+        for key in keys:
+            fn = self._unfinished.get(key)
+            if fn is None:
+                continue
+            try:
+                if self.faults.follow_up:
+                    raise sqlite3.OperationalError("injected: follow-up failed")
+                fn()
+            except sqlite3.Error:
+                continue  # durable already; it stays unfinished and is tried again
+            del self._unfinished[key]
+            if key[0] == "replace":
+                days = self._replacing.get(key[1], set())
+                days.discard(key[2])
+                if not days:
+                    self._replacing.pop(key[1], None)
+
+    def finish_pending(self) -> int:
+        """Tries every unfinished follow-up again. Returns how many are still unfinished."""
+        self._run_unfinished(list(self._unfinished))
+        return len(self._unfinished)
 
     def retention_cutoff(self) -> int:
         return self.clock() - self.retention_days * DAY_S
@@ -271,13 +312,11 @@ class Store:
             return "source_retired"
         if oid and g.execute("SELECT 1 FROM tombstones WHERE observation_id=?", (oid,)).fetchone():
             return "tombstoned"
-        if self._tx_day is not None:
-            db = self._db
-            if sid and db.execute("SELECT 1 FROM pending_delete WHERE kind='retire' AND source_id=?", (sid,)).fetchone():
-                return "source_retired"
-            if oid and db.execute("SELECT 1 FROM pending_delete WHERE kind='tombstone' AND observation_id=?",
-                                  (oid,)).fetchone():
-                return "tombstoned"
+        # a deletion committed but not finished (its pending row may be in any file), or in the open transaction
+        if sid and (("retire", sid) in self._unfinished or ("retire", sid) in self._tx_unfinished):
+            return "source_retired"
+        if oid and (("tombstone", oid) in self._unfinished or ("tombstone", oid) in self._tx_unfinished):
+            return "tombstoned"
         return None
 
     # -- finding an identifier -------------------------------------------------------------------------------------------
@@ -299,8 +338,8 @@ class Store:
         hint = self._ids.execute("SELECT day FROM ids WHERE observation_id=?", (oid,)).fetchone()
         if hint:
             look(hint[0])
-        if oid in self._replacing:
-            look(self._replacing[oid])
+        for day in self._replacing.get(oid, ()):
+            look(day)
         if self._tx_day is not None:
             look(self._tx_day)
         if not found:
@@ -341,8 +380,7 @@ class Store:
                                "VALUES (?,?,?,?,?)", (oid, sid, rec["captured_at"], new, dumps(rec)))
                     db.execute("INSERT INTO pending_delete (kind, observation_id, old_day, digest, at) "
                                "VALUES ('replace', ?, ?, ?, ?)", (oid, day, new, self.clock()))
-                    self._replaced_in_tx[oid] = today
-                    self._after.append(lambda: self._finish_replace(today, oid, day, new))
+                    self._tx_unfinished[("replace", oid, today)] = lambda: self._finish_replace(today, oid, day, new)
                 self._append("observation", rec)
                 self._after.append(lambda: self._index(oid, today, new))
             return DUPLICATE
@@ -383,7 +421,7 @@ class Store:
         db, today, now = self._db, self._tx_day, self.clock()
         self._append_guard("tombstone", oid, None)
         db.execute("INSERT INTO pending_delete (kind, observation_id, at) VALUES ('tombstone', ?, ?)", (oid, now))
-        self._after.append(lambda: self._finish_tombstone(today, oid, now))
+        self._tx_unfinished[("tombstone", oid)] = lambda: self._finish_tombstone(today, oid, now)
         return True
 
     def retire(self, source_id: str) -> bool:
@@ -393,7 +431,7 @@ class Store:
         db, today, now = self._db, self._tx_day, self.clock()
         self._append_guard("source_retired", None, source_id)
         db.execute("INSERT INTO pending_delete (kind, source_id, at) VALUES ('retire', ?, ?)", (source_id, now))
-        self._after.append(lambda: self._finish_retire(today, source_id, now))
+        self._tx_unfinished[("retire", source_id)] = lambda: self._finish_retire(today, source_id, now)
         return True
 
     def _finish_tombstone(self, day: int, oid: str, at: int) -> None:
@@ -418,8 +456,6 @@ class Store:
             old.execute("DELETE FROM observations WHERE observation_id=? AND digest<>?", (oid, new))
         self._index(oid, day, new)
         self._clear_pending(day, "replace", "observation_id", oid)
-        if self._replacing.get(oid) == day:
-            del self._replacing[oid]
 
     def _clear_pending(self, day: int, kind: str, col: str, value: str) -> None:
         db = self._day(day)
@@ -433,13 +469,16 @@ class Store:
             db = self._day(day)
             rows = db.execute("SELECT kind, observation_id, source_id, old_day, digest, at FROM pending_delete "
                               "ORDER BY id").fetchall()
+            work: dict[tuple, Callable[[], None]] = {}
             for kind, oid, sid, old_day, dig, at in rows:
-                if kind == "tombstone":
-                    self._finish_tombstone(day, oid, at)  # writes the guard if it is missing
+                if kind == "tombstone":  # its guard is written if it is missing
+                    work[("tombstone", oid)] = partial(self._finish_tombstone, day, oid, at)
                 elif kind == "retire":
-                    self._finish_retire(day, sid, at)
+                    work[("retire", sid)] = partial(self._finish_retire, day, sid, at)
                 elif kind == "replace":
-                    self._finish_replace(day, oid, old_day, dig)
+                    work[("replace", oid, day)] = partial(self._finish_replace, day, oid, old_day, dig)
+            self._register(work)
+            self._run_unfinished(list(work))  # what fails here stays unfinished, and guards, until it succeeds
             e = db.execute("SELECT value FROM meta WHERE key='events_epoch'").fetchone()
             if e and int(e[0]) > self.epoch():  # a compaction interrupted after its first commit
                 self._guards.execute("UPDATE meta SET value=? WHERE key='epoch'", (e[0],))
@@ -538,7 +577,7 @@ class Store:
                 if d != today:
                     self._day(d).execute("DELETE FROM events")
 
-        self._after.append(finish)
+        self._tx_unfinished[("compact", new_epoch)] = finish
 
     def position_valid(self, epoch: int, position: int) -> bool:
         """A cursor is still good when its epoch is current and the event it names still exists (or it is the start).
@@ -640,6 +679,13 @@ class Store:
 
     def event_count(self) -> int:
         return sum(self._day(d).execute("SELECT count(*) FROM events").fetchone()[0] for d in self._log_days())
+
+    def live_count(self) -> int:
+        """What a rebuilt log would hold: records inside retention, tombstones and retirements."""
+        cutoff = self.retention_cutoff()
+        held = sum(self._day(d).execute("SELECT count(*) FROM observations WHERE captured_at >= ?", (cutoff,)
+                                        ).fetchone()[0] for d in self.existing_days())
+        return held + self.tombstone_count() + self.retired_count()
 
     def pending_count(self) -> int:
         return sum(self._day(d).execute("SELECT count(*) FROM pending_delete").fetchone()[0]

@@ -887,7 +887,7 @@ const MUTANTS = [
   { id: "fwi104", description: "a direct link to a node page without admin is not refused", file: "src/routes/FleetPage.tsx", tests: T.fleetInfra,
     edits: [["return adminOn ? <InfraNodePage", "return true ? <InfraNodePage"]] },
   { id: "fwi105", description: "a node that never reported shows the epoch as its last report", file: "src/fleet/Infra.tsx", tests: T.fleetInfra,
-    edits: [["return at === 0 ? NOT_REPORTED :", "return at === -1 ? NOT_REPORTED :"]] },
+    edits: [["return at === null ? NOT_REPORTED :", "return at === 0 ? NOT_REPORTED :"]] },
   { id: "fwi106", description: "a missing credential is shown as not set", file: "src/fleet/Infra.tsx", tests: T.fleetInfra,
     edits: [["if (!n.credential) return NOT_REPORTED;", "if (!n.credential) return 'Not set';"]] },
   { id: "fwi107", description: "a missing last action is shown as none", file: "src/fleet/Infra.tsx", tests: T.fleetInfra,

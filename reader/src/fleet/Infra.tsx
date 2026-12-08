@@ -34,9 +34,9 @@ const CONNECTIVITY_TEXT: Record<AdminNode['connectivity'], string> = {
 const ADMIN_STATE_TEXT: Record<AdminNode['admin_state'], string> = { in_service: 'In service', draining: 'Draining' };
 const yesNo = (b: boolean) => (b ? 'Yes' : 'No');
 
-/** When a node last reported: 0 is the contract's "never". Always the last observation, never now. */
-export function reportText(at: number): string {
-  return at === 0 ? NOT_REPORTED : `${formatBackendTime(at)} (the Backend's last observation, not live)`;
+/** When a node last reported: null is the contract's "never" (draft.2; 0 is a real time). Always the last observation, never now. */
+export function reportText(at: number | null): string {
+  return at === null ? NOT_REPORTED : `${formatBackendTime(at)} (the Backend's last observation, not live)`;
 }
 
 function Field({ label, value }: { label: string; value: string }) {

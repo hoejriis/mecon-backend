@@ -9,7 +9,7 @@ import { CATALOGUE, PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWo
 import { CONTRACT_VERSION as FEDERATION_VERSION, STALE_AUTHZ_S } from './federation-reference.mjs';
 
 export { PRINCIPALS, SCOPES, ADMIN_FLEET_READ, PREVIEW_TTL_S, mergeWorld };
-export const CONTRACT_VERSION = '1.0.0-draft.1';
+export const CONTRACT_VERSION = '1.0.0-draft.2';
 /** The one principal of settings-scopes/v1 that every route of this contract needs, and the only one it looks at. */
 export const ADMIN_PRINCIPAL = 'instance_admin';
 export const DAY_S = 86400;
@@ -109,7 +109,7 @@ export class AdminDeployment {
     this.audit = [];
     this.events = [];
     this.seq = 0;
-    this.counters = { req: 0, aud: 0, prv: 0, fleet: 0, src: 0, revocation: 0, cred: 0 };
+    this.counters = { req: 0, aud: 0, prv: 0, fleet: 0, src: 0, revocation: 0, cred: 0, act: 0 };
     this.auditDown = false;
   }
 
@@ -146,6 +146,8 @@ export class AdminDeployment {
     if (!seen) return null;
     return seen.fingerprint === fingerprint ? clone(seen.response) : this.fail('idempotency_conflict');
   }
+  /** The answer to a replay of an action: the first answer, marked as a replay. A conflict is not an answer to mark. */
+  replayed(seen) { return seen.status === 200 ? { ...seen, body: { ...seen.body, replayed: true } } : seen; }
   remember(actor, key, fingerprint, response) { this.idem.set(`${actor}|${key}`, { fingerprint, response: clone(response) }); return response; }
   writeAudit(actor, action, scope, subject, extra = {}) {
     const entry = { id: `aud-${++this.counters.aud}`, at: this.now, actor_id: actor, action, scope, subject_id: subject, request_id: `req-${++this.counters.req}`, ...extra };
@@ -195,7 +197,7 @@ export class AdminDeployment {
   }
   nodeHealth(n) {
     if (n.connectivity === 'unreachable') return 'down';
-    if (n.connectivity === 'unknown' || n.last_report_at === 0) return 'unknown';
+    if (n.connectivity === 'unknown' || n.last_report_at === null) return 'unknown';
     return this.now - n.last_report_at > NODE_STALE_AFTER_S ? 'stale' : 'ok';
   }
   nodeView(id) {
@@ -214,7 +216,7 @@ export class AdminDeployment {
     if (g) return g;
     return this.ok(200, {
       contract: `mecon-admin-api/${CONTRACT_VERSION}`, caller: { user_id: actor },
-      actions: Object.entries(ACTIONS).map(([action, a]) => ({ action, target: a.target, destructive: a.destructive })),
+      actions: Object.entries(ACTIONS).map(([action, a]) => ({ action, target: a.target, destructive: a.destructive, ...(a.target === 'node' ? { node_kinds: [...NODE_ACTION_KINDS[action]] } : {}) })),
       limits: { preview_ttl_s: PREVIEW_TTL_S, page_default: PAGE_DEFAULT, page_max: PAGE_MAX },
     });
   }
@@ -275,13 +277,17 @@ export class AdminDeployment {
       disabled_account_days: DISABLED_ACCOUNT_DAYS, marker_days: MARKER_DAYS, max_days: RETENTION_MAX_DAYS,
     });
   }
+  /** The Backend instance of the inventory that is this peer, or null when the inventory has none (a peer this Deployment holds no node for). */
+  nodeOfPeer(id) {
+    return sorted(Object.keys(this.nodes)).find((n) => this.nodes[n].kind === 'backend' && this.nodes[n].instance === id) ?? null;
+  }
   peerView(id, p) {
     const retired = p.state === 'retired';
     const age = p.alone === true ? 0 : this.now - p.last_converged_at;
     const isolated = !retired && age > ISOLATED_AFTER_S;
     const localData = !retired ? 'present' : p.unreplicated_events > 0 ? 'kept' : p.wiped === true ? 'wiped' : 'awaiting_wipe';
     return {
-      instance_id: id, self: id === this.instance, state: p.state, last_converged_at: p.alone === true ? null : p.last_converged_at, authorization_age_s: age, isolated,
+      instance_id: id, node_id: this.nodeOfPeer(id), self: id === this.instance, state: p.state, last_converged_at: p.alone === true ? null : p.last_converged_at, authorization_age_s: age, isolated,
       issues_grants: p.state === 'active' && !isolated, accepts_ingestion: !retired, local_data: localData, owner_action: localData === 'kept' ? 'export_by_hand' : null,
     };
   }
@@ -424,6 +430,7 @@ export class AdminDeployment {
   execute(actor, action, target, extra = {}) {
     const a = ACTIONS[action];
     let result = 'applied';
+    const action_id = this.next('act');
     if (a.target === 'account') {
       const u = this.users[target];
       if (action === 'account.disable') {
@@ -461,7 +468,7 @@ export class AdminDeployment {
         this.secrets[`${target}.credential`] = `rotated-credential-${++this.counters.cred}`;
       } else if (action === 'node.restart') {
         result = 'requested';
-        n.last_action = { action, state: 'requested', at: this.now };
+        n.last_action = { action, action_id, state: 'requested', at: this.now };
       }
     } else {
       result = 'requested';
@@ -470,7 +477,7 @@ export class AdminDeployment {
     const scope = a.target;
     const audit_id = this.writeAudit(actor, a.audit, scope, target, extra);
     this.rev++;
-    return { action, target_id: target, result, audit_id, admin_rev: this.rev };
+    return { action, action_id, target_id: target, result, audit_id, admin_rev: this.rev, replayed: false };
   }
   parseAction(body) {
     if (typeof body?.action !== 'string' || !has(ACTIONS, body.action)) return this.fail('invalid_value');
@@ -484,7 +491,7 @@ export class AdminDeployment {
     if (typeof key !== 'string' || key.length < 1) return this.fail('bad_request');
     const fingerprint = canon({ op: 'run', action: body?.action, target: body?.target_id });
     const seen = this.replay(actor, key, fingerprint);
-    if (seen) return seen;
+    if (seen) return this.replayed(seen);
     const bad = this.parseAction(body);
     if (bad) return bad;
     if (ACTIONS[body.action].destructive) return this.fail('preview_required');
@@ -514,7 +521,7 @@ export class AdminDeployment {
     const pv = this.previews.get(previewId);
     if (!pv || pv.actor !== actor) return this.fail('preview_not_found');
     const seen = this.replay(actor, key, canon({ op: 'apply', preview: previewId }));
-    if (seen) return seen;
+    if (seen) return this.replayed(seen);
     if (pv.consumed) return this.fail('preview_consumed');
     if (this.now >= pv.expires_at) return this.fail('preview_expired');
     if (this.rev !== pv.rev) return this.fail('stale_preview');

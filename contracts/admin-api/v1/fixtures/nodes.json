@@ -88,7 +88,7 @@
    "label": "Connector two",
    "connectivity": "unknown",
    "version": "0.4.0",
-   "last_report_at": 0,
+   "last_report_at": null,
    "health": "unknown",
    "admin_state": "in_service",
    "serves_count": 0,

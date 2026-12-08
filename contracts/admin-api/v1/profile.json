@@ -1,6 +1,6 @@
 {
  "contract": "mecon-admin-api",
- "version": "1.0.0-draft.1",
+ "version": "1.0.0-draft.2",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, action, audit and status rules, never a real Backend, node or database.",
  "builds_on": {
   "settings_scopes": "settings-scopes/v1",
@@ -354,15 +354,15 @@
   },
   {
    "id": "ad-health",
-   "text": "Health is stated, never guessed. A node that is unreachable is `down`; one whose connectivity is unknown or that has never reported is `unknown`; one connected that reported more than 900 seconds ago is `stale`; otherwise `ok`. A source that is paused or retired is `inactive`; one never seen is `unknown`; one active and last seen more than 3600 seconds ago is `stale`; otherwise `ok`."
+   "text": "Health is stated, never guessed. A node that is unreachable is `down`; one whose connectivity is unknown or that has never reported is `unknown`, and a node, broker or Proxy that has never reported shows `last_report_at` as null, never 0 or another time; one connected that reported more than 900 seconds ago is `stale`; otherwise `ok`. A source that is paused or retired is `inactive`; one never seen is `unknown`; one active and last seen more than 3600 seconds ago is `stale`; otherwise `ok`."
   },
   {
    "id": "ad-nodes",
-   "text": "The inventory lists every node (Backend instance, broker, Connector, Proxy) with what it reports, its health, whether it is in service or draining, how many fleets it serves (not which), and for a node that holds a transport credential whether it is set and when it was last rotated. An unknown node is 404 `not_found`."
+   "text": "The inventory lists every node (Backend instance, broker, Connector, Proxy) with what it reports, its health, whether it is in service or draining, how many fleets it serves (not which), and for a node that holds a transport credential whether it is set and when it was last rotated. A Backend instance never has the `credential` field, because it holds no transport credential this contract manages (its key is the instance key of the endpoint catalogue); its absence means exactly that, never \"withheld\" or \"not known\". An unknown node is 404 `not_found`."
   },
   {
    "id": "ad-node-actions",
-   "text": "Draining and resuming apply to Backend instances and brokers, restarting to every node, rotating the credential and removing to brokers, Connectors and Proxies; another kind is 422 `action_not_applicable`. Draining needs a node in service and resuming one draining (409 `invalid_state`). A restart and a rotation need a node that is connected (409 `node_unreachable`). Removing needs a node that is draining or not connected (409 `invalid_state`) and takes it out of the inventory. A restart is answered `requested`; its end is a later state of the node."
+   "text": "Draining and resuming apply to Backend instances and brokers, restarting to every node, rotating the credential and removing to brokers, Connectors and Proxies; another kind is 422 `action_not_applicable`. The capabilities name these kinds as `node_kinds` on each node action, and on no other action. Draining needs a node in service and resuming one draining (409 `invalid_state`). A restart and a rotation need a node that is connected (409 `node_unreachable`). Removing needs a node that is draining or not connected (409 `invalid_state`) and takes it out of the inventory. A restart is answered `requested`; its end is a later state of the node."
   },
   {
    "id": "ad-peer-retirement",
@@ -401,8 +401,12 @@
    "text": "A preview can be applied before its expiry time and cannot at it: 409 `preview_expired`."
   },
   {
+   "id": "ad-action-id",
+   "text": "Every action that is run or applied has its own `action_id`, answered with it, the same in a replay of it, and never given to another action. A node's `last_action` names the action it is the state of, so a later `succeeded` or `failed` is told to be that action's and not an earlier one's of the same name."
+  },
+  {
    "id": "ad-idempotent",
-   "text": "A write needs an `Idempotency-Key` (400 `bad_request` without). The same key and the same request return the first answer and do nothing again; the same key with another request is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`."
+   "text": "A write needs an `Idempotency-Key` (400 `bad_request` without). The same key and the same request return the first answer and do nothing again, and an action's answer then says `replayed: true` (its first answer said `false`); the same key with another request is 409 `idempotency_conflict`; a new key on a used preview is `preview_consumed`."
   },
   {
    "id": "ad-confirm",
@@ -431,6 +435,10 @@
   {
    "id": "ad-recovery-key",
    "text": "No route of this contract reads, stores, rotates, escrows or exports the join and recovery key, its passphrase or a copy, lists who holds it, or restores a backup. The owner alone holds it, wrapped, and exports by hand; a restore is the cold recovery of the join and recovery contract. The validator refuses a route or a field that names one."
+  },
+  {
+   "id": "ad-peer-node",
+   "text": "Each peer of the federation status names its `node_id`: the Backend instance of the inventory that is that peer, or null when the inventory holds no node for it. The same peer is never named by two nodes."
   },
   {
    "id": "ad-fed-status",
@@ -598,6 +606,19 @@
    "rules": [
     "ad-audit-fail-closed",
     "ad-purge"
+   ]
+  },
+  {
+   "id": "dc-fields-for-clients",
+   "by": "contract author, from the gaps a Reader client met building on draft.1",
+   "decision": "Draft.2 adds what a client needs to show the Admin API without guessing: null for a time never reported, a stated reason for a Backend instance without a credential, the node of a peer, the kinds of node an action applies to, a replay told apart from a first answer, and the id of an action. Each is a field the Backend already knows; none widens what an Instance Admin may read or do.",
+   "rules": [
+    "ad-health",
+    "ad-nodes",
+    "ad-node-actions",
+    "ad-idempotent",
+    "ad-action-id",
+    "ad-peer-node"
    ]
   },
   {

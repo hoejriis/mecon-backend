@@ -43,13 +43,13 @@ export const WORLD = {
     'src-4': { name: 'Public feed D', state: 'active', last_seen_at: null },
   },
   nodes: {
-    'node-1': { kind: 'backend', label: 'Backend one', connectivity: 'connected', version: '0.9.0', last_report_at: 999900, admin_state: 'in_service', serves: ['fl-a'] },
-    'node-2': { kind: 'backend', label: 'Backend two', connectivity: 'connected', version: '0.9.0', last_report_at: 999950, admin_state: 'in_service', serves: ['fl-b', 'fl-c'] },
+    'node-1': { kind: 'backend', instance: 'peer-a', label: 'Backend one', connectivity: 'connected', version: '0.9.0', last_report_at: 999900, admin_state: 'in_service', serves: ['fl-a'] },
+    'node-2': { kind: 'backend', instance: 'peer-b', label: 'Backend two', connectivity: 'connected', version: '0.9.0', last_report_at: 999950, admin_state: 'in_service', serves: ['fl-b', 'fl-c'] },
     'node-3': { kind: 'broker', label: 'Broker primary', role: 'primary', connectivity: 'connected', version: '2.0.0', last_report_at: 999990, admin_state: 'in_service', serves: [], credential_set: true, rotated_at: 500000, devices: { online: 3, unknown: 1, offline: 2 } },
     'node-4': { kind: 'broker', label: 'Broker secondary', role: 'secondary', connectivity: 'unreachable', version: '2.0.0', last_report_at: 900000, admin_state: 'in_service', serves: [], credential_set: true, rotated_at: 500000, devices: { online: 0, unknown: 0, offline: 5 } },
     'node-5': { kind: 'connector', label: 'Connector one', connectivity: 'connected', version: '0.4.0', last_report_at: 990000, admin_state: 'in_service', serves: ['fl-a'], credential_set: true, rotated_at: 400000 },
     'node-6': { kind: 'proxy', label: 'Proxy one', connectivity: 'connected', version: '0.2.0', last_report_at: 999500, admin_state: 'in_service', serves: [], credential_set: true, rotated_at: 450000, tunnel: 'registered', routes: 6 },
-    'node-7': { kind: 'connector', label: 'Connector two', connectivity: 'unknown', version: '0.4.0', last_report_at: 0, admin_state: 'in_service', serves: [], credential_set: false },
+    'node-7': { kind: 'connector', label: 'Connector two', connectivity: 'unknown', version: '0.4.0', last_report_at: null, admin_state: 'in_service', serves: [], credential_set: false },
   },
   peers: {
     'peer-a': { state: 'active', last_converged_at: 999990 },

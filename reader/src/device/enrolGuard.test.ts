@@ -10,6 +10,10 @@ import type { ByteTransport } from './serialBytes';
 const NONCE = 'a7c603e7cb78fcd546c63a0e7318f319';
 const hello = (extra: Record<string, unknown> = {}) => JSON.stringify({ v: 1, id: 'e1', op: 'hello', args: { nonce: NONCE }, ...extra });
 const get = () => JSON.stringify({ v: 1, id: 'e2', op: 'deployment.get' });
+const apply = (set: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ v: 1, id: 'e4', op: 'config.apply', args: { set, ...extra } });
+const anchor = (args: Record<string, unknown>) => JSON.stringify({ v: 1, id: 'e5', op: 'mqtt.profile.anchor', args: { profile: 0, ...args } });
+const BROKER = { 'mqtt.profile.0.type': 'mecon', 'mqtt.profile.0.host': 'broker.example.org', 'mqtt.profile.0.port': 8883, 'mqtt.profile.0.tls': true, 'mqtt.profile.0.transport': 'wss', 'mqtt.profile.0.path': '/mqtt', 'mqtt.profile.0.site': 'x', 'mqtt.profile.0.user': 'u', 'mqtt.profile.0.pwd': 'p', 'mqtt.profile.0.priority': 1 };
+const HEX = 'ab'.repeat(32);
 const prov = (dep: unknown = { contract_version: 1, node_public_key: 'k' }) => JSON.stringify({ v: 1, id: 'e3', op: 'deployment.provision', args: { deployment: dep } });
 
 function stub(): ByteTransport & { wrote: Uint8Array[] } {
@@ -46,9 +50,11 @@ const throws = (f: () => unknown) => {
 };
 
 describe('enrolment request validation', () => {
-  it('accepts exactly the three enrolment requests', () => {
+  it('accepts exactly the enrolment requests', () => {
     expect(validateEnrolRequest(hello())).toBe('hello');
     expect(validateEnrolRequest(get())).toBe('deployment.get');
+    expect(validateEnrolRequest(apply(BROKER))).toBe('config.apply');
+    expect(validateEnrolRequest(anchor({ ca: 'MIIB' }))).toBe('mqtt.profile.anchor');
     expect(validateEnrolRequest(prov())).toBe('deployment.provision');
   });
 
@@ -83,6 +89,87 @@ describe('enrolment request validation', () => {
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'deployment.provision', args: { deployment: [] } })))).toBe(true);
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'deployment.provision', args: { deployment: 'text' } })))).toBe(true);
     expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'deployment.provision', args: { deployment: {}, also: 1 } })))).toBe(true);
+  });
+});
+
+describe('the setup steps before the provisioning', () => {
+  it('config.apply: every Wi-Fi and broker profile key, a whole broker profile in one request, at indexes 0 to 99', () => {
+    expect(validateEnrolRequest(apply(BROKER))).toBe('config.apply');
+    expect(validateEnrolRequest(apply({ 'wifi.profile.0.ssid': 'home', 'wifi.profile.0.pwd': 'secret', 'wifi.profile.0.priority': 2 }))).toBe('config.apply');
+    expect(validateEnrolRequest(apply({ 'mqtt.profile.99.host': 'h' }))).toBe('config.apply');
+    expect(validateEnrolRequest(apply(Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`mqtt.profile.${i}.port`, 1883]))))).toBe('config.apply');
+  });
+
+  it('config.apply: refuses any other setting, a bad index, too many or no keys, confirm, dry and other members', () => {
+    for (const k of ['name', 'radio', 'tx', 'connectivity.mode', 'battery.guard', 'wifi.pwd', 'wifi.profile.0', 'wifi.profile.0.host', 'mqtt.profile.0.ssid', 'mqtt.profile.0.anchor', 'mqtt.profile.100.host', 'mqtt.profile.01.host', 'mqtt.profile.-1.host', 'mqtt.profile.a.host', 'MQTT.profile.0.host', 'mqtt.profile.0.host ', 'prv.key', 'password'])
+      expect(throws(() => validateEnrolRequest(apply({ [k]: 'x' }))), k).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply({ ...BROKER, name: 'x' })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply({})))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply(Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`mqtt.profile.${i}.port`, 1883])))))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply(BROKER, { confirm: { within_s: 300 } })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply(BROKER, { dry: true })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'config.apply' })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'config.apply', args: { set: [] } })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'config.apply', args: { writes: [] } })))).toBe(true);
+  });
+
+  it('config.apply: a value is a string, a whole number or a boolean, nothing else', () => {
+    for (const v of [null, 1.5, [], {}, ['a'], { v: 1 }])
+      expect(throws(() => validateEnrolRequest(apply({ 'mqtt.profile.0.port': v }))), JSON.stringify(v)).toBe(true);
+    for (const v of ['', 'x', 0, 65535, true, false]) expect(validateEnrolRequest(apply({ 'mqtt.profile.0.port': v }))).toBe('config.apply');
+    // A text value is at most ENROL_VALUE_MAX_CHARS (256) characters.
+    expect(validateEnrolRequest(apply({ 'mqtt.profile.0.host': 'h'.repeat(256) }))).toBe('config.apply');
+    expect(throws(() => validateEnrolRequest(apply({ 'mqtt.profile.0.host': 'h'.repeat(257) })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply({ 'wifi.profile.0.pwd': 'p'.repeat(257) })))).toBe(true);
+  });
+
+  it('mqtt.profile.anchor: each form the firmware takes, at its limits', () => {
+    expect(validateEnrolRequest(anchor({ ca: 'A'.repeat(1920) }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca: 'QUJD=' }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ fingerprint: HEX }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_begin: { size: 1, sha256: HEX } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_begin: { size: 1440, sha256: HEX } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_add: { offset: 0, data: 'A'.repeat(1024) } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_add: { offset: 1919, data: 'A' } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_add: { offset: 896, data: 'A'.repeat(1024) } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_end: true }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ profile: 99, ca_end: true }))).toBe('mqtt.profile.anchor');
+  });
+
+  it('mqtt.profile.anchor: refuses clear, two forms, no form, no profile and anything past the limits', () => {
+    const bad: Array<[string, Record<string, unknown>]> = [
+      ['clear', { clear: true }],
+      ['two forms', { ca: 'QUJD', fingerprint: HEX }],
+      ['no form', {}],
+      ['no profile', { profile: undefined, ca_end: true }],
+      ['a profile that is text', { profile: '0', ca_end: true }],
+      ['profile 100', { profile: 100, ca_end: true }],
+      ['profile -1', { profile: -1, ca_end: true }],
+      ['profile 0.5', { profile: 0.5, ca_end: true }],
+      ['an empty CA', { ca: '' }],
+      ['a CA over 1,920', { ca: 'A'.repeat(1921) }],
+      ['a CA not base64', { ca: 'not base64!' }],
+      ['a CA as PEM', { ca: '-----BEGIN CERTIFICATE-----' }],
+      ['a short fingerprint', { fingerprint: 'ab'.repeat(31) }],
+      ['a fingerprint not hex', { fingerprint: 'zz'.repeat(32) }],
+      ['ca_begin size 0', { ca_begin: { size: 0, sha256: HEX } }],
+      ['ca_begin size 1441', { ca_begin: { size: 1441, sha256: HEX } }],
+      ['ca_begin without sha256', { ca_begin: { size: 10 } }],
+      ['ca_begin with more', { ca_begin: { size: 10, sha256: HEX, x: 1 } }],
+      ['ca_add offset 1921', { ca_add: { offset: 1921, data: 'A' } }],
+      ['ca_add ending past 1,920 base64 characters', { ca_add: { offset: 1920, data: 'A' } }],
+      ['ca_add of 1,024 at 897', { ca_add: { offset: 897, data: 'A'.repeat(1024) } }],
+      ['ca_add offset -1', { ca_add: { offset: -1, data: 'A' } }],
+      ['ca_add empty', { ca_add: { offset: 0, data: '' } }],
+      ['ca_add over 1,024', { ca_add: { offset: 0, data: 'A'.repeat(1025) } }],
+      ['ca_add not base64', { ca_add: { offset: 0, data: '%%' } }],
+      ['ca_add with more', { ca_add: { offset: 0, data: 'A', x: 1 } }],
+      ['ca_end false', { ca_end: false }],
+      ['ca_end as text', { ca_end: 'true' }],
+      ['another member', { ca_end: true, note: 'x' }],
+    ];
+    for (const [why, args] of bad) expect(throws(() => validateEnrolRequest(anchor(args))), why).toBe(true);
+    expect(throws(() => validateEnrolRequest(JSON.stringify({ v: 1, id: 'x', op: 'mqtt.profile.anchor' })))).toBe(true);
   });
 });
 
@@ -152,6 +239,8 @@ describe('the enrolment write guard', () => {
       encodeCliLine('ver'),
       encodeMeconLine(JSON.stringify({ v: 1, id: 'x', op: 'device.reboot' })),
       encodeMeconLine(JSON.stringify({ v: 1, id: 'x', op: 'config.apply', args: { writes: [] } })),
+      encodeMeconLine(apply(BROKER)), // a valid setup request that was not the one permitted
+      encodeMeconLine(anchor({ ca_end: true })),
       encodeMeconLine(hello()), // the right request on the other carriage was not permitted
       encodeSerialFrame(encodeAppStart()),
       ...encodeMeconFrames(1, JSON.stringify({ v: 1, id: 'x', op: 'device.reset' })).map((f) => encodeSerialFrame(f)),
@@ -217,6 +306,10 @@ describe('the enrolment write guard', () => {
       ...encodeMeconFrames(1, hello()).map((f) => encodeSerialFrame(f)),
       ...encodeMeconFrames(1, prov()).map((f) => encodeSerialFrame(f)),
       ...encodeMeconFrames(1, get()).map((f) => encodeSerialFrame(f)),
+      ...encodeMeconFrames(1, apply(BROKER)).map((f) => encodeSerialFrame(f)),
+      ...encodeMeconFrames(1, anchor({ ca: 'QUJD' })).map((f) => encodeSerialFrame(f)),
+      encodeMeconLine(apply(BROKER)),
+      encodeMeconLine(anchor({ ca: 'QUJD' })),
       encodeMeconLine(hello()),
       encodeMeconLine(prov()),
       encodeMeconLine(get()),

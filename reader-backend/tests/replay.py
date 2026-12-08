@@ -106,7 +106,7 @@ class Contract:
 READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
-                   "contacts", "channels", "push"), PREFIX,
+                   "contacts", "channels", "push", "offers"), PREFIX,
                   ("sign-in", "approve-login", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up"),

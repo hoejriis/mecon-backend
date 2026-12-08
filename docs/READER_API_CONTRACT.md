@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.15`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.16`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -37,6 +37,7 @@ This public contract defines the interface between the MECON Reader and an autho
 | `GET /device-writes/{write_id}` | (M5 draft) What a contact or channel write did on its Companion |
 | `GET /push/key`, `GET` and `POST /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test` | (M6 draft) The VAPID public key; the caller's browser subscriptions, registering and unregistering one, and a test push |
 | `GET` and `PATCH /push/preferences` | (M6 draft) What the caller is pushed: direct messages, channel messages, muted conversations |
+| `GET /assignment-offers`, `POST /assignment-offers/{offer_id}/accept`, `POST /assignment-offers/{offer_id}/decline` | (M8 draft) The device assignment offers made to the caller that are still open; accept one (the device is assigned to the caller) or decline it |
 | `POST /send-attempts` | Explicit Backend-path send with idempotency key, selected identity, target and content |
 | `GET /send-attempts/{id}` | Send attempt and evidenced state |
 | `GET /send-options` | (M4 draft) The payload budget in bytes, region scopes and paths for one identity and target |
@@ -472,13 +473,84 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 - **The facade** relays both members from the session lookup as they come, refuses a lookup answer that names an unknown capability or a role state outside the enum (503, fail closed), and authorizes nothing on them.
 - **Not established:** no operation of this contract is scoped to a fleet owner or an Instance Admin yet; the Fleet and administration operations are separate contracts (device management among them).
 
+## Device assignment offers (M8 draft)
+
+**Draft, additive, target, not built.** Added in version `1.0.0-draft.16` of the OpenAPI document. No Backend serves it from this repository. A reference model in `contracts/` executes the 15 new cases (`reader-offers-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it: it answers 404 after the session and never advertises `capabilities.assignment_offers`.
+
+A Fleet Owner gives a device to a person by offering it to their account, and the person accepts the offer. This section is the person's half: listing the offers made to their own account and accepting or declining one, so that a client signed in only to the Reader API can be given a Companion without any other interface. The Fleet Owner's half (making and withdrawing an offer) belongs to device management (see "Not established").
+
+### Compatible with every older client and server
+
+- **New operations:** `GET /assignment-offers`, `POST /assignment-offers/{offer_id}/accept`, `POST /assignment-offers/{offer_id}/decline`.
+- **New capability:** `capabilities.assignment_offers`. A Backend that does not serve the offers omits it, a client reads an absent member as `unavailable`, and the operations then answer 404 (`offer-capability`).
+- **New schemas:** `AssignmentOffer`, `AssignmentOfferList`, `AssignmentOfferState`.
+- **New refusals:** 409 `offer_expired`, `offer_answered`, `offer_withdrawn`, `offer_authority_lost`, `device_assigned`.
+- A draft 15 client never calls these operations; nothing it reads changes.
+
+### An offer
+
+An offer names one device (its id, the same id `GET /devices` lists it by once it is assigned, its role and its label), the offerer by display name only (`offered_by.display_name`: the offerer account's own display name, or `a fleet owner` when it has none; never an email address, an account id or anything derived from an email address, its local part included), when it was made (`created_at`), until when it may be answered (`expires_at`; the lifetime is the Backend's own) and its state. The ids and states are the ones the offer side of device management uses:
+
+| State | Meaning |
+|---|---|
+| `pending` | Made and not yet answered or ended; the only state that is listed and may be answered |
+| `accepted` | Accepted by the account it was made to; the device is assigned to that account |
+| `declined` | Declined by the account it was made to; nothing was assigned |
+| `withdrawn` | Withdrawn by the offerer, or replaced by a newer offer of the same device |
+| `expired` | Reached `expires_at` while still `pending`: an offer is expired once the Backend's clock says `now >= expires_at`, whether or not anything has swept it |
+
+Every state but `pending` is final. A device has at most one `pending` offer: the offering half withdraws the older offer when it makes a newer one.
+
+### Rules
+
+- **`offer-own`: only the caller's own offers.** `GET /assignment-offers` lists the `pending` offers made to the caller's own account, newest first, not paged. An offer made to another account is never listed, and an accept or a decline of it is 404 `not_found`, the answer for an offer that does not exist, never 403. That holds for every caller, the offerer, a Fleet Owner and an Instance Admin included: an offer is answered only by the account it was made to.
+- **`offer-authority`: the offerer's authority, again at the accept.** An offer is only as good as the offerer's authority now. At the accept the Backend checks that the offerer still holds `device.assign` on the device (in device management: still a Fleet Owner of the device's fleet). If not, the accept is 409 `offer_authority_lost` and nothing changes: the device is not assigned, and the offer stays `pending` (the offerer may regain the right, or the person may decline). A decline needs no authority of the offerer. A client that got `offer_authority_lost` keeps showing the offer, says the person who offered it can no longer give the device, and offers only the decline; it does not retry the accept by itself.
+- **`offer-held`: a device another account holds.** An accept of a device that is assigned to another account is 409 `device_assigned` and nothing changes: neither account's assignment, and the offer stays `pending` and may be declined. This is the conservative answer of this draft; the offering half of device management decides how a reassignment works and may relax it (for example by ending the other assignment first).
+- **`offer-idempotent`: an answer is replayed by its key.** An accept and a decline carry an `Idempotency-Key`, scoped to the caller. The same key with the same request (the same operation and the same offer) replays the first answer, 200 with the same body, whatever has happened to the offer since. The same key with another request (a decline after an accept, or another offer) is 409 `conflict` and changes nothing. A refusal records nothing, its key included, so the key may be used again. A missing or malformed key is 422 `invalid`.
+- **`offer-effect`: what an accept does.** An accept assigns the device to the caller with the effect of the offerer's own `device.assign` in device management: the assignment is in force at once, `GET /devices` lists the device by the id the offer named, and its identity, if one is linked, is listed by `GET /identities`. The answer is the offer, now `accepted`.
+- **`offer-closed`: an offer that cannot be answered.** An expired offer (`now >= expires_at`; an answer at exactly `expires_at` is too late) is 409 `offer_expired`; one already accepted or declined (by another request) is 409 `offer_answered`; one the offerer withdrew or replaced is 409 `offer_withdrawn`. Nothing changes, and none of them is listed.
+- **`offer-order`: the order of the refusals.** An accept is refused at the first of: the capability (404); CSRF and origin (403); a missing or malformed key (422 `invalid`); an offer to another account or one that does not exist (404 `not_found`); the key (its replay, 200, or 409 `conflict`); `offer_expired`; `offer_answered`; `offer_withdrawn`; `offer_authority_lost`; `device_assigned`. A decline follows the same order up to `offer_withdrawn`. So a key reused on another account's offer is 404, and an expired offer whose offerer has also lost the right is `offer_expired`.
+- **`offer-capability`.** The three operations are served only when `capabilities.assignment_offers` is `available`; otherwise each answers 404. The two answers are writes: they need a valid CSRF token and the Reader's own origin (403 `csrf_failed`, `origin_rejected`), like every other write.
+
+### Refusals added
+
+| Code | Status | Where | Meaning |
+|---|---|---|---|
+| `offer_expired` | 409 | accept, decline | The offer is past `expires_at` |
+| `offer_answered` | 409 | accept, decline | The offer was already accepted or declined |
+| `offer_withdrawn` | 409 | accept, decline | The offerer withdrew or replaced the offer |
+| `offer_authority_lost` | 409 | accept | The offerer no longer holds `device.assign` on the device; nothing changed, the offer stays `pending` and may be declined |
+| `device_assigned` | 409 | accept | The device is assigned to another account; nothing changed, the offer stays `pending` and may be declined |
+
+All five are `retryable: false`. The operations also use `conflict` (409, the key with another request), `invalid` (422, the key), `not_found` (404: another account's offer, an unknown one, or the capability is off) and the usual CSRF and origin refusals (403).
+
+### The cases
+
+`offers.json`, 15 cases in the `assignment-offers` world (Olga owns the `north` fleet and has offered four Companions: three to Pia, one of them already Quinn's, and one to Quinn). The world has a clock and adds four actions: `advance-clock` (the clock moves, no sweep), `expire-offers` (a sweep), `withdraw-offer` and `lose-assign-right`, and the switch `assignment_offers`. They cover an accept and what it changes in `GET /devices` and `GET /identities` (with and without a linked identity), a decline, another account's offer, the offerer who lost the right, a device another account holds, the replay and the key conflict, an offer expired by the clock alone at exactly `expires_at` (and open the second before), an expired, an answered and a withdrawn offer, the order of the refusals, the capability switched off, and the session, CSRF and origin refusals. The reference model checks after every step that an assignment changes only by an accepted offer, that no offer is accepted after its offerer lost the right or takes a device another account held, that a device has at most one pending offer, that a final state stays final, that no answer carries an email address and that no offerer is named by an email address or its local part.
+
+### Decided by the coder
+
+- **The states are those of the reference Backend's offers** (`pending`, `accepted`, `declined`, `withdrawn`, `expired`), so that a Backend that already keeps offers serves this section without a migration.
+- **One code per reason an offer cannot be answered**, rather than one code for all, so the Reader can say which it is.
+- **A lost authority leaves the offer `pending`**, rather than ending it: the refusal changes nothing, as for the other refusals, and the person can still decline it. A Backend may withdraw such an offer by itself; the person then sees `offer_withdrawn`.
+- **An offer of a device another account holds is refused** (`device_assigned`) until the offering half defines a reassignment.
+- **Expiry is by the clock**, at `now >= expires_at`; a sweep is allowed but never needed.
+- **A refused accept or decline records nothing, its key included.** Only an answer that changed the offer is replayed.
+- **The list is not paged.** A person has few open offers, as with `GET /identities`.
+
+### Not established
+
+- **The offer side.** The device management contract in this repository has no offer step yet: `device.assign` there assigns at the apply. Making an offer, its lifetime, who it may be made to (an address without an account), withdrawing it and the limits on offers are for that contract, which must use the ids and states of this section. Until it has them, a Backend makes offers by its own means.
+- An offer of a device that is not a Companion: the schema allows every device role, and no case makes one.
+- Events: no event kind announces a new offer; the Reader reads the list again when it is opened.
+
 ## Events and synchronization
 
 SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds include message, conversation, device status, attempt status, authorization changed, resync required and session revoked. Cursor is opaque, scoped to the authenticated user and expires according to server policy. Reconnect with the `Last-Event-ID` header or the `cursor` query parameter (both accepted; the header wins when both are present). `resource_id` is the conversation id for `message` and `conversation`, the server attempt id for `attempt_status` and the device id for `device_status`. On expiration or permission changes, discard cached unauthorized data and reload authorized snapshots. Do not replay private content after revocation. When the stream's own session is revoked or ended on the server, the Backend sends one `session_revoked` envelope (`resource_id` null) and ends the stream; the Reader returns to sign-in as on a 401 and does not reconnect with that session. The Backend sends an SSE comment heartbeat every 25 s while idle; a client treats 50 s without bytes (two intervals) as a dead stream. Heartbeats are transport-only.
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.15`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.16`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

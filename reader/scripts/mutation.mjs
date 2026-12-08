@@ -544,7 +544,7 @@ const MUTANTS = [
   { id: 'cmp2', description: 'a row line may wrap', file: 'src/styles/app.css', tests: T.compact,
     edits: [['gap: var(--space-2); white-space: nowrap; min-width: 0; margin: 0; }', 'gap: var(--space-2); min-width: 0; margin: 0; }']] },
   { id: 'cmp3', description: 'a conversation row drops the single-line rule', file: 'src/routes/ChatsPage.tsx', tests: T.compact,
-    edits: [['className="conv row-line">\n              <span className="conv-title row-title">{c.title}', 'className="conv">\n              <span className="conv-title row-title">{c.title}']] },
+    edits: [['className="conv row-line">\n              {/* The spaces between', 'className="conv">\n              {/* The spaces between']] },
   { id: 'cmp4', description: "a device's further facts go back to a line each", file: 'src/devices/ManagedDevices.tsx', tests: T.compact,
     edits: [['<p className="row-sub">', '<p className="state-body">']] },
   { id: 'cmp5', description: "a conversation row's title and facts are read out as one word", file: 'src/routes/ChatsPage.tsx', tests: T.compact,

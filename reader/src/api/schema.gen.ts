@@ -749,8 +749,10 @@ export interface paths {
          *     (`not_found`).
          *
          *     Lists only offers made to the caller's own account (`offer-own`) that
-         *     are `pending` and not past `expires_at`: an accepted, declined,
-         *     withdrawn or expired offer is not listed. An offer to another account
+         *     are `pending`: an accepted, declined, withdrawn or expired offer is
+         *     not listed. An offer is expired once the Backend's clock reaches its
+         *     `expires_at` (`now >= expires_at`), whether or not anything has swept
+         *     it. An offer to another account
          *     is never listed, whoever the caller is (a Fleet Owner or an Instance
          *     Admin included). Newest first. Not paged: the whole list is returned
          *     with `next_cursor: null`.
@@ -785,21 +787,26 @@ export interface paths {
          *     /identities` (`offer-effect`). The answer is the offer, now
          *     `accepted`.
          *
-         *     - An offer to another account, and one that does not exist, is 404
-         *       `not_found`, never 403 (`offer-own`).
-         *     - The offerer's authority is checked again at the accept: an offerer
-         *       who no longer holds `device.assign` on the device is 409
-         *       `offer_authority_lost`, and nothing changes; the offer stays
-         *       `pending` (`offer-authority`).
-         *     - An offer past `expires_at` is 409 `offer_expired`; one already
-         *       accepted or declined is 409 `offer_answered`; one the offerer
-         *       withdrew or replaced is 409 `offer_withdrawn`. Nothing changes
-         *       (`offer-closed`).
-         *     - The same `Idempotency-Key` with the same request replays the first
-         *       answer (200) whatever the offer's state is now; the key with
-         *       another request (another offer, or a decline) is 409 `conflict`
-         *       (`offer-idempotent`). A refusal records nothing, its key included.
-         *     - A missing or malformed `Idempotency-Key` is 422 `invalid`.
+         *     Refusals, checked in this order (`offer-order`); a refusal changes
+         *     nothing and records nothing, its key included:
+         *     1. the capability (404), then CSRF and origin (403);
+         *     2. a missing or malformed `Idempotency-Key` (422 `invalid`);
+         *     3. an offer to another account, or one that does not exist: 404
+         *        `not_found`, never 403 (`offer-own`);
+         *     4. the key: the same key with the same request replays the first
+         *        answer (200) whatever the offer's state is now; with another
+         *        request (another offer, or a decline) it is 409 `conflict`
+         *        (`offer-idempotent`);
+         *     5. 409 `offer_expired` once `now >= expires_at`, then
+         *        `offer_answered` (already accepted or declined), then
+         *        `offer_withdrawn` (`offer-closed`);
+         *     6. 409 `offer_authority_lost` when the offerer no longer holds
+         *        `device.assign` on the device; the offer stays `pending`, and a
+         *        client shows it with a decline only (`offer-authority`);
+         *     7. 409 `device_assigned` when the device is assigned to another
+         *        account; the offer stays `pending` (`offer-held`). The offering
+         *        half of device management may relax this when it defines a
+         *        reassignment.
          */
         post: operations["acceptAssignmentOffer"];
         delete?: never;
@@ -823,12 +830,11 @@ export interface paths {
          *     otherwise 404.
          *
          *     Declining ends the offer and assigns nothing. The answer is the
-         *     offer, now `declined`. It needs no authority of the offerer, so an
-         *     offer whose offerer has lost `device.assign` may still be declined.
-         *     Another account's offer and an unknown one are 404; an expired,
-         *     answered or withdrawn offer is 409 with the same codes as the
-         *     accept; the same `Idempotency-Key` replays the first answer and with
-         *     another request is 409 `conflict`.
+         *     offer, now `declined`. It needs no authority of the offerer and does
+         *     not look at who holds the device, so an offer refused on an accept
+         *     with `offer_authority_lost` or `device_assigned` may still be
+         *     declined. Its refusals are those of the accept, in the same order,
+         *     up to and including `offer_withdrawn`.
          */
         post: operations["declineAssignmentOffer"];
         delete?: never;
@@ -1265,6 +1271,7 @@ export interface components {
              * @example offer_answered
              * @example offer_withdrawn
              * @example offer_authority_lost
+             * @example device_assigned
              */
             code: string;
             message: string;
@@ -1804,8 +1811,10 @@ export interface components {
          * @description The states of an offer, shared with the offer side of device
          *     management. `pending` until it is answered or ends; `accepted` and
          *     `declined` by the account it was made to; `withdrawn` by the offerer
-         *     or by a newer offer for the same device; `expired` once past
-         *     `expires_at` while `pending`. Every state but `pending` is final.
+         *     or by a newer offer for the same device (a device has at most one
+         *     `pending` offer); `expired` once the Backend's clock reaches
+         *     `expires_at` (`now >= expires_at`) while `pending`. Every state but
+         *     `pending` is final.
          * @enum {string}
          */
         AssignmentOfferState: "pending" | "accepted" | "declined" | "withdrawn" | "expired";
@@ -1813,7 +1822,9 @@ export interface components {
          * @description An offer to assign one device to the caller's account, made by an
          *     account that held `device.assign` on the device when it made it. It
          *     names the offerer by display name only, never by email address or
-         *     account id.
+         *     account id: the offerer account's own display name, or `a fleet
+         *     owner` when it has none, and never anything derived from an email
+         *     address (its local part included).
          */
         AssignmentOffer: {
             /** @description The offer's id, the same at every peer of the Deployment and on the offer side of device management. */
@@ -2371,7 +2382,8 @@ export interface components {
          *     (past `expires_at`), `offer_answered` (already accepted or
          *     declined), `offer_withdrawn` (the offerer withdrew or replaced it),
          *     `offer_authority_lost` (on an accept: the offerer no longer holds
-         *     `device.assign` on the device), or `conflict` (the
+         *     `device.assign` on the device), `device_assigned` (on an accept: the
+         *     device is assigned to another account), or `conflict` (the
          *     `Idempotency-Key` was used for another request). Always
          *     `retryable: false`.
          */

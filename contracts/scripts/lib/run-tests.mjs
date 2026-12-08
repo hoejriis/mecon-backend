@@ -5,8 +5,9 @@
  * { status, signal, named, out }, `named` being the names of the tests that failed. It also has `runner.mutant(cwd)`, used for a
  * mutant, which answers the same but stops sooner and never answers "killed" without naming a failing test:
  *   - the run is stopped as soon as one test has failed (a kill needs one failing test, not all of them);
- *   - tests that killed earlier mutants and are cheap are run first, alone; only when they all pass does the rest run.
- *     (Both runs together run every test once, so a mutant that survives has been run against every test.)
+ *   - tests that killed earlier mutants run first, alone, in tiers: the cheap ones, then those with the most kills per second
+ *     within a share of the file's cost, then the rest of the killers; only when a tier passes does the next run.
+ *     (All the runs together run every test once, so a mutant that survives has been run against every test.)
  * The run is a process group, so stopping it or the timeout stops the test processes it started as well.
  */
 import { spawn } from 'node:child_process';
@@ -66,14 +67,47 @@ export const makeTestRunner = (file) => {
     return r;
   };
   const hot = () => [...kills].filter(([n]) => (cost.get(n) ?? Infinity) <= 1500).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n]) => n);
-  runTests.mutant = async (cwd) => {
+  // After the cheap hot set, the tests that killed before, best kills per second first, in tiers of a bounded share of the cost of the
+  // whole file, each tier a run of its own. A mutant that only a costly test kills is then reached after a few such tiers, not
+  // after every test that comes before it in the file. Both bounds are shares of the control run, so they scale with the file.
+  const TIER_SHARES = [0.1, 0.25];
+  const tiers = () => {
     const first = hot();
+    const taken = new Set(first);
+    const rest = [...cost].filter(([n]) => !taken.has(n));
+    const total = rest.reduce((a, [, c]) => a + c, 0);
+    const learned = rest.filter(([n]) => kills.has(n));
+    const ranked = (learned.length ? learned : rest)
+      .map(([n, c]) => [n, ((kills.get(n) ?? 0) + 0.2) / (c + 300), c])
+      .sort((a, b) => b[1] - a[1]);
+    const out = first.length ? [first] : [];
+    for (const share of TIER_SHARES) {
+      const tier = [];
+      let spent = 0;
+      for (const [n, , c] of ranked) {
+        if (taken.has(n) || (tier.length && spent + c > share * total)) continue;
+        tier.push(n);
+        taken.add(n);
+        spent += c;
+        if (spent >= share * total) break;
+      }
+      if (tier.length) out.push(tier);
+    }
+    return out;
+  };
+  let planned = false;
+  runTests.mutant = async (cwd) => {
+    const plan = tiers();
+    if (!planned && kills.size) {
+      planned = true;
+      console.error(`test tiers: ${plan.map((t) => `${t.length} tests, ${t.reduce((a, n) => a + (cost.get(n) ?? 0), 0).toFixed(0)} ms of ${[...cost.values()].reduce((a, c) => a + c, 0).toFixed(0)} ms`).join('; ')}`);
+    }
     let r;
-    if (first.length) {
-      r = await classifyCrash(cwd, file, await run(cwd, file, { only: first, stopAtFirstFailure: true }));
+    for (const only of plan) {
+      r = await classifyCrash(cwd, file, await run(cwd, file, { only, stopAtFirstFailure: true }));
       if (r.status !== 0 || r.named.length) { if (r.named.length) kills.set(r.named[0], (kills.get(r.named[0]) ?? 0) + 1); return r; }
     }
-    r = await classifyCrash(cwd, file, await run(cwd, file, { skip: first, stopAtFirstFailure: true }));
+    r = await classifyCrash(cwd, file, await run(cwd, file, { skip: plan.flat(), stopAtFirstFailure: true }));
     if (r.named.length) kills.set(r.named[0], (kills.get(r.named[0]) ?? 0) + 1);
     return r;
   };

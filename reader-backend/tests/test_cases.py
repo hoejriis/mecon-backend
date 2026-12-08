@@ -19,7 +19,6 @@ NO_ROUTE = "GET /send-options is not served: the facade answers 404 where the ex
 NO_REPORT = "POST /local-send-reports is not served: the facade answers 404 where the extension records the report"
 NO_MEMBERS = "no chat send extension member is served (primary, send_authorization, paths) and no send_extensions capability is advertised"
 NO_HISTORY = "the fake core does not enter an accepted send in the conversation's history, so the one message the case counts is absent"
-NO_BUDGET = "no payload budget is enforced: a text over the budget is accepted (201) where the extension refuses it with over_budget"
 NO_AUTH = "a send as an identity that may not send is answered 404 where the extension answers 403 identity_receive_only or identity_device_absent"
 NO_LISTED = "the fake core does not list a transmitted send in the history, so the message the case counts (with its packet hash and heard evidence) is absent"
 NO_SCOPE = "no region scope is known: a named scope is refused as an invalid member (422 invalid) where the extension answers scope_not_available"
@@ -47,10 +46,8 @@ EXPECTED_FAILURES = {
     "identities-08": NO_AUTH,
     "budget-01": NO_ROUTE,
     "budget-02": NO_ROUTE,
-    "budget-03": NO_BUDGET,
     "budget-04": NO_HISTORY,
-    "budget-05": NO_BUDGET,
-    "budget-06": NO_BUDGET,
+    "budget-06": NO_HISTORY,
     "budget-07": "GET /send-options is not served: the facade answers 404 where the extension answers 422 invalid",
     "scope-01": NO_ROUTE,
     "scope-02": NO_ROUTE,

@@ -53,7 +53,7 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("listContacts", 422): _PAGED_422,
     ("markConversationRead", 422): {"malformed_request", "validation_failed"},
     ("createSendAttempt", 403): {"session_ended", "sending_disabled"},
-    ("createSendAttempt", 422): {"malformed_request", "invalid"},
+    ("createSendAttempt", 422): {"malformed_request", "invalid", "over_budget"},
     ("createLease", 503): {"core_unavailable", "lease_signing_unavailable"},
 }
 
@@ -202,8 +202,10 @@ class HttpReaderCore:
         if code == "session_ended":
             # The facade's session-ended path: 401 with the cookie cleared, session_revoked on an open stream.
             raise CoreError("forbidden", "session_ended", retryable=False)
+        # over_budget carries the budget and the bytes used; the facade relays both to the client unchanged.
+        extra = {k: body[k] for k in ("budget", "used_bytes") if k in body} if code == "over_budget" else None
         raise CoreError(STATUS_KIND[status], code, retryable=body["retryable"],
-                        retry_after_s=body.get("retry_after_s"))
+                        retry_after_s=body.get("retry_after_s"), extra=extra)
 
     # ---- the port ----
 

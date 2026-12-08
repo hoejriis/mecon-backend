@@ -218,6 +218,38 @@ class FakeReaderCore:
 
     # ---- sends ----
 
+    def _default_scope_bytes(self, radio: dict[str, Any], target_kind: str, fleet: str) -> int:
+        """The default scope's overhead: the fleet's configured default for the target kind when it is offered
+        for it, else the narrowest scope offered for it. A world with no scopes states one `scope_bytes`."""
+        scopes = self.world.scopes
+        if not scopes:
+            return radio["scope_bytes"]
+        offered = {n: s for n, s in scopes.items() if target_kind in s["targets"]}
+        named = self.world.fleet_default_scopes.get(fleet, {}).get(target_kind)
+        chosen = named if named in offered else min(offered, key=lambda n: offered[n]["breadth"])
+        return offered[chosen]["scope_bytes"]
+
+    def _check_budget(self, request: dict[str, Any], identity: str, target_kind: str, fleet: str) -> None:
+        """Refuse a text that does not fit the world's radio profile: 422 over_budget with the budget and the UTF-8
+        bytes used. A world with no profile enforces none. The budget is native payload - framing - scope - the
+        sender label (channel messages only, with its separator)."""
+        radio = self.world.radio
+        if radio is None:
+            return
+        label = 0
+        if target_kind == "channel":
+            label = len(self.world.identities[identity].get("sender_label", "").encode()) + radio["label_separator_bytes"]
+        scope = self._default_scope_bytes(radio, target_kind, fleet)
+        max_bytes = radio["native_payload_bytes"] - radio["framing_bytes"] - scope - label
+        used = len(request["content"]["text"].encode())
+        if used > max_bytes:
+            budget = {"unit": "bytes", "encoding": "utf-8", "max_bytes": max_bytes,
+                      "native_payload_bytes": radio["native_payload_bytes"],
+                      "overhead": {"sender_label_bytes": label, "scope_bytes": scope,
+                                   "framing_bytes": radio["framing_bytes"]}}
+            raise CoreError("invalid", "over_budget", f"The text is {used} bytes; at most {max_bytes} fit.",
+                            retryable=False, extra={"budget": budget, "used_bytes": used})
+
     async def create_send_attempt(self, caller: Caller, request: dict[str, Any]) -> SendResult:
         w = self.world
         u = self._user(caller)  # the session first (reader-core v1's order of checks)
@@ -243,6 +275,7 @@ class FakeReaderCore:
             tname = w.name_of("channels", target["id"])
             if tname is None or tname not in w.visible_channels(u):
                 raise CoreError("not_found")
+        self._check_budget(request, ident, target["kind"], u.fleet)  # before anything is recorded
         conv_key = (target["kind"], ident, tname)
         if conv_key not in w.conversations:
             w.conversations[conv_key] = Conversation(conv_key, now())  # first send creates it, once

@@ -65,6 +65,7 @@ def error_wire(e: CoreError) -> tuple[int, dict[str, Any]]:
     body: dict[str, Any] = {"code": e.code, "retryable": e.retryable}
     if e.kind == "throttled" and e.retry_after_s:
         body["retry_after_s"] = e.retry_after_s
+    body.update(e.extra)
     return KIND_STATUS[e.kind], body
 
 

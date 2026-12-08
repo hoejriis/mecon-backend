@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -47,7 +47,8 @@ info:
        One exception: on `createSendAttempt`, a well-formed body whose
        `request` member breaks `SendRequest` (empty, too long or non-text
        content, an unknown target kind) answers 422 `invalid`, the code the
-       Reader API answers for the same refusal.
+       Reader API answers for the same refusal, and one whose text does not fit
+       the budget answers 422 `over_budget` (see "Sends").
     3. **503 `core_unavailable`** (`retryable: true`): the core cannot answer
        now.
     4. **403 `session_ended`**: the call carries a `caller` whose session is not
@@ -109,6 +110,20 @@ info:
     refuses (empty, too long or not text, an unknown target kind) answers 422
     `invalid`.
 
+    **Budget.** A text that does not fit the budget the core measures it
+    against is refused **422 `over_budget`** (`retryable: false`), before
+    anything is recorded or sent. The body is a `Refusal` that also carries the
+    two members the Reader API's send refusal carries for this code: `budget`
+    (a `SendBudget`, the budget the text was measured against) and
+    `used_bytes` (the UTF-8 bytes of the text). The facade relays both
+    unchanged. The budget is the core's own number: the text counts in UTF-8
+    bytes, never characters, and is never split or cut short. A repeat of the
+    same request answers the same refusal; a shortened text under a new
+    `client_attempt_id` is a new attempt. The check comes after the
+    `sending_disabled` and the `not_found` answers and before the
+    `client_attempt_id` is recorded, so a refused attempt leaves nothing
+    behind.
+
     **Conversations.** The core lists a channel or contact conversation once
     it holds a message in it. A send attempt alone does not guarantee that:
     the attempt is recorded at once, the message when the core holds it.
@@ -165,7 +180,8 @@ info:
     ## Errors
 
     Every refusal other than the 401 is a `Refusal`: `code`, `retryable` and,
-    on a 429, `retry_after_s`. The facade keeps the `code` and maps the
+    on a 429, `retry_after_s`; a 422 `over_budget` also carries `budget` and
+    `used_bytes`, which the facade relays. The facade keeps the `code` and maps the
     status to the Reader API's (`session_ended` to 401 `unauthenticated`,
     `core_unavailable` to 503 `unavailable`, the others unchanged).
   license:
@@ -509,7 +525,9 @@ paths:
         `not_found` is one answer for an identity that is not the caller's or
         does not exist and for a target the caller cannot address. 422 is
         `malformed_request` for a broken envelope, or `invalid` for a
-        `request` that breaks `SendRequest`. A 5xx is ambiguous: the facade
+        `request` that breaks `SendRequest`, or `over_budget` for a text that
+        does not fit the budget, with that `budget` and the `used_bytes` of the
+        text, before anything is recorded. A 5xx is ambiguous: the facade
         re-sends the same request, never a new one.
       requestBody:
         required: true
@@ -548,12 +566,13 @@ paths:
                 conflict: { externalValue: fixtures/refusal-conflict.json }
         '404': { $ref: '#/components/responses/NotFound' }
         '422':
-          description: '`malformed_request` for a broken envelope; `invalid` for content or a target kind the core refuses'
+          description: '`malformed_request` for a broken envelope; `invalid` for content or a target kind the core refuses; `over_budget` for a text that does not fit the budget (with `budget` and `used_bytes`)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SendInvalid' }
               examples:
                 invalidContent: { externalValue: fixtures/refusal-invalid-content.json }
+                overBudget: { externalValue: fixtures/refusal-over-budget.json }
         '429':
           description: Rate limited (code `throttled`, with `retry_after_s`)
           content:
@@ -927,9 +946,52 @@ components:
           type: string
           enum: [malformed_request, core_unavailable, session_ended, not_found, origin_rejected, sending_disabled,
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
-                 lease_signing_unavailable]
+                 lease_signing_unavailable, over_budget]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
+        budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
+        used_bytes: { type: integer, minimum: 0, description: 'Only on a 422 over_budget: the UTF-8 bytes of the text.' }
+
+    SendBudget:
+      description: |
+        What one text may be, counted by the Backend as the native packet
+        counts it. `max_bytes` is the most UTF-8 bytes of `content.text` the
+        Backend accepts for this identity, target and scope, and
+        `max_bytes = native_payload_bytes - sender_label_bytes - scope_bytes -
+        framing_bytes`. A character is 1 to 4 bytes, so a client counts bytes,
+        never characters. There is no longer text: an over-budget send is
+        refused, never split into several packets or cut short.
+      type: object
+      required: [unit, encoding, max_bytes, native_payload_bytes, overhead]
+      additionalProperties: false
+      properties:
+        unit: { type: string, const: bytes }
+        encoding: { type: string, const: utf-8 }
+        max_bytes: { type: integer, minimum: 1 }
+        native_payload_bytes:
+          type: integer
+          minimum: 1
+          description: The most the native packet carries as message payload.
+        overhead:
+          type: object
+          required: [sender_label_bytes, scope_bytes, framing_bytes]
+          additionalProperties: false
+          properties:
+            sender_label_bytes:
+              type: integer
+              minimum: 0
+              description: |
+                The label of the sending identity (the one `identity_id` names, never the primary identity of the conversation) that the packet
+                carries in front of the text, with its separator: channel messages only; 0 for a direct message. The budget and the
+                packet use this same label.
+            scope_bytes:
+              type: integer
+              minimum: 0
+              description: What the region scope adds.
+            framing_bytes:
+              type: integer
+              minimum: 0
+              description: Everything else the native packet spends before the text.
 
     ThrottledRefusal:
       description: A `Refusal` that always carries `retry_after_s` (a list read's 429).
@@ -937,10 +999,16 @@ components:
         - { $ref: '#/components/schemas/Refusal' }
         - { type: object, required: [retry_after_s] }
     SendInvalid:
-      description: createSendAttempt's 422. `invalid` is the Reader API's code for the same refusal.
+      description: |
+        createSendAttempt's 422. `invalid` is the Reader API's code for the same refusal. `over_budget` always
+        carries `budget` and `used_bytes`, and `retryable: false`; no other code carries them.
       allOf:
         - $ref: '#/components/schemas/Refusal'
-        - properties: { code: { enum: [malformed_request, invalid] } }
+        - anyOf:
+            - required: [budget, used_bytes]
+              properties: { code: { const: over_budget }, retryable: { const: false } }
+            - properties: { code: { enum: [malformed_request, invalid] } }
+              not: { anyOf: [{ required: [budget] }, { required: [used_bytes] }] }
 
     MarkReadInvalid:
       description: markConversationRead's 422. `validation_failed` is for `up_to` only.

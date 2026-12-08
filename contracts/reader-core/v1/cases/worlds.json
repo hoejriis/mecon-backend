@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.5",
+ "contract": "mecon-reader-core/1.0.0-draft.6",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -64,7 +64,7 @@
    "origin_allow_list": [
     "https://reader.example.test"
    ],
-   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), and dora, in alice's fleet, with no device and no identity. Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none.",
+   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), and dora, in alice's fleet, with no device and no identity. Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing, 2 bytes of region scope, and for a channel message the sending identity's `sender_label` and a 2-byte separator (so a direct message may be 94 bytes of text).",
    "fleets": [
     "north",
     "south"
@@ -117,13 +117,15 @@
      "display_name": "Alice (synthetic)",
      "public_key_prefix": "a1a1a1a1",
      "device": "alice_companion",
-     "can_send": true
+     "can_send": true,
+     "sender_label": "alice"
     },
     "carol_id": {
      "display_name": "Carol (synthetic)",
      "public_key_prefix": "c3c3c3c3",
      "device": "carol_companion",
-     "can_send": true
+     "can_send": true,
+     "sender_label": "carol"
     }
    },
    "contacts": {
@@ -206,6 +208,13 @@
    "switches": {
     "sending": "on",
     "lease_signing": "on"
+   },
+   "radio": {
+    "native_payload_bytes": 100,
+    "framing_bytes": 4,
+    "scope_bytes": 2,
+    "label_separator_bytes": 2,
+    "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - scope_bytes - sender_label_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message. A core maps the profile onto its own limits for the replay."
    }
   }
  }

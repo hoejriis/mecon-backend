@@ -103,8 +103,10 @@ def iso(dt: datetime) -> str:
 
 class Refusal(Exception):
     def __init__(self, status: int, code: str, message: str, retryable: bool = False,
-                 clear_cookie: bool = False, headers: dict[str, str] | None = None):
+                 clear_cookie: bool = False, headers: dict[str, str] | None = None,
+                 extra: dict[str, Any] | None = None):
         self.status, self.code, self.message, self.retryable = status, code, message, retryable
+        self.extra = extra or {}  # further members of the Error body (a send refusal's `budget`, `used_bytes`)
         self.clear_cookie, self.headers = clear_cookie, headers or {}
 
 
@@ -114,7 +116,7 @@ def _base_headers() -> dict[str, str]:
 
 
 def error_response(request_id: str, r: Refusal) -> Response:
-    body = {"code": r.code, "message": r.message, "request_id": request_id, "retryable": r.retryable}
+    body = {"code": r.code, "message": r.message, "request_id": request_id, "retryable": r.retryable, **r.extra}
     headers = _base_headers() | r.headers
     resp = JSONResponse(body, status_code=r.status, headers=headers)
     if r.clear_cookie:
@@ -233,7 +235,7 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 log.warning("core answered %s for %s, which does not declare it", e.kind, op)
                 raise Refusal(503, "unavailable", "temporarily unavailable", retryable=True) from None
             headers = {"Retry-After": str(e.retry_after_s)} if e.kind == "throttled" and e.retry_after_s else None
-            raise Refusal(status, e.code, e.message, e.retryable, headers=headers) from None
+            raise Refusal(status, e.code, e.message, e.retryable, headers=headers, extra=e.extra) from None
         except (asyncio.TimeoutError, ConnectionError, OSError):
             raise Refusal(503, "unavailable", "core unavailable", retryable=True) from None
 

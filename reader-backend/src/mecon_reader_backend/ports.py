@@ -97,12 +97,14 @@ class CoreError(Exception):
     """A typed refusal from the core. The facade maps `kind` to a status and keeps `code`."""
 
     def __init__(self, kind: CoreErrorKind, code: str | None = None, message: str | None = None,
-                 retryable: bool | None = None, retry_after_s: int | None = None):
+                 retryable: bool | None = None, retry_after_s: int | None = None,
+                 extra: dict[str, Any] | None = None):
         self.kind = kind
         self.code = code or DEFAULT_CODES[kind]
         self.message = message or self.code.replace("_", " ")
         self.retryable = DEFAULT_RETRYABLE.get(kind, False) if retryable is None else retryable
         self.retry_after_s = retry_after_s
+        self.extra = extra or {}  # members a refusal adds to its body (`budget`, `used_bytes` on over_budget)
         super().__init__(f"{kind}:{self.code}")
 
 

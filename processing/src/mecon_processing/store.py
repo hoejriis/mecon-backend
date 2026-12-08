@@ -10,7 +10,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS packets (
@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS receptions (
     route_type         INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS receptions_dup ON receptions (packet_id, source);
+-- The retention pass finds what is older than the window by this column, oldest first.
+CREATE INDEX IF NOT EXISTS receptions_received ON receptions (received_at);
+CREATE INDEX IF NOT EXISTS packets_last_seen ON packets (last_seen_at);
 -- Reads by observer, in position order: the Reader backend's observation reads ask for a caller's observers only.
 CREATE INDEX IF NOT EXISTS receptions_observer ON receptions (source, observer_key, capture_id);
 CREATE TABLE IF NOT EXISTS outcomes (
@@ -92,6 +95,14 @@ CREATE TABLE IF NOT EXISTS progress (
     id              INTEGER PRIMARY KEY CHECK (id = 1),
     last_capture_id INTEGER NOT NULL
 );
+-- What the retention pass has removed: the newest received_at and the highest capture_id of a deleted reception.
+-- Only ever raised. The hourly rebuild leaves every hour before the first whole hour after pruned_before alone, and
+-- outcomes are removed only up to pruned_capture_id.
+CREATE TABLE IF NOT EXISTS retention (
+    id                INTEGER PRIMARY KEY CHECK (id = 1),
+    pruned_before     TEXT    NOT NULL,
+    pruned_capture_id INTEGER NOT NULL
+);
 """
 
 RECEPTION_COLUMNS = ("capture_id", "packet_id", "source", "observer_key", "received_at", "device_observed_at",
@@ -127,6 +138,28 @@ def supersedes(timestamp: int, first_heard_at: str, held_timestamp: int, held_fi
 
 def hour_of(received_at: str) -> str:
     return received_at[:13] + ":00:00Z"
+
+
+# Retention. A reception or packet is older than the window when its `received_at` (the capture's time of arrival,
+# stamped by the capture service; never the device's clock) is strictly before now minus the window. A row exactly
+# the window old is kept. Timestamps are fixed-width UTC strings with milliseconds, so text order is time order.
+PRUNE_BATCH = 5000  # at most this many receptions (or packets, or outcomes) are deleted per transaction
+MIN_RETENTION_DAYS = 1
+
+
+def cutoff_of(now: float, days: int) -> str:
+    """The retention cutoff: `days` before `now` (epoch seconds), as a received_at string."""
+    if not (isinstance(days, int) and not isinstance(days, bool) and days >= MIN_RETENTION_DAYS):
+        raise ValueError(f"the retention window must be at least {MIN_RETENTION_DAYS} day")
+    ms = int(now * 1000) - days * 86_400_000
+    return datetime.fromtimestamp(ms // 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + f".{ms % 1000:03d}Z"
+
+
+def first_whole_hour(at: str) -> str:
+    """`at` rounded up to a whole UTC hour (itself when it is one)."""
+    ms = _ms(at)
+    ms = -(-ms // 3_600_000) * 3_600_000
+    return datetime.fromtimestamp(ms // 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
 
 
 class Batch:
@@ -208,6 +241,48 @@ class Batch:
         self._c.execute("INSERT INTO reception_paths (capture_id, hash_size, path_hex) VALUES (?, ?, ?)",
                         (capture_id, hash_size, path.hex().upper()))
 
+    def prune_receptions(self, cutoff: str, limit: int) -> tuple[int, int]:
+        """Delete up to `limit` receptions older than the cutoff, oldest first, with their paths and outcomes, and
+        raise the retention marks. Returns how many receptions and how many outcomes went."""
+        rows = self._c.execute("SELECT capture_id, received_at FROM receptions INDEXED BY receptions_received"
+                               " WHERE received_at < ? ORDER BY received_at LIMIT ?", (cutoff, limit)).fetchall()
+        if not rows:
+            return 0, 0
+        ids = [(r[0],) for r in rows]
+        self._c.executemany("DELETE FROM reception_paths WHERE capture_id = ?", ids)
+        outcomes = self._c.executemany("DELETE FROM outcomes WHERE capture_id = ?", ids).rowcount
+        self._c.executemany("DELETE FROM receptions WHERE capture_id = ?", ids)
+        self._c.execute(
+            "INSERT INTO retention (id, pruned_before, pruned_capture_id) VALUES (1, ?, ?)"
+            " ON CONFLICT (id) DO UPDATE SET pruned_before = MAX(pruned_before, excluded.pruned_before),"
+            " pruned_capture_id = MAX(pruned_capture_id, excluded.pruned_capture_id)",
+            (rows[-1][1], max(r[0] for r in rows)))
+        return len(rows), outcomes
+
+    def prune_packets(self, cutoff: str, limit: int) -> int:
+        """Delete up to `limit` packets last seen before the cutoff that no reception inside the window refers to."""
+        ids = self._c.execute(
+            "SELECT packet_id FROM packets INDEXED BY packets_last_seen WHERE last_seen_at < ?"
+            " AND NOT EXISTS (SELECT 1 FROM receptions r WHERE r.packet_id = packets.packet_id AND r.received_at >= ?)"
+            " LIMIT ?", (cutoff, cutoff, limit)).fetchall()
+        self._c.executemany("DELETE FROM packets WHERE packet_id = ?", ids)
+        return len(ids)
+
+    def prune_outcomes(self, limit: int) -> int:
+        """Delete up to `limit` outcomes of captures at or below the highest pruned reception, but never one at or
+        above the oldest reception still held (its outcome says it is a reception)."""
+        row = self._c.execute("SELECT pruned_capture_id FROM retention WHERE id = 1").fetchone()
+        if row is None:
+            return 0
+        bound = row[0]
+        low = self._c.execute("SELECT MIN(capture_id) FROM receptions").fetchone()[0]
+        if low is not None:
+            bound = min(bound, low - 1)
+        ids = self._c.execute("SELECT capture_id FROM outcomes WHERE capture_id <= ? ORDER BY capture_id LIMIT ?",
+                              (bound, limit)).fetchall()
+        self._c.executemany("DELETE FROM outcomes WHERE capture_id = ?", ids)
+        return len(ids)
+
     def set_progress(self, capture_id: int) -> None:
         self._c.execute("INSERT INTO progress (id, last_capture_id) VALUES (1, ?)"
                         " ON CONFLICT (id) DO UPDATE SET last_capture_id = MAX(last_capture_id, excluded.last_capture_id)",
@@ -237,6 +312,9 @@ class Store:
         self.path = path
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=5.0)
+        # Takes effect only on a file with no tables yet; an existing store keeps its mode until a one-time VACUUM
+        # (README, Retention).
+        self._conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.executescript(_SCHEMA)
@@ -314,11 +392,97 @@ class Store:
         return fold_hours(self.receptions())
 
     def rebuild_hours(self) -> list[dict[str, Any]]:
-        """Replace the stored aggregate by a fold over all receptions, in one transaction; returns the rows."""
-        rows = self.computed_hours()
+        """Replace the stored aggregate by a fold over the receptions, in one transaction; returns the rows it
+        wrote. Once a retention pass has deleted receptions, only the hours from the first whole hour after the
+        newest deleted reception are rebuilt: older hours keep their stored aggregate, which the receptions can no
+        longer reproduce."""
         with self.batch() as b:
-            b._c.execute("DELETE FROM hours")
+            row = b._c.execute("SELECT pruned_before FROM retention WHERE id = 1").fetchone()
+            floor = None if row is None else first_whole_hour(row[0])
+            rows = [h for h in self.computed_hours() if floor is None or h["hour"] >= floor]
+            if floor is None:
+                b._c.execute("DELETE FROM hours")
+            else:
+                b._c.execute("DELETE FROM hours WHERE hour >= ?", (floor,))
             for h in rows:
                 b._c.execute("INSERT INTO hours (" + ", ".join(HOUR_COLUMNS) + ") VALUES (?,?,?,?,?,?,?,?)",
                              tuple(h[k] for k in HOUR_COLUMNS))
         return rows
+
+    # ---- retention ------------------------------------------------------------------------
+
+    def prune(self, cutoff: str, *, batch: int = PRUNE_BATCH, dry_run: bool = False,
+              stop: Callable[[], bool] | None = None, fault: Callable[[], None] | None = None) -> dict[str, Any]:
+        """Delete what is older than `cutoff` (see cutoff_of), in batches of at most `batch` rows per transaction:
+        receptions (with their paths and outcomes) first, then the packets left with no reception in the window,
+        then the outcomes below the oldest kept reception. Hourly aggregates, advertisements and hearings are kept.
+        Each batch is its own transaction, so a pass that is interrupted (`stop` returns true between batches, or
+        any error, or `fault`, a test's injected failure, called after a batch's writes and before its commit)
+        leaves a consistent store, and a rerun finishes the work. With `dry_run` nothing is written: the counts are
+        what a pass would delete. Returns counts, and `complete` (false when `stop` ended the pass early)."""
+        if not (isinstance(batch, int) and 1 <= batch <= PRUNE_BATCH):
+            raise ValueError(f"batch must be from 1 to {PRUNE_BATCH}")
+        if dry_run:
+            return self._prune_plan(cutoff)
+        counts: dict[str, Any] = {"receptions": 0, "packets": 0, "outcomes": 0, "complete": True}
+        for key, step in (("receptions", lambda b: b.prune_receptions(cutoff, batch)),
+                          ("packets", lambda b: (b.prune_packets(cutoff, batch), 0)),
+                          ("outcomes", lambda b: (b.prune_outcomes(batch), 0))):
+            while True:
+                if stop is not None and stop():
+                    counts["complete"] = False
+                    return counts
+                with self.batch() as b:
+                    n, extra = step(b)
+                    if fault is not None:
+                        fault()
+                counts[key] += n
+                counts["outcomes"] += extra
+                if n < batch:
+                    break
+        return counts
+
+    def _prune_plan(self, cutoff: str) -> dict[str, Any]:
+        with self._lock:
+            q = self._conn.execute
+            receptions = q("SELECT COUNT(*) FROM receptions INDEXED BY receptions_received WHERE received_at < ?",
+                            (cutoff,)).fetchone()[0]
+            packets = q("SELECT COUNT(*) FROM packets INDEXED BY packets_last_seen WHERE last_seen_at < ?"
+                        " AND NOT EXISTS (SELECT 1 FROM receptions r WHERE r.packet_id = packets.packet_id"
+                        " AND r.received_at >= ?)", (cutoff, cutoff)).fetchone()[0]
+            old_max = q("SELECT MAX(capture_id) FROM receptions WHERE received_at < ?", (cutoff,)).fetchone()[0]
+            held = q("SELECT pruned_capture_id FROM retention WHERE id = 1").fetchone()
+            marks = [x for x in (old_max, None if held is None else held[0]) if x is not None]
+            bound = max(marks) if marks else None
+            outcomes = 0
+            if bound is not None:
+                low = q("SELECT MIN(capture_id) FROM receptions WHERE received_at >= ?", (cutoff,)).fetchone()[0]
+                if low is not None:
+                    bound = min(bound, low - 1)
+                outcomes = q("SELECT COUNT(*) FROM outcomes WHERE capture_id <= ? OR capture_id IN"
+                             " (SELECT capture_id FROM receptions WHERE received_at < ?)", (bound, cutoff)).fetchone()[0]
+        return {"receptions": receptions, "packets": packets, "outcomes": outcomes, "complete": True}
+
+    def auto_vacuum(self) -> int:
+        """0 none, 1 full, 2 incremental. Only 2 lets `incremental_vacuum` give pages back."""
+        with self._lock:
+            return self._conn.execute("PRAGMA auto_vacuum").fetchone()[0]
+
+    def free_pages(self) -> int:
+        with self._lock:
+            return self._conn.execute("PRAGMA freelist_count").fetchone()[0]
+
+    def incremental_vacuum(self, pages: int = 2000, stop: Callable[[], bool] | None = None) -> int:
+        """Return free pages to the file, `pages` per short write, until none are left (or `stop`). Does nothing
+        on a store whose auto_vacuum is not incremental. Returns the pages it freed."""
+        freed = 0
+        while self.auto_vacuum() == 2 and not (stop is not None and stop()):
+            before = self.free_pages()
+            if before == 0:
+                break
+            with self._lock:
+                self._conn.execute(f"PRAGMA incremental_vacuum({int(pages)})").fetchall()
+            if (gone := before - self.free_pages()) <= 0:
+                break
+            freed += gone
+        return freed

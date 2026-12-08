@@ -15,7 +15,9 @@ import hashlib
 import re
 import sqlite3
 import threading
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Callable
+from urllib.parse import quote
 
 BATCH_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SOURCE_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
@@ -26,6 +28,7 @@ COMMON_KEYS = {"source", "topic", "retained", "received_at"}
 FULL_KEYS = COMMON_KEYS | {"payload_b64"}
 STUB_KEYS = COMMON_KEYS | {"stub"}
 MAX_BATCH = 500
+PRUNE_BATCH = 5000  # at most this many captures are deleted per transaction
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS captures (
@@ -39,8 +42,33 @@ CREATE TABLE IF NOT EXISTS captures (
     retained     INTEGER NOT NULL CHECK (retained IN (0, 1)),
     received_at  TEXT    NOT NULL,
     CHECK ((stub = 1 AND payload IS NULL) OR (stub = 0 AND payload IS NOT NULL))
-)
+);
+-- Retention finds what is older than the window by this column.
+CREATE INDEX IF NOT EXISTS captures_received ON captures (received_at);
 """
+
+
+def cutoff_of(now: float, days: int) -> str:
+    """The retention cutoff: `days` before `now` (epoch seconds), as a received_at string. A capture is older than
+    the window when its received_at is strictly before this; one exactly the window old is kept."""
+    if not (isinstance(days, int) and not isinstance(days, bool) and days >= 1):
+        raise ValueError("the retention window must be at least 1 day")
+    ms = int(now * 1000) - days * 86_400_000
+    return datetime.fromtimestamp(ms // 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S") + f".{ms % 1000:03d}Z"
+
+
+def read_processed_mark(store_path: str) -> int | None:
+    """The last capture_id the processor has committed, read from its store on a read-only connection (never
+    created, never written). None when it cannot be read or holds no mark: the caller then deletes nothing."""
+    try:
+        conn = sqlite3.connect(f"file:{quote(store_path)}?mode=ro", uri=True, timeout=5.0)
+        try:
+            row = conn.execute("SELECT last_capture_id FROM progress WHERE id = 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return None if row is None else row[0]
 
 
 def content_hash(topic: str, payload: bytes) -> str:
@@ -108,9 +136,12 @@ class Archive:
 
     def _open(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False, timeout=5.0)
+        # Takes effect only on a file with no tables yet; an existing archive keeps its mode until a one-time VACUUM
+        # (README, Retention).
+        conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=FULL")
-        conn.execute(_SCHEMA)
+        conn.executescript(_SCHEMA)
         return conn
 
     def close(self) -> None:
@@ -174,6 +205,68 @@ class Archive:
         with self._state:
             self._unavailable += 1
         return {"batch_id": batch_id, "storage": "unavailable", "committed": 0, "rejected": [], "stubbed": []}
+
+    # ---- retention ------------------------------------------------------------------------
+
+    def prune(self, cutoff: str, processed_up_to: int | None, *, batch: int = PRUNE_BATCH, dry_run: bool = False,
+              stop: Callable[[], bool] | None = None, fault: Callable[[], None] | None = None) -> dict[str, Any]:
+        """Delete captures whose received_at is before `cutoff` AND whose capture_id the processor has committed
+        (`processed_up_to`, its progress mark; None or 0 deletes nothing), at most `batch` per transaction, so an
+        append is never held off for long. A capture the processor has not committed is never deleted, however old.
+        Safe to interrupt: each batch is its own transaction. With `dry_run` nothing is written. `fault` is a
+        test's injected failure, called after a batch's writes and before its commit. Returns the count and whether
+        the pass finished (`stop` ended it early otherwise)."""
+        if not (isinstance(batch, int) and 1 <= batch <= PRUNE_BATCH):
+            raise ValueError(f"batch must be from 1 to {PRUNE_BATCH}")
+        done = {"captures": 0, "complete": True}
+        if not processed_up_to:
+            return done
+        if dry_run:
+            with self._write_lock:
+                done["captures"] = self._conn.execute(
+                    "SELECT COUNT(*) FROM captures INDEXED BY captures_received WHERE received_at < ?"
+                    " AND capture_id <= ?", (cutoff, processed_up_to)).fetchone()[0]
+            return done
+        while True:
+            if stop is not None and stop():
+                done["complete"] = False
+                return done
+            with self._write_lock:
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    ids = self._conn.execute(
+                        "SELECT capture_id FROM captures INDEXED BY captures_received WHERE received_at < ?"
+                        " AND capture_id <= ? ORDER BY received_at LIMIT ?", (cutoff, processed_up_to, batch)).fetchall()
+                    self._conn.executemany("DELETE FROM captures WHERE capture_id = ?", ids)
+                    if fault is not None:
+                        fault()
+                except BaseException:
+                    self._rollback()
+                    raise
+                self._conn.execute("COMMIT")
+            done["captures"] += len(ids)
+            if len(ids) < batch:
+                return done
+
+    def auto_vacuum(self) -> int:
+        with self._write_lock:
+            return self._conn.execute("PRAGMA auto_vacuum").fetchone()[0]
+
+    def incremental_vacuum(self, pages: int = 2000, stop: Callable[[], bool] | None = None) -> int:
+        """Return free pages to the file, `pages` per short write, until none are left (or `stop`). Does nothing on
+        an archive whose auto_vacuum is not incremental. Returns the pages it freed."""
+        freed = 0
+        while self.auto_vacuum() == 2 and not (stop is not None and stop()):
+            with self._write_lock:
+                before = self._conn.execute("PRAGMA freelist_count").fetchone()[0]
+                if before == 0:
+                    break
+                self._conn.execute(f"PRAGMA incremental_vacuum({int(pages)})").fetchall()
+                gone = before - self._conn.execute("PRAGMA freelist_count").fetchone()[0]
+            if gone <= 0:
+                break
+            freed += gone
+        return freed
 
     # ---- counters and reads ---------------------------------------------------------------
 

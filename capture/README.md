@@ -42,6 +42,9 @@ One TOML file, validated at start; every problem is listed and the process exits
 | `ingester.max_receive_bytes` | Default 65536, at least 1. A payload strictly larger is handed on as a stub (size and content hash, no bytes) and counted `oversize`. |
 | `ingester.batch_max` | Default and maximum 500. |
 | `ingester.flush_interval_s` | Default 1.0. |
+| `retention.days` | Default 90; an integer of at least 1. See [Retention](#retention). |
+| `retention.interval_s` | Default 3600; from 60 to 86400. How often the running service starts a pass. |
+| `retention.processor_store` | Optional. The processor's SQLite store, read-only, for its progress mark. Without it nothing is pruned. |
 | `health.enabled`, `bind`, `port` | Default on, `127.0.0.1`, 9470. |
 | `log.level` | `debug`, `info`, `warn`, `error`. |
 | `[[profile]]` | One per source, exactly as `profile.schema.json`: `name`, `host`, `port`, `transport` (`tcp` or `websockets`), `ws_path` (websockets only), `tls = { enabled, verify = true }`, `topics`, optional `qos = 0`, optional `credential = { username_ref, password_ref }`, `adapter`. An unknown field, a `verify` that is not `true`, a `qos` above 0, a credential value or a publish topic is refused with a reason. |
@@ -68,6 +71,18 @@ Per section of the contracts.
 
 The archive's read method, `Archive.read_committed(after_id, limit)`, returns committed captures in `capture_id` order for a downstream consumer. A stub has `payload` `None`.
 
+## Retention
+
+The archive keeps captures for a window, 90 days by default (`retention.days`, at least 1), and only **captures the processor has already committed** are ever deleted.
+
+- **Older** means `received_at` strictly before now minus the window (the capture's own arrival time, a fixed-width UTC timestamp). A capture exactly the window old is kept; one second more is deleted.
+- **Processed** means `capture_id` at or below the processor's progress mark. The mark is read from the processor's store (`retention.processor_store`), opened read-only and never created. A capture above the mark is kept however old, and when the mark cannot be read (store missing, unreadable, no mark yet) the pass deletes nothing and logs `prune_skipped`. Without `retention.processor_store` the service does not prune and logs `retention_off`.
+- **Batches.** At most 5,000 captures per transaction, under the same write lock the appends use, so an append waits for one short batch at most. Each batch is its own transaction, so a pass is safe to interrupt and rerun. `capture_id` is never reused after a delete.
+- **Schedule and command line.** The service runs a pass at start and every `retention.interval_s` (hourly by default). `mecon-capture --config config.toml --prune` runs one pass and exits; `--prune --dry-run` only counts. The log carries counts (`captures`, `vacuumed_pages`, `window_days`), never contents.
+- **Disk space.** A new archive is created with `auto_vacuum = INCREMENTAL`, and each pass ends with `PRAGMA incremental_vacuum` in short steps. An archive created before this change keeps `auto_vacuum = NONE`: the log says `auto_vacuum_off`, and its freed pages are reused but the file does not shrink. Changing an existing file needs one full `VACUUM` (it rewrites the file and holds the write lock): stop the service, keep free disk of about the file's size, and run `sqlite3 archive.sqlite3 'PRAGMA auto_vacuum=INCREMENTAL; VACUUM;'`. Opening an existing archive also builds an index on `received_at` once, with the write lock held.
+- **What is lost.** A capture past the window is gone from the archive: the processor can no longer replay it (`--backfill-adverts` reads only what remains), and the processed store keeps its own window.
+- **Not covered.** The pass has not been run on an archive of production size, and its duration and I/O are not measured.
+
 ## Health
 
 `GET http://127.0.0.1:9470/healthz` returns JSON: `profiles` (one status object per source, `status.schema.json`) and `counters` (the archive's, `counters.schema.json`) and `ingester` (the ingester's, `ingester.schema.json`). The endpoint is read-only and listens on loopback by default.
@@ -84,9 +99,9 @@ SIGTERM or SIGINT stops receiving, then flushes the buffer to the archive (up to
 - No per-profile CA file, no reconnect counter, no per-topic refusal reason beyond the SUBACK lists.
 - Connection failures show in `last_error` as a class (`network error`, `tls verification failed`), not the library's text.
 - A failure before or during the archive's write (including COMMIT) rolls the whole batch back and answers `unavailable`; the archive counts nothing for it, so there is no state to take back. If COMMIT reported an error although the database did commit, the batch would be retried and stored twice; SQLite makes that unlikely but this code does not rule it out.
-- One archive file, one writer process. There is no retention or pruning.
+- One archive file, one writer process. Retention deletes rows of that file (see [Retention](#retention)), not whole files per day as the contract's target describes.
 - No container image, packaging or production deployment yet.
 
 ## Mutation check
 
-`python scripts/mutation.py` first runs the suite on the unmutated tree (it must pass), then applies each mutant (a publish call added, no re-subscribe after a reconnect, `received_at` stamped at write, an oversized payload stored instead of a stub, a partial batch committed on failure, the whole batch rejected for one malformed capture, `received` counted before the commit or not at all, an arrived stub treated as a payload or left out of `stubbed`, the receive bound off, shed captures counted in the archive, `handed_on` counted on an unavailable answer, and others), checks the file really changed, runs the unit tests, requires failures, and restores the file. Integration tests are not part of it.
+`python scripts/mutation.py` first runs the suite on the unmutated tree (it must pass), then applies each mutant (a capture exactly the window old deleted, a capture the processor has not committed deleted, a batch without its row bound, a dry run that deletes, an unreadable processor mark read as everything processed, a publish call added, no re-subscribe after a reconnect, `received_at` stamped at write, an oversized payload stored instead of a stub, a partial batch committed on failure, the whole batch rejected for one malformed capture, `received` counted before the commit or not at all, an arrived stub treated as a payload or left out of `stubbed`, the receive bound off, shed captures counted in the archive, `handed_on` counted on an unavailable answer, and others), checks the file really changed, runs the unit tests, requires failures, and restores the file. Integration tests are not part of it.

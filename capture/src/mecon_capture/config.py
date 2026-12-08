@@ -17,6 +17,7 @@ PREFIX_RE = re.compile(r"[A-Za-z0-9._-]{1,32}")
 DEFAULT_MAX_PAYLOAD_BYTES = 65536
 DEFAULT_MAX_RECEIVE_BYTES = 65536
 MAX_BATCH = 500
+DEFAULT_RETENTION_DAYS = 90
 
 
 class ConfigError(Exception):
@@ -148,6 +149,9 @@ class Config:
     flush_interval_s: float = 1.0
     health: HealthConfig = field(default_factory=HealthConfig)
     log_level: str = "info"
+    retention_days: int = DEFAULT_RETENTION_DAYS
+    prune_interval_s: float = 3600.0
+    processor_store: str | None = None  # the processor's store, read only for its progress mark; None: no pruning
 
 
 def _section(raw: dict[str, Any], key: str, allowed: set[str], problems: list[str]) -> dict[str, Any]:
@@ -162,12 +166,13 @@ def _section(raw: dict[str, Any], key: str, allowed: set[str], problems: list[st
 
 def parse(raw: dict[str, Any]) -> Config:
     problems: list[str] = []
-    for k in sorted(set(raw) - {"archive", "ingester", "health", "log", "profile"}):
+    for k in sorted(set(raw) - {"archive", "ingester", "health", "log", "profile", "retention"}):
         problems.append(f"unknown section {k!r}")
     arch = _section(raw, "archive", {"path", "max_payload_bytes"}, problems)
     ing = _section(raw, "ingester", {"instance_tag", "client_id_prefix", "buffer_max", "max_receive_bytes", "batch_max", "flush_interval_s"}, problems)
     hl = _section(raw, "health", {"enabled", "bind", "port"}, problems)
     lg = _section(raw, "log", {"level"}, problems)
+    ret = _section(raw, "retention", {"days", "interval_s", "processor_store"}, problems)
 
     path = arch.get("path")
     if not (isinstance(path, str) and path):
@@ -206,6 +211,16 @@ def parse(raw: dict[str, Any]) -> Config:
     if level not in ("debug", "info", "warn", "error"):
         problems.append("log.level must be debug, info, warn or error")
 
+    days = ret.get("days", DEFAULT_RETENTION_DAYS)
+    if not (_is_int(days) and days >= 1):
+        problems.append("retention.days must be an integer of at least 1")
+    every = ret.get("interval_s", 3600.0)
+    if not (isinstance(every, (int, float)) and not isinstance(every, bool) and 60 <= every <= 86400):
+        problems.append("retention.interval_s must be a number from 60 to 86400")
+    pstore = ret.get("processor_store")
+    if pstore is not None and not (isinstance(pstore, str) and pstore):
+        problems.append("retention.processor_store must be a path")
+
     profiles: list[Profile] = []
     rawp = raw.get("profile")
     if not isinstance(rawp, list) or not rawp:
@@ -226,6 +241,7 @@ def parse(raw: dict[str, Any]) -> Config:
         profiles=tuple(profiles), archive_path=path, max_payload_bytes=mpb, instance_tag=tag,
         client_id_prefix=prefix, buffer_max=bmax, max_receive_bytes=mrb, batch_max=batch, flush_interval_s=float(fi),
         health=HealthConfig(h_enabled, h_bind, h_port), log_level=level,
+        retention_days=days, prune_interval_s=float(every), processor_store=pstore,
     )
 
 

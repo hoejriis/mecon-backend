@@ -11,6 +11,10 @@ path = "/var/lib/mecon-processing/processing.sqlite3"  # this processor's own fi
 batch_max = 500               # captures per batch and per transaction; at most 500 (the contract's bound)
 interval_s = 3.0              # how long to wait when nothing is pending
 
+[retention]
+days = 90                     # receptions and packets whose received_at is more than this many days old are deleted; at least 1
+interval_s = 3600             # how often the service runs a pass (60 to 86400); `--prune` runs one on demand
+
 [health]
 enabled = true
 bind = "127.0.0.1"

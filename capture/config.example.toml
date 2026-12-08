@@ -13,6 +13,13 @@ max_receive_bytes = 65536     # a larger payload is handed on as a stub (size an
 batch_max = 500               # at most 500 (the contract's bound)
 flush_interval_s = 1.0
 
+[retention]
+days = 90                     # a processed capture whose received_at is more than this many days old is deleted; at least 1
+interval_s = 3600             # how often the service runs a pass (60 to 86400); `--prune` runs one on demand
+# The processor's store, opened read-only for its progress mark: only captures at or below it are ever deleted.
+# Without it nothing is pruned.
+# processor_store = "/var/lib/mecon-processing/processing.sqlite3"
+
 [health]
 enabled = true
 bind = "127.0.0.1"

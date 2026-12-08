@@ -318,6 +318,58 @@ describe('drafts keep their id through a reload', { timeout: 20_000 }, () => {
     await waitFor(async () => expect((await second.cache.listDrafts()).map((x) => x.text)).toEqual(['second']), CACHE_WAIT);
   });
 
+  it('a run queued while the cache changes to another user is dropped: nothing crosses users (Issue 340)', async () => {
+    const BOB = 'usr_synthetic_bob';
+    const a = await seeded();
+    const bobStore = await freshStore();
+    const bobKeys = await setupWithPasskey(bobStore, BOB, { webauthn: fakePasskey() });
+    const bobOpened = await OfflineCache.open(bobStore, bobKeys);
+    if (!bobOpened.ok) throw new Error('quarantined');
+    const bob = bobOpened.cache;
+    const caps = sessionWith({ messaging: 'available', send: 'available', events: 'unavailable' });
+    const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: caps.capabilities });
+    const authFor = (user: string) => {
+      const session = { ...caps, user: { ...caps.user, id: user } };
+      return { status: 'signedIn', session, api, refreshSession: async () => undefined } as unknown as AuthValue;
+    };
+    const tree = (cache: OfflineCache, user: string) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={authFor(user)}>
+          <OfflineContext.Provider value={{ unlockedUserId: user, cache } as unknown as OfflineValue}>
+            <MessagingProvider pollMs={0}>
+              <OfflineSync />
+              <Probe />
+            </MessagingProvider>
+          </OfflineContext.Provider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree(a.cache, USER));
+    act(() => live.loadConversations());
+    await waitFor(() => expect(live.conversations.status).toBe('ready'));
+    const realSave = a.cache.saveDraft.bind(a.cache);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held = false;
+    a.cache.saveDraft = async (d: DraftRecord) => {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return realSave(d);
+    };
+    act(() => live.setDraftText(TARGET, 'alice private draft'));
+    await waitFor(() => expect(held).toBe(true), CACHE_WAIT);
+    act(() => live.setDraftText(TARGET, 'alice second draft')); // queued behind the held run, for alice
+    rerender(tree(bob, BOB)); // the cache becomes another user's while that run waits
+    release();
+    // The held run finishes on alice's cache; the queued one must not write alice's drafts into bob's.
+    await waitFor(async () => expect((await a.cache.listDrafts()).map((x) => x.text)).toEqual(['alice private draft']), CACHE_WAIT);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await bob.listDrafts()).toEqual([]);
+    expect(await bob.listAttempts()).toEqual([]);
+  });
+
   it('a draft typed before a reload is written under its own id and comes back with that id', async () => {
     const s = await seeded();
     const cache = await reload(s.store, s.keys);

@@ -10,6 +10,9 @@ SCOPES_MAX_ENTRIES = 33
 SCOPE_NAME_MAX_BYTES = 30
 MAX_RETENTION_DAYS = 365  # a Deployment may shorten retention, never exceed it
 TOMBSTONE_EXTRA_DAYS = 30  # a tombstone or retirement is kept for retention plus this
+MAINTENANCE_INTERVAL_S = 3600  # unfinished follow-ups, guard pruning, file retention and compaction, hourly
+COMPACT_MIN_EVENTS = 10000  # compaction expires every peer's cursor, so a small log is never rebuilt
+COMPACT_DEAD_SHARE = 0.5  # rebuilt once more than this share of the log would not be sent
 
 RATE_LIMITED_RETRY_AFTER_S = 30
 STORAGE_RETRY_AFTER_S = 5

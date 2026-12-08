@@ -8,6 +8,8 @@ commit has returned. A failed group write is 503 for every request in it, with n
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import math
 import uuid
@@ -25,6 +27,7 @@ from .federation import CatchUpError, parse_limit, serve
 from .group import GroupCommitter
 from .canon import dumps
 from .items import Judged, judge_native, map_meshmapper_item
+from .maintenance import Maintenance
 from .store import ACCEPTED, DUPLICATE, StorageUnavailable, Store
 
 PREFIX = "/api/coverage/v1"
@@ -203,7 +206,8 @@ class Ingest:
 
 
 def create_app(store: Store, authority: Authority, admission: Admission | None = None,
-               group: GroupCommitter | None = None) -> Starlette:
+               group: GroupCommitter | None = None, maintenance: Maintenance | None = None) -> Starlette:
+    """The ingest routes. With ``maintenance``, its passes run on a schedule for as long as the app runs."""
     ingest = Ingest(store=store, authority=authority, admission=admission or Admission(),
                     group=group or GroupCommitter(store))
 
@@ -218,10 +222,22 @@ def create_app(store: Store, authority: Authority, admission: Admission | None =
     async def catch_up(request: Request) -> Response:
         return ingest.catch_up(request)
 
-    app = Starlette(routes=[
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(maintenance.run()) if maintenance else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    app = Starlette(lifespan=lifespan, routes=[
         Route(f"{PREFIX}/observations", native, methods=["POST"]),
         Route(f"{PREFIX}/forward/meshmapper", adapter, methods=["POST"]),
         Route(f"{PREFIX}/federation/events", catch_up, methods=["GET"]),
     ])
     app.state.ingest = ingest
+    app.state.maintenance = maintenance
     return app

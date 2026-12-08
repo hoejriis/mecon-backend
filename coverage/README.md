@@ -13,7 +13,7 @@ What it covers so far:
   of kind `peer`.
 
 It also holds the read and credential-scope rules (`access.py`) that the reading surface and credential minting
-will call. Those surfaces, scheduled pruning and compaction, and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
+will call. Those surfaces and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
 against a real device.
 
 ## How a request is handled
@@ -71,6 +71,10 @@ Writes that touch two files are ordered so a crash between them leaves something
   written after that commit, then the records are deleted from whichever files hold them. A crash can leave an event
   without its guard, never a guard without its event.
 - **The startup sweep** reads `pending_delete` in every day file and finishes each row, writing a missing guard.
+- **A follow-up that fails with a database error** (not a crash) stays unfinished in memory. It is tried again before
+  the next commit and by every maintenance pass. Until it succeeds, a pending tombstone or retirement already refuses
+  its identifier or source, whichever day file holds the pending row, and the lookup already prefers a pending
+  replacement's newer copy.
 
 **Retention is a file delete** (`expire_files()`). A day file goes once every record in it is past retention, it has
 no pending row, no tombstone or retirement event in it belongs to a guard still kept, and the processor has taken it
@@ -96,9 +100,24 @@ are records, tombstones and source retirements, never database pages.
   whole or not at all. It refuses a malformed page, and a peer whose cursor does not move. How requests travel
   between peers belongs to the federation contract; `pull` takes a `fetch` callable.
 - **Forgetting:** `prune()` forgets tombstones and retirements after retention plus 30 days. A copy that old is
-  refused as `expired`, so nothing comes back. Running it on a schedule is a later slice.
+  refused as `expired`, so nothing comes back.
 - **Compaction** rebuilds the log in today's file in a new epoch and clears the other files' events; the sweep
   finishes it after a crash.
+
+## Maintenance
+
+`Maintenance` (`maintenance.py`) runs a pass every hour when the app is given one (`create_app(..., maintenance=)`),
+on the event loop's thread, so a pass never interleaves with a group write or a catch-up read. Each pass, in order:
+
+1. tries every unfinished follow-up again;
+2. prunes tombstones and retirements past retention plus 30 days. Every copy of a record stored before its
+   tombstone is past retention by then, so a resend is refused as `expired`, never accepted;
+3. deletes the day files that may go (after pruning, so a file kept only for a just-forgotten guard goes in the same
+   pass);
+4. compacts the log only when it holds at least 10,000 events and more than half of them would not be sent.
+   Compaction sends every peer back to the start of the log, so it is kept rare.
+
+A pass that fails, for any reason, is logged with its error class and counted (`failed_passes`); the next one runs on schedule.
 
 ## Who may read, and who may create a credential
 

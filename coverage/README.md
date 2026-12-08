@@ -4,14 +4,15 @@ Takes coverage observations in and stores them, as the coverage ingestion contra
 ([`contracts/coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md)) describes. It runs as its own
 process with its own SQLite file, apart from every other database.
 
-This is the first slice. What it covers:
+What it covers so far:
 
 - `POST /api/coverage/v1/observations`: the native upload, with a Bearer credential of kind `native`.
 - `POST /api/coverage/v1/forward/meshmapper`: the compatibility route for an unmodified MeshMapper app's custom
   endpoint, with `X-API-Key` and a credential of kind `adapter`.
+- `GET /api/coverage/v1/federation/events`: catch-up between full peers of one Deployment, with a Bearer credential
+  of kind `peer`.
 
-The federation catch-up route, deletion and retirement events, the reading surface and wiring into the Backend's
-profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
+The reading surface, scheduled pruning and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
 against a real device.
 
 ## How a request is handled
@@ -41,6 +42,26 @@ source and content (section 5.2). Coordinates in that hash are rounded to six de
 Every stored record also appends a row to an append-only event table, so the catch-up route can be served later
 from the same file. The schema version is kept in `PRAGMA user_version`.
 
+## Catch-up between peers
+
+A full peer reads another's events in log order, in pages of 1 to 500 (100 by default), and applies them. Events
+are records, tombstones and source retirements, never database pages.
+
+- **Who:** only a credential of kind `peer` that belongs to this Deployment. Any other credential is refused before
+  anything is read.
+- **Cursor:** `c<epoch>.<position>`. A cursor that is not one is 400 `bad_cursor`. A cursor from a log that was
+  rebuilt (compaction starts a new epoch), or one past the end of the log, is 410 `cursor_expired`. The reader then
+  starts again from the beginning; applying an event twice changes nothing.
+- **What is sent:** a record only while it is still the stored, eligible one. A deleted, retired, expired or
+  superseded record is skipped; its tombstone or retirement is sent. A tombstone or retirement deletes the stored
+  record, and `store()` refuses the identifier or source afterwards, so a record never comes back through catch-up,
+  even from a peer that has not yet heard of the deletion.
+- **The reader** (`federation.pull`) applies each page and saves its cursor in one transaction, so a page is applied
+  whole or not at all. It refuses a malformed page, and a peer whose cursor does not move. How requests travel
+  between peers belongs to the federation contract; `pull` takes a `fetch` callable.
+- **Forgetting:** `prune()` forgets tombstones and retirements after retention plus 30 days. A copy that old is
+  refused as `expired`, so nothing comes back. Running it on a schedule is a later slice.
+
 ## Who may upload
 
 `authority.py` defines the small interface this package needs: look up a credential, its source and the source's
@@ -63,7 +84,8 @@ SQLite file. The replay checks:
 - every stored record against `Observation`;
 - every response fixture, byte for byte.
 
-The cases this slice serves are pinned in an exact list, and so are the ones that wait for later slices. A case can
+It serves 39 of the 41 cases. The other two (ingest-18 and 19) need the read and credential-minting steps of a later
+slice. Both lists are pinned exactly. A case can
 neither drop out of the run unnoticed nor be claimed early.
 
 CI (`.github/workflows/coverage.yml`) runs both commands.

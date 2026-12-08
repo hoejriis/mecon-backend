@@ -1,4 +1,5 @@
-"""The ingest routes (contracts/coverage-ingestion/v1, operations uploadObservations and forwardMeshMapperBatch).
+"""The routes of contracts/coverage-ingestion/v1: uploadObservations, forwardMeshMapperBatch and
+catchUpCoverageEvents (the last only for an authenticated peer of this Deployment).
 
 A request is checked in the contract's order: the credential and consent, the size on the wire, the shape, an empty
 batch, the batch bound, admission (429) and storage (503); then every item is judged alone and the stored ones are
@@ -19,6 +20,7 @@ from starlette.routing import Route
 
 from . import params as P
 from .authority import Authority, Denied
+from .federation import CatchUpError, parse_limit, serve
 from .canon import dumps
 from .items import Judged, judge_native, map_meshmapper_item
 from .store import ACCEPTED, DUPLICATE, StorageUnavailable, Store
@@ -37,6 +39,8 @@ _MESSAGES = {
     "batch_too_large": "The batch has more items than the bound.",
     "rate_limited": "Too many requests. Nothing was stored.",
     "storage_unavailable": "The store could not take the batch. Nothing was stored.",
+    "bad_cursor": "The cursor is not a cursor.",
+    "cursor_expired": "The cursor is from a log that was rebuilt. Read again from the start.",
 }
 
 
@@ -108,6 +112,20 @@ class Ingest:
     store: Store
     authority: Authority
     admission: Admission
+
+    def catch_up(self, request: Request) -> Response:
+        """Served only to an authenticated peer of this Deployment."""
+        granted = self.authority.authenticate(self._credential(request, "peer"), "peer")
+        if isinstance(granted, Denied):
+            return error(granted.status, granted.code)
+        try:
+            limit = parse_limit(request.query_params.get("limit"))
+            page = serve(self.store, request.query_params.get("after"), limit)
+        except CatchUpError as e:
+            return error(e.status, e.code)
+        except StorageUnavailable:
+            return error(503, "storage_unavailable", retryable=True, retry_after=P.STORAGE_RETRY_AFTER_S)
+        return Response(dumps(page), status_code=200, media_type="application/json")
 
     def _credential(self, request: Request, kind: str) -> str | None:
         if kind == "adapter":
@@ -190,9 +208,13 @@ def create_app(store: Store, authority: Authority, admission: Admission | None =
         return await ingest.handle(request, kind="adapter", field="data", bound=P.ADAPTER_MAX_BATCH,
                                    judge=map_meshmapper_item)
 
+    async def catch_up(request: Request) -> Response:
+        return ingest.catch_up(request)
+
     app = Starlette(routes=[
         Route(f"{PREFIX}/observations", native, methods=["POST"]),
         Route(f"{PREFIX}/forward/meshmapper", adapter, methods=["POST"]),
+        Route(f"{PREFIX}/federation/events", catch_up, methods=["GET"]),
     ])
     app.state.ingest = ingest
     return app

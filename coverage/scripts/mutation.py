@@ -43,7 +43,8 @@ MUTANTS = [
     ("a1", "a failed request commits what it stored so far", "store.py",
      [('            try:\n                self._db.execute("ROLLBACK")', '            try:\n                self._db.execute("COMMIT")')]),
     ("a2", "a failed commit is answered 200 with durable: true", "app.py",
-     [("        except StorageUnavailable:\n            return error(503", "        except StorageUnavailable:\n            pass\n        if False:\n            return error(503")]),
+     [("        except StorageUnavailable:\n            return error(503, \"storage_unavailable\", retryable=True, retry_after=P.STORAGE_RETRY_AFTER_S)\n\n        def count",
+       "        except StorageUnavailable:\n            pass\n        if False:\n            return error(503, \"storage_unavailable\", retryable=True, retry_after=P.STORAGE_RETRY_AFTER_S)\n\n        def count")]),
     ("a3", "the answer is sent without a commit", "store.py",
      [('                raise sqlite3.OperationalError("injected: disk I/O error")\n            self._db.execute("COMMIT")\n',
        '                raise sqlite3.OperationalError("injected: disk I/O error")\n            pass\n')]),
@@ -86,6 +87,45 @@ MUTANTS = [
     ("b6", "a time too far in the future is accepted", "items.py",
      [("    if ca > now + P.MAX_FUTURE_SKEW_S:", "    if False:"),
       ("    if ts > now + P.MAX_FUTURE_SKEW_S:", "    if False:")]),
+    # ---- federation catch-up ----
+    ("f1", "catch-up is served without a peer credential (isolation)", "app.py",
+     [("        if isinstance(granted, Denied):\n            return error(granted.status, granted.code)\n        try:\n            limit",
+       "        if False:\n            return error(granted.status, granted.code)\n        try:\n            limit")]),
+    ("f2", "a peer credential of another Deployment may read", "authority.py",
+     [('    # A credential this directory cannot place', '    if kind == "peer" and credential:\n        return Granted(source_id="", contact_opt_in=False)\n    # A credential this directory cannot place')]),
+    ("f3", "a deletion leaves no tombstone", "store.py",
+     [('        db.execute("INSERT INTO tombstones (observation_id, known_at) VALUES (?,?)", (oid, self.clock()))\n', "")]),
+    ("f4", "a tombstoned identifier is stored again", "store.py",
+     [('            return "tombstoned"', '            pass')]),
+    ("f5", "a retired source's record is stored again", "store.py",
+     [('            return "source_retired"', '            pass')]),
+    ("f6", "a retirement keeps the source's records", "store.py",
+     [('        db.execute("DELETE FROM observations WHERE source_id=?", (source_id,))\n', "")]),
+    ("f7", "catch-up sends a record past retention", "store.py",
+     [("                if have_digest is None or captured_at < cutoff:", "                if have_digest is None:")]),
+    ("f8", "catch-up sends a superseded record", "store.py",
+     [("                if digest(rec) != have_digest:\n                    continue", "                if digest(rec) != have_digest:\n                    pass")]),
+    ("f9", "a cursor from another epoch is accepted", "federation.py",
+     [("            if int(m[1]) != epoch or int(m[2]) > length:", "            if int(m[2]) > length:")]),
+    ("f10", "compaction keeps the epoch", "store.py",
+     [("""        db.execute("UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key='epoch'")\n""", "")]),
+    ("f11", "a page holds one event more than asked", "store.py",
+     [("            if len(events) >= limit:", "            if len(events) > limit:")]),
+    ("f12", "has_more is never true", "store.py",
+     [("        return events, last, last < length", "        return events, last, False")]),
+    ("f13", "an expired cursor is not dropped by the reader", "federation.py",
+     [('and body.get("code") == "cursor_expired" and cursor is not None:', 'and body.get("code") == "cursor_expired" and False:')]),
+    ("f14", "a page is applied without saving the cursor", "federation.py",
+     [('            tx.set_meta(key, body["next_cursor"])\n', "")]),
+    ("f15", "a malformed page is applied", "federation.py",
+     [("            _check_page(body)\n", "            pass\n")]),
+    ("f16", "a page limit over 500 is allowed", "params.py",
+     [("CATCHUP_MAX_LIMIT = 500", "CATCHUP_MAX_LIMIT = 501")]),
+    ("f17", "tombstones are forgotten at retention, not retention plus 30 days", "store.py",
+     [("        cut = self.clock() - (self.retention_days + P.TOMBSTONE_EXTRA_DAYS) * 86400",
+       "        cut = self.clock() - self.retention_days * 86400")]),
+    ("f18", "tombstones are never forgotten", "store.py",
+     [('        self._db.execute("DELETE FROM tombstones WHERE known_at < ?", (cut,))\n', "")]),
 ]
 
 
@@ -93,7 +133,7 @@ def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
-                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
+                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=120)
     except subprocess.TimeoutExpired:
         return 124, "FAILED (timeout: the suite hung under this mutant)"
     return p.returncode, p.stdout + p.stderr

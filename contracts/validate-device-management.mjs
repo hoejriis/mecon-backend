@@ -148,6 +148,13 @@ export function replayCase(c, ctx) {
           const got = d.accountDisabled(st.user, { revocation_id: st.revocation });
           if (!st.expect) errors.push(`${where}: an account disabled that asserts nothing`);
           else if (!subset(st.expect, got)) errors.push(`${where}: expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+          else seen.triggers.add('account_disabled');
+        } else if (st.op === 'member-removed') {
+          // the settings and fleet scopes contract removed the account from the fleet: its pending offers of the fleet's devices are withdrawn
+          const got = d.memberRemoved(st.user, st.fleet);
+          if (!st.expect) errors.push(`${where}: a removal from a fleet that asserts nothing`);
+          else if (!subset(st.expect, got)) errors.push(`${where}: a removal from a fleet expected ${JSON.stringify(st.expect)}, got ${JSON.stringify(got)}`);
+          else seen.triggers.add('member_removed');
         } else if (st.op === 'offer-answered') {
           // the answer of the account offered the device, made on the Reader API: an accept or a decline, and what it was refused with
           const got = d.answerOffer(st.offer, st.user, st.answer);
@@ -298,7 +305,9 @@ export function systemOperationProblems(sys, ops, document) {
     if (JSON.stringify(document.paths).includes(name)) bad.push(`system operation ${name} is offered to a principal: the document's paths name it`);
     if (o.callable_by.length !== 0) bad.push(`system operation ${name} is offered to a principal: it is callable by ${o.callable_by.join(', ')}`);
     if (o.actor !== 'system' || o.needs_preview !== false) bad.push(`system operation ${name} is not the system's, or asks for a preview`);
-    if (!JOB_OPERATIONS.includes(o.job_operation) || !AUDIT_ACTIONS.includes(o.audit_action)) bad.push(`system operation ${name} names a job operation or an audit action the contract does not have`);
+    if ((o.job_operation !== null && !JOB_OPERATIONS.includes(o.job_operation)) || !AUDIT_ACTIONS.includes(o.audit_action)) bad.push(`system operation ${name} names a job operation or an audit action the contract does not have`);
+    // only an offer's withdrawal makes no job: an offer is not a change of the device
+    if ((o.job_operation === null) !== OFFER_ACTIONS.includes(o.audit_action)) bad.push(`system operation ${name} makes no job without being an offer's, or makes one for an offer`);
   }
   return bad;
 }
@@ -337,6 +346,7 @@ export function coverageGaps({ seen, ruleIds, cited, ops, planted }) {
   for (const s of OFFER_STATES) if (!seen.offerStates.has(s)) gaps.push(`no case shows an offer ${s}`);
   for (const r of ACCEPT_REFUSALS) if (!seen.acceptRefusals.has(r)) gaps.push(`no case shows an answer to an offer refused with ${r}`);
   for (const a of ['accept:ok', 'decline:ok']) if (!seen.answers.has(a)) gaps.push(`no case shows an offer answered ${a.split(':')[0]}`);
+  for (const o of Object.values(SYSTEM_OPERATIONS)) if (!seen.triggers.has(o.trigger)) gaps.push(`no case shows the system operation triggered by ${o.trigger}`);
   if (new Set(planted).size < 1) gaps.push('no literal a device reported is planted');
   return gaps;
 }
@@ -365,7 +375,7 @@ export function buildContext(dir = DIR) {
   const files = Object.fromEntries(caseFiles.map((f) => [f, readJson(`cases/${f}`)]));
   const planted = [];
   for (const f of Object.values(files)) for (const c of f.cases) for (const st of c.steps) if (st.do === 'event') for (const line of st.ev?.data?.lines ?? []) if (typeof line === 'string' && line.includes('PLANTED')) planted.push(line);
-  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, stepKinds: new Set(), console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false, offerStates: new Set(), acceptRefusals: new Set(), answers: new Set() };
+  const seen = { ops: new Set(), statuses: new Set(), codes: new Set(), featureStates: new Set(), availability: new Set(), peeks: new Set(), deliveries: new Set(), ignored: new Set(), events: new Set(), states: new Set(), reasons: new Set(), phases: new Set(), actions: new Set(), validity: new Set(), outcomes: new Set(), reboot: new Set(), lifecycle: new Set(), lifecycleApplied: new Set(), noVersion: false, stepKinds: new Set(), console: new Set(), tailEnds: new Set(), logWithheld: new Set(), logRedacted: false, offerStates: new Set(), acceptRefusals: new Set(), answers: new Set(), triggers: new Set() };
   const fixtures = {};
   return { ajv, doc, fixRef, check, ops, worldFile, baseWorld: worldFile.world, caseFiles, files, planted, seen, fixtures, readJson };
 }

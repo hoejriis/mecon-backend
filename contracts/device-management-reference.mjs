@@ -80,6 +80,8 @@ export const SYSTEM = 'system';
 /** What the system does by itself, each triggered by an event on the accepting peer and never asked for by any principal: `callable_by` is empty for every row. */
 export const SYSTEM_OPERATIONS = {
   'system.device.unassign': { actor: SYSTEM, trigger: 'account_disabled', job_operation: 'device.unassign', audit_action: 'device_unassigned', needs_preview: false, callable_by: [] },
+  // an offer is not a change of the device: its withdrawal makes no job
+  'system.offer.withdraw': { actor: SYSTEM, trigger: 'member_removed', job_operation: null, audit_action: 'offer_withdrawn', needs_preview: false, callable_by: [] },
 };
 const READ_OPS = { 'health.read': 'health.read', 'diagnostics.read': 'diagnostics.read', 'logs.read': 'logs.read' };
 
@@ -628,6 +630,32 @@ export class Backend {
       unassigned.push(deviceId);
     }
     return { unassigned, deferred };
+  }
+  /**
+   * The system withdrawal of a removed account's offers: the settings and fleet scopes contract removed an account (a member or a
+   * co-owner) from a fleet on this peer. The account leaves the fleet's members and owners, and every pending offer to it of a device
+   * in that fleet is withdrawn at once, by `system`, each with one `offer_withdrawn` entry that names the device, the fleet, the offer
+   * and the account, and no preview: the removal was that contract's to confirm, and an offer the account can no longer accept must
+   * not stay in its list until it expires. Its offers of devices in other fleets and the offers to other accounts are untouched. It is
+   * not an operation of the API: no request reaches it. With the audit down no offer is withdrawn (`deferred` names them) and the
+   * removal is reported again when the audit is back; the trigger made again with nothing pending does nothing.
+   */
+  memberRemoved(userId, fleetId) {
+    const withdrawn = [];
+    const deferred = [];
+    const fleet = this.fleets[fleetId];
+    if (this.users[userId] === undefined || fleet === undefined) return { withdrawn, deferred };
+    fleet.members = fleet.members.filter((u) => u !== userId);
+    fleet.owners = fleet.owners.filter((u) => u !== userId);
+    for (const o of this.offers.values()) {
+      if (o.account_id !== userId || this.offerState(o) !== 'pending') continue;
+      if (this.devices[o.device_id]?.fleet !== fleetId) continue;
+      if (this.auditDown) { deferred.push(o.id); continue; }
+      this.closeOffer(o, 'withdrawn');
+      this.writeAudit(SYSTEM, 'offer_withdrawn', { device_id: o.device_id, fleet_id: fleetId, offer_id: o.id, target_user_id: userId });
+      withdrawn.push(o.id);
+    }
+    return { withdrawn, deferred };
   }
   /**
    * The identity-retirement jobs this peer owes: for each device it holds the connection to, whose unassignment put is still the current
@@ -2227,7 +2255,8 @@ export class Backend {
     if (new Set(keys).size !== keys.length) bad.push('two devices share a node key');
     for (const en of this.enrolments.values()) if (en.state === 'completed' && this.devices[en.device_id]?.node_key !== en.node_key) bad.push(`the device of ${en.id} is not the node key that signed its bind`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
-    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment or the request of its job, or names a revocation without being its unassignment`);
+    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested', 'offer_withdrawn'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment, the request of its job or the withdrawal of an offer, or names a revocation without being its unassignment`);
+    for (const e of this.audit) if (e.actor_id === SYSTEM && e.action === 'offer_withdrawn' && (e.preview_id !== undefined || e.replaced_by_offer_id !== undefined || e.job_id !== undefined)) bad.push(`audit entry ${e.id} is the system's withdrawal of an offer and names a preview, a newer offer or a job`);
     for (const j of this.jobs) {
       if (j.caller === SYSTEM && (!['device.assign', 'device.unassign'].includes(j.operation) || j.assignment_stamp === undefined || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not the identity job of an assignment put`);
       for (let i = 1; i < j.history.length; i++) if (!(TRANSITIONS[j.history[i - 1]] ?? []).includes(j.history[i])) bad.push(`job ${j.id} moved from ${j.history[i - 1]} to ${j.history[i]}`);

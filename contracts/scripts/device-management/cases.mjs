@@ -2650,6 +2650,10 @@ const WITHDRAW = (offer_id) => ({ operation: 'device.offer_withdraw', offer_id }
 const offersOf = (actor, dev, expect) => ({ do: 'offers', actor, device: dev, expect });
 /** The answer of the account offered a device, made on the Reader API: `accept` or `decline`, and what it left or was refused with. */
 const answer = (offer, user, ans, expect) => world('offer-answered', { offer, user, answer: ans, expect });
+/** The settings and fleet scopes contract removed an account from a fleet on this peer: the offers it withdrew and those it deferred. */
+const removed = (user, fleet, expect) => world('member-removed', { user, fleet, expect });
+/** An account of fl-a that is also a member of fl-b, where dev-5 has no assignee and can be offered. */
+const TWO_FLEETS = { fleets: { 'fl-b': { members: ['u-user-3', 'u-user-1'] } }, devices: { 'dev-5': { assigned: null } } };
 /** An offer made by its preview and its apply: the preview is `o<n>`, its key `k-o<n>`. */
 const offerMade = (n, dev, account, actor = 'u-owner-a', ttl) => [preview(actor, dev, OFFER(account, ttl), e(200), `o${n}`), apply(actor, `$o${n}`, `k-o${n}`, e(202, null, { body: { job: null, offer: { state: 'pending' } } }), `$o${n}`)];
 const DAY7 = 604800;
@@ -2908,6 +2912,38 @@ const offerCases = file('offers', [
     apply('u-owner-a', '$o7', 'k-7', e(409, 'stale_preview'), '$o7'),
     peek('audit', { count: 3, items: [{ action: 'offer_made' }, { action: 'device_assigned' }, { action: 'device_unassigned' }] }),
   ], devs(4)),
+  c('off-19', 'Removing an account from a fleet withdraws its pending offers of that fleet\'s devices by the system, audited and with no preview; its offer in another fleet and another account\'s offer stay pending, and the system withdrawal is no operation', ['dm-offer-member-removed', 'dm-offer-audit', 'dm-offer-states', 'dm-allowlist'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    ...offerMade(2, 'dev-7', 'u-user-2'),
+    ...offerMade(3, 'dev-5', 'u-user-1', 'u-owner-b'),
+    removed('u-user-1', 'fl-a', { withdrawn: ['aoff-1'], deferred: [] }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', account_id: 'u-user-1', state: 'withdrawn', withdrawn_at: 1000000 }] } })),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ id: 'aoff-2', account_id: 'u-user-2', state: 'pending' }] } })),
+    offersOf('u-owner-b', 'dev-5', e(200, null, { body: { items: [{ id: 'aoff-3', account_id: 'u-user-1', state: 'pending' }] } })),
+    peek('audit', { count: 4, items: [{ action: 'offer_made', offer_id: 'aoff-1' }, { action: 'offer_made', offer_id: 'aoff-2' }, { action: 'offer_made', offer_id: 'aoff-3' }, { action: 'offer_withdrawn', actor_id: 'system', device_id: 'dev-3', fleet_id: 'fl-a', offer_id: 'aoff-1', target_user_id: 'u-user-1' }] }),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made', actor_id: 'u-owner-a' }, { action: 'offer_withdrawn', actor_id: 'system', offer_id: 'aoff-1', target_user_id: 'u-user-1' }] } })),
+    removed('u-user-1', 'fl-a', { withdrawn: [], deferred: [] }),
+    preview('u-owner-a', 'dev-8', OFFER('u-user-1'), e(422, 'user_not_in_fleet')),
+    bad(preview('u-owner-a', 'dev-7', { operation: 'system.offer.withdraw', offer_id: 'aoff-2' }, e(422, 'invalid_value'))),
+    bad(preview('u-admin', 'dev-7', { operation: 'system.offer.withdraw' }, e(422, 'invalid_value'))),
+    answer('aoff-3', 'u-user-1', 'accept', { answered: true, state: 'accepted' }),
+    peek('audit', { count: 5, items: [{}, {}, {}, {}, { action: 'offer_accepted', fleet_id: 'fl-b', offer_id: 'aoff-3', job_id: 'job-1' }] }),
+  ], TWO_FLEETS),
+  c('off-20', 'A removal with the audit down withdraws nothing and the offers stay pending; reported again with the audit back it withdraws them, a co-owner\'s as a member\'s', ['dm-offer-member-removed', 'dm-audit-fail-closed', 'dm-co-equal'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    ...offerMade(2, 'dev-7', 'u-owner-a2'),
+    world('audit', { down: true }),
+    removed('u-user-1', 'fl-a', { withdrawn: [], deferred: ['aoff-1'] }),
+    world('audit', { down: false }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    peek('audit', { count: 2, items: [{ action: 'offer_made' }, { action: 'offer_made' }] }),
+    removed('u-user-1', 'fl-a', { withdrawn: ['aoff-1'], deferred: [] }),
+    removed('u-owner-a2', 'fl-a', { withdrawn: ['aoff-2'], deferred: [] }),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ id: 'aoff-2', account_id: 'u-owner-a2', state: 'withdrawn' }] } })),
+    answer('aoff-2', 'u-owner-a2', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    peek('audit', { count: 4, items: [{}, {}, { action: 'offer_withdrawn', actor_id: 'system', offer_id: 'aoff-1' }, { action: 'offer_withdrawn', actor_id: 'system', offer_id: 'aoff-2', target_user_id: 'u-owner-a2' }] }),
+  ], COOWNERS),
 ]);
 
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };

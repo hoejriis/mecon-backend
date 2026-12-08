@@ -133,8 +133,8 @@
         "properties": {
           "operation": { "type": "string", "pattern": "^system\\.[a-z.]+$" },
           "actor": { "const": "system" },
-          "trigger": { "enum": ["account_disabled"] },
-          "job_operation": { "type": "string" },
+          "trigger": { "enum": ["account_disabled", "member_removed"] },
+          "job_operation": { "type": ["string", "null"] },
           "audit_action": { "type": "string" },
           "needs_preview": { "const": false },
           "callable_by": { "type": "array", "maxItems": 0 }

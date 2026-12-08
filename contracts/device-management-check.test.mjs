@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 225 cases', () => {
+test('the Device Management API contract validates, with 227 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 225);
+  assert.equal(r.cases, 227);
   assert.ok(r.cases >= 40);
 });
 
@@ -1380,11 +1380,11 @@ test('the validator refuses a private name, an issue number, a reserved-host bre
 test('no choice is open; twelve questions are decided by the owner (five on 3 December, six on 6 December: the lifecycle\'s two, a Companion\'s position, the Console, its confirmation and the live log; one on 8 December: a reassignment is an unassignment, then an offer), and the readings of the fleet reads, the configuration and the lifecycle are the coder\'s and say so, and the README says so', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.equal(profile.open_choices.length, 0);
-  assert.equal(profile.decided.length, 46);
+  assert.equal(profile.decided.length, 47);
   const owner = profile.decided.filter((d) => d.by === 'owner');
   const coder = profile.decided.filter((d) => d.by === 'coder');
   assert.equal(owner.length, 12);
-  assert.equal(coder.length, 34);
+  assert.equal(coder.length, 35);
   // the confirmation of every console line is open with the owner: it is no decided row, and no owner-attributed decision states it as decided
   assert.ok(!profile.decided.some((d) => d.by === 'coder' && /console-confirm|confirm-every-line/.test(d.id)));
   assert.match(profile.decisions.find((d) => d.id === 'dc-console-signed-cli-run').decision, /a line runs as soon as it is sent, with no confirmation step, and is still audited/);
@@ -1411,7 +1411,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   assert.match(later[3].effect, /Coder's note: `console\.run` is a direct job/);
   assert.match(later[5].effect, /Coder's note: .*`already_enrolled`.*not enough/);
   for (const d of coder) assert.match(d.effect, /^Decided by the coder, \d{4}-\d{2}-\d{2}, not asked of the owner[.,]/);
-  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-no-address']);
+  assert.deepEqual(coder.map((d) => d.id), ['dd-fleets-empty-not-refused', 'dd-fleets-not-paged', 'dd-null-is-not-reported', 'dd-inventory-no-location', 'dd-config-kinds-separate', 'dd-config-max-changes', 'dd-config-refusal-codes', 'dd-config-unchanged-sent', 'dd-config-ack-signed', 'dd-config-observed-not-stale', 'dd-reboot-confirmed-by-return', 'dd-version-null', 'dd-members-recorded', 'dd-move-owner-of-both', 'dd-move-idle-and-assignee', 'dd-remove-revokes', 'dd-revoke-refusals', 'dd-lost-is-revoked', 'dd-lifecycle-no-job', 'dd-console-audit-length', 'dd-console-output-secrets', 'dd-console-wait', 'dd-logtail-shape', 'dd-logtail-bounds', 'dd-logtail-what-passes', 'dd-enrol-replay-nonce', 'dd-enrol-read-who', 'dd-fleet-accounts-where', 'dd-enrol-step-secrets', 'dd-logtail-end-audit-down', 'dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-offer-no-address']);
   const readme = readFileSync('device-management/v1/README.md', 'utf8');
   assert.match(readme, /## Open choices for the owner\n\nNone\./);
   assert.match(readme, /\| In the device Console, does every line need a preview and a confirmation before it is sent, or does a line run as soon as it is sent\? \| "Runs when sent" \| the owner \|/);
@@ -1426,7 +1426,7 @@ test('no choice is open; twelve questions are decided by the owner (five on 3 De
   const reassign = owner.find((d) => d.date === '2026-12-08');
   assert.deepEqual([reassign.id, reassign.question, reassign.answer], ['dd-offer-unassign-first', 'how should reassigning a device that someone already holds work?', 'Unassign, then offer']);
   assert.ok(reassign.effect.startsWith('Decided by the owner, 2026-12-08 05:54:24Z,'));
-  assert.deepEqual(coder.filter((d) => d.date === '2026-12-08').map((d) => d.id), ['dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-no-address']);
+  assert.deepEqual(coder.filter((d) => d.date === '2026-12-08').map((d) => d.id), ['dd-offer-lifetime', 'dd-offer-preview-apply', 'dd-offer-withdraw-who', 'dd-offer-member-removed', 'dd-offer-no-address']);
   assert.match(readme, /## Deferred\n[\s\S]*\*\*An assignment offer to an address that has no account:\*\*[\s\S]*invitation flow[\s\S]*whether an account exists for an address[\s\S]*\n## Needs from other contracts/);
 });
 
@@ -1444,11 +1444,11 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and twenty-five cases, in fourteen files', () => {
+test('the case files are what the README says: two hundred and twenty-seven cases, in fourteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 14);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 225);
-  assert.equal(ctx.files['offers.json'].cases.length, 18);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 227);
+  assert.equal(ctx.files['offers.json'].cases.length, 20);
   assert.equal(ctx.files['console.json'].cases.length, 17);
   assert.equal(ctx.files['logtail.json'].cases.length, 13);
   assert.equal(ctx.files['config.json'].cases.length, 32);
@@ -1644,8 +1644,9 @@ test('the invariants name an audit entry of the system that is not its unassignm
 test('the system operations are in the profile and in no list a principal reads, and a table that offers one is refused', () => {
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.deepEqual(profile.system_operations, Object.entries(SYSTEM_OPERATIONS).map(([operation, o]) => ({ operation, ...o })));
-  assert.equal(profile.system_operations.length, 1);
+  assert.equal(profile.system_operations.length, 2);
   assert.deepEqual(profile.system_operations[0], { operation: 'system.device.unassign', actor: 'system', trigger: 'account_disabled', job_operation: 'device.unassign', audit_action: 'device_unassigned', needs_preview: false, callable_by: [] });
+  assert.deepEqual(profile.system_operations[1], { operation: 'system.offer.withdraw', actor: 'system', trigger: 'member_removed', job_operation: null, audit_action: 'offer_withdrawn', needs_preview: false, callable_by: [] });
   const ctx = buildContext();
   assert.deepEqual(systemOperationProblems(SYSTEM_OPERATIONS, OPERATIONS, ctx.doc), []);
   const name = 'system.device.unassign';
@@ -1663,6 +1664,12 @@ test('the system operations are in the profile and in no list a principal reads,
   has(systemOperationProblems(one({ needs_preview: true }), OPERATIONS, ctx.doc), /asks for a preview/);
   has(systemOperationProblems(one({ job_operation: 'device.factory_reset' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
   has(systemOperationProblems(one({ audit_action: 'account_purged' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
+  // only an offer's withdrawal makes no job
+  has(systemOperationProblems(one({ job_operation: null }), OPERATIONS, ctx.doc), /makes no job without being an offer's/);
+  const offerOne = (o) => ({ 'system.offer.withdraw': { ...SYSTEM_OPERATIONS['system.offer.withdraw'], ...o } });
+  has(systemOperationProblems(offerOne({ job_operation: 'device.unassign' }), OPERATIONS, ctx.doc), /makes one for an offer/);
+  has(systemOperationProblems(offerOne({ job_operation: 'device.factory_reset' }), OPERATIONS, ctx.doc), /names a job operation or an audit action/);
+  assert.deepEqual(systemOperationProblems(offerOne({}), OPERATIONS, ctx.doc), []);
   // the same refusals through the validator, on a copy of the contract
   refuses((read, write) => { const p = read('profile.json'); p.system_operations[0].callable_by.push('fleet_owner'); write('profile.json', p); }, /does not match profile\.schema\.json/, 'a system operation callable by someone');
   refuses((read, write) => { const p = read('profile.json'); p.system_operations = []; write('profile.json', p); }, /does not match profile\.schema\.json/, 'no system operation');
@@ -4252,4 +4259,76 @@ test('the validator refuses an offer whose states, lifetime, profile, schema or 
   for (const r of ACCEPT_REFUSALS) gap((g) => g.seen.acceptRefusals.delete(r), new RegExp(`no case shows an answer to an offer refused with ${r}$`));
   gap((g) => g.seen.answers.delete('accept:ok'), /no case shows an offer answered accept/);
   gap((g) => g.seen.answers.delete('decline:ok'), /no case shows an offer answered decline/);
+});
+
+// ---- the system withdrawal of a removed account's offers: an offer it can no longer accept does not wait in its list
+test('removing an account from a fleet withdraws its pending offers of that fleet by the system, once and audited, and nothing else', () => {
+  const w = world({ fleets: { 'fl-a': { owners: ['u-owner-a', 'u-owner-a2'] }, 'fl-b': { members: ['u-user-3', 'u-user-1'] } }, devices: { 'dev-5': { assigned: null } } });
+  assert.equal(offerOf(w, 'dev-3', 'u-user-1').body.offer.id, 'aoff-1');
+  assert.equal(offerOf(w, 'dev-7', 'u-user-2').body.offer.id, 'aoff-2');
+  assert.equal(offerOf(w, 'dev-5', 'u-user-1', 'u-owner-b').body.offer.id, 'aoff-3');
+  assert.equal(offerOf(w, 'dev-8', 'u-user-1', 'u-owner-a', 300).body.offer.id, 'aoff-4');
+  w.now += 300;
+  const before = { devices: JSON.stringify(w.devices), jobs: w.jobs.length, events: w.events.length };
+  assert.deepEqual(w.memberRemoved('u-user-1', 'fl-a'), { withdrawn: ['aoff-1'], deferred: [] });
+  assert.deepEqual([...w.offers.values()].map((o) => [o.id, w.offerState(o)]), [['aoff-1', 'withdrawn'], ['aoff-2', 'pending'], ['aoff-3', 'pending'], ['aoff-4', 'expired']]);
+  assert.equal(w.offers.get('aoff-1').withdrawn_at, w.now);
+  assert.equal(w.isMember('u-user-1', 'fl-a'), false);
+  assert.equal(w.isMember('u-user-1', 'fl-b'), true);
+  assert.deepEqual({ devices: JSON.stringify(w.devices), jobs: w.jobs.length, events: w.events.length }, before, 'no job, no put, no change of a device');
+  assert.deepEqual(w.audit.at(-1), { id: w.audit.at(-1).id, at: w.now, actor_id: 'system', action: 'offer_withdrawn', device_id: 'dev-3', fleet_id: 'fl-a', offer_id: 'aoff-1', target_user_id: 'u-user-1', request_id: w.audit.at(-1).request_id });
+  assert.equal(w.audit.filter((e) => e.actor_id === 'system').length, 1);
+  assert.deepEqual(w.memberRemoved('u-user-1', 'fl-a'), { withdrawn: [], deferred: [] }, 'the trigger again does nothing');
+  assert.deepEqual(w.memberRemoved('u-owner-a2', 'fl-a'), { withdrawn: [], deferred: [] });
+  assert.equal(w.owns('u-owner-a2', 'fl-a'), false, 'a co-owner leaves the owners');
+  assert.deepEqual(w.memberRemoved('u-nobody', 'fl-a'), { withdrawn: [], deferred: [] });
+  assert.deepEqual(w.memberRemoved('u-user-2', 'fl-zz'), { withdrawn: [], deferred: [] });
+  assert.equal(w.offerState(w.offers.get('aoff-2')), 'pending');
+  assert.deepEqual(w.invariants([]), []);
+  // with the audit down nothing is withdrawn and the offers are named
+  const d = world();
+  offerOf(d, 'dev-3', 'u-user-1');
+  offerOf(d, 'dev-7', 'u-user-1');
+  d.auditDown = true;
+  const audit = d.audit.length;
+  assert.deepEqual(d.memberRemoved('u-user-1', 'fl-a'), { withdrawn: [], deferred: ['aoff-1', 'aoff-2'] });
+  assert.equal(d.audit.length, audit);
+  assert.deepEqual([...d.offers.values()].map((o) => d.offerState(o)), ['pending', 'pending']);
+  d.auditDown = false;
+  assert.deepEqual(d.memberRemoved('u-user-1', 'fl-a'), { withdrawn: ['aoff-1', 'aoff-2'], deferred: [] });
+  assert.deepEqual(d.invariants([]), []);
+});
+
+test('the invariants refuse a system withdrawal of an offer that names a preview, a newer offer or a job, and a system entry of another action', () => {
+  const fresh = () => { const w = world(); offerOf(w, 'dev-3', 'u-user-1'); w.memberRemoved('u-user-1', 'fl-a'); return w; };
+  assert.deepEqual(fresh().invariants([]), []);
+  const broken = (edit, re) => { const w = fresh(); edit(w.audit.at(-1)); const m = w.invariants([]); assert.ok(m.some((x) => re.test(x)), `${re}: ${JSON.stringify(m)}`); };
+  broken((e) => { e.preview_id = 'prv-1'; }, /system's withdrawal of an offer and names a preview/);
+  broken((e) => { e.replaced_by_offer_id = 'aoff-2'; }, /system's withdrawal of an offer and names a preview/);
+  broken((e) => { e.job_id = 'job-1'; }, /system's withdrawal of an offer and names a preview/);
+  broken((e) => { e.action = 'offer_declined'; }, /is the system's without being its unassignment, the request of its job or the withdrawal of an offer/);
+});
+
+test('the replay checks what a removal from a fleet did, and the coverage asks for every trigger of a system operation', () => {
+  const ctx = buildContext();
+  const good = clone(findCase(doc('offers'), 'off-19'));
+  assert.deepEqual(replayCase(clone(good), ctx), []);
+  const wrong = clone(good);
+  wrong.steps.find((s) => s.op === 'member-removed').expect = { withdrawn: ['aoff-1', 'aoff-3'], deferred: [] };
+  assert.ok(replayCase(wrong, buildContext()).some((m) => /a removal from a fleet expected/.test(m)));
+  const none = clone(good);
+  delete none.steps.find((s) => s.op === 'member-removed').expect;
+  assert.ok(replayCase(none, buildContext()).some((m) => /a removal from a fleet that asserts nothing/.test(m)));
+  for (const f of Object.values(ctx.files)) for (const k of f.cases) replayCase(k, ctx);
+  assert.deepEqual([...ctx.seen.triggers].sort(), ['account_disabled', 'member_removed']);
+  const ruleIds = new Set(JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8')).rules.map((r) => r.id));
+  const fresh = () => ({ seen: Object.fromEntries(Object.entries(ctx.seen).map(([k, v]) => [k, v instanceof Set ? new Set(v) : v])), ruleIds, cited: new Set(ruleIds), ops: ctx.ops, planted: [...ctx.planted] });
+  assert.deepEqual(coverageGaps(fresh()), []);
+  for (const t of ['account_disabled', 'member_removed']) {
+    const g = fresh();
+    g.seen.triggers.delete(t);
+    assert.ok(coverageGaps(g).some((x) => x === `no case shows the system operation triggered by ${t}`), t);
+  }
+  // a case set without the step fails the validator
+  refuses((read, write) => { const f = read('cases/offers.json'); for (const c of f.cases) c.steps = c.steps.filter((s) => s.op !== 'member-removed'); write('cases/offers.json', f); }, /no case shows the system operation triggered by member_removed/, 'no removal from a fleet');
 });

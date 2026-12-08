@@ -238,6 +238,15 @@
    "audit_action": "device_unassigned",
    "needs_preview": false,
    "callable_by": []
+  },
+  {
+   "operation": "system.offer.withdraw",
+   "actor": "system",
+   "trigger": "member_removed",
+   "job_operation": null,
+   "audit_action": "offer_withdrawn",
+   "needs_preview": false,
+   "callable_by": []
   }
  ],
  "job_operations": [
@@ -847,6 +856,10 @@
    "text": "An offer is `pending`, `accepted`, `declined`, `withdrawn` or `expired`, the states the Reader API shows; every state but `pending` is final and is never left. `answered_at` is the time of an accept or a decline and `withdrawn_at` the time of a withdrawal; an expired offer has neither."
   },
   {
+   "id": "dm-offer-member-removed",
+   "text": "When the settings and fleet scopes contract removes an account (a member or a co-owner) from a fleet, the peer that accepted the removal withdraws every pending offer to that account of a device in that fleet, by itself and at once: the actor is `system`, as for the system unassignment (`dm-system-unassign`), and the operation is `system.offer.withdraw` of `system_operations`, which makes no job, needs no preview and no confirmation token (the removal was that contract's to confirm) and is no operation of the allowlist and no path of the document: a preview of it is `invalid_value`. Each offer withdrawn is `withdrawn` with its `withdrawn_at`, a later accept of it is `offer_withdrawn`, and it writes one `offer_withdrawn` entry by `system` that names the device, the fleet, the offer and the account, and no preview, newer offer or job. The account's offers of devices in other fleets, and the offers to other accounts, are untouched. With the audit down no offer is withdrawn and the offers stay `pending`; the removal is reported again when the audit is back, and the trigger made again with nothing pending does nothing. An accept that reaches an offer before the removal does is still refused `user_not_in_fleet` (`dm-offer-answer`)."
+  },
+  {
    "id": "dm-offer-read",
    "text": "A Fleet Owner of the device's fleet reads its offers (`listDeviceAssignmentOffers`, `GET /devices/{device_id}/assignment-offers`, `offers.list`): every offer of the device in every state, newest first, each with its id, the device, the account offered it, the account that offered it, its state, `created_at` and `expires_at`, and `answered_at` or `withdrawn_at` where it has one. Ids and times only: no address, no name, no message content, no secret. It is a direct read: a member, a Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`; a device whose credentials are revoked keeps its offers readable."
   },
@@ -856,7 +869,7 @@
   },
   {
    "id": "dm-offer-audit",
-   "text": "Making an offer is `offer_made`, a withdrawal `offer_withdrawn` (by a Fleet Owner, by a newer offer, which the entry names as `replaced_by_offer_id`, or by a move, a removal, a revocation or a report of loss), an accept `offer_accepted` with its job, and a decline `offer_declined`, each by the account that did it. An entry names the offer, the device, the fleet and the account offered it by id, and never an address. An expiry writes no entry: it is the clock."
+   "text": "Making an offer is `offer_made`, a withdrawal `offer_withdrawn` (by a Fleet Owner, by a newer offer, which the entry names as `replaced_by_offer_id`, by a move, a removal, a revocation or a report of loss, or by `system` when the account offered the device leaves the fleet, `dm-offer-member-removed`), an accept `offer_accepted` with its job, and a decline `offer_declined`, each by the account that did it. An entry names the offer, the device, the fleet and the account offered it by id, and never an address. An expiry writes no entry: it is the clock."
   }
  ],
  "decisions": [
@@ -1382,7 +1395,7 @@
   "A signed console request is not encrypted: a line that sets a password crosses every link the request crosses. The firmware says to send one only over a link that may carry it; the Backend does not know which links a request will take.",
   "A subscription to the live log lasts up to its lease after a page vanishes without ending it: at most 900 seconds of lines go to a stream nobody reads, and the caller who made it can read them when they return.",
   "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data.",
-  "An offer is checked against the account when it is made and again when it is accepted, not in between: an account that leaves the fleet keeps a pending offer it cannot accept, and its list on the Reader API shows it until it expires or is withdrawn.",
+  "An offer is checked against the account when it is made and again when it is accepted. An account removed from the fleet loses its pending offers there when the peer that accepted the removal withdraws them (`dm-offer-member-removed`); offers are not federated, so an offer held by another peer is withdrawn only when that peer hears of the removal, and until then an accept of it is refused `user_not_in_fleet`.",
   "An offer of up to seven days outlives a change of mind: an offerer who no longer wants the device given withdraws the offer, and an accept made before that assigns it."
  ],
  "not_established": [
@@ -1770,6 +1783,14 @@
    "question": "Who may withdraw a pending offer?",
    "answer": "Any account that holds device.assign on the device",
    "effect": "Decided by the coder, 2026-12-08, not asked of the owner, following the co-owners' equal rights (`dm-co-equal`). The offerer has no right of their own over the offer: a co-owner withdraws it, and an offerer who lost `device.assign` can no longer (`dm-offer-withdraw`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-member-removed",
+   "date": "2026-12-08",
+   "question": "Does an account removed from a fleet keep its pending offers of that fleet's devices until they expire?",
+   "answer": "No: the removal withdraws them, by the system and audited",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner, on a review of this draft. An offer the account can no longer accept must not stay in its list for up to seven days. The removal withdraws each pending offer to the account of a device in that fleet, as `system`, with one `offer_withdrawn` entry each and no job (`dm-offer-member-removed`, `system.offer.withdraw`)."
   },
   {
    "by": "coder",

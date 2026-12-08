@@ -4057,6 +4057,17 @@
      "down": false
     },
     {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "user_not_in_fleet"
+     }
+    },
+    {
      "do": "offers",
      "actor": "u-owner-a",
      "device": "dev-3",

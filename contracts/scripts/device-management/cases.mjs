@@ -2936,6 +2936,8 @@ const offerCases = file('offers', [
     world('audit', { down: true }),
     removed('u-user-1', 'fl-a', { withdrawn: [], deferred: ['aoff-1'] }),
     world('audit', { down: false }),
+    // the account left the fleet while the withdrawal waited: its accept is refused and nothing is written
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'user_not_in_fleet' }),
     offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
     peek('audit', { count: 2, items: [{ action: 'offer_made' }, { action: 'offer_made' }] }),
     removed('u-user-1', 'fl-a', { withdrawn: ['aoff-1'], deferred: [] }),

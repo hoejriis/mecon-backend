@@ -10,7 +10,7 @@ wired into it, a test deployment reads this file:
                   "consent_record": {"source_id", "granted_by", "granted_at", "notice_version", "scope"}}]}
 
 - **No token is stored**, only its SHA-256. A token is shown once, by ``python -m mecon_coverage.credentials new``.
-- **A change takes effect at once:** the file is read again when its size or modification time changes, so revoking a
+- **A change takes effect at once:** the file is read again when its inode, size or modification time changes, so revoking a
   credential (``"revoked": true``, or removing it) refuses its next request without a restart.
 - **Fail closed:** a file that cannot be read or does not hold that shape refuses every credential until it is fixed.
 """
@@ -60,7 +60,7 @@ def load(path: str) -> tuple[str, dict[str, dict], dict[str, dict]]:
 class FileAuthority:
     def __init__(self, path: str):
         self.path = path
-        self._seen: tuple[int, int] | None = None
+        self._seen: tuple[int, int, int] | None = None
         self._ok = False
         self.deployment_id = ""
         self._creds: dict[str, dict] = {}
@@ -73,9 +73,9 @@ class FileAuthority:
         except OSError as e:
             if self._ok or self._seen is None:
                 log.warning("coverage authority file unreadable, refusing every credential: %s", type(e).__name__)
-            self._ok, self._seen = False, (-1, -1)
+            self._ok, self._seen = False, (-1, -1, -1)
             return
-        seen = (st.st_mtime_ns, st.st_size)
+        seen = (st.st_ino, st.st_mtime_ns, st.st_size)  # an atomic replace is a new inode, whatever its time and size
         if seen == self._seen:
             return
         self._seen = seen

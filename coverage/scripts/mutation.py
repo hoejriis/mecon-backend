@@ -252,6 +252,8 @@ MUTANTS = [
      [('        entry = {"sha256": token_hash(token), "kind": a.kind, "revoked": False}', '        entry = {"sha256": token_hash(token), "token": token, "kind": a.kind, "revoked": False}')]),
     ('e5', 'an unknown config key is accepted', 'server.py',
      [('    if unknown:\n        raise ConfigError', '    if False:\n        raise ConfigError')]),
+    ('e7', 'an atomic replace of the authority file goes unnoticed', 'fileauthority.py',
+     [('        seen = (st.st_ino, st.st_mtime_ns, st.st_size)', '        seen = (0, st.st_mtime_ns, st.st_size)')]),
     ('e6', 'an authority file that cannot be opened keeps the last good credentials', 'fileauthority.py',
      [('            self._ok, self._seen = False, (-1, -1)\n            return\n', '            return\n')]),
 ]

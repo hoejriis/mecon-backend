@@ -134,6 +134,25 @@ def test_a_broken_authority_file_refuses_every_credential_until_fixed(setup):
     assert a.authenticate(token, "native").code == "unauthenticated"
 
 
+def test_an_atomic_replace_with_the_same_size_and_time_is_read_again(setup):
+    tmp, auth, cfg, mint = setup
+    token = mint()
+    a = FileAuthority(str(auth))
+    assert a.authenticate(token, "native").__class__.__name__ == "Granted"
+    st = os.stat(auth)
+    data = json.loads(auth.read_text())
+    data["credentials"][0]["revoked"] = True
+    new = tmp / "new.json"
+    new.write_text(json.dumps(data))
+    old_text = auth.read_text()
+    pad = len(old_text) - len(new.read_text())
+    new.write_text(json.dumps(data) + " " * pad)  # the same size
+    os.utime(new, ns=(st.st_atime_ns, st.st_mtime_ns))  # and the same time
+    os.replace(new, auth)
+    assert os.stat(auth).st_size == st.st_size and os.stat(auth).st_mtime_ns == st.st_mtime_ns
+    assert a.authenticate(token, "native").code == "credential_revoked"
+
+
 @pytest.mark.parametrize("bad", [
     {"credentials": []},  # no deployment
     {"deployment_id": "d", "credentials": [{"sha256": "AB" * 32, "kind": "native"}]},  # upper-case hex

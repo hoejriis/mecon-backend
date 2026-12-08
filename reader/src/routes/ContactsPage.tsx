@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
-import type { Contact, ContactAdd, ContactSource, Identity } from '../api/types';
+import type { Contact, ContactAdd, ContactWrite, ContactSource, Identity } from '../api/types';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 import { useMessaging } from '../messaging/MessagingContext';
+import { shownContacts } from './contactList';
 import {
   CompanionPicker,
   chosenIdentity,
@@ -46,16 +47,16 @@ type WriteRequest =
   | { op: 'add'; body: ContactAdd }
   | { op: 'remove'; contactId: string; identityId: string };
 
-function useContactWrites() {
+function useContactWrites(onAnswer: (req: WriteRequest, write: ContactWrite) => void) {
   const { api } = useAuth();
   const { loadContacts } = useMessaging();
   const send = useCallback(
-    async (req: WriteRequest, key: string) =>
-      (req.op === 'add'
-        ? await api.addContact(req.body, key)
-        : await api.removeContact(req.contactId, req.identityId, key)
-      ).write.device_write,
-    [api],
+    async (req: WriteRequest, key: string) => {
+      const { write } = req.op === 'add' ? await api.addContact(req.body, key) : await api.removeContact(req.contactId, req.identityId, key);
+      onAnswer(req, write);
+      return write.device_write;
+    },
+    [api, onAnswer],
   );
   return useDeviceWrites(send, loadContacts);
 }
@@ -349,9 +350,29 @@ export function ContactsPage() {
   const available = state === 'available';
   // Truthful UI: no write control at all unless the Backend serves the writes.
   const writes = available && session?.capabilities.contact_channel_writes === 'available';
-  const { records, start, checkAgain, updateWrite } = useContactWrites();
+  // Contacts the user added or changed in this session, from the `contact` of each write answer. They are listed
+  // even when the loaded pages (cut at the Reader's page cap) do not carry them, until a loaded page does.
   // Answers of PATCH /contacts/{id}, shown until the list carries the same or a newer revision.
   const [saved, setSaved] = useState<Record<string, Contact>>({});
+  const [mine, setMine] = useState<Record<string, Contact>>({});
+  const onAnswer = useCallback((req: WriteRequest, w: ContactWrite) => {
+    const gone = req.op === 'remove' && (w.contact === null || w.device_write.status === 'applied');
+    const id = req.op === 'remove' ? req.contactId : null;
+    setMine((all) => {
+      const next = { ...all };
+      if (gone && id) delete next[id];
+      else if (w.contact) next[w.contact.id] = w.contact;
+      return next;
+    });
+    if (gone && id) {
+      setSaved((all) => {
+        const next = { ...all };
+        delete next[id];
+        return next;
+      });
+    }
+  }, []);
+  const { records, start, checkAgain, updateWrite } = useContactWrites(onAnswer);
 
   useEffect(() => {
     if (!available) return;
@@ -360,11 +381,11 @@ export function ContactsPage() {
   }, [available, loadContacts, loadIdentities]);
 
   const idents = writableIdentities(identities.items);
-  const shown = contacts.items.map((c) => {
-    const s = saved[c.id];
-    return s && (s.revision ?? 0) > (c.revision ?? 0) ? s : c;
-  });
-  const onSaved = (c: Contact) => setSaved((all) => ({ ...all, [c.id]: c }));
+  const shown = shownContacts(contacts.items, mine, saved);
+  const onSaved = (c: Contact) => {
+    setSaved((all) => ({ ...all, [c.id]: c }));
+    setMine((all) => (c.id in all ? { ...all, [c.id]: c } : all));
+  };
   const onRemove = (c: Contact, identity: Identity) =>
     start({ op: 'remove', contactId: c.id, identityId: identity.id }, `Remove ${nameOf(c)} from ${identity.display_name}`);
 
@@ -380,6 +401,12 @@ export function ContactsPage() {
     list = <Empty title="No contacts" body="Contacts you are authorized to see appear here." />;
   } else {
     list = (
+      <>
+      {contacts.nextCursor && (
+        <p className="state-meta" data-testid="contacts-truncated">
+          Showing the first {contacts.items.length.toLocaleString('en')} contacts. Your own contacts and the ones you add are listed first.
+        </p>
+      )}
       <ul className="conv-list" aria-label="Contacts">
         {shown.map((c) => (
           <li key={c.id} className="conv contact-row" data-testid="contact">
@@ -393,6 +420,7 @@ export function ContactsPage() {
           </li>
         ))}
       </ul>
+      </>
     );
   }
 

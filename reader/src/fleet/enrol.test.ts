@@ -1,5 +1,5 @@
 import type { DmCapabilities, DmEnrolmentResult, DmJob } from '../api/deviceManagement';
-import { confirmVerdict, createBody, detectTransports, enrolOffer, jobVerdict, offeredTransports, SecretBox, type EnrolDriver } from './enrol';
+import { confirmVerdict, createBody, detectTransports, enrolOffer, jobVerdict, offeredTransports, SecretBox, wifiProblem, wifiStepFor, type EnrolDriver, type EnrolWifiFields } from './enrol';
 
 const feature = (state: string, reason?: string) => ({ name: 'enrolment', state, ...(reason ? { reason } : {}) });
 const capsWith = (features: unknown[], owned = ['fl-a']) =>
@@ -85,5 +85,33 @@ describe('SecretBox', () => {
     box.clear();
     expect(box.empty).toBe(true);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the Wi-Fi typed for a board', () => {
+  const f: EnrolWifiFields = { ssidMax: 32, pwdMax: 63, profileLow: 2, priority: true, priorityMax: 255 };
+  it('counts UTF-8 bytes against the limits, and names no typed value', () => {
+    expect(wifiProblem(f, 'n'.repeat(32), 63, '')).toBeNull();
+    expect(wifiProblem(f, 'æ'.repeat(16), 0, '')).toBeNull();
+    expect(wifiProblem(f, 'æ'.repeat(17), 0, '')).toMatch(/network name is 1 to 32 bytes/);
+    expect(wifiProblem(f, '', 0, '')).toMatch(/network name/);
+    expect(wifiProblem(f, 'net', 64, '')).toBe('The password is at most 63 bytes.');
+    for (const p of ['256', '-1', '1.5', 'x', '1e2']) expect(wifiProblem(f, 'net', 8, p), p).toMatch(/priority/);
+    expect(wifiProblem({ ...f, priority: false }, 'net', 8, '1')).toMatch(/priority/);
+    expect(wifiProblem(f, 'net', 8, ' 255 ')).toBeNull();
+  });
+  it('builds the step for the first profile, with a priority only when one is typed', () => {
+    expect(wifiStepFor(f, 'net', 'secret-x', '')).toEqual({ step: 1, kind: 'wifi_profile', profile: 2, ssid: 'net', pwd: 'secret-x' });
+    expect(wifiStepFor(f, 'net', '', '7')).toEqual({ step: 1, kind: 'wifi_profile', profile: 2, ssid: 'net', pwd: '', priority: 7 });
+    expect(wifiStepFor(f, 'net', 'p'.repeat(64), '')).toBeNull();
+    expect(wifiStepFor(f, 'net', 'æ'.repeat(32), '')).toBeNull();
+  });
+  it('is held in the box and emptied with the rest', () => {
+    const box = new SecretBox();
+    box.hold({ wifi: wifiStepFor(f, 'net', 'secret-x', '') });
+    expect(box.empty).toBe(false);
+    box.clear();
+    expect(box.wifi).toBeNull();
+    expect(box.empty).toBe(true);
   });
 });

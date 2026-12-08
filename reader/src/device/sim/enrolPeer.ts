@@ -1,11 +1,26 @@
 import { SERIAL_MARKER_FROM_DEVICE, SERIAL_MARKER_TO_DEVICE, SerialDeframer, encodeSerialFrame } from '../../ble/serialFraming';
 import { MECON_LINE_PREFIX, MeconReassembler, encodeMeconFrames, type Envelope } from '../meconIface';
 import type { SerialPeer } from './serialPeers';
+import companionSchema from '../fixtures/config_schema.recorded.json';
+import serverSchema from '../fixtures/config_schema_server.recorded.json';
+
+interface SchemaPage {
+  cursor: number;
+  result: { profile: string; keys: Array<Record<string, unknown>>; next: number | null };
+}
+/** The firmware's recorded `config.schema` pages, by build (see ../fixtures/README.md). */
+export const SIM_SCHEMAS: Readonly<Record<'plain' | 'wifi-companion' | 'wifi-repeater' | 'plain-room' | 'wifi-room', readonly SchemaPage[]>> = {
+  plain: serverSchema.builds.plain_repeater.pages as SchemaPage[],
+  'wifi-companion': companionSchema.pages as SchemaPage[],
+  'wifi-repeater': serverSchema.builds.wifi_repeater.pages as SchemaPage[],
+  'plain-room': serverSchema.builds.plain_room.pages as SchemaPage[],
+  'wifi-room': serverSchema.builds.wifi_room.pages as SchemaPage[],
+};
 
 /**
  * SIMULATED device for the enrolment driver: synthetic ids and keys, no real board. It speaks the
  * interface as the public contract describes it (a hello that echoes a nonce with a signature, the
- * open `deployment.get`, an unsigned first `deployment.provision` whose read-back is signed), over
+ * open `deployment.get`, the firmware's recorded `config.schema` pages, an unsigned first `deployment.provision` whose read-back is signed), over
  * either carriage, and can misbehave. Not hardware verified.
  */
 export interface EnrolPeerOptions {
@@ -18,6 +33,8 @@ export interface EnrolPeerOptions {
   /** How the device answers the setup requests (`config.apply`, `mqtt.profile.anchor`). */
   setup?: 'ok' | 'silent' | 'refuse-apply' | 'refuse-anchor' | 'wrong-anchor' | 'wrong-staged' | 'silent-anchor';
   limits?: { rx_bytes?: number; line_bytes?: number };
+  /** Which recorded `config.schema` pages the device answers (default `plain`, a build without Wi-Fi), or how it misbehaves. */
+  schema?: keyof typeof SIM_SCHEMAS | 'refuse' | 'silent' | 'stuck-next' | 'no-keys' | 'endless';
 }
 
 export const SIM_SIG = `${'A'.repeat(86)}==`;
@@ -157,8 +174,22 @@ export class EnrolPeer implements SerialPeer {
       const body = ok(deployment(), { op: 'deployment.provision' });
       return this.emit(o.provision === 'unsigned' || o.provision === 'unsigned-everywhere' ? JSON.stringify(body) : this.signed(body));
     }
+    if (env.op === 'config.schema') return this.schemaRequest(env, id);
     if (env.op === 'config.apply' || env.op === 'mqtt.profile.anchor') return this.setupRequest(env, id);
     return this.emit(JSON.stringify({ v: 1, id, status: 'unknown-op' }));
+  }
+
+  private schemaRequest(env: Envelope, id: string): void {
+    const o = this.o.schema ?? 'plain';
+    if (o === 'silent') return;
+    if (o === 'refuse') return this.emit(JSON.stringify({ v: 1, id, status: 'refused', error: 'locked' }));
+    const cursor = (env.args as { cursor?: unknown } | undefined)?.cursor ?? 0;
+    if (o === 'stuck-next') return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: { profile: 'config/1.0', keys: [], next: cursor } }));
+    if (o === 'endless') return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: { profile: 'config/1.0', keys: [], next: Number(cursor) + 1 } }));
+    if (o === 'no-keys') return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: { profile: 'config/1.0', next: null } }));
+    const page = SIM_SCHEMAS[o].find((p) => p.cursor === cursor);
+    if (!page) return this.emit(JSON.stringify({ v: 1, id, status: 'invalid', error: 'cursor' }));
+    return this.emit(JSON.stringify({ v: 1, id, status: 'ok', result: page.result }));
   }
 
   private setupRequest(env: Envelope, id: string): void {

@@ -9,7 +9,7 @@ import { isAccountId } from './changes';
  *
  * Truthful rules: a capability is advisory (the Backend authorizes every call), a device is added
  * only when the Backend says the enrolment is completed and its job succeeded, and the enrolment's
- * secrets (its binding nonce, the provisioning, the device's signed answer) live in a SecretBox
+ * secrets (its binding nonce, the provisioning, the person's Wi-Fi password, the device's signed answer) live in a SecretBox
  * that is emptied when the flow ends or the page goes away: never in the URL, storage, the log or
  * the page.
  */
@@ -22,11 +22,56 @@ export type EnrolStep = EnrolProvisioning['before'][number];
 /** The person's own Wi-Fi for a board that has it: never from the Backend, written before every other step. */
 export type EnrolWifiStep = Extract<EnrolStep, { kind: 'wifi_profile' }>;
 
+/**
+ * What a board's own settings schema says about its Wi-Fi: the limits of the person's network name and
+ * password, the lowest profile index, and whether a priority can be set. From `config.schema`; a board whose
+ * build has no Wi-Fi lists no `wifi.*` key and gets no Wi-Fi step.
+ */
+export interface EnrolWifiFields {
+  /** Longest network name, in characters (the schema's `max_len`, at most 32). */
+  ssidMax: number;
+  /** Longest password, in characters (the schema's `max_len`, at most 128). */
+  pwdMax: number;
+  /** The first Wi-Fi profile index (the schema's `index[0]`); an enrolment is a first provisioning, so it writes this one. */
+  profileLow: number;
+  /** The build lists a writable `wifi.profile.{n}.priority`. */
+  priority: boolean;
+  /** Highest priority the build takes (the schema's `max`), when it lists one. */
+  priorityMax: number;
+}
+
+/** A text's length in UTF-8 bytes, the unit the firmware's `max_len` counts. */
+export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+/**
+ * What is wrong with the Wi-Fi typed for a board, or null. It takes the password's length only, so no
+ * message can carry the password, and names no typed value.
+ */
+export function wifiProblem(f: EnrolWifiFields, ssid: string, pwdBytes: number, priority: string): string | null {
+  const n = utf8Bytes(ssid);
+  if (n < 1 || n > f.ssidMax) return `The network name is 1 to ${f.ssidMax} bytes (a letter outside A to Z can take more than one).`;
+  if (pwdBytes > f.pwdMax) return `The password is at most ${f.pwdMax} bytes.`;
+  const p = priority.trim();
+  if (p !== '' && (!f.priority || !/^[0-9]{1,5}$/.test(p) || Number(p) > f.priorityMax)) return `The priority is a whole number from 0 to ${f.priorityMax}, or blank.`;
+  return null;
+}
+
+/** The person's Wi-Fi as the driver's step, for the board's first profile; null when `wifiProblem` finds anything. */
+export function wifiStepFor(f: EnrolWifiFields, ssid: string, pwd: string, priority: string): EnrolWifiStep | null {
+  if (wifiProblem(f, ssid, utf8Bytes(pwd), priority) !== null) return null;
+  const step: EnrolWifiStep = { step: 1, kind: 'wifi_profile', profile: f.profileLow, ssid, pwd };
+  if (f.priority && priority.trim() !== '') step.priority = Number(priority.trim());
+  return step;
+}
+
 /** One connection to a device the person holds, opened from a user gesture. */
 export interface EnrolDeviceSession {
   /** The device's own answer to `hello` carrying the enrolment's nonce, with its signature. `role` is the
    *  enrolment's: a Companion is asked in frames at once, since its cable ignores a console line. */
   hello(nonce: string, role?: EnrolRole): Promise<EnrolDeviceAnswer>;
+  /** After `hello`: the board's Wi-Fi fields from its own settings schema, or null for a build without Wi-Fi.
+   *  Throws when the board did not list its settings. Absent: the driver asks for no Wi-Fi. */
+  wifi?(): Promise<EnrolWifiFields | null>;
   /** Writes the setup steps (the person's Wi-Fi first, then the Backend's `before` in step order), then the
    *  provisioning, and returns what the device answered. The first refusal ends it. */
   provision(provisioning: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest>;
@@ -141,24 +186,27 @@ export const publicOf = (e: DmEnrolmentResult): PublicEnrolment => ({
 export class SecretBox {
   nonce: string | null = null;
   provisioning: EnrolProvisioning | null = null;
+  /** The person's own Wi-Fi for the board, password included, held only until the write. */
+  wifi: EnrolWifiStep | null = null;
   bindRequest: DmBindRequest | null = null;
   confirmRequest: DmConfirmRequest | null = null;
   session: EnrolDeviceSession | null = null;
   /** Holds some of the secrets. */
-  hold(p: Partial<Pick<SecretBox, 'nonce' | 'provisioning' | 'bindRequest' | 'confirmRequest' | 'session'>>): void {
+  hold(p: Partial<Pick<SecretBox, 'nonce' | 'provisioning' | 'wifi' | 'bindRequest' | 'confirmRequest' | 'session'>>): void {
     Object.assign(this, p);
   }
   clear(): void {
     const s = this.session;
     this.nonce = null;
     this.provisioning = null;
+    this.wifi = null;
     this.bindRequest = null;
     this.confirmRequest = null;
     this.session = null;
     if (s) void s.close().catch(() => {});
   }
   get empty(): boolean {
-    return !this.nonce && !this.provisioning && !this.bindRequest && !this.confirmRequest && !this.session;
+    return !this.nonce && !this.provisioning && !this.wifi && !this.bindRequest && !this.confirmRequest && !this.session;
   }
 }
 

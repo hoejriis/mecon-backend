@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { CA_PIECE_CHARS, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer } from './enrolDriver';
+import { CA_PIECE_CHARS, createUsbEnrolDriver, EnrolDeviceError, planSetup, readHelloAnswer, SCHEMA_PAGES_MAX, wifiFieldsOf } from './enrolDriver';
 import { serialRig } from './rig.test-util';
-import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, SIM_SIG, type EnrolPeerOptions } from './sim/enrolPeer';
+import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, SIM_SCHEMAS, SIM_SIG, type EnrolPeerOptions } from './sim/enrolPeer';
+import { wifiStepFor } from '../fleet/enrol';
 import enrolmentBound from '../../../contracts/device-management/v1/fixtures/enrolment-bound.json';
 import type { EnrolProvisioning, EnrolStep, EnrolWifiStep } from '../fleet/enrol';
 import type { ByteTransport } from './serialBytes';
@@ -412,6 +413,105 @@ describe('the USB enrolment driver against a simulated device', () => {
       expect(sp).not.toHaveBeenCalled();
       sp.mockRestore();
     }
+  });
+});
+
+describe("the board's Wi-Fi, from its own settings schema (the firmware's recorded pages)", () => {
+  const cursors = (peer: EnrolPeer) => peer.received.filter((e) => e.op === 'config.schema').map((e) => (e.args as { cursor: number }).cursor);
+
+  it('a Companion build with Wi-Fi: the recorded limits (32 and 63), profile 0 and a priority, read page by page until the priority', async () => {
+    const { peer, driver } = setup({ schema: 'wifi-companion' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE, 'companion');
+    expect(await s.wifi!()).toEqual({ ssidMax: 32, pwdMax: 63, profileLow: 0, priority: true, priorityMax: 255 });
+    expect(cursors(peer)).toEqual([0, 6, 12, 18, 24, 30]);
+    expect(peer.received.filter((e) => e.op === 'config.schema').every((e) => JSON.stringify(Object.keys(e.args as object)) === '["cursor"]')).toBe(true);
+    await s.close();
+  });
+
+  for (const schema of ['wifi-repeater', 'wifi-room'] as const) {
+    it(`a ${schema} build on the console: the same fields, all on one page (${schema})`, async () => {
+      const { peer, driver } = setup({ schema, carriage: 'console-line', role: 'repeater' });
+      const s = await driver.open('usb');
+      await s.hello(NONCE, 'repeater');
+      expect(await s.wifi!()).toEqual({ ssidMax: 32, pwdMax: 63, profileLow: 0, priority: true, priorityMax: 255 });
+      expect(cursors(peer)).toEqual([0, 6, 12, 18, 24]);
+      await s.close();
+    });
+  }
+
+  for (const schema of ['plain', 'plain-room'] as const) {
+    it(`a build without Wi-Fi gets no Wi-Fi step, after reading every page (${schema})`, async () => {
+      const { peer, driver } = setup({ schema });
+      const s = await driver.open('usb');
+      await s.hello(NONCE);
+      expect(await s.wifi!()).toBeNull();
+      expect(cursors(peer)).toEqual(SIM_SCHEMAS[schema].map((p) => p.cursor));
+      await s.close();
+    });
+  }
+
+  for (const [schema, kind] of [['refuse', 'refused'], ['silent', 'no_answer'], ['stuck-next', 'shape'], ['no-keys', 'shape']] as const) {
+    it(`a board that does not list its settings throws ${kind}, and nothing is written (${schema})`, async () => {
+      const { peer, driver } = setup({ schema });
+      const s = await driver.open('usb');
+      await s.hello(NONCE);
+      await expect(s.wifi!()).rejects.toMatchObject({ kind });
+      expect(peer.received.map((e) => e.op).filter((op) => op !== 'hello' && op !== 'deployment.get' && op !== 'config.schema')).toEqual([]);
+      expect(cursors(peer)).toEqual([0]);
+      await s.close();
+    });
+  }
+
+  it(`reads at most ${SCHEMA_PAGES_MAX} pages of a schema that never ends`, async () => {
+    const { peer, driver } = setup({ schema: 'endless' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE);
+    expect(await s.wifi!()).toBeNull();
+    expect(cursors(peer)).toHaveLength(SCHEMA_PAGES_MAX);
+    await s.close();
+  });
+
+  it('is not asked before the hello, nor after the session closes', async () => {
+    const { peer, driver } = setup({ schema: 'wifi-companion' });
+    const s = await driver.open('usb');
+    await expect(s.wifi!()).rejects.toMatchObject({ kind: 'closed' });
+    expect(peer.writes.length).toBe(0);
+    await s.hello(NONCE);
+    await s.close();
+    await expect(s.wifi!()).rejects.toMatchObject({ kind: 'closed' });
+  });
+
+  it("writes the person's Wi-Fi first with the fields the schema gave, then the Backend's steps", async () => {
+    const { peer, driver, provisioning } = setup({ schema: 'wifi-companion' });
+    const s = await driver.open('usb');
+    await s.hello(NONCE, 'companion');
+    const fields = (await s.wifi!())!;
+    const step = wifiStepFor(fields, 'synthetic-net', 'synthetic-wifi-secret', '3')!;
+    expect(step).toEqual({ step: 1, kind: 'wifi_profile', profile: 0, ssid: 'synthetic-net', pwd: 'synthetic-wifi-secret', priority: 3 });
+    const c = await s.provision({ ...provisioning, before: FIXTURE_STEPS }, step);
+    expect(c.outcome).toBe('provisioned');
+    const after = peer.received.filter((e) => e.op !== 'hello' && e.op !== 'deployment.get' && e.op !== 'config.schema');
+    expect(after.map((e) => e.op)).toEqual(['config.apply', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect(after[0]?.args).toEqual({ set: { 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': 'synthetic-wifi-secret', 'wifi.profile.0.priority': 3 } });
+    expect(peer.settings.get('wifi.profile.0.pwd')).toBe('synthetic-wifi-secret');
+    await s.close();
+  });
+
+  it('takes the limits from the schema, never above the contract (32 and 128), and the first profile index', () => {
+    const entry = (key: string, extra: Record<string, unknown> = {}) => [`wifi.profile.{n}.${key}`, { key: `wifi.profile.{n}.${key}`, type: 'string', writable: true, ...extra }] as const;
+    const m = (...e: Array<readonly [string, Record<string, unknown>]>) => new Map(e);
+    expect(wifiFieldsOf(m(entry('ssid', { max_len: 64, index: [2, 9] }), entry('pwd', { max_len: 300 })))).toEqual({ ssidMax: 32, pwdMax: 128, profileLow: 2, priority: false, priorityMax: 255 });
+    expect(wifiFieldsOf(m(entry('ssid'), entry('pwd')))).toEqual({ ssidMax: 32, pwdMax: 128, profileLow: 0, priority: false, priorityMax: 255 });
+    expect(wifiFieldsOf(m(entry('ssid', { max_len: 20 }), entry('pwd', { max_len: 40 }), entry('priority', { max: 9 })))).toEqual({ ssidMax: 20, pwdMax: 40, profileLow: 0, priority: true, priorityMax: 9 });
+    expect(wifiFieldsOf(m(entry('ssid'), entry('pwd'), entry('priority', { writable: false })))?.priority).toBe(false);
+    expect(wifiFieldsOf(m(entry('ssid')))).toBeNull();
+    expect(wifiFieldsOf(m(entry('pwd')))).toBeNull();
+    expect(wifiFieldsOf(m(entry('ssid', { writable: false }), entry('pwd')))).toBeNull();
+    expect(wifiFieldsOf(m(entry('ssid'), entry('pwd', { writable: false })))).toBeNull();
+    expect(wifiFieldsOf(m(entry('ssid', { max_len: 0 }), entry('pwd')))).toBeNull();
+    expect(wifiFieldsOf(m(entry('ssid', { index: [100, 101] }), entry('pwd')))).toBeNull();
+    expect(wifiFieldsOf(new Map())).toBeNull();
   });
 });
 

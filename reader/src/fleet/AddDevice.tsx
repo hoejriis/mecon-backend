@@ -14,8 +14,13 @@ import {
   publicOf,
   SecretBox,
   useEnrolDriver,
+  utf8Bytes,
+  wifiProblem,
+  wifiStepFor,
+  type EnrolDeviceSession,
   type EnrolRole,
   type EnrolTransport,
+  type EnrolWifiFields,
   type PublicEnrolment,
 } from './enrol';
 import { isAccountId } from './changes';
@@ -29,6 +34,14 @@ import { ApiError } from '../api/client';
  * double press, and an unknown outcome is checked by reading the caller's jobs, never by sending
  * it again. A device is shown as added only when the Backend says so. The enrolment's secrets are
  * held in a SecretBox, never rendered, and emptied when the flow ends or the component goes.
+ *
+ * The person's own Wi-Fi: after the device's hello, and only for a board whose settings schema lists
+ * Wi-Fi, the flow pauses for an optional network name and password, written to the device before the
+ * Backend's steps. The password field is not tied to React state (only its length is kept, for the
+ * limit): it is read once on "Continue with this Wi-Fi", moved into the SecretBox and the field
+ * emptied, and it is never rendered back, logged, put in a message, the URL or storage, nor sent to
+ * the Backend. A board without Wi-Fi is not asked: a Wi-Fi key it lacks would be refused and end the
+ * enrolment.
  */
 
 type Phase =
@@ -36,6 +49,8 @@ type Phase =
   | { k: 'creating' }
   | { k: 'create_unknown'; checking: boolean; found: DmJob[] | null; error: string | null }
   | { k: 'open'; busy: string | null }
+  /** The device answered the hello and lists Wi-Fi: waiting for the person's Wi-Fi, or none. Nothing is bound. */
+  | { k: 'wifi'; fields: EnrolWifiFields }
   | { k: 'bind_unknown'; checking: boolean }
   | { k: 'confirm_unknown'; checking: boolean; still: boolean }
   | { k: 'added' }
@@ -126,6 +141,19 @@ export function AddDevice({
   }, []);
   const [role, setRole] = useState<EnrolRole>('companion');
   const [assignee, setAssignee] = useState('');
+  const [wifiSsid, setWifiSsid] = useState('');
+  const [wifiPriority, setWifiPriority] = useState('');
+  /** The typed password's length in bytes: the password itself stays in its field until the press. */
+  const [wifiPwdBytes, setWifiPwdBytes] = useState(0);
+  const wifiPwd = useRef<HTMLInputElement>(null);
+  /** What the board's schema said of its Wi-Fi (no secret), so that "Write again" can ask for it again. */
+  const wifiFields = useRef<EnrolWifiFields | null>(null);
+  const resetWifi = () => {
+    if (wifiPwd.current) wifiPwd.current.value = '';
+    setWifiPwdBytes(0);
+    setWifiSsid('');
+    setWifiPriority('');
+  };
   const transports = useMemo(() => detectTransports(), []);
 
   useEffect(() => {
@@ -203,6 +231,7 @@ export function AddDevice({
       if (!body) return;
       added.current = false;
       box.clear();
+      resetWifi();
       set({ ...START, phase: { k: 'creating' } });
       try {
         const r = await dm.createEnrolment(fleetId, body);
@@ -290,11 +319,14 @@ export function AddDevice({
     }
     set({ phase: { k: 'open', busy: 'Writing the provisioning to the device' } });
     try {
-      box.hold({ confirmRequest: await sess.provision(box.provisioning) });
+      // The person's Wi-Fi, when given, is written before every other step, and is held only until this write ends.
+      box.hold({ confirmRequest: await (box.wifi ? sess.provision(box.provisioning, box.wifi) : sess.provision(box.provisioning)) });
     } catch (err) {
       if (!alive.current) return;
       set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'}`, requestId: null } });
       return;
+    } finally {
+      box.hold({ wifi: null });
     }
     await doConfirm(e);
   };
@@ -318,6 +350,43 @@ export function AddDevice({
     }
   };
 
+  /**
+   * Whether this board has Wi-Fi, from its own settings schema. A driver without the read, and a board that
+   * does not list its settings, get no Wi-Fi step (said in a note): the enrolment goes on without one.
+   */
+  const readWifi = async (sess: EnrolDeviceSession): Promise<EnrolWifiFields | null> => {
+    if (!sess.wifi) return null;
+    set({ phase: { k: 'open', busy: 'Reading which settings the device has' } });
+    try {
+      return await sess.wifi();
+    } catch (err) {
+      set({ note: `The device did not say which settings it has (${err instanceof Error ? err.message : 'unknown error'}), so no Wi-Fi is asked for. It can be given its Wi-Fi another way.` });
+      return null;
+    }
+  };
+
+  /** The press after the Wi-Fi pause: the person's Wi-Fi (or none) goes into the box, the field is emptied, then bind, write, confirm. */
+  const continueWifi = (use: boolean) =>
+    guarded(async () => {
+      const ph = stRef.current.phase;
+      if (ph.k !== 'wifi') return;
+      if (use) {
+        const step = wifiStepFor(ph.fields, wifiSsid, wifiPwd.current?.value ?? '', wifiPriority);
+        if (!step) return;
+        box.hold({ wifi: step });
+      } else box.hold({ wifi: null });
+      if (wifiPwd.current) wifiPwd.current.value = '';
+      setWifiPwdBytes(0);
+      // After a device refusal the device is already bound: "Write again" asks for the Wi-Fi again, then writes.
+      if (stRef.current.bound) {
+        set({ phase: { k: 'open', busy: null } });
+        await doWriteAndConfirm();
+        return;
+      }
+      set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
+      if (await doBind()) await doWriteAndConfirm();
+    });
+
   /** The press that chooses a transport. `open` runs before anything is awaited: the chooser needs the gesture. */
   const connect = (transport: EnrolTransport) => {
     if (lock.current || !driver || stRef.current.enrolment === null || box.nonce === null) return;
@@ -339,7 +408,14 @@ export function AddDevice({
         set({ phase: { k: 'open', busy: 'Asking the device to answer with the enrolment’s code' } });
         const device = await sess.hello(nonce, e.role);
         if (!alive.current) return;
-        box.hold({ bindRequest: { fleet_id: e.fleet_id, binding_nonce: nonce, connection: { transport }, device } });
+        box.hold({ bindRequest: { fleet_id: e.fleet_id, binding_nonce: nonce, connection: { transport }, device }, wifi: null });
+        const fields = await readWifi(sess);
+        if (!alive.current) return;
+        wifiFields.current = fields;
+        if (fields) {
+          set({ phase: { k: 'wifi', fields } });
+          return;
+        }
         set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
         if (await doBind()) await doWriteAndConfirm();
       } catch (err) {
@@ -353,6 +429,11 @@ export function AddDevice({
   const writeAgain = () =>
     guarded(async () => {
       set({ failure: null, note: null, deviceRefusal: null });
+      // The Wi-Fi was emptied when the last write ended: a board with Wi-Fi is asked for it again, never written from memory.
+      if (wifiFields.current) {
+        set({ phase: { k: 'wifi', fields: wifiFields.current } });
+        return;
+      }
       await doWriteAndConfirm();
     });
 
@@ -386,6 +467,7 @@ export function AddDevice({
 
   const again = () => {
     box.clear();
+    resetWifi();
     added.current = false;
     set({ ...START });
   };
@@ -464,12 +546,61 @@ export function AddDevice({
         </button>
       </>
     );
+  } else if (ph.k === 'wifi') {
+    const f = ph.fields;
+    const typed = wifiSsid !== '' || wifiPwdBytes > 0 || wifiPriority !== '';
+    const problem = wifiProblem(f, wifiSsid, wifiPwdBytes, wifiPriority);
+    content = (
+      <>
+        <p className="state-body">
+          The device answered enrolment {e!.enrolment_id} with its code. No device is bound yet and nothing is added.
+        </p>
+        {st.failure && <Failure failure={st.failure} />}
+        <fieldset className="fleet-field">
+          <legend>Wi-Fi for this device</legend>
+          <p className="state-body">
+            This device has Wi-Fi. If it is to reach its broker over your Wi-Fi, give it your network here; it is written to the device
+            before anything else, as profile {f.profileLow}. The password goes to the device only: it is not shown again, not sent to the
+            Backend and not kept by this page after the write. Without it, the device can be given its Wi-Fi another way.
+          </p>
+          <label className="fleet-field">
+            Network name
+            <input type="text" value={wifiSsid} onChange={(ev) => setWifiSsid(ev.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+          <label className="fleet-field">
+            Password
+            <input type="password" ref={wifiPwd} onChange={(ev) => setWifiPwdBytes(utf8Bytes(ev.target.value))} autoComplete="off" spellCheck={false} />
+          </label>
+          {f.priority && (
+            <label className="fleet-field">
+              Priority (optional)
+              <input type="text" inputMode="numeric" value={wifiPriority} onChange={(ev) => setWifiPriority(ev.target.value)} autoComplete="off" spellCheck={false} />
+            </label>
+          )}
+          {typed && problem && (
+            <p className="notice" role="alert">
+              {problem}
+            </p>
+          )}
+        </fieldset>
+        <button type="button" className="btn btn-small" onClick={() => continueWifi(true)} disabled={!online || problem !== null}>
+          Continue with this Wi-Fi
+        </button>
+        <button type="button" className="btn btn-small btn-secondary" onClick={() => continueWifi(false)} disabled={!online}>
+          Continue without Wi-Fi
+        </button>
+        <button type="button" className="btn btn-small btn-secondary" onClick={() => cancelJob(e!.job_id)} disabled={!online}>
+          Cancel the enrolment
+        </button>
+      </>
+    );
   } else if (ph.k === 'added') {
     content = (
       <>
         <p className="state-body" role="status">
           Added: the Backend confirmed the enrolment{e?.device_id ? ` of device ${e.device_id}` : ''}. The fleet is being read again.
         </p>
+        {st.note && <p className="notice" role="status">{st.note}</p>}
         <button type="button" className="btn btn-small btn-secondary" onClick={again}>
           Add another device
         </button>

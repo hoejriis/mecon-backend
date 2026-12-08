@@ -207,6 +207,49 @@ test('add device: a simulated device on a simulated USB cable is enrolled, and s
   await expect(page.getByText(open.binding_nonce)).toHaveCount(0);
 });
 
+test("add device: a simulated board with Wi-Fi is given the person's Wi-Fi first, and the password is not kept in the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The simulated device answers config.schema with the firmware's recorded pages of a Companion build with Wi-Fi.
+  await installUsbSim(page, { device: 'enrol', options: { schema: 'wifi-companion' } });
+  await fleetOwner(page);
+  const open = dmFixture('enrolment-open');
+  const bound = dmFixture('enrolment-bound');
+  const NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+  const PWD = 'synthetic-wifi-secret-e2e';
+  bound.provisioning.before = [];
+  bound.provisioning.deployment.node_public_key = NODE_KEY;
+  bound.provisioning.deployment_text = JSON.stringify({ ...JSON.parse(bound.provisioning.deployment_text), node_public_key: NODE_KEY });
+  const bodies: string[] = [];
+  const fulfil = (route: import('@playwright/test').Route, status: number, body: unknown) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  };
+  await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => fulfil(route, 201, open));
+  await page.route('**/api/device-management/v1/enrolments/enr-1/bind', (route) => fulfil(route, 200, bound));
+  await page.route('**/api/device-management/v1/enrolments/enr-1/confirm', (route) => fulfil(route, 200, dmFixture('enrolment-completed')));
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = page.getByRole('region', { name: 'Add device' });
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await add.getByRole('button', { name: 'Connect over USB cable' }).click();
+  await expect(add.getByRole('group', { name: 'Wi-Fi for this device' })).toBeVisible({ timeout: 20000 });
+  await add.getByLabel('Network name').fill('synthetic-net');
+  await add.getByLabel('Password').fill(PWD);
+  await add.getByRole('button', { name: 'Continue with this Wi-Fi' }).click();
+  await expect(add.getByText(/^Added: the Backend confirmed/)).toBeVisible({ timeout: 20000 });
+  type P = { __peer: { received: Array<{ op: string; args?: { set?: Record<string, unknown> } }> } };
+  const writes = await page.evaluate(() => (window as unknown as P).__peer.received.filter((e) => e.op !== 'config.schema').map((e) => ({ op: e.op, keys: Object.keys(e.args?.set ?? {}) })));
+  expect(writes).toEqual([
+    { op: 'hello', keys: [] },
+    { op: 'deployment.get', keys: [] },
+    { op: 'config.apply', keys: ['wifi.profile.0.ssid', 'wifi.profile.0.pwd'] },
+    { op: 'deployment.provision', keys: [] },
+  ]);
+  for (const b of bodies) expect(b).not.toContain(PWD);
+  expect(await page.content()).not.toContain(PWD);
+  expect(page.url()).not.toContain(PWD);
+});
+
 for (const vp of VIEWPORTS) {
   test(`fleet inventory at ${vp.width}x${vp.height}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });

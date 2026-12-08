@@ -52,8 +52,8 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("listMessages", 422): _PAGED_422,
     ("listContacts", 422): _PAGED_422,
     ("markConversationRead", 422): {"malformed_request", "validation_failed"},
-    ("createSendAttempt", 403): {"session_ended", "sending_disabled"},
-    ("createSendAttempt", 422): {"malformed_request", "invalid", "over_budget"},
+    ("createSendAttempt", 403): {"session_ended", "sending_disabled", "identity_receive_only", "identity_device_absent"},
+    ("createSendAttempt", 422): {"malformed_request", "invalid", "over_budget", "scope_not_available"},
     ("createLease", 503): {"core_unavailable", "lease_signing_unavailable"},
 }
 

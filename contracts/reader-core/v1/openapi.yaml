@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.6
+  version: 1.0.0-draft.7
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -47,8 +47,11 @@ info:
        One exception: on `createSendAttempt`, a well-formed body whose
        `request` member breaks `SendRequest` (empty, too long or non-text
        content, an unknown target kind) answers 422 `invalid`, the code the
-       Reader API answers for the same refusal, and one whose text does not fit
-       the budget answers 422 `over_budget` (see "Sends").
+       Reader API answers for the same refusal, one whose text does not fit
+       the budget answers 422 `over_budget`, one that names a scope the send
+       cannot use answers 422 `scope_not_available`, and a send as an identity
+       of the caller's own that cannot send answers 403 `identity_receive_only`
+       or `identity_device_absent` (see "Sends").
     3. **503 `core_unavailable`** (`retryable: true`): the core cannot answer
        now.
     4. **403 `session_ended`**: the call carries a `caller` whose session is not
@@ -100,7 +103,8 @@ info:
     `conflict`**; a new id answers **201** with the new attempt. Two users may
     use the same id without meeting. When the operator has switched Reader
     sending off the answer is 403 `sending_disabled`, before anything is
-    recorded. The facade checks `Idempotency-Key` against `client_attempt_id`
+    recorded (the order of the checks is under "Order of the checks" below).
+    The facade checks `Idempotency-Key` against `client_attempt_id`
     before it calls (the Reader API answers a mismatch 422 `invalid`; the core
     never sees one).
 
@@ -108,7 +112,35 @@ info:
     that does not exist and a target the caller cannot address all answer the
     identical 404 `{"code":"not_found","retryable":false}`. Content the core
     refuses (empty, too long or not text, an unknown target kind) answers 422
-    `invalid`.
+    `invalid`. The rule is unchanged for anything that is not the caller's own:
+    the answers below about an identity name only an identity that is the
+    caller's.
+
+    **Identities that cannot send.** A caller's own identity may be one the
+    core only stores for its Companion, a delegate that receives and never
+    sends, or one that no Companion carries. A send as the first is refused
+    **403 `identity_receive_only`**, a send as the second **403
+    `identity_device_absent`** (`retryable: false` on both), before anything
+    is recorded or sent. The core never sends as another identity in its
+    place. The body is a `Refusal` with `code` and `retryable` only. A repeat
+    of the same request gets the same refusal.
+
+    **Scope.** A `scope_id` that names a scope this send cannot use (one that
+    was never offered, or one not offered for the target) is refused **422
+    `scope_not_available`** (`retryable: false`), with no `budget` and no
+    `used_bytes`, before anything is recorded or sent. The core never sends in
+    a wider scope in its place. A repeat of the same request gets the same
+    refusal.
+
+    **Order of the checks.** After the session, a send is checked in this
+    order, and the first that applies answers: (a) 404 `not_found` for an
+    identity that is not the caller's or does not exist and for a target the
+    caller cannot address; this comes first, so with sending switched off an
+    identity that is not the caller's is still 404, never 403
+    `sending_disabled`; (b) 403 `sending_disabled`; (c) 403
+    `identity_receive_only` or `identity_device_absent`; (d) 422
+    `scope_not_available`; (e) 422 `over_budget`. A refused send leaves
+    nothing behind, and a repeat of the same request gets the same refusal.
 
     **Budget.** A text that does not fit the budget the core measures it
     against is refused **422 `over_budget`** (`retryable: false`), before
@@ -119,10 +151,10 @@ info:
     unchanged. The budget is the core's own number: the text counts in UTF-8
     bytes, never characters, and is never split or cut short. A repeat of the
     same request answers the same refusal; a shortened text under a new
-    `client_attempt_id` is a new attempt. The check comes after the
-    `sending_disabled` and the `not_found` answers and before the
-    `client_attempt_id` is recorded, so a refused attempt leaves nothing
-    behind.
+    `client_attempt_id` is a new attempt. The check is the last of the
+    checks above: it comes after the `not_found`, `sending_disabled`, identity
+    and `scope_not_available` answers and before the `client_attempt_id` is
+    recorded, so a refused attempt leaves nothing behind.
 
     **Conversations.** The core lists a channel or contact conversation once
     it holds a message in it. A send attempt alone does not guarantee that:
@@ -521,11 +553,15 @@ paths:
       operationId: createSendAttempt
       summary: Create a send attempt, idempotent by client_attempt_id
       description: |
-        See "Sends" above. 403 is `session_ended` or `sending_disabled`. 404
+        See "Sends" above. 403 is `session_ended`, `sending_disabled`,
+        `identity_receive_only` (the caller's own identity is a delegate that
+        only receives) or `identity_device_absent` (the caller's own identity
+        that no Companion carries), in the order given there. 404
         `not_found` is one answer for an identity that is not the caller's or
         does not exist and for a target the caller cannot address. 422 is
         `malformed_request` for a broken envelope, or `invalid` for a
-        `request` that breaks `SendRequest`, or `over_budget` for a text that
+        `request` that breaks `SendRequest`, or `scope_not_available` for a
+        `scope_id` this send cannot use, or `over_budget` for a text that
         does not fit the budget, with that `budget` and the `used_bytes` of the
         text, before anything is recorded. A 5xx is ambiguous: the facade
         re-sends the same request, never a new one.
@@ -551,12 +587,14 @@ paths:
               schema: { $ref: '#/components/schemas/SendAttempt' }
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403':
-          description: '`session_ended` or `sending_disabled`'
+          description: '`session_ended`, `sending_disabled`, `identity_receive_only` or `identity_device_absent`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
               examples:
                 sendingDisabled: { externalValue: fixtures/refusal-sending-disabled.json }
+                identityReceiveOnly: { externalValue: fixtures/refusal-identity-receive-only.json }
+                identityDeviceAbsent: { externalValue: fixtures/refusal-identity-device-absent.json }
         '409':
           description: This client_attempt_id was used with a different request (code `conflict`)
           content:
@@ -566,12 +604,13 @@ paths:
                 conflict: { externalValue: fixtures/refusal-conflict.json }
         '404': { $ref: '#/components/responses/NotFound' }
         '422':
-          description: '`malformed_request` for a broken envelope; `invalid` for content or a target kind the core refuses; `over_budget` for a text that does not fit the budget (with `budget` and `used_bytes`)'
+          description: '`malformed_request` for a broken envelope; `invalid` for content or a target kind the core refuses; `scope_not_available` for a `scope_id` this send cannot use; `over_budget` for a text that does not fit the budget (with `budget` and `used_bytes`)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SendInvalid' }
               examples:
                 invalidContent: { externalValue: fixtures/refusal-invalid-content.json }
+                scopeNotAvailable: { externalValue: fixtures/refusal-scope-not-available.json }
                 overBudget: { externalValue: fixtures/refusal-over-budget.json }
         '429':
           description: Rate limited (code `throttled`, with `retry_after_s`)
@@ -946,7 +985,7 @@ components:
           type: string
           enum: [malformed_request, core_unavailable, session_ended, not_found, origin_rejected, sending_disabled,
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
-                 lease_signing_unavailable, over_budget]
+                 lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
@@ -1007,7 +1046,7 @@ components:
         - anyOf:
             - required: [budget, used_bytes]
               properties: { code: { const: over_budget }, retryable: { const: false } }
-            - properties: { code: { enum: [malformed_request, invalid] } }
+            - properties: { code: { enum: [malformed_request, invalid, scope_not_available] } }
               not: { anyOf: [{ required: [budget] }, { required: [used_bytes] }] }
 
     MarkReadInvalid:

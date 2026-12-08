@@ -250,21 +250,31 @@ class FakeReaderCore:
             raise CoreError("invalid", "over_budget", f"The text is {used} bytes; at most {max_bytes} fit.",
                             retryable=False, extra={"budget": budget, "used_bytes": used})
 
+    def _check_identity_may_send(self, identity: str) -> None:
+        """The caller's own identity that may not send is refused, never replaced by another: a delegate a Companion
+        only stores answers 403 identity_receive_only, one no Companion carries 403 identity_device_absent."""
+        ident = self.world.identities[identity]
+        if ident.get("can_send"):
+            return
+        if ident.get("send_authorization") == "device_absent" or not ident.get("device"):
+            raise CoreError("forbidden", "identity_device_absent", "no Companion carries this identity", retryable=False)
+        raise CoreError("forbidden", "identity_receive_only", "this identity only receives", retryable=False)
+
+    def _check_scope(self, request: dict[str, Any], target_kind: str) -> None:
+        """A named scope_id this send cannot use is refused 422 scope_not_available; the send never goes in a wider
+        scope. The fake lists no scope ids, so every named one is unavailable."""
+        if request.get("scope_id") is not None:
+            raise CoreError("invalid", "scope_not_available", "this scope cannot be used for this send", retryable=False)
+
     async def create_send_attempt(self, caller: Caller, request: dict[str, Any]) -> SendResult:
         w = self.world
         u = self._user(caller)  # the session first (reader-core v1's order of checks)
-        if w.switches.get("sending") != "on":
-            # Before anything about the attempt is read or recorded.
-            raise CoreError("forbidden", "sending_disabled", "Reader sending is switched off", retryable=False)
-        key = (u.name, request["client_attempt_id"])
-        if key in w.attempt_index:
-            aid = w.attempt_index[key]
-            if canonical_json(w.attempt_requests[aid]) != canonical_json(request):
-                raise CoreError("conflict", "conflict", "this attempt id was used with a different request")
-            return SendResult(w.attempts[aid], created=False)
+        # Then, in the contract's order: not_found for an identity that is not the caller's or does not exist and for
+        # a target the caller cannot address (so with sending off a foreign identity is still 404), sending_disabled,
+        # the identity refusals, scope_not_available, over_budget. Nothing is recorded before the last of them.
         # A foreign or missing identity and an out-of-scope target get one answer: no existence oracle.
         ident = w.name_of("identities", request["identity_id"])
-        if ident is None or ident not in u.identities or not w.identities[ident].get("can_send"):
+        if ident is None or ident not in u.identities:
             raise CoreError("not_found")
         target = request["target"]
         if target["kind"] == "contact":
@@ -275,7 +285,18 @@ class FakeReaderCore:
             tname = w.name_of("channels", target["id"])
             if tname is None or tname not in w.visible_channels(u):
                 raise CoreError("not_found")
+        if w.switches.get("sending") != "on":
+            # Before anything about the attempt is recorded.
+            raise CoreError("forbidden", "sending_disabled", "Reader sending is switched off", retryable=False)
+        self._check_identity_may_send(ident)
+        self._check_scope(request, target["kind"])
         self._check_budget(request, ident, target["kind"], u.fleet)  # before anything is recorded
+        key = (u.name, request["client_attempt_id"])
+        if key in w.attempt_index:
+            aid = w.attempt_index[key]
+            if canonical_json(w.attempt_requests[aid]) != canonical_json(request):
+                raise CoreError("conflict", "conflict", "this attempt id was used with a different request")
+            return SendResult(w.attempts[aid], created=False)
         conv_key = (target["kind"], ident, tname)
         if conv_key not in w.conversations:
             w.conversations[conv_key] = Conversation(conv_key, now())  # first send creates it, once

@@ -65,8 +65,8 @@ def _target(v: Any, where: str) -> None:
 
 def send_request(body: Any) -> dict:
     fields = ("client_draft_id", "client_attempt_id", "identity_id", "target", "content")
-    _require_object(body, "body", fields, fields)
-    for k in ("client_draft_id", "client_attempt_id", "identity_id"):
+    _require_object(body, "body", fields, fields + ("scope_id",))  # scope_id is optional: the core says whether it is usable
+    for k in ("client_draft_id", "client_attempt_id", "identity_id") + (("scope_id",) if "scope_id" in body else ()):
         opaque_id(body[k], f"body.{k}")
     _target(body["target"], "body.target")
     content = _require_object(body["content"], "body.content", ("kind", "text"), ("kind", "text"))

@@ -312,6 +312,10 @@ The assignment of a device, and nothing else of it, is federated: one `assignmen
 - **connector hold:** A held device is reached and a serial update is run as that contract states them; this contract only reads what the agent reports (`dfu_state`, `needs-uf2-recovery`).
 - **permissions:** No role gains a permission. The roles and permissions, access model and fleet owner documents are the source, and a case asserts each refusal the allowlist implies.
 
+## Deferred
+
+- **Fleet-wide operations (Upgrade All, Health Ping):** no bulk operation is in this version. A client asks for each device in turn: `firmware.update` for an upgrade, `health.read` for a ping. Each request is checked, run and refused for its own device, with an update's preview and confirmation per device too. The reason it is deferred: every rule here is written per device (the right, the device's lifecycle and open work, the preview and its token, the job and its audit entry). A bulk operation would add rules of its own: partial failure, the order it goes in, how many run at once, and one confirmation standing for many devices. A client fanning out one request per device reaches the same result and shows each device's refusal as that device's. To revisit when a fleet is large enough that fanning out is too slow, or when a Backend's rate limits refuse it.
+
 ## Needs from other contracts
 
 - **device-dispatch/v1:** The catalogue holds the ops `config.apply`, `contact.put`, `message.send` and the internal job ops. A caller-facing update, health, diagnostics and log read, and the assignment of a device's identity need ops of their own: an update offer (whose `awaiting-confirm` and `progress` states and whose cancellable states are those of section "What can be cancelled", where `progress` is not cancellable), `health.get`, `diagnostics.get`, `logs.get` with a line bound, and `identity.assign` and `identity.retire`. This contract names them and does not add them; until they are in the catalogue a job of these kinds cannot be created by a real Backend. The firmware's own update contract defines the offer and its answer.

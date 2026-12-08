@@ -251,6 +251,10 @@ ${errs}. The body is the Reader API's: \`{code, message, request_id, retryable}\
 
 ${unchanged}
 
+## Deferred
+
+- **Fleet-wide operations (Upgrade All, Health Ping):** no bulk operation is in this version. A client asks for each device in turn: \`firmware.update\` for an upgrade, \`health.read\` for a ping. Each request is checked, run and refused for its own device, with an update's preview and confirmation per device too. The reason it is deferred: every rule here is written per device (the right, the device's lifecycle and open work, the preview and its token, the job and its audit entry). A bulk operation would add rules of its own: partial failure, the order it goes in, how many run at once, and one confirmation standing for many devices. A client fanning out one request per device reaches the same result and shows each device's refusal as that device's. To revisit when a fleet is large enough that fanning out is too slow, or when a Backend's rate limits refuse it.
+
 ## Needs from other contracts
 
 ${needs}

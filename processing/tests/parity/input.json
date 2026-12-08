@@ -1,0 +1,154 @@
+{
+ "format": "mecon-parity-input/1",
+ "sources": {
+  "own-broker": "observer_envelope",
+  "open-feed": "raw_hex"
+ },
+ "max_payload_bytes": 512,
+ "messages": [
+  {
+   "seq": 1,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjExMDAwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGIwYzBkMGUwZjEwMTExMjEzMTQxNTE2MTcxODE5MWExYjFjMWQxZTFmMjAyMTIyMjMyNDI1MjYyNyIsICJSU1NJIjogLTkwLCAiU05SIjogNy41LCAidHMiOiAxNzY3MjI1NjAwfQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:01.000Z"
+  },
+  {
+   "seq": 2,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-2/packets",
+   "payload_b64": "eyJkYXRhIjogIjExMDAwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGIwYzBkMGUwZjEwMTExMjEzMTQxNTE2MTcxODE5MWExYjFjMWQxZTFmMjAyMTIyMjMyNDI1MjYyNyIsICJSU1NJIjogLTEwMSwgIlNOUiI6IC0zLjI1LCAidHMiOiAxNzY3MjI1NjAwfQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:01.200Z"
+  },
+  {
+   "seq": 3,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjExMDAwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGIwYzBkMGUwZjEwMTExMjEzMTQxNTE2MTcxODE5MWExYjFjMWQxZTFmMjAyMTIyMjMyNDI1MjYyNyIsICJSU1NJIjogLTkwLCAiU05SIjogNy41LCAidHMiOiAxNzY3MjI1NjAwfQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:02.000Z"
+  },
+  {
+   "seq": 4,
+   "source": "open-feed",
+   "topic": "packets/obs-9",
+   "payload_b64": "MTEwMDAwMDEwMjAzMDQwNTA2MDcwODA5MGEwYjBjMGQwZTBmMTAxMTEyMTMxNDE1MTYxNzE4MTkxYTFiMWMxZDFlMWYyMDIxMjIyMzI0MjUyNjI3",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:02.500Z"
+  },
+  {
+   "seq": 5,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjA5NDJhMWIyYzNkNDEwMjA3Mzc5NmU3NDY4NjU3NDY5NjMyMDc0NjU3ODc0IiwgIlJTU0kiOiAtNzAsICJTTlIiOiAxMSwgInRzIjogMTc2NzIyNTYwM30=",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:03.000Z"
+  },
+  {
+   "seq": 6,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjA5NDJhMWIyYzNkNDEwMjA3Mzc5NmU3NDY4NjU3NDY5NjMyMDc0NjU3ODc0IiwgIlJTU0kiOiAtNzAsICJTTlIiOiAxMX0=",
+   "retained": true,
+   "received_at": "2026-01-01T00:00:04.000Z"
+  },
+  {
+   "seq": 7,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/status",
+   "payload_b64": "eyJzdGF0dXMiOiAib25saW5lIn0=",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:05.000Z"
+  },
+  {
+   "seq": 8,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:06.000Z"
+  },
+  {
+   "seq": 9,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "e25vdCBqc29u",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:07.000Z"
+  },
+  {
+   "seq": 10,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjA5NDJhMWIyYzNkNDEwMjA3Mzc5NmU3NDY4NjU3NDY5NjMyMDc0NjU3ODc0IiwgIm9yaWdpbl9pZCI6ICJvYnMtNyJ9",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:08.000Z"
+  },
+  {
+   "seq": 11,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIiJ9",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:09.000Z"
+  },
+  {
+   "seq": 12,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-2/packets",
+   "payload_b64": "eyJkYXRhIjogIjA5NDJhMWIyYzNkNDEwMjA3Mzc5NmU3NDY4NjU3NDY5NjMyMDc0NjU3ODc0IiwgIlJTU0kiOiAwLCAiU05SIjogMi41fQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:10.000Z"
+  },
+  {
+   "seq": 13,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-2/packets",
+   "payload_b64": "eyJkYXRhIjogIjI2MDIxMTIyMDEwMjAzMDQiLCAiUlNTSSI6IC04OCwgIlNOUiI6IDEsICJ0cyI6IDE2MDAwMDAwMDB9",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:11.000Z"
+  },
+  {
+   "seq": 14,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjE0MDEwMjAzMDQwMDA1MDYiLCAiUlNTSSI6IC05NSwgIlNOUiI6IC0xLCAidHMiOiAxNzY3MjI1NjEyfQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:12.000Z"
+  },
+  {
+   "seq": 15,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjA1YzEwMDAxMDIifQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:13.000Z"
+  },
+  {
+   "seq": 16,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjExMDAwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGIwYzBkMGUwZjEwMTExMjEzMTQxNTE2MTcxODE5MWExYjFjMWQxZTFmMjAyMTIyMjMyNDI1MjYyNyIsICJSU1NJIjogLTkwLCAiU05SIjogNy41LCAidHMiOiAxNzY3MjI1NjE0fQ==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:14.000Z"
+  },
+  {
+   "seq": 17,
+   "source": "open-feed",
+   "topic": "packets/obs-9",
+   "payload_b64": "enotbm90LWhleA==",
+   "retained": false,
+   "received_at": "2026-01-01T00:00:15.000Z"
+  },
+  {
+   "seq": 18,
+   "source": "own-broker",
+   "topic": "meshcore/AB12/obs-1/packets",
+   "payload_b64": "eyJkYXRhIjogIjExMDAwMDAxMDIwMzA0MDUwNjA3MDgwOTBhMGIwYzBkMGUwZjEwMTExMjEzMTQxNTE2MTcxODE5MWExYjFjMWQxZTFmMjAyMTIyMjMyNDI1MjYyNyJ9",
+   "retained": false,
+   "received_at": "2026-01-01 00:00:16"
+  }
+ ]
+}

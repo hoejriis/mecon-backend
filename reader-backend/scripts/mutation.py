@@ -8,10 +8,14 @@ not a kill). The file is compared with its backup to prove the edit changed it, 
 whatever happens, and compared again; a final control run proves the tree is back. The public map feed's
 mutants (pm*) run only the feed's own tests (PUBLIC_MAP_TESTS): the feed shares no code with the facade.
 Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
+matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
+without running any test.
 """
 import filecmp
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -412,7 +416,7 @@ MUTANTS = [
     ("pm1", "public map: a reception through a source that is not eligible counts", "public_map.py",
      [("        if source not in self.sources:\n            return False\n", "")]),
     ("pm2", "public map: a receiver of a fleet the owner does not own counts", "public_map.py",
-     [("        return (source, observer_key.upper()) not in self.other_fleet_receivers", "        return True")]),
+     [("        if (source, key) in self.other_fleet_receivers:\n            return False\n", "")]),
     ("pm3", "public map: a reception with no observer key counts", "public_map.py",
      [("            return False  # a receiver with no key: its fleet cannot be told", "            return True")]),
     ("pm4", "public map: a node whose newest advertisement has no position keeps its listed position", "public_map.py",
@@ -581,9 +585,58 @@ MUTANTS = [
      [("proxy_headers=False", "proxy_headers=True")]),
     ("pm65", "public map: importing the package loads the facade", "__init__.py",
      [("import importlib\n", "import importlib\n\nfrom .app import FacadeConfig, create_app  # noqa: F401\n")]),
+    # ---- fleet membership asked of the core (public_map_fleet.py): who counts, and failing closed ----
+    ("pm66", "public map: a receiver of the owner's own fleet does not count", "public_map.py",
+     [("            return key in self.own_fleet_receivers  #", "            return False  #")]),
+    ("pm67", "public map: a receiver of another owner's fleet counts (the core's sets ignored)", "public_map.py",
+     [("            if key in self.fleeted_receivers:\n", "            if False:\n")]),
+    ("pm68", "public map: an answer with no fleeted set is read as an empty one", "public_map_fleet.py",
+     [('    if set(raw) != ANSWER_KEYS:\n', '    raw.setdefault("fleeted", [])\n    if set(raw) != ANSWER_KEYS:\n')]),
+    ("pm69", "public map: a failed call keeps the last answer for the core's next 304", "public_map_fleet.py",
+     [("        kept, self._kept = self._kept, None  #", "        kept = self._kept  #")]),
+    ("pm70", "public map: a refused status serves the last answer", "public_map_fleet.py",
+     [("        if status != 200:\n", "        if status != 200 and kept is not None:\n            self._kept = kept\n"
+       "            return kept[1], kept[2]\n        if status != 200:\n")]),
+    ("pm71", "public map: a 304 with no answer kept is read as two empty sets", "public_map_fleet.py",
+     [('                raise FleetRefused("not_modified_without_answer")\n',
+       "                return frozenset(), frozenset()\n")]),
+    ("pm72", "public map: a set over the key bound is accepted", "public_map_fleet.py",
+     [("        if len(keys) > MAX_KEYS:\n", "        if False:\n")]),
+    ("pm73", "public map: an answer over the byte bound is read", "public_map_fleet.py",
+     [("                        if len(body) > MAX_BYTES:\n", "                        if False:\n")]),
+    ("pm74", "public map: a fleet key is checked by its prefix only", "public_map_fleet.py",
+     [("        if not all(KEY_RE.fullmatch(k) for k in keys):\n", "        if not all(KEY_RE.match(k) for k in keys):\n")]),
+    ("pm75", "public map: an own receiver missing from the fleeted set is accepted", "public_map_fleet.py",
+     [("    if not sets[0] <= sets[1]:\n", "    if False:\n")]),
+    ("pm76", "public map: the kept answer's version is not sent, so a 304 is never asked for", "public_map_fleet.py",
+     [("            headers[\"If-None-Match\"] = f'\"{kept[0]}\"'\n", "            pass\n")]),
+    ("pm77", "public map: the service token is not sent", "public_map_fleet.py",
+     [('headers = {"Authorization": f"Bearer {_read_token(self.token_file)}", ',
+       '_read_token(self.token_file); headers = {')]),
+    ("pm78", "public map: an empty token file is used", "public_map_fleet.py",
+     [("    if not token:\n", "    if False:\n")]),
+    ("pm85", "public map: with the core, a receiver not named by a public key counts as in no fleet", "public_map.py",
+     [("            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if False:\n")]),
+    ("pm86", "public map: with the core, a receiver key is checked by its prefix only", "public_map.py",
+     [("            if not _FLEET_KEY_RE.fullmatch(key):\n", "            if not _FLEET_KEY_RE.match(key):\n")]),
+    ("pm84", "public map: a token file others can read is used", "public_map_fleet.py",
+     [("            if os.fstat(f.fileno()).st_mode & 0o077:\n", "            if False:\n")]),
+    ("pm79", "public map: an unforeseen error asking the core escapes the provider", "public_map_fleet.py",
+     [("            except Exception as e:  # anything unforeseen fails closed too\n",
+       "            except KeyError as e:\n")]),
+    ("pm80", "public map: the core's sets are not put beside the file's sources", "public_map_fleet.py",
+     [("own_fleet_receivers=own, fleeted_receivers=fleeted)", "own_fleet_receivers=own)")]),
+    ("pm81", "public map: the file's deny list is dropped when the core is asked", "public_map_fleet.py",
+     [("other_fleet_receivers=base.other_fleet_receivers,\n", "\n")]),
+    ("pm82", "public map: the entry point never asks the core", "public_map_main.py",
+     [("    if args.fleet_receivers_url:\n        from .public_map_fleet", "    if False:\n        from .public_map_fleet")]),
+    ("pm83", "public map: a core URL without its token file is accepted", "public_map_main.py",
+     [("    if bool(args.fleet_receivers_url) != bool(args.service_token_file):\n",
+       "    if not args.fleet_receivers_url and args.service_token_file:\n")]),
 ]
 
-PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py"]
+PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
+                    "tests/test_public_map_fleet.py"]
 
 
 def run_tests(paths=()):
@@ -596,14 +649,37 @@ def run_tests(paths=()):
     return p.returncode, p.stdout + p.stderr
 
 
+def check_patterns():
+    bad = 0
+    for mid, _desc, fname, edits in MUTANTS:
+        text = (SRC / fname).read_text()
+        for old, new in edits:
+            n = text.count(old)
+            if n != 1 or old == new:
+                bad += 1
+                print(f"{mid}: {n} occurrences of {old[:60]!r}")
+                break
+            text = text.replace(old, new)
+    print(f"{len(MUTANTS)} mutants, {bad} bad pattern(s)")
+    return 1 if bad else 0
+
+
 def main():
+    if "--check-patterns" in sys.argv[1:]:
+        return check_patterns()
+    m = re.fullmatch(r"(\d+)/(\d+)", os.environ.get("MUTATION_SHARD", "1/1"))
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        print("MUTATION_SHARD must be i/n with 1 <= i <= n")
+        return 2
     rc, out = run_tests()
     if rc != 0:
         print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
         return 2
     print("control run: unmutated tree passes")
     only = set(sys.argv[1:])
-    todo = [m for m in MUTANTS if not only or m[0] in only]
+    todo = [x for x in MUTANTS if not only or x[0] in only]
+    todo = [x for i, x in enumerate(todo) if i % int(m[2]) == int(m[1]) - 1]
+    print(f"shard {m[1]}/{m[2]}: {len(todo)} mutants")
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         for mid, desc, fname, edits in todo:

@@ -16,6 +16,7 @@ The application combines a familiar MeshCore Reader, fleet operations, observati
 ## Understand the system
 
 - [Components and contracts](docs/COMPONENTS.md), [migration status and contract inventory](docs/MIGRATION_STATUS.md#contract-inventory)
+- [Native app compatibility: the contracts a native client pins, their status and its gaps](docs/NATIVE_APP_COMPATIBILITY.md)
 - [Deployment models, the four target profiles, multi-site operation and recovery](docs/DEPLOYMENTS.md)
 - [Roadmap — active MVP versus future target](docs/ROADMAP.md)
 

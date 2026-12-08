@@ -15,12 +15,12 @@
  * digit (lc12) only that mutant; every pattern is still checked to occur once. MUTATION_CHECK_ONLY=1 checks the patterns and
  * runs nothing.
  */
-import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'device-management-reference.mjs';
@@ -1183,18 +1183,7 @@ const M = (id, description, file, from, to) => ({ id, description, file, edits: 
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = (cwd) => new Promise((done) => {
-  const child = spawn('node', ['--test', '--test-reporter=spec', 'device-management-check.test.mjs'], { cwd });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
-  child.on('close', (status, signal) => {
-    clearTimeout(timer);
-    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((m) => m[1]))].filter((n) => n !== 'failing tests:');
-    done({ status, signal, named, out });
-  });
-});
+const runTests = makeTestRunner('device-management-check.test.mjs');
 
 // Every pattern must occur exactly once, checked before anything runs.
 const bad = [];
@@ -1260,7 +1249,7 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${m.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests(dir);
+    const r = await runTests.mutant(dir);
     writeFileSync(path, backup);
     let line = `${m.id}: ${m.description}\n`;
     if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }

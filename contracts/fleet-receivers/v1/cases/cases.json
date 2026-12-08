@@ -1,0 +1,374 @@
+{
+  "world": {
+    "owner": "instance-owner",
+    "fleets": {
+      "owned": {
+        "owner": "instance-owner"
+      },
+      "owned-second": {
+        "owner": "instance-owner"
+      },
+      "other": {
+        "owner": "another-user"
+      }
+    },
+    "receivers": {
+      "own_rx": {
+        "key": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "fleet": "owned"
+      },
+      "own_rx2": {
+        "key": "A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4A4",
+        "fleet": "owned-second"
+      },
+      "other_rx": {
+        "key": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "fleet": "other"
+      },
+      "free_rx": {
+        "key": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "fleet": null
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "both sets: the owner's fleets' receivers, and every fleeted receiver",
+      "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "own": [
+              "own_rx",
+              "own_rx2"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2",
+              "other_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a receiver in no fleet is in neither set",
+      "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "not_in": [
+              "free_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "no service token: 401, nothing looked up",
+      "steps": [
+        {
+          "request": {
+            "service_token": "absent"
+          },
+          "expect": {
+            "status": 401,
+            "error": "service_unauthorized"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a wrong service token: 401",
+      "steps": [
+        {
+          "request": {
+            "service_token": "wrong"
+          },
+          "expect": {
+            "status": 401,
+            "error": "service_unauthorized"
+          }
+        }
+      ]
+    },
+    {
+      "name": "another operation's token is refused here",
+      "steps": [
+        {
+          "request": {
+            "service_token": "other_operation"
+          },
+          "expect": {
+            "status": 401,
+            "error": "service_unauthorized"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the current version gives 304; the ETag is the quoted version",
+      "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "capture_version": "v1"
+          }
+        },
+        {
+          "request": {
+            "if_none_match": "v1"
+          },
+          "expect": {
+            "status": 304
+          }
+        }
+      ]
+    },
+    {
+      "name": "an old version gives the whole answer again",
+      "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "capture_version": "v1"
+          }
+        },
+        {
+          "act": {
+            "move": "free_rx",
+            "to": "owned"
+          }
+        },
+        {
+          "request": {
+            "if_none_match": "v1"
+          },
+          "expect": {
+            "status": 200,
+            "version_differs_from": "v1",
+            "own": [
+              "own_rx",
+              "own_rx2",
+              "free_rx"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2",
+              "other_rx",
+              "free_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a receiver that joins another owner's fleet is fleeted, not own, at the next answer",
+      "steps": [
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "capture_version": "v1",
+            "not_in": [
+              "free_rx"
+            ]
+          }
+        },
+        {
+          "act": {
+            "move": "free_rx",
+            "to": "other"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "version_differs_from": "v1",
+            "own": [
+              "own_rx",
+              "own_rx2"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2",
+              "other_rx",
+              "free_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a receiver that leaves the owner's fleet for another owner's leaves own",
+      "steps": [
+        {
+          "act": {
+            "move": "own_rx",
+            "to": "other"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "own": [
+              "own_rx2"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2",
+              "other_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a receiver removed from every fleet is in neither set",
+      "steps": [
+        {
+          "act": {
+            "move": "other_rx",
+            "to": null
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "own": [
+              "own_rx",
+              "own_rx2"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a fleet transferred to the owner makes its receivers own",
+      "steps": [
+        {
+          "act": {
+            "transfer": "other",
+            "to": "instance-owner"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "own": [
+              "own_rx",
+              "own_rx2",
+              "other_rx"
+            ],
+            "fleeted": [
+              "own_rx",
+              "own_rx2",
+              "other_rx"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "over the bound: 503 too_many, never a shortened list",
+      "steps": [
+        {
+          "act": {
+            "generate": 10001,
+            "to": "other"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 503,
+            "error": "too_many"
+          }
+        }
+      ]
+    },
+    {
+      "name": "at the bound: the whole answer",
+      "steps": [
+        {
+          "act": {
+            "generate": 9997,
+            "to": "other"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "fleeted_count": 10000
+          }
+        }
+      ]
+    },
+    {
+      "name": "both sets at the bound: the whole answer, though it is over 1 MiB",
+      "steps": [
+        {
+          "act": {
+            "transfer": "other",
+            "to": "instance-owner"
+          }
+        },
+        {
+          "act": {
+            "generate": 9997,
+            "to": "owned"
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200,
+            "own_count": 10000,
+            "fleeted_count": 10000
+          }
+        }
+      ]
+    },
+    {
+      "name": "the core cannot answer: 503 core_unavailable, then recovery",
+      "steps": [
+        {
+          "act": {
+            "unavailable": true
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 503,
+            "error": "core_unavailable"
+          }
+        },
+        {
+          "act": {
+            "unavailable": false
+          }
+        },
+        {
+          "request": {},
+          "expect": {
+            "status": 200
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -146,6 +146,8 @@ export function AddDevice({
   /** The typed password's length in bytes: the password itself stays in its field until the press. */
   const [wifiPwdBytes, setWifiPwdBytes] = useState(0);
   const wifiPwd = useRef<HTMLInputElement>(null);
+  /** What the board's schema said of its Wi-Fi (no secret), so that "Write again" can ask for it again. */
+  const wifiFields = useRef<EnrolWifiFields | null>(null);
   const resetWifi = () => {
     if (wifiPwd.current) wifiPwd.current.value = '';
     setWifiPwdBytes(0);
@@ -317,12 +319,14 @@ export function AddDevice({
     }
     set({ phase: { k: 'open', busy: 'Writing the provisioning to the device' } });
     try {
-      // The person's Wi-Fi, when given, is written before every other step.
+      // The person's Wi-Fi, when given, is written before every other step, and is held only until this write ends.
       box.hold({ confirmRequest: await (box.wifi ? sess.provision(box.provisioning, box.wifi) : sess.provision(box.provisioning)) });
     } catch (err) {
       if (!alive.current) return;
       set({ phase: { k: 'open', busy: null }, failure: { kind: 'failed', message: `The device step failed: ${err instanceof Error ? err.message : 'unknown error'}`, requestId: null } });
       return;
+    } finally {
+      box.hold({ wifi: null });
     }
     await doConfirm(e);
   };
@@ -373,6 +377,12 @@ export function AddDevice({
       } else box.hold({ wifi: null });
       if (wifiPwd.current) wifiPwd.current.value = '';
       setWifiPwdBytes(0);
+      // After a device refusal the device is already bound: "Write again" asks for the Wi-Fi again, then writes.
+      if (stRef.current.bound) {
+        set({ phase: { k: 'open', busy: null } });
+        await doWriteAndConfirm();
+        return;
+      }
       set({ phase: { k: 'open', busy: 'Binding the device at the Backend' } });
       if (await doBind()) await doWriteAndConfirm();
     });
@@ -401,6 +411,7 @@ export function AddDevice({
         box.hold({ bindRequest: { fleet_id: e.fleet_id, binding_nonce: nonce, connection: { transport }, device }, wifi: null });
         const fields = await readWifi(sess);
         if (!alive.current) return;
+        wifiFields.current = fields;
         if (fields) {
           set({ phase: { k: 'wifi', fields } });
           return;
@@ -418,6 +429,11 @@ export function AddDevice({
   const writeAgain = () =>
     guarded(async () => {
       set({ failure: null, note: null, deviceRefusal: null });
+      // The Wi-Fi was emptied when the last write ended: a board with Wi-Fi is asked for it again, never written from memory.
+      if (wifiFields.current) {
+        set({ phase: { k: 'wifi', fields: wifiFields.current } });
+        return;
+      }
       await doWriteAndConfirm();
     });
 

@@ -321,7 +321,7 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
   });
 
-  it('writes the same Wi-Fi again on "Write again" after a device refusal, and empties it when the flow ends', async () => {
+  it('empties the Wi-Fi when the write ends, and on "Write again" asks for it again before writing it', async () => {
     const box = new SecretBox();
     const { peer, b, unmount } = await toWifi({ schema: 'wifi-companion', provision: 'refuse', refuseWith: 'bad_broker_roles' }, boundForSim(false), box);
     route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_broker_roles', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
@@ -330,9 +330,20 @@ describe("add device: the person's Wi-Fi, for a board that has it", () => {
     await click('Continue with this Wi-Fi', 100);
     await settle(100);
     expect(sec().getByText(/refused the provisioning \(bad_broker_roles\)/)).toBeInTheDocument();
-    expect(box.wifi?.ssid).toBe('synthetic-net');
+    // Held only until the write: nothing of the Wi-Fi stays in the box once provision has returned.
+    expect(box.wifi).toBeNull();
     await click('Write again', 100);
     await settle(100);
+    // The board has Wi-Fi, so the form is shown again and nothing is written until the person continues.
+    expect(nonReads(peer).filter((e) => e.op === 'config.apply')).toHaveLength(1);
+    expect((sec().getByLabelText('Password') as HTMLInputElement).value).toBe('');
+    type('Network name', 'synthetic-net');
+    type('Password', PWD);
+    await click('Continue with this Wi-Fi', 100);
+    await settle(100);
+    expect(box.wifi).toBeNull();
+    // Already bound: the second write is not a second bind.
+    expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(1);
     expect(nonReads(peer).filter((e) => e.op === 'config.apply').map((e) => Object.keys((e.args as { set: object }).set))).toEqual([
       ['wifi.profile.0.ssid', 'wifi.profile.0.pwd'],
       ['wifi.profile.0.ssid', 'wifi.profile.0.pwd'],

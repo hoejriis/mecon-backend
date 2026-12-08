@@ -1145,7 +1145,7 @@ const MUTANTS = [
   { id: "wifi11", description: "the Wi-Fi is written after the Backend's steps, not first", file: "src/device/enrolDriver.ts", tests: T.enrol,
     edits: [["  const out: SetupRequest[] = [];\n  if (wifi !== undefined) {", "  const out: SetupRequest[] = [];\n  const wifiLast: SetupRequest[] = [];\n  if (wifi !== undefined) {"], ["    out.push({ op: 'config.apply', args: { set }, label: `Wi-Fi profile ${profile}` });", "    wifiLast.push({ op: 'config.apply', args: { set }, label: `Wi-Fi profile ${profile}` });"], ["  return out;\n}\n\n/**\n * The Wi-Fi fields", "  return [...out, ...wifiLast];\n}\n\n/**\n * The Wi-Fi fields"]] },
   { id: "wifi12", description: "the password stays in its field after the press", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
-    edits: [["      if (wifiPwd.current) wifiPwd.current.value = '';\n      setWifiPwdBytes(0);\n      set({ phase: { k: 'open', busy: 'Binding", "      setWifiPwdBytes(0);\n      set({ phase: { k: 'open', busy: 'Binding"]] },
+    edits: [["      if (wifiPwd.current) wifiPwd.current.value = '';\n      setWifiPwdBytes(0);\n      // After a device refusal", "      setWifiPwdBytes(0);\n      // After a device refusal"]] },
   { id: "wifi13", description: "the password is echoed in the page", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
     edits: [["        box.hold({ wifi: step });\n", "        box.hold({ wifi: step });\n        set({ note: `Wi-Fi ${step.ssid} (${step.pwd}) will be written.` });\n"]] },
   { id: "wifi14", description: "the password is logged", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
@@ -1162,6 +1162,12 @@ const MUTANTS = [
     edits: [["page < SCHEMA_PAGES_MAX;", "page < 1000;"]] },
   { id: "wifi20", description: "a next page that does not lie ahead is followed", file: "src/device/enrolDriver.ts", tests: T.enrol,
     edits: [["isWhole(r.next, at + 1, ENROL_SCHEMA_CURSOR_MAX)", "isWhole(r.next, 0, ENROL_SCHEMA_CURSOR_MAX)"]] },
+  { id: "wifi21", description: "the Wi-Fi stays in the box after the write ends", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
+    edits: [["    } finally {\n      box.hold({ wifi: null });\n    }\n", "    }\n"]] },
+  { id: "wifi22", description: "\"Write again\" writes without asking for the Wi-Fi again", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
+    edits: [["      if (wifiFields.current) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current } });", "      if (false) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current! } });"]] },
+  { id: "wifi23", description: "the Wi-Fi asked for again after a refusal binds the device a second time", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
+    edits: [["      if (stRef.current.bound) {\n        set({ phase: { k: 'open', busy: null } });", "      if (false) {\n        set({ phase: { k: 'open', busy: null } });"]] },
 ];
 
 const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);

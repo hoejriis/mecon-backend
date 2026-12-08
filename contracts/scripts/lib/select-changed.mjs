@@ -2,8 +2,9 @@
  * Selects the mutants a pull request has to run: those with an edit on a line the pull request changed.
  *
  * Used by every mutation script in contracts/scripts and by the Reader's reader/scripts/mutation.mjs. With
- * MUTATION_BASE unset (a push to main, the nightly run, a pull request labelled full-ci, a local run) every mutant
- * is selected, so a full run is the default. With MUTATION_BASE set to a commit, a mutant is selected when:
+ * MUTATION_BASE unset (the nightly run, a manual run, a pull request labelled full-ci, a local run, and for the
+ * Reader a push to main) every mutant is selected, so a full run is the default. contracts.yml sets it on a push to
+ * main too, to the commit main was at before the push. With MUTATION_BASE set to a commit, a mutant is selected when:
  *   - its file is new since that commit, or
  *   - one of its edit patterns, located in the file as it is now, overlaps a changed line, or
  *   - one of its patterns is not found (the script then reports it, so it must not be skipped), or

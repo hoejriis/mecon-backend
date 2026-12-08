@@ -255,7 +255,7 @@ MUTANTS = [
     ('e7', 'an atomic replace of the authority file goes unnoticed', 'fileauthority.py',
      [('        seen = (st.st_ino, st.st_mtime_ns, st.st_size)', '        seen = (0, st.st_mtime_ns, st.st_size)')]),
     ('e6', 'an authority file that cannot be opened keeps the last good credentials', 'fileauthority.py',
-     [('            self._ok, self._seen = False, (-1, -1)\n            return\n', '            return\n')]),
+     [('            self._ok, self._seen = False, (-1, -1, -1)\n            return\n', '            return\n')]),
 ]
 
 

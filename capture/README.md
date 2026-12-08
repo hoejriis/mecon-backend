@@ -123,7 +123,7 @@ SIGTERM or SIGINT stops receiving, then flushes the buffer to the archive (up to
 - Connection failures show in `last_error` as a class (`network error`, `tls verification failed`), not the library's text.
 - A failure before or during the archive's write (including COMMIT) rolls the whole batch back and answers `unavailable`; the archive counts nothing for it, so there is no state to take back. If COMMIT reported an error although the database did commit, the batch would be retried and stored twice; SQLite makes that unlikely but this code does not rule it out.
 - One archive file, one writer process. Retention deletes rows of that file (see [Retention](#retention)), not whole files per day as the contract's target describes.
-- No container image, packaging or production deployment yet.
+- A container image is built from [`Dockerfile`](Dockerfile) and published with releases; the first-block deployment files and runbook are in [`deploy/first-block/`](../deploy/first-block/) and [`docs/RUNBOOK_FIRST_BLOCK.md`](../docs/RUNBOOK_FIRST_BLOCK.md). Nothing has been deployed from them yet.
 
 ## Mutation check
 

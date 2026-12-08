@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Mutation check for the coverage ingester's dedup, acknowledgement, consent and bound rules.
+
+Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
+and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
+compared with its backup to prove the edit changed it, and restored afterwards (and compared again) whatever happens.
+Run from coverage/:   python3 scripts/mutation.py [mutant ids...]
+"""
+import filecmp
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SRC = ROOT / "src" / "mecon_coverage"
+
+MUTANTS = [
+    # ---- stable dedup ----
+    ("d1", "a stored identifier is not looked up (a resend is inserted again)", "store.py",
+     [("        if row is not None:\n", "        if False:\n")]),
+    ("d2", "the same content again is answered accepted", "store.py",
+     [("            if row[0] == new:\n                return DUPLICATE", "            if row[0] == new:\n                return ACCEPTED")]),
+    ("d3", "a conflict keeps the larger digest", "store.py",
+     [("            if new < row[0]:", "            if new > row[0]:")]),
+    ("d4", "a conflict is answered accepted", "store.py",
+     [('                self._append("observation", rec)\n            return DUPLICATE',
+       '                self._append("observation", rec)\n            return ACCEPTED')]),
+    ("d5", "a conflict replaces the record whatever its digest", "store.py",
+     [("            if new < row[0]:", "            if True:")]),
+    ("d6", "the source is left out of the derived identifier", "items.py",
+     [('"coverage-adapter-v1", source_id, t,', '"coverage-adapter-v1", "", t,')]),
+    ("d7", "a coordinate tie rounds up", "canon.py",
+     [('    s = "%.6f" % float(x)', '    s = "%.6f" % (float(x) + (1e-12 if x >= 0 else -1e-12))')]),
+    ("d8", "the digest depends on key order", "canon.py",
+     [("    return hashlib.sha256(canonical(record).encode", "    return hashlib.sha256(dumps(record).encode")]),
+    ("d9", "a stored record appends no event", "store.py",
+     [('                   (oid, sid, rec["captured_at"], new, dumps(rec)))\n        self._append("observation", rec)\n',
+       '                   (oid, sid, rec["captured_at"], new, dumps(rec)))\n')]),
+    # ---- durable acknowledgements ----
+    ("a1", "a failed request commits what it stored so far", "store.py",
+     [('            try:\n                self._db.execute("ROLLBACK")', '            try:\n                self._db.execute("COMMIT")')]),
+    ("a2", "a failed commit is answered 200 with durable: true", "app.py",
+     [("        except StorageUnavailable:\n            return error(503", "        except StorageUnavailable:\n            pass\n        if False:\n            return error(503")]),
+    ("a3", "the answer is sent without a commit", "store.py",
+     [('                raise sqlite3.OperationalError("injected: disk I/O error")\n            self._db.execute("COMMIT")\n',
+       '                raise sqlite3.OperationalError("injected: disk I/O error")\n            pass\n')]),
+    ("a4", "a 429 stores the batch", "app.py",
+     [("        if not self.admission.enter():\n", "        if not self.admission.enter():\n            self._commit(items, granted, judge)\n")]),
+    ("a5", "a failed begin is not storage unavailable", "store.py",
+     [("        except sqlite3.Error as e:\n            raise StorageUnavailable(str(e)) from e\n        conflicts_before",
+       "        except sqlite3.Error as e:\n            pass\n        conflicts_before")]),
+    ("a6", "the admission slot is not given back", "app.py",
+     [("        finally:\n            self.admission.leave()", "        finally:\n            pass")]),
+    # ---- credential and consent ----
+    ("c1", "consent is not checked", "authority.py",
+     [('    if not consent:\n        return Denied(403, "consent_required")', '    if False:\n        return Denied(403, "consent_required")')]),
+    ("c2", "withdrawn consent is not checked", "authority.py",
+     [('    if consent is not None and "withdrawn_at" in consent:', "    if False:")]),
+    ("c3", "a revoked credential is accepted", "authority.py",
+     [('    if credential.get("revoked"):', "    if False:")]),
+    ("c4", "the credential kind is not checked", "authority.py",
+     [('    if credential.get("kind") != kind:', "    if False:")]),
+    ("c5", "the contact key is kept without opt-in (compatibility route)", "items.py",
+     [("    if contact_opt_in and _fm(_CONTACT, contact):", "    if _fm(_CONTACT, contact):")]),
+    ("c6", "the contact prefix is kept without opt-in (native route)", "items.py",
+     [('    if "contact_prefix" in own and contact_opt_in is not True:', "    if False:")]),
+    # ---- bounds ----
+    ("b1", "a batch at the bound is refused", "app.py",
+     [("        if len(items) > bound:", "        if len(items) >= bound:")]),
+    ("b2", "a body at the byte bound is refused", "app.py",
+     [("        if len(buf) > limit:", "        if len(buf) >= limit:"),
+      ("int(declared) > limit", "int(declared) >= limit")]),
+    ("b3", "the byte bound is not enforced", "app.py",
+     [("        if len(buf) > limit:", "        if False:"),
+      ("int(declared) > limit", "False")]),
+    ("b4", "retention is not capped at 365 days", "params.py",
+     [("    return min(int(setting), MAX_RETENTION_DAYS)", "    return int(setting)")]),
+    ("b5", "an expired record is stored", "store.py",
+     [('        if rec["captured_at"] < self.retention_cutoff():', "        if False:")]),
+    ("b6", "a time too far in the future is accepted", "items.py",
+     [("    if ca > now + P.MAX_FUTURE_SKEW_S:", "    if False:"),
+      ("    if ts > now + P.MAX_FUTURE_SKEW_S:", "    if False:")]),
+]
+
+
+def run_tests():
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    try:
+        p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
+    except subprocess.TimeoutExpired:
+        return 124, "FAILED (timeout: the suite hung under this mutant)"
+    return p.returncode, p.stdout + p.stderr
+
+
+def main(argv):
+    wanted = set(argv)
+    unknown = wanted - {m[0] for m in MUTANTS}
+    if unknown:
+        print(f"unknown mutant ids: {sorted(unknown)}")
+        return 2
+    rc, out = run_tests()
+    if rc != 0:
+        print("control run FAILED; no mutant was tried\n" + out[-3000:])
+        return 1
+    print("control run passed")
+    survived = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for mid, desc, default_file, edits in MUTANTS:
+            if wanted and mid not in wanted:
+                continue
+            files = sorted({e[2] if len(e) > 2 else default_file for e in edits})
+            backups = {}
+            try:
+                for f in files:
+                    backups[f] = pathlib.Path(tmp) / f"{mid}-{f}"
+                    shutil.copy2(SRC / f, backups[f])
+                for e in edits:
+                    old, new = e[0], e[1]
+                    f = e[2] if len(e) > 2 else default_file
+                    text = (SRC / f).read_text("utf-8")
+                    n = text.count(old)
+                    if n != 1:
+                        raise SystemExit(f"{mid}: the text to replace occurs {n} times in {f}, expected once")
+                    (SRC / f).write_text(text.replace(old, new), "utf-8")
+                for f in files:
+                    if filecmp.cmp(SRC / f, backups[f], shallow=False):
+                        raise SystemExit(f"{mid}: the edit did not change {f}")
+                rc, out = run_tests()
+            finally:
+                for f, b in backups.items():
+                    shutil.copy2(b, SRC / f)
+                    if not filecmp.cmp(SRC / f, b, shallow=False):
+                        raise SystemExit(f"{mid}: {f} was not restored")
+            if rc == 0:
+                survived.append(mid)
+                print(f"SURVIVED {mid}: {desc}")
+            else:
+                print(f"killed   {mid}: {desc}")
+    if survived:
+        print(f"{len(survived)} mutant(s) survived: {' '.join(survived)}")
+        return 1
+    print("every mutant was killed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

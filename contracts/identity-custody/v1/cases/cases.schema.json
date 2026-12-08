@@ -1,0 +1,207 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://mecon.example/contracts/identity-custody/v1/cases/cases.schema.json",
+ "title": "Identity custody case file",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "contract",
+  "synthetic",
+  "group",
+  "cases"
+ ],
+ "properties": {
+  "contract": {
+   "const": "mecon-identity-custody/1.0.0-draft.1"
+  },
+  "synthetic": {
+   "const": true
+  },
+  "group": {
+   "enum": [
+    "export",
+    "federate",
+    "use",
+    "end",
+    "kek",
+    "recover"
+   ]
+  },
+  "cases": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "title",
+     "rules",
+     "steps"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^(exp|fed|use|end|kek|rec)-[0-9]{2}$"
+     },
+     "title": {
+      "type": "string",
+      "minLength": 10
+     },
+     "rules": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^ic-[a-z0-9-]+$"
+      }
+     },
+     "setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "peers": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+         "type": "string",
+         "pattern": "^peer-[a-z]$"
+        }
+       },
+       "devices": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "now": {
+        "type": "integer",
+        "minimum": 0
+       }
+      }
+     },
+     "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "object",
+       "required": [
+        "do"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "do": {
+         "enum": [
+          "assign",
+          "export",
+          "deliver",
+          "sync",
+          "cut",
+          "heal",
+          "tick",
+          "join",
+          "retire",
+          "revoke_device",
+          "use",
+          "send",
+          "transmit",
+          "counts",
+          "status",
+          "end",
+          "kek_lost",
+          "rotate",
+          "keks",
+          "backup",
+          "age_out",
+          "recover",
+          "confirm",
+          "audit"
+         ]
+        },
+        "peer": {
+         "type": "string",
+         "pattern": "^peer-[a-z]$"
+        },
+        "device": {
+         "type": "string",
+         "pattern": "^dev-[0-9]+$"
+        },
+        "user": {
+         "type": "string",
+         "pattern": "^usr_[a-z]+$"
+        },
+        "job": {},
+        "as": {
+         "type": "string",
+         "pattern": "^[a-z][a-z0-9]*$"
+        },
+        "expect": {},
+        "tamper": {},
+        "mutate": {},
+        "export": {},
+        "via": {
+         "enum": [
+          "broker",
+          "connector",
+          "reader",
+          "proxy"
+         ]
+        },
+        "a": {},
+        "b": {},
+        "seconds": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "use": {
+         "enum": [
+          "decrypt",
+          "send"
+         ]
+        },
+        "attempt": {},
+        "actor": {
+         "type": "string",
+         "pattern": "^(system|usr_[a-z]+)$"
+        },
+        "how": {
+         "enum": [
+          "unassign",
+          "remove",
+          "revoke",
+          "report_lost",
+          "system_unassign"
+         ]
+        },
+        "by": {
+         "type": "string",
+         "pattern": "^(system|usr_[a-z]+)$"
+        },
+        "name": {},
+        "backup": {},
+        "kek": {
+         "enum": [
+          "kept",
+          "lost"
+         ]
+        },
+        "includes": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "type": "object"
+         }
+        },
+        "may_send": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,742 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "end",
+ "cases": [
+  {
+   "id": "end-01",
+   "title": "Custody ends when the assignment ends by unassign, on every custodian that hears of it",
+   "rules": [
+    "ic-follows-assignment",
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "unassign",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "identity_id": "$a1.identity_id",
+       "ended_by": "unassign"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "end-02",
+   "title": "Custody ends when the assignment ends by remove, on every custodian that hears of it",
+   "rules": [
+    "ic-follows-assignment",
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "remove",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "identity_id": "$a1.identity_id",
+       "ended_by": "remove"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "end-03",
+   "title": "Custody ends when the assignment ends by revoke, on every custodian that hears of it",
+   "rules": [
+    "ic-follows-assignment",
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "revoke",
+     "by": "usr_admin",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "identity_id": "$a1.identity_id",
+       "ended_by": "revoke"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "end-04",
+   "title": "Custody ends when the assignment ends by report_lost, on every custodian that hears of it",
+   "rules": [
+    "ic-follows-assignment",
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "report_lost",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "identity_id": "$a1.identity_id",
+       "ended_by": "report_lost"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "end-05",
+   "title": "Custody ends when the assignment ends by system_unassign, on every custodian that hears of it",
+   "rules": [
+    "ic-follows-assignment",
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "system_unassign",
+     "by": "system",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "identity_id": "$a1.identity_id",
+       "ended_by": "system_unassign"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "end-06",
+   "title": "A Device User cannot end custody while assigned",
+   "rules": [
+    "ic-no-user-withdrawal",
+    "ic-follows-assignment"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "unassign",
+     "by": "usr_alice",
+     "expect": {
+      "refused": "forbidden"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held"
+     }
+    }
+   ]
+  },
+  {
+   "id": "end-07",
+   "title": "A send transmitted before the end goes out; one not yet transmitted is refused with nothing sent",
+   "rules": [
+    "ic-end"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "send",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "s1",
+     "expect": {
+      "state": "queued"
+     }
+    },
+    {
+     "do": "transmit",
+     "peer": "peer-a",
+     "attempt": "$s1.attempt_id",
+     "expect": {
+      "sent": true
+     }
+    },
+    {
+     "do": "send",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "s2",
+     "expect": {
+      "state": "queued"
+     }
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "unassign",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "transmit",
+     "peer": "peer-a",
+     "attempt": "$s2.attempt_id",
+     "expect": {
+      "refused": "identity_ended",
+      "sent": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "end-08",
+   "title": "A key is never replaced in place: unassign, then assign again, and the new identity starts pending with a key of its own",
+   "rules": [
+    "ic-rotate",
+    "ic-one-key-per-assignment",
+    "ic-pending",
+    "ic-end-limits"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "unassign",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended",
+      "identity_id": "$a1.identity_id",
+      "limits": [
+       "history_kept",
+       "companion_copy_until_retired",
+       "operator_copy_unrecallable",
+       "isolated_peer_until_it_hears"
+      ]
+     }
+    },
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a2",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "identity_id": "$a2.identity_id"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a2.job_id",
+     "as": "x2"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x2",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "identity_id": "$a2.identity_id"
+     }
+    }
+   ]
+  }
+ ]
+}

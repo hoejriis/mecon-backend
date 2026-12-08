@@ -1,0 +1,67 @@
+{
+ "contract": "mecon-identity-custody",
+ "version": "1.0.0-draft.1",
+ "status": "Draft; target, not built. The cases are synthetic and run against a reference model of the custody rules (contracts/identity-custody-reference.mjs), never a real Backend, device, key or KEK.",
+ "builds_on": {
+  "device_management": "device-management/v1",
+  "device_dispatch": "device-dispatch/v1",
+  "federation": "federation/v1",
+  "join_recovery": "join-recovery/v1",
+  "endpoint_discovery": "endpoint-discovery/v1"
+ },
+ "suite": "hpke-base-x25519-hkdfsha256-chacha20poly1305",
+ "plaintext_bytes": 64,
+ "states": [
+  "pending",
+  "held",
+  "suspended",
+  "unavailable",
+  "ended"
+ ],
+ "uses": [
+  "decrypt",
+  "send"
+ ],
+ "ended_by": [
+  "unassign",
+  "remove",
+  "revoke",
+  "report_lost",
+  "system_unassign"
+ ],
+ "export_refusals": [
+  "malformed",
+  "foreign_deployment",
+  "wrong_recipient",
+  "unknown_device",
+  "device_revoked",
+  "bad_signature",
+  "unknown_job",
+  "stale_assignment",
+  "replayed_nonce",
+  "custody_unavailable",
+  "seal_failed",
+  "key_mismatch",
+  "custody_exists"
+ ],
+ "use_refusals": [
+  "identity_ended",
+  "custody_suspended",
+  "send_not_allowed",
+  "not_assigned_user",
+  "custody_unavailable"
+ ],
+ "custodians": "every_active_full_peer",
+ "kek": {
+  "location": "outside_the_database",
+  "rotation": "rewrap_every_live_copy",
+  "retired_generation_kept_until": "no_retained_backup_needs_it"
+ },
+ "status_readers": [
+  "fleet_owner",
+  "instance_admin",
+  "assigned_user"
+ ],
+ "after_cold_recovery": "suspended_until_confirmed",
+ "user_withdrawal": false
+}

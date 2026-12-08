@@ -27,8 +27,8 @@ class Authority(Protocol):
 
 
 def judge(deployment_id: str, credential: dict | None, source: dict | None, kind: str) -> Granted | Denied:
-    """The contract's order: unknown or another Deployment's credential, revoked, wrong kind, retired or missing
-    source, withdrawn consent, no consent."""
+    """The contract's order: unknown or another Deployment's credential, revoked, wrong kind; for an upload then a
+    retired or missing source, withdrawn consent, no consent. A peer credential (kind ``peer``) stops after the kind."""
     # A credential this directory cannot place in a Deployment is unknown here: a missing or empty one is refused.
     if not credential or not credential.get("deployment_id") or credential["deployment_id"] != deployment_id:
         return Denied(401, "unauthenticated")
@@ -36,6 +36,8 @@ def judge(deployment_id: str, credential: dict | None, source: dict | None, kind
         return Denied(401, "credential_revoked")
     if credential.get("kind") != kind:
         return Denied(403, "wrong_credential_kind")
+    if kind == "peer":  # a same-Deployment peer: no source, no consent of its own
+        return Granted(source_id="", contact_opt_in=False)
     if not source or source.get("retired"):
         return Denied(401, "credential_revoked")
     consent = source.get("consent_record")

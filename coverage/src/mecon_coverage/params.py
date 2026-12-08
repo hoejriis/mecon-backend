@@ -18,3 +18,6 @@ STORAGE_RETRY_AFTER_S = 5
 def effective_retention_days(setting: int) -> int:
     """``retention-max``: a setting above 365 days is treated as 365."""
     return min(int(setting), MAX_RETENTION_DAYS)
+
+CATCHUP_DEFAULT_LIMIT = 100
+CATCHUP_MAX_LIMIT = 500  # events per catch-up page, 1 to this

@@ -22,6 +22,7 @@ from starlette.testclient import TestClient
 from mecon_coverage.app import PREFIX, Admission, create_app
 from mecon_coverage.authority import MemoryAuthority
 from mecon_coverage.canon import dumps
+from mecon_coverage.federation import pull
 from mecon_coverage.store import Store
 
 CONTRACT = pathlib.Path(__file__).resolve().parents[2] / "contracts" / "coverage-ingestion" / "v1"
@@ -29,7 +30,8 @@ CONTRACT = pathlib.Path(__file__).resolve().parents[2] / "contracts" / "coverage
 # The steps this slice serves. A case using any other step belongs to a later slice (see the pinned list in
 # test_contract_cases.py).
 SUPPORTED_STEPS = {"native_upload", "adapter_upload", "assert_records", "revoke", "consent", "contact", "storage",
-                   "overload", "advance"}
+                   "overload", "advance", "catch_up", "sync", "compact", "delete_record", "delete_source",
+                   "retire_on_peer", "assert_converged"}
 OPS = {"native_upload": ("uploadObservations", "/observations", "NativeUploadRequest"),
        "adapter_upload": ("forwardMeshMapperBatch", "/forward/meshmapper", "MeshMapperRequest")}
 
@@ -152,6 +154,7 @@ def run_case(case: dict, tmp: pathlib.Path, schemas: Schemas) -> list[str]:
     """Runs one case; returns its failures (empty when it passes)."""
     fails: list[str] = []
     world = World(tmp)
+    prev_cursor = [None]
     try:
         for i, step in enumerate(case["steps"]):
             at = f"{case['id']} step {i + 1} ({step['do']})"
@@ -162,6 +165,35 @@ def run_case(case: dict, tmp: pathlib.Path, schemas: Schemas) -> list[str]:
             do = step["do"]
             if do in OPS:
                 _upload(step, world, schemas, sfail)
+            elif do == "catch_up":
+                after = prev_cursor[0] if step.get("after") == "$previous" else step.get("after")
+                _catch_up(step, world, schemas, sfail, after, prev_cursor)
+            elif do == "sync":
+                _sync(step, world, sfail)
+            elif do == "compact":
+                store = world.peers[step["peer"]][1]
+                with store.transaction() as tx:
+                    tx.compact()
+            elif do == "delete_record":
+                store = world.peers[step["peer"]][1]
+                with store.transaction() as tx:
+                    tx.tombstone(step["observation_id"])
+            elif do == "retire_on_peer":
+                store = world.peers[step["peer"]][1]
+                with store.transaction() as tx:
+                    tx.retire(step["source"])
+            elif do == "delete_source":
+                dep, store, _ = world.peers[step["peer"]]
+                dep.sources[step["source"]]["retired"] = True
+                with store.transaction() as tx:
+                    tx.retire(step["source"])
+            elif do == "assert_converged":
+                ds = [world.peers[n][1].state_digest() for n in step["peers"]]
+                same = all(d == ds[0] for d in ds)
+                if step.get("same") is False and same:
+                    sfail("peers agree, expected them to differ")
+                if step.get("same") is not False and not same:
+                    sfail(f"peers differ: {', '.join(step['peers'])}")
             elif do == "revoke":
                 world.registry[step["credential"]]["revoked"] = True
             elif do == "consent":
@@ -191,6 +223,9 @@ def run_case(case: dict, tmp: pathlib.Path, schemas: Schemas) -> list[str]:
             elif do == "advance":
                 for dep in world.deps.values():
                     dep.now += step["seconds"]
+                for _, store, _ in world.peers.values():
+                    with store.transaction() as tx:
+                        tx.prune()
             elif do == "assert_records":
                 _assert_records(step, world, schemas, sfail)
             else:
@@ -289,6 +324,71 @@ def _assert_records(step: dict, world: World, schemas: Schemas, sfail) -> None:
         sfail("stored under another source")
     if "count_all" in step and store.count_all() != step["count_all"]:
         sfail(f"{step['peer']} holds {store.count_all()} records in all, expected {step['count_all']}")
-    for k in ("tombstones", "retired"):
-        if k in step:
-            sfail(f"{k} is not served by this slice")
+    if "tombstones" in step and store.tombstone_count() != step["tombstones"]:
+        sfail(f"{step['peer']} keeps {store.tombstone_count()} tombstones, expected {step['tombstones']}")
+    if "retired" in step and store.retired_count() != step["retired"]:
+        sfail(f"{step['peer']} keeps {store.retired_count()} retirements, expected {step['retired']}")
+
+
+def _get_page(client, credential, after, limit):
+    params = {"limit": str(limit)}
+    if after is not None:
+        params["after"] = after
+    headers = {"authorization": f"Bearer {credential}"} if credential is not None else {}
+    return client.get(PREFIX + "/federation/events", params=params, headers=headers)
+
+
+def _catch_up(step: dict, world: World, schemas: Schemas, sfail, after, prev_cursor) -> None:
+    op = "catchUpCoverageEvents"
+    r = _get_page(world.peers[step["peer"]][2], step.get("credential"), after, step.get("limit", 100))
+    got = r.json()
+    if r.status_code == 200:
+        prev_cursor[0] = got.get("next_cursor")
+    e = step["expect"]
+    if r.status_code not in schemas.statuses[op]:
+        sfail(f"status {r.status_code} is not declared for {op}")
+    if r.status_code != e["status"]:
+        sfail(f"status {r.status_code}, expected {e['status']}: {r.text[:300]}")
+    if r.status_code != 200:
+        if not schemas.ok("Error", got):
+            sfail(f"error body: {schemas.errors('Error', got)}")
+        if e.get("code") != got.get("code"):
+            sfail(f"error {got.get('code')}, expected {e.get('code')}")
+        if "retryable" in e and e["retryable"] is not got.get("retryable"):
+            sfail(f"retryable {got.get('retryable')}, expected {e['retryable']}")
+        return
+    if e.get("code"):
+        sfail(f"expected error {e['code']}, got 200")
+    if not schemas.ok("CatchUpPage", got):
+        sfail(f"answer does not match CatchUpPage: {schemas.errors('CatchUpPage', got)}")
+    types = [x["type"] for x in got["events"]]
+    if "event_types" in e and types != e["event_types"]:
+        sfail(f"event types {types}")
+    if "event_count" in e and len(got["events"]) != e["event_count"]:
+        sfail(f"{len(got['events'])} events, expected {e['event_count']}")
+    if "has_more" in e and got["has_more"] is not e["has_more"]:
+        sfail(f"has_more {got['has_more']}")
+    if "body_fixture" in e:
+        expected = dumps(read_json(f"fixtures/{e['body_fixture']}"))
+        if r.text != expected:
+            sfail(f"fixtures/{e['body_fixture']} is not the body:\n  got  {r.text}\n  want {expected}")
+
+
+def _sync(step: dict, world: World, sfail) -> None:
+    source_client = world.peers[step["from"]][2]
+    target = world.peers[step["to"]][1]
+
+    def fetch(cursor, limit):
+        r = _get_page(source_client, step.get("credential"), cursor, limit)
+        return r.status_code, r.json()
+
+    r = pull(target, fetch, step["from"], limit=step.get("limit", 100), max_pages=step.get("max_pages"))
+    e = step["expect"]
+    if "pages" in e and r["pages"] != e["pages"]:
+        sfail(f"{r['pages']} pages, expected {e['pages']}")
+    if "done" in e and bool(r.get("done")) is not e["done"]:
+        sfail(f"done {r.get('done')}, expected {e['done']}")
+    if "status" in e and r.get("status") != e["status"]:
+        sfail(f"status {r.get('status')}, expected {e['status']}")
+    if "code" in e and (r.get("error") or {}).get("code") != e["code"]:
+        sfail(f"code {(r.get('error') or {}).get('code')}, expected {e['code']}")

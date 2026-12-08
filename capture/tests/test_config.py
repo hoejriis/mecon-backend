@@ -106,6 +106,15 @@ def test_load_toml_and_example_config(tmp_path):
         C.load(str(tmp_path / "missing.toml"))
 
 
+def test_the_meshat_example_config_loads():
+    import pathlib
+    cfg = C.load(str(pathlib.Path(__file__).resolve().parents[1] / "config.meshat.example.toml"))
+    (p,) = cfg.profiles
+    assert (p.name, p.host, p.port, p.transport, p.ws_path, p.adapter) == (
+        "meshat", "meshcore-mqtt.meshat.se", 443, "websockets", "/mqtt", "observer_envelope")
+    assert p.tls_enabled and list(p.topics) == ["meshcore/+/+/packets"]
+
+
 def test_credentials_come_from_the_environment_at_call_time():
     p = C.profile_from_dict(sub_fixture("A")["cases"][0]["value"])
     env = {"OBSERVER_USERNAME": "u1", "OBSERVER_PASSWORD": "pw1"}

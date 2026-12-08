@@ -30,3 +30,8 @@ adapter = "observer_envelope"
 
 [sources.open-feed]
 adapter = "raw_hex"
+
+# The public Meshat feed (capture/config.meshat.example.toml): topics meshcore/<area>/<observer key>/packets, a JSON
+# envelope with the packet bytes in "raw" and the observer's key in "origin_id": the observer_envelope adapter.
+[sources.meshat]
+adapter = "observer_envelope"

@@ -54,13 +54,16 @@ jobs:
           if-no-files-found: warn
 
   # Node only, and the longest job most pull requests run.
-  # The mutants run in shards side by side on hosted runners (one self-hosted runner would run them one
-  # after another); reader-mutation below is the one stable check name that passes only when every shard did.
+  # The mutants run in shards side by side; reader-mutation below is the one stable check name that passes only
+  # when every shard did. Hosted by default. While the repository variable SELF_HOSTED_OVERFLOW is `on`, the last
+  # two shards go to the project's own runners (no keys, no Docker; slower, but they start at once when the shared
+  # hosted queue is full) and the rest stay hosted. Pull requests from forks always stay on hosted runners, so
+  # outside code never runs on the project's machines.
   reader-mutation-shard:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SELF_HOSTED_OVERFLOW == 'on' && contains(fromJSON('["7/8","8/8"]'), matrix.shard) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","mecon-public"]') || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,8 +97,10 @@ jobs:
           echo "pull request changes since $base"
           echo "MUTATION_BASE=$base" >> "$GITHUB_ENV"
       - name: Mutation check (send safety, CSRF, probe allowlist)
+        # A self-hosted runner is slower: one full-suite vitest run can pass 10 minutes there.
         env:
           MUTATION_SHARD: ${{ matrix.shard }}
+          MUTATION_TIMEOUT_MINUTES: ${{ runner.environment == 'self-hosted' && '30' || '10' }}
         run: node scripts/mutation.mjs
 
   # One stable check name that passes only when every mutation shard passed.

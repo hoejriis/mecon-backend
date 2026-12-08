@@ -28,6 +28,10 @@ Python 3.11 or newer. One runtime dependency, `cryptography` (hash-pinned in `re
 
 Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && python -m pytest -q`, then `python scripts/mutation.py` (see [Mutation check](#mutation-check)).
 
+## Run against the public Meshat feed
+
+The Meshat feed (see the [capture README](../capture/README.md#run-against-the-public-meshat-feed)) needs no new adapter: its topics are `meshcore/<area>/<64-hex observer key>/packets` and its payload is the envelope `observer_envelope` reads (`raw`, `origin_id`, `direction`, string `SNR` and `RSSI`). Name the source as the capture profile, `[sources.meshat]` with `adapter = "observer_envelope"` (see [`config.example.toml`](config.example.toml)). The observer key is the topic's key segment, as the feed spells it (upper case); the origin check ignores case. The feed's `timestamp` is an ISO string, so no device time is trusted for these receptions and the duplicate rule does not apply to them. `tests/test_meshat_feed.py` runs a made-up message of that shape through the adapter and the processor. It has not been run on live Meshat traffic.
+
 ## Configuration
 
 One TOML file, validated at start; every problem is listed and the process exits with status 2. [`config.example.toml`](config.example.toml) is annotated.

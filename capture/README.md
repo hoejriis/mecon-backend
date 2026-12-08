@@ -28,6 +28,29 @@ Python 3.11 or newer. One runtime dependency, `paho-mqtt` (pinned); the archive 
 
 Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && python -m pytest -q`. The integration tests (marked `integration`) start their own mosquitto on a free port and are skipped, with a stated reason, when no `mosquitto` binary is on `PATH`. `python scripts/mutation.py` breaks each safety rule in the source in turn and requires the unit tests to fail (see [Mutation check](#mutation-check)).
 
+## Run against the public Meshat feed
+
+[`config.meshat.example.toml`](config.meshat.example.toml) is a complete configuration for the MeshCore feed of Meshat.se. No code change was needed: the transport (MQTT over WebSocket on port 443 with TLS, path `/mqtt`) is one the profile already supports.
+
+| Fact | Value | Public source |
+| --- | --- | --- |
+| Broker | `meshcore-mqtt.meshat.se`, port 443, TLS, MQTT over WebSocket, path `/mqtt` | [Meshat.se, Anslut till MQTT-servern](https://meshat.se/mqtt/connect-to-mqtt/) and [MeshCore till MQTT](https://meshat.se/mqtt/meshcore-till-mqtt/) (the path is the one the broker's documentation gives) |
+| Topics | `meshcore/<area code>/<observer public key, 64 hex>/<subtopic>`; packets on `packets` | [the broker's protocol document](https://github.com/Bjorkan/meshcore-mqtt-broker/blob/main/docs/protocol.md) |
+| Payload | a JSON envelope with `origin_id`, `direction`, `raw` (packet bytes in hex), `SNR`, `RSSI` | [meshcoretomqtt, example messages](https://github.com/Cisien/meshcoretomqtt) |
+| Access | **no anonymous access**; a subscriber needs an account the broker's operator assigns | the broker's protocol document ("no anonymous access"); confirmed for the general broker `mqtt.meshat.se` by a refused anonymous CONNECT (return code 5) on ports 1883 and 8883 |
+
+The profile reads the account from two environment variables, `MESHAT_USERNAME` and `MESHAT_PASSWORD`:
+
+```sh
+cp config.meshat.example.toml config.toml && $EDITOR config.toml
+mecon-capture --check-config --config config.toml
+MESHAT_USERNAME=... MESHAT_PASSWORD=... mecon-capture --config config.toml
+```
+
+The source is named `meshat`; that is the name to list as an external source in the public map eligibility file, and the name of the processor's `[sources.meshat]` table (adapter `observer_envelope`; see the [processing README](../processing/README.md)). A feed outage reconnects with backoff (1 s doubling to 120 s) and does not touch the archive or the processor.
+
+**Not established.** No live sample has been taken: the feed refuses anonymous subscribers, and no credential was used. The topic layout and payload come from the public documentation above, not from observed traffic, so the count of messages whose observer key is not 64 hex digits is not yet known. Whether Meshat offers subscriber accounts to outside parties, and what its general broker `mqtt.meshat.se` (published shared credential, documented ACL not naming `meshcore/`) carries of MeshCore, are not stated on its public pages.
+
 ## Configuration
 
 One TOML file, validated at start; every problem is listed and the process exits with status 2. [`config.example.toml`](config.example.toml) is annotated.

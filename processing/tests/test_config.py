@@ -8,7 +8,7 @@ GOOD = {"archive": {"path": "/a"}, "store": {"path": "/s"}, "sources": {"own-bro
 
 def test_the_example_config_loads():
     cfg = load(str(CONTRACT.parents[2] / "processing" / "config.example.toml"))
-    assert cfg.sources == {"own-broker": "observer_envelope", "open-feed": "raw_hex"}
+    assert cfg.sources == {"own-broker": "observer_envelope", "open-feed": "raw_hex", "meshat": "observer_envelope"}
     assert cfg.batch_max == 500 and cfg.health.bind == "127.0.0.1"
 
 

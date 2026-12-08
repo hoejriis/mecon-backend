@@ -1,0 +1,50 @@
+# MECON observation capture: example configuration for the public Meshat feed (Meshat.se). Every value is a placeholder
+# for what the operator holds; nothing here is a credential.
+# Validate with:  python -m mecon_capture --check-config --config config.toml
+#
+# Facts, from Meshat.se's public pages (https://meshat.se/mqtt/connect-to-mqtt/ and
+# https://meshat.se/mqtt/meshcore-till-mqtt/) and the broker's public documentation
+# (https://github.com/Bjorkan/meshcore-mqtt-broker, docs/protocol.md):
+#   - MeshCore data is served by meshcore-mqtt.meshat.se, port 443, TLS, MQTT over WebSocket (path /mqtt).
+#   - The broker has no anonymous access: a subscriber needs an account its operator assigns (username and password,
+#     named below by environment variable, never written here). Observers use signed tokens; capture is not one.
+#   - Topics are meshcore/<IATA area code>/<64-hex observer public key>/<subtopic>; packets are on "packets".
+# Run the processor with a source of the same name (see ../processing/config.example.toml).
+
+[archive]
+path = "/var/lib/mecon-capture/archive.sqlite3"
+max_payload_bytes = 65536
+
+[ingester]
+instance_tag = "a"
+client_id_prefix = "mecon-capture"
+buffer_max = 5000
+max_receive_bytes = 65536
+batch_max = 500
+flush_interval_s = 1.0
+
+[retention]
+days = 90
+interval_s = 3600
+# processor_store = "/var/lib/mecon-processing/processing.sqlite3"
+
+[health]
+enabled = true
+bind = "127.0.0.1"
+port = 9470
+
+[log]
+level = "info"
+
+# Reconnects use the library's backoff: 1 s doubling to a 120 s cap. A feed outage never blocks the archive or the
+# processor; the profile is subscribe-only (no publish path exists).
+[[profile]]
+name = "meshat"               # the source name: list it as an external source in the public map eligibility file
+host = "meshcore-mqtt.meshat.se"
+port = 443
+transport = "websockets"
+ws_path = "/mqtt"
+topics = ["meshcore/+/+/packets"]   # only packets; status and neighbors messages are not read downstream
+adapter = "observer_envelope"
+tls = { enabled = true, verify = true }
+credential = { username_ref = "MESHAT_USERNAME", password_ref = "MESHAT_PASSWORD" }  # variable NAMES

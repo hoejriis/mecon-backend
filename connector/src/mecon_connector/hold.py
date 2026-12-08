@@ -24,12 +24,14 @@ is most likely the Backend still holding that old socket, so it is retried up to
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .config import Config
@@ -89,6 +91,26 @@ READ_CHUNK = 1024
 SERIAL_RETRY_S = 1.0
 SERIAL_AMBIGUOUS_RETRY_S = 5.0
 MAX_PENDING_REFS = 256
+EVENT_TIMING_ACK_WAIT_S = 30.0  # [log] event_timing: an event with no ack by then is logged as ack_timeout
+
+
+def _utc_ms(t: float | None) -> str | None:
+    """A host-clock time as UTC ISO 8601 with milliseconds, for the event_timing line."""
+    if t is None:
+        return None
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+@dataclass
+class _Timing:
+    """What the event_timing line says about one uploaded event: never its text, only a hash of it."""
+
+    msg_hash: str
+    stream: str
+    epoch: int | None
+    read_at: float  # host clock
+    sent_at: float | None = None  # host clock
+    sent_mono: float = 0.0  # the loop clock, for the ack wait
 CONNECT_GRACE_S = 5.0  # beyond the transport's own connect timeout
 JOB_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._:-]{0,63}$")  # a DFU job id: one URL path segment
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -199,6 +221,7 @@ class HoldBridge:
         boot_opener: SerialOpener | None = None,
         runner: Callable[[Callable[[], None]], Any] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         assert cfg.hold is not None
         self.cfg = cfg
@@ -260,6 +283,10 @@ class HoldBridge:
         self._connect_started = 0.0
         self._ref = 0
         self._pending_refs: dict[int, str] = {}  # ref -> frame type it was sent in
+        # [log] event_timing: the host clock (injected for tests) and the events sent and not yet logged, by ref
+        self._wall = wall
+        self._timing_on = cfg.event_timing
+        self._timing: dict[int, _Timing] = {}
         self._refused: str | None = None
         self._own_close_at: float | None = None  # when a socket of this process last closed other than by refusal
         self._refused_retries = 0  # refusals retried since that close
@@ -336,6 +363,7 @@ class HoldBridge:
         self._serial_step(now)
         self._device_step(now)
         self._hold_step(now)
+        self._timing_step(now)
         self._update_gauges(now)
 
     def run(self, stop) -> None:  # type: ignore[no-untyped-def]
@@ -502,6 +530,9 @@ class HoldBridge:
         Counted as uncertain and never resent, like a publish the MQTT transport lost its PUBACK for."""
         self.m.inc("hold_uploads_uncertain_total", len(self._pending_refs))
         self._pending_refs.clear()
+        for t in self._timing.values():
+            self._timing_line(t, "uncertain")
+        self._timing.clear()
 
     def _stop_hold(self, reason: str, detail: str) -> None:
         if self.hold_stop is not None:
@@ -634,16 +665,24 @@ class HoldBridge:
         sent = self._pending_refs.pop(ref, None) if _is_int(ref) else None
         if not isinstance(outcome, str) or not isinstance(of, str):
             self.m.inc("hold_acks_total", 1, "malformed")
-        elif sent is None or sent != of:
+            return
+        if sent is None or sent != of:
             self.m.inc("hold_acks_total", 1, "unmatched")
-        elif outcome.startswith("refused"):
+            return
+        timing = self._timing.pop(ref, None) if of == "iface_event" else None
+        if outcome.startswith("refused"):
             # Nothing was recorded. The same bytes are never sent again.
             self.m.inc("hold_acks_total", 1, "refused")
             self.log.warn("hold_ack_refused", of=of, outcome=outcome)
+            word = "refused"
         elif outcome == "duplicate":
             self.m.inc("hold_acks_total", 1, "duplicate")  # already received: success
+            word = "duplicate"
         else:
             self.m.inc("hold_acks_total", 1, "accepted")
+            word = "accepted"
+        if timing is not None:
+            self._timing_line(timing, word, ack_at=self._wall(), detail=outcome if word == "refused" else None)
 
     # ---- uploads (device -> Backend) ---------------------------------------------------
 
@@ -760,10 +799,13 @@ class HoldBridge:
         self.log.info("hello_uploaded", source=source, **fields)
         self._upload("iface_hello", "hello", {"hello": self._hello})
 
-    def _upload_text(self, payload: bytes, typ: str, kind: str, extra: dict) -> None:
-        """One device message as one frame, its exact text. Dropped and counted if it cannot go."""
+    def _upload_text(self, payload: bytes, typ: str, kind: str, extra: dict, timing: _Timing | None = None) -> None:
+        """One device message as one frame, its exact text. Dropped and counted if it cannot go.
+        `timing` is set for an event when [log] event_timing is on."""
         if self._state != "connected":
             self.m.inc("upstream_dropped_total", 1, "socket_down")
+            if timing is not None:
+                self._timing_line(timing, "not_sent")
             return
         try:
             text = payload.decode("utf-8")
@@ -775,6 +817,39 @@ class HoldBridge:
             return
         if not self._upload(typ, kind, {**extra, "message": text}):
             self.m.inc("upstream_dropped_total", 1, "socket_down")
+            if timing is not None:
+                self._timing_line(timing, "not_sent")
+        elif timing is not None:
+            timing.sent_at = self._wall()
+            timing.sent_mono = self.clock()
+            if len(self._timing) >= MAX_PENDING_REFS:  # bounded like _pending_refs, which drops its oldest too
+                self._timing_line(self._timing.pop(next(iter(self._timing))), "uncertain")
+            self._timing[self._ref] = timing
+
+    # ---- [log] event_timing ------------------------------------------------------------
+
+    def _timing_step(self, now: float) -> None:
+        """An event with no ack within EVENT_TIMING_ACK_WAIT_S is logged as ack_timeout. Only the line: the upload
+        itself is unchanged, and a late ack is still counted."""
+        if not self._timing:
+            return
+        for ref in [r for r, t in self._timing.items() if now - t.sent_mono >= EVENT_TIMING_ACK_WAIT_S]:
+            self._timing_line(self._timing.pop(ref), "ack_timeout")
+
+    def _timing_line(self, t: _Timing, outcome: str, ack_at: float | None = None, detail: str | None = None) -> None:
+        """One event_timing line. Never the message, its hex or a signature: a hash, the stream, the epoch, times."""
+        fields: dict[str, Any] = {
+            "msg_hash": t.msg_hash,
+            "stream": t.stream,
+            "epoch": t.epoch,
+            "read_at": _utc_ms(t.read_at),
+            "sent_at": _utc_ms(t.sent_at),
+            "ack_at": _utc_ms(ack_at),
+            "outcome": outcome,
+        }
+        if detail is not None:
+            fields["detail"] = "".join(c if " " <= c <= "~" else "?" for c in detail)[:64]
+        self.log.info("event_timing", **fields)
 
     # ---- device requests ---------------------------------------------------------------
 
@@ -1104,7 +1179,10 @@ class HoldBridge:
         elif "ev" in obj:
             name = obj["ev"]
             if isinstance(name, str) and STREAM_RE.match(name) and name != "result":
-                self._upload_text(payload, "iface_event", "event", {"stream": name})
+                timing = None
+                if self._timing_on:
+                    timing = _Timing(hashlib.sha256(payload).hexdigest()[:16], name, _epoch_of(obj), self._wall())
+                self._upload_text(payload, "iface_event", "event", {"stream": name}, timing)
             else:
                 self.m.inc("upstream_dropped_total", 1, "invalid_stream")
         elif isinstance(obj.get("id"), str):

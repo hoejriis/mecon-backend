@@ -149,6 +149,7 @@ class Config:
     transport: str = "mqtt"  # "mqtt" | "hold"
     hold: HoldConfig | None = None  # set when transport = "hold"
     dfu: DfuConfig | None = None  # set when [dfu] enabled = true (hold transport only)
+    event_timing: bool = False  # [log] event_timing: one timing line per uploaded event (hold transport only)
 
 
 def _get(d: dict[str, Any], key: str, typ: type | tuple, default: Any, errs: list[str], where: str) -> Any:
@@ -537,10 +538,14 @@ def parse(raw: dict[str, Any]) -> Config:
     level = _get(lg, "level", str, "info", errs, "log")
     if level not in ("info", "debug"):
         errs.append("log.level must be info or debug")
+    event_timing = _get(lg, "event_timing", bool, False, errs, "log")
+    if event_timing is True and transport != "hold":
+        errs.append('log.event_timing is built for transport = "hold" only; leave it out with the MQTT transport')
     dfu = parse_dfu(raw["dfu"], selector, transport, errs) if "dfu" in raw else None
     if errs:
         raise ConfigError(errs)
-    return Config(device, mqtt, gate, queues, health, level, transport=transport, hold=hold_cfg, dfu=dfu)
+    return Config(device, mqtt, gate, queues, health, level, transport=transport, hold=hold_cfg, dfu=dfu,
+                  event_timing=event_timing is True)
 
 
 def load(path: str | Path) -> Config:

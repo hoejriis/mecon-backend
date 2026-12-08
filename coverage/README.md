@@ -12,7 +12,8 @@ What it covers so far:
 - `GET /api/coverage/v1/federation/events`: catch-up between full peers of one Deployment, with a Bearer credential
   of kind `peer`.
 
-The reading surface, scheduled pruning and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
+It also holds the read and credential-scope rules (`access.py`) that the reading surface and credential minting
+will call. Those surfaces, scheduled pruning and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
 against a real device.
 
 ## How a request is handled
@@ -62,6 +63,19 @@ are records, tombstones and source retirements, never database pages.
 - **Forgetting:** `prune()` forgets tombstones and retirements after retention plus 30 days. A copy that old is
   refused as `expired`, so nothing comes back. Running it on a schedule is a later slice.
 
+## Who may read, and who may create a credential
+
+`access.py` holds rule functions only; no route serves records yet.
+
+- **`read_records(store, source_of, reader)`:** the source's owner reads its records in full. The owner of the
+  source's fleet reads them coarsened: position rounded to three decimals (within 100 m), time cut to the hour, and no
+  altitude, contact key, observation identifier or source identifier. The fleet view is ordered by hour and place,
+  never by the exact time, so the order does not give back what the cut took. No one else reads raw records, an
+  Instance Admin included. A reader or source with a missing identity matches nothing.
+- **`may_create_credential(actor, source)`:** a user may create an ingestion credential for their own source, a fleet
+  owner for a source of their fleet, and an Instance Admin for any source. Only an Instance Admin may create one for a
+  global source.
+
 ## Who may upload
 
 `authority.py` defines the small interface this package needs: look up a credential, its source and the source's
@@ -84,8 +98,7 @@ SQLite file. The replay checks:
 - every stored record against `Observation`;
 - every response fixture, byte for byte.
 
-It serves 39 of the 41 cases. The other two (ingest-18 and 19) need the read and credential-minting steps of a later
-slice. Both lists are pinned exactly. A case can
+It serves all 41 cases, and the test pins that exact list. A case can
 neither drop out of the run unnoticed nor be claimed early.
 
 CI (`.github/workflows/coverage.yml`) runs both commands.

@@ -22,6 +22,7 @@ from starlette.testclient import TestClient
 from mecon_coverage.app import PREFIX, Admission, create_app
 from mecon_coverage.authority import MemoryAuthority
 from mecon_coverage.canon import dumps
+from mecon_coverage.access import may_create_credential, read_records
 from mecon_coverage.federation import pull
 from mecon_coverage.store import Store
 
@@ -31,7 +32,7 @@ CONTRACT = pathlib.Path(__file__).resolve().parents[2] / "contracts" / "coverage
 # test_contract_cases.py).
 SUPPORTED_STEPS = {"native_upload", "adapter_upload", "assert_records", "revoke", "consent", "contact", "storage",
                    "overload", "advance", "catch_up", "sync", "compact", "delete_record", "delete_source",
-                   "retire_on_peer", "assert_converged"}
+                   "retire_on_peer", "assert_converged", "mint", "read"}
 OPS = {"native_upload": ("uploadObservations", "/observations", "NativeUploadRequest"),
        "adapter_upload": ("forwardMeshMapperBatch", "/forward/meshmapper", "MeshMapperRequest")}
 
@@ -226,6 +227,30 @@ def run_case(case: dict, tmp: pathlib.Path, schemas: Schemas) -> list[str]:
                 for _, store, _ in world.peers.values():
                     with store.transaction() as tx:
                         tx.prune()
+            elif do == "mint":
+                src = next((x for d in read_json("cases/world.json")["deployments"] for x in d["sources"]
+                            if x["source_id"] == step["source"]), None)
+                if src is None:
+                    sfail(f"source {step['source']} is not in the world")
+                elif may_create_credential(step["actor"], src) is not step["allowed"]:
+                    sfail(f"{step['actor']} on {step['source']}: allowed is {not step['allowed']}, expected {step['allowed']}")
+            elif do == "read":
+                dep, store, _ = world.peers[step["peer"]]
+                recs = read_records(store, dep.sources.get, step["reader"])
+                if "count" in step and len(recs) != step["count"]:
+                    sfail(f"{len(recs)} records read, expected {step['count']}")
+                for inc in step.get("include", []):
+                    if not any(subset(inc, r) for r in recs):
+                        sfail(f"no record read matches {inc}")
+                for exc in step.get("exclude", []):
+                    if any(subset(exc, r) for r in recs):
+                        sfail(f"a record read matches {exc}")
+                for k in step.get("absent_keys", []):
+                    if has_key_deep(recs, k):
+                        sfail(f"a record read carries {k}")
+                if "order" in step and (len(recs) != len(step["order"])
+                                        or not all(subset(o, r) for o, r in zip(step["order"], recs))):
+                    sfail(f"the records come in this order: {[(r['captured_at'], r['position']['lat']) for r in recs]}")
             elif do == "assert_records":
                 _assert_records(step, world, schemas, sfail)
             else:

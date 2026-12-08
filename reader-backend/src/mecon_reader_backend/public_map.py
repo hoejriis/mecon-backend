@@ -107,29 +107,49 @@ def _b64_strict(s: str) -> bytes | None:
         return None
 
 
+_FLEET_KEY_RE = re.compile(r"[0-9A-F]{64}")  # a receiver the core's fleet sets can name
+
+
 @dataclass(frozen=True)
 class Eligibility:
     """Which receptions may publish. `sources`: the source names the instance's owner operates or approved for
-    publication. `other_fleet_receivers`: (source, observer key) of receivers in a fleet the owner does not own.
+    publication. `other_fleet_receivers`: (source, observer key) of receivers in a fleet the owner does not own, as
+    the eligibility file names them. `own_fleet_receivers` and `fleeted_receivers`: observer keys, from the core
+    (public_map_fleet.py), of the receivers in the owner's own fleets and of the receivers in any fleet; None when no
+    core is asked. A receiver in any fleet counts only if it is in one of the owner's; a receiver in no fleet counts; and a
+    receiver whose observer key is not a 64 hex digit public key cannot be placed, so it does not count.
 
-    The fleet rule is a deny list: a receiver not named counts. So whatever provides an `Eligibility` must fail
+    Fleet rules are deny rules: a receiver not named counts. So whatever provides an `Eligibility` must fail
     closed: when it cannot read fleet membership it returns `Eligibility()`, with no sources, never the last set it
     had or a partial one. The feed does the same when the provider raises."""
 
     sources: frozenset[str] = frozenset()
     other_fleet_receivers: frozenset[tuple[str, str]] = frozenset()
+    own_fleet_receivers: frozenset[str] = frozenset()
+    fleeted_receivers: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sources", frozenset(self.sources))
         object.__setattr__(self, "other_fleet_receivers",
                            frozenset((s, k.upper()) for s, k in self.other_fleet_receivers))
+        object.__setattr__(self, "own_fleet_receivers", frozenset(k.upper() for k in self.own_fleet_receivers))
+        if self.fleeted_receivers is not None:
+            object.__setattr__(self, "fleeted_receivers", frozenset(k.upper() for k in self.fleeted_receivers))
 
     def admits(self, source: Any, observer_key: Any) -> bool:
         if source not in self.sources:
             return False
         if not isinstance(observer_key, str) or not observer_key:
             return False  # a receiver with no key: its fleet cannot be told
-        return (source, observer_key.upper()) not in self.other_fleet_receivers
+        key = observer_key.upper()
+        if (source, key) in self.other_fleet_receivers:
+            return False
+        if self.fleeted_receivers is not None:
+            if not _FLEET_KEY_RE.fullmatch(key):
+                return False  # not a public key: the core's sets cannot place it, so it is treated as fleeted
+            if key in self.fleeted_receivers:
+                return key in self.own_fleet_receivers  # in a fleet: only one of the owner's counts
+        return True
 
 
 @dataclass(frozen=True)

@@ -95,6 +95,21 @@ SIGTERM or SIGINT stops the loop after the batch in flight has committed (or rol
 
 `python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older or equal advertisement becoming current, an unverified advertisement recorded, a bad key verifying, last heard moving back, the observer of a hearing lost, a replay ranked again, the clock-reset margin and its boundary, a newer advertisement without a position not withdrawing it, an undecodable advertisement not counted as a reception, each decoding limit, duplicates counted as hearings, TRACE SNR bytes stored as a path, the path bytes or their hash size lost, and the backfill counting a duplicate report, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
 
+## Parity with another implementation
+
+[`scripts/parity.py`](scripts/parity.py) runs one input set through the public capture archive and this processor, and compares the result with another implementation's result for the same input, field by field.
+
+```sh
+python scripts/parity.py run tests/parity/input.json --out public.json
+python scripts/parity.py compare public.json reference.json --report diff.json
+```
+
+- **Input** (`mecon-parity-input/1`): the source adapters, the archive's stub limit, and a list of messages. Each message is a capture document plus a `seq`. Only made-up or approved input belongs in it.
+- **Output** (`mecon-parity-output/1`): one record per message, with the outcome (`reception`, `skipped`, `failed` or `capture_rejected`) and its reason. A reception also carries its packet, packet id and type, observer, `received_at`, device time, RSSI, SNR, hop count and route type. The packet is named by the `seq` of that packet's first reception, so two implementations that group receptions alike agree whatever their packet ids.
+- **Comparison:** every field of every message. A message one side lacks is a difference. `received_at` is compared as an instant to the millisecond, numbers as numbers, and `packet_id` only when both sides give one. A damaged file is refused (exit 2), never read as agreement. Any difference exits 1.
+
+The other side's output comes from its own exporter in the same format, so the harness never connects to it. The tests pin the public output for the synthetic input set ([`tests/parity/`](tests/parity/), written by `make_input.py`) to `expected-public.json`. They plant one difference of each kind in a fake reference output and require it to be reported on its message and field. No comparison with the reference Backend has been run yet.
+
 ## Known limits
 
 - Numbers: a numeric string is read with `float`, so a string that overflows (`1e999`) reads as null, as does any non-finite number. Whitespace around a numeric string is ASCII whitespace.

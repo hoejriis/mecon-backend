@@ -12,6 +12,9 @@
  *
  * MUTATION_TIMEOUT_MINUTES=30 raises the 10-minute limit on one vitest run, for a slower runner.
  *
+ * MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts of the selected mutants (index modulo n, after the
+ * changed-only selection), so a job matrix can run the parts side by side. Every part runs its own control.
+ *
  * MUTATION_ONLY=fws,flt3 runs only some mutants: a token of letters only is a prefix (fws runs every
  * fws mutant), any other token is one exact id. The control still runs the whole suite.
  */
@@ -1251,13 +1254,20 @@ for (const entry of new Set(Object.values(T).flat())) {
   const ls = spawnSync('git', ['ls-files', '--', entry], { cwd: ROOT, encoding: 'utf8' });
   if (ls.status === 0) for (const f of ls.stdout.split('\n').filter(Boolean)) alwaysFiles.add(repoPath(f, ROOT));
 }
-const CHANGED = selectChanged(SELECTED, {
+const shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTATION_SHARD ?? '1/1');
+if (!shard || Number(shard[1]) < 1 || Number(shard[1]) > Number(shard[2])) {
+  console.error('MUTATION_SHARD must be i/n with 1 <= i <= n');
+  process.exit(2);
+}
+const ALL_CHANGED = selectChanged(SELECTED, {
   fileOf: (m) => repoPath(m.file, ROOT),
   patternsOf: (m) => m.edits.map(([from]) => from),
   always: [...alwaysFiles].filter((f) => !mutatedFiles.has(f)),
 });
+const CHANGED = ALL_CHANGED.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
+console.log(`shard ${shard[1]}/${shard[2]}: ${CHANGED.length} of ${ALL_CHANGED.length} selected mutants`);
 if (CHANGED.length === 0) {
-  console.log('no mutants in the changed code; nothing to run');
+  console.log('no mutants in the changed code (or none in this shard); nothing to run');
   rmSync(tmp, { recursive: true, force: true });
   process.exit(0);
 }

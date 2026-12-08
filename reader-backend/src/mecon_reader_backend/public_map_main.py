@@ -1,9 +1,10 @@
 """Run the anonymous public map feed: `python -m mecon_reader_backend.public_map --store <processing.sqlite>
---eligibility-file <eligibility.toml> [--enabled]`.
+--eligibility-file <eligibility.toml> [--fleet-receivers-url <url> --service-token-file <path>] [--enabled]`.
 
 A process of its own, apart from the facade: it imports nothing of the facade and never reads a session, a cookie or
 a token. It opens the processing store read-only. Who may publish is read from the eligibility file at every refresh
-and fails closed (public_map_eligibility.py). The feed is **off unless `--enabled`** (or `MECON_PUBLIC_MAP_ENABLED`)
+and fails closed (public_map_eligibility.py); with `--fleet-receivers-url`, fleet membership is asked of the core at
+every refresh and fails closed too (public_map_fleet.py). The feed is **off unless `--enabled`** (or `MECON_PUBLIC_MAP_ENABLED`)
 says otherwise: off, both operations answer 404 `not_found`. Every option also reads an environment variable (named
 in `--help`). It listens on the loopback address unless `--host` says otherwise.
 """
@@ -50,6 +51,13 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--processing-config", default=os.environ.get("MECON_PUBLIC_MAP_PROCESSING_CONFIG") or None,
                    help="the processor's config.toml (MECON_PUBLIC_MAP_PROCESSING_CONFIG, optional): every source "
                         "name in the eligibility file must be one of its [sources.<name>], or nothing publishes")
+    p.add_argument("--fleet-receivers-url", default=os.environ.get("MECON_PUBLIC_MAP_FLEET_RECEIVERS_URL") or None,
+                   help="the core's fleet receivers operation (MECON_PUBLIC_MAP_FLEET_RECEIVERS_URL, optional): asked "
+                        "at every refresh; a receiver in a fleet then counts only if the fleet is the owner's, and "
+                        "any problem with the answer publishes nothing")
+    p.add_argument("--service-token-file", default=os.environ.get("MECON_PUBLIC_MAP_SERVICE_TOKEN_FILE") or None,
+                   help="the mode-600 file holding the feed's own credential for --fleet-receivers-url "
+                        "(MECON_PUBLIC_MAP_SERVICE_TOKEN_FILE), read again at every call")
     p.add_argument("--host", default=os.environ.get("MECON_PUBLIC_MAP_HOST") or "127.0.0.1",
                    help="the address to listen on (MECON_PUBLIC_MAP_HOST, 127.0.0.1)")
     p.add_argument("--port", type=int, default=_env_port(p, "MECON_PUBLIC_MAP_PORT", 8788),
@@ -68,6 +76,10 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--store (or MECON_PUBLIC_MAP_STORE) is required")
     if not args.eligibility_file:
         p.error("--eligibility-file (or MECON_PUBLIC_MAP_ELIGIBILITY_FILE) is required")
+    if bool(args.fleet_receivers_url) != bool(args.service_token_file):
+        p.error("--fleet-receivers-url and --service-token-file go together")
+    if args.fleet_receivers_url and not args.fleet_receivers_url.startswith(("http://", "https://")):
+        p.error("--fleet-receivers-url must be an http:// or https:// URL")
     if not 0 < args.port < 65536:
         p.error("--port must be from 1 to 65535")
     for proxy in args.trusted_proxy:
@@ -84,6 +96,11 @@ def build(args: argparse.Namespace):
     from .public_map_eligibility import EligibilityFile
 
     eligibility = EligibilityFile(args.eligibility_file, args.processing_config)
+    if args.fleet_receivers_url:
+        from .public_map_fleet import CoreFleetEligibility, CoreFleetReceivers
+
+        eligibility = CoreFleetEligibility(eligibility,
+                                           CoreFleetReceivers(args.fleet_receivers_url, args.service_token_file))
     config = PublicMapConfig(enabled=bool(args.enabled), trusted_proxies=tuple(args.trusted_proxy))
     feed = PublicMapFeed(args.store, config, eligibility=eligibility)
     return create_public_map_app(feed), feed

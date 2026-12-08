@@ -20,6 +20,8 @@ cp config.example.toml config.toml && $EDITOR config.toml
 mecon-processing --check-config --config config.toml
 mecon-processing --config config.toml          # loops, picking up new captures every few seconds
 mecon-processing --config config.toml --once   # processes what is pending, then exits
+mecon-processing --config config.toml --prune --dry-run   # prints what a retention pass would delete, deletes nothing
+mecon-processing --config config.toml --prune             # runs one retention pass, then exits
 ```
 
 Python 3.11 or newer. One runtime dependency, `cryptography` (hash-pinned in `requirements.lock`, the same pin as `reader-backend/`), for the Ed25519 check of node advertisements in the public map projection; the processing contract's own outputs use the standard library only (`sqlite3`, `json`, `hashlib`).
@@ -36,6 +38,8 @@ One TOML file, validated at start; every problem is listed and the process exits
 | `store.path` | Required. This processor's own file; created if absent. |
 | `processor.batch_max` | Default and maximum 500. |
 | `processor.interval_s` | Default 3.0. The wait when nothing is pending. |
+| `retention.days` | Default 90; an integer of at least 1 (a shorter window is a configuration error). See [Retention](#retention). |
+| `retention.interval_s` | Default 3600; from 60 to 86400. How often the running service starts a retention pass. |
 | `health.enabled`, `bind`, `port` | Default on, `127.0.0.1`, 9471. |
 | `log.level` | `debug`, `info`, `warn`, `error`. |
 | `[sources.<name>]` | One per source, named as the capture profile's `name`; `adapter` is `observer_envelope` or `raw_hex`. An unknown adapter, an unknown field or no source at all is a configuration error: there is no fallback adapter. |
@@ -77,6 +81,27 @@ mecon-processing --config config.toml --backfill-adverts
 
 It reads the archive from the start up to the progress mark, takes every capture whose outcome is a reception, and applies the advertisement projection (not paths, which serve only live pulses), one transaction per batch, then exits. Every write is keyed (an advertisement by `packet_id`, a hearing by node, source and observer, keeping the latest time), so a rerun changes nothing. Run it with the processor stopped, after upgrading and before the new version processes new captures: advertisements are then ranked in capture order, as if the projection had always existed.
 
+## Retention
+
+The store keeps receptions and packets for a window, 90 days by default (`retention.days`, at least 1). A pass deletes what is older and returns the space to the disk.
+
+**What "older" means.** A reception is older than the window when its **`received_at`** is strictly before now minus the window. `received_at` is when the capture service received the message, a fixed-width UTC timestamp with milliseconds, never the observer device's own clock. The boundary is exclusive: **a reception exactly the window old is kept**, one second more is deleted (both sides are tested). A packet is older when its **`last_seen_at`** is before the cutoff, and it is deleted only when no reception at or after the cutoff refers to it, so a packet that a reception inside the window refers to is never deleted, and neither is one that was seen again inside the window.
+
+**What a pass deletes**, in this order, each in batches of at most **5,000 rows per transaction** so the write lock is held briefly and the processor's own batches interleave:
+1. receptions older than the window, oldest first, with their rows in `reception_paths` and their outcomes;
+2. packets older than the window that no reception in the window refers to;
+3. the remaining outcomes of captures up to the highest deleted reception and below the oldest reception still held (the skipped captures that lie among the deleted ones). An outcome of a reception that is still held is never removed.
+
+**What it keeps.** Hourly aggregates (`hours`) older than the window are **kept**: they are the long-term record. **They can no longer be rebuilt from receptions**, because the receptions are gone. `Store.rebuild_hours()` therefore rebuilds only from the first whole UTC hour at or after the newest deleted reception (the store records it in `retention`), and leaves every earlier hour as it is; before any pass has run it rebuilds everything, as before. The advertisement tables (`adverts`, `advert_hearings`) are also kept: they hold one row per distinct advertisement and per node, source and observer. Because a deleted reception no longer says who heard an advertisement, `Store.advert_hearers()` returns nothing for an advertisement last heard before the window, so a node's position is taken from an advertisement heard inside the window only. The processor's progress mark is never touched.
+
+**Safe to interrupt.** Each batch is its own transaction: a stop, a crash or an error leaves a consistent store (a deleted reception never leaves a path or an outcome behind), and rerunning the pass finishes the work and ends in the same state as an uninterrupted pass (tested, with a failure injected mid-pass). The service's pass stops between batches on SIGTERM.
+
+**Schedule and command line.** The running service starts a pass when it starts and then every `retention.interval_s` (hourly by default), in a thread of its own. `--prune` runs one pass to the end and exits; `--prune --dry-run` only counts (and writes nothing). Both print the counts, and the log carries `receptions`, `packets`, `outcomes`, `vacuumed_pages` and `window_days`, never a row's contents. `--once` and `--backfill-adverts` do not prune. A store that already holds more than the window gets its first pass in many batches; a first pass on a very large store is best run once by hand with `--prune` while the service is stopped.
+
+**Disk space.** A new store is created with `auto_vacuum = INCREMENTAL`, and each pass ends with `PRAGMA incremental_vacuum` in short steps (2,000 pages), which returns the freed pages to the file (the WAL file shrinks at its next checkpoint). A store created before this change keeps `auto_vacuum = NONE`: its freed pages are reused by new rows, but the file does not shrink, and the log says `auto_vacuum_off` after each pass. Changing the mode of an existing file needs one full `VACUUM`, which rewrites the whole file and holds the write lock for its duration, so it is a deliberate step and is not done by the service: stop the service, make sure there is free disk of about the file's size, and run `sqlite3 processing.sqlite3 'PRAGMA auto_vacuum=INCREMENTAL; VACUUM;'`. Opening an existing store also creates two indexes, `receptions_received` and `packets_last_seen`, which a large store builds once at the first start (the write lock is held while it does).
+
+**Not covered.** The pass has not been run on a store of production size, and the full-store duration, I/O and WAL growth are not measured. The capture archive has its own window (see [`capture/`](../capture/README.md#retention)); the contract [`raw-capture/v1`](../contracts/raw-capture/v1/README.md) describes retention as a file delete per day with a longer default, a target this implementation does not follow: it deletes rows of its single file.
+
 ## Health
 
 `GET http://127.0.0.1:9471/healthz` returns JSON `{"counters": {...}, "progress": <last capture_id processed>}`. Read-only, loopback by default.
@@ -93,7 +118,7 @@ SIGTERM or SIGINT stops the loop after the batch in flight has committed (or rol
 
 ### Mutation check
 
-`python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older or equal advertisement becoming current, an unverified advertisement recorded, a bad key verifying, last heard moving back, the observer of a hearing lost, a replay ranked again, the clock-reset margin and its boundary, a newer advertisement without a position not withdrawing it, an undecodable advertisement not counted as a reception, each decoding limit, duplicates counted as hearings, TRACE SNR bytes stored as a path, the path bytes or their hash size lost, and the backfill counting a duplicate report, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
+`python scripts/mutation.py` breaks each rule in the source in turn (a reception exactly the window old deleted, the cutoff taken on the wrong side of now, a batch without its row bound, a packet a reception in the window refers to deleted, an outcome of a kept reception deleted, the hourly rebuild wiping aggregates older than the window, a dry run that deletes, a pass that never runs or gives no space back; TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older or equal advertisement becoming current, an unverified advertisement recorded, a bad key verifying, last heard moving back, the observer of a hearing lost, a replay ranked again, the clock-reset margin and its boundary, a newer advertisement without a position not withdrawing it, an undecodable advertisement not counted as a reception, each decoding limit, duplicates counted as hearings, TRACE SNR bytes stored as a path, the path bytes or their hash size lost, and the backfill counting a duplicate report, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
 
 ## Parity with another implementation
 
@@ -116,4 +141,4 @@ The other side's output comes from its own exporter in the same format, so the h
 - The duplicate check reads the store for earlier receptions of the packet (indexed by packet and source); it is not measured under load.
 - One processor per store file; the store is not meant to be shared.
 - The input is a single archive file; there is no multi-archive merge. A source with no configured adapter holds up everything after it until it is configured.
-- No packet or reception retention, pruning, or export; no reads API in the processor itself. Those belong to other contracts; the Reader facade ([`reader-backend/`](../reader-backend/README.md)) reads the store on read-only connections to serve the observation projection.
+- Retention deletes receptions, packets and outcomes older than the window (see [Retention](#retention)); aggregates, advertisements and hearings are kept. There is no export; no reads API in the processor itself. Those belong to other contracts; the Reader facade ([`reader-backend/`](../reader-backend/README.md)) reads the store on read-only connections to serve the observation projection.

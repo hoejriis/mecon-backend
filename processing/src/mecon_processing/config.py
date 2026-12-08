@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .adapters import ADAPTERS
+from .store import MIN_RETENTION_DAYS
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 MAX_BATCH = 500
@@ -48,6 +49,10 @@ class HealthConfig:
     port: int = 9471
 
 
+DEFAULT_RETENTION_DAYS = 90
+DEFAULT_PRUNE_INTERVAL_S = 3600.0
+
+
 @dataclass(frozen=True)
 class Config:
     archive_path: str
@@ -57,6 +62,8 @@ class Config:
     interval_s: float = 3.0
     health: HealthConfig = field(default_factory=HealthConfig)
     log_level: str = "info"
+    retention_days: int = DEFAULT_RETENTION_DAYS
+    prune_interval_s: float = DEFAULT_PRUNE_INTERVAL_S
 
 
 def _section(raw: dict[str, Any], key: str, allowed: set[str], problems: list[str]) -> dict[str, Any]:
@@ -71,13 +78,14 @@ def _section(raw: dict[str, Any], key: str, allowed: set[str], problems: list[st
 
 def parse(raw: dict[str, Any]) -> Config:
     problems: list[str] = []
-    for k in sorted(set(raw) - {"archive", "store", "processor", "health", "log", "sources"}):
+    for k in sorted(set(raw) - {"archive", "store", "processor", "health", "log", "retention", "sources"}):
         problems.append(f"unknown section {k!r}")
     arch = _section(raw, "archive", {"path"}, problems)
     store = _section(raw, "store", {"path"}, problems)
     proc = _section(raw, "processor", {"batch_max", "interval_s"}, problems)
     hl = _section(raw, "health", {"enabled", "bind", "port"}, problems)
     lg = _section(raw, "log", {"level"}, problems)
+    ret = _section(raw, "retention", {"days", "interval_s"}, problems)
     for name, sec in (("archive", arch), ("store", store)):
         if not (isinstance(sec.get("path"), str) and sec["path"]):
             problems.append(f"{name}.path is required")
@@ -97,13 +105,20 @@ def parse(raw: dict[str, Any]) -> Config:
     level = lg.get("level", "info")
     if level not in ("debug", "info", "warn", "error"):
         problems.append("log.level must be debug, info, warn or error")
+    days = ret.get("days", DEFAULT_RETENTION_DAYS)
+    if not (_is_int(days) and days >= MIN_RETENTION_DAYS):
+        problems.append(f"retention.days must be an integer of at least {MIN_RETENTION_DAYS}")
+    prune_every = ret.get("interval_s", DEFAULT_PRUNE_INTERVAL_S)
+    if not (isinstance(prune_every, (int, float)) and not isinstance(prune_every, bool) and 60 <= prune_every <= 86400):
+        problems.append("retention.interval_s must be a number from 60 to 86400")
     src = raw.get("sources")
     problems.extend(validate_sources(src))
     if problems:
         raise ConfigError(problems)
     return Config(archive_path=arch["path"], store_path=store["path"],
                   sources={n: s["adapter"] for n, s in src.items()}, batch_max=batch, interval_s=float(interval),
-                  health=HealthConfig(enabled, bind, port), log_level=level)
+                  health=HealthConfig(enabled, bind, port), log_level=level,
+                  retention_days=days, prune_interval_s=float(prune_every))
 
 
 def load(path: str) -> Config:

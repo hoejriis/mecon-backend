@@ -21,3 +21,7 @@ def effective_retention_days(setting: int) -> int:
 
 CATCHUP_DEFAULT_LIMIT = 100
 CATCHUP_MAX_LIMIT = 500  # events per catch-up page, 1 to this
+
+COARSE_DECIMALS = 3  # a fleet owner reads positions rounded to this many decimals
+COARSE_PRECISION_M = 100  # and is told the true position is within this radius
+COARSE_TIME_S = 3600  # and a time cut to the hour

@@ -9,14 +9,14 @@ CASES = load_cases()
 SERVED = [
     "ingest-01", "ingest-02", "ingest-03", "ingest-04", "ingest-05", "ingest-06", "ingest-07", "ingest-08",
     "ingest-09", "ingest-10", "ingest-11", "ingest-12", "ingest-13", "ingest-14", "ingest-15", "ingest-16",
-    "ingest-17", "ingest-20",
+    "ingest-17", "ingest-18", "ingest-19", "ingest-20",
     "adapter-01", "adapter-02", "adapter-03", "adapter-04", "adapter-05", "adapter-06", "adapter-07", "adapter-08",
     "adapter-09", "adapter-10",
     "federation-01", "federation-02", "federation-03", "federation-04", "federation-05", "federation-06",
     "federation-07", "federation-08", "federation-09", "federation-10", "federation-11",
 ]
-# Need the read and credential-minting steps of slice 3.
-LATER = ["ingest-18", "ingest-19"]
+# Every case of the contract is served.
+LATER: list[str] = []
 
 
 @pytest.fixture(scope="module")

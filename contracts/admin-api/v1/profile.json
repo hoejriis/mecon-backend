@@ -438,7 +438,7 @@
   },
   {
    "id": "ad-peer-node",
-   "text": "Each peer of the federation status names its `node_id`: the Backend instance of the inventory that is that peer, or null when the inventory holds no node for it. The same peer is never named by two nodes."
+   "text": "Each peer of the federation status names its `node_id`: the Backend instance of the inventory that is that peer, or null when the inventory holds no node for it. No two peers name the same node."
   },
   {
    "id": "ad-fed-status",

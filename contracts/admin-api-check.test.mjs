@@ -1009,3 +1009,15 @@ test('a replay of an action is marked as one, with the first answer\'s action id
   const other = w.runAction(A, 'k-2', { action: 'node.drain', target_id: 'node-3' });
   assert.notEqual(other.body.action_id, first.body.action_id);
 });
+
+test('each peer names the Backend instance that is it, and no two peers name the same node', () => {
+  const w = world();
+  const ids = () => w.getFederationStatus(A).body.peers.map((p) => p.node_id);
+  const unique = (list) => { const named = list.filter((n) => n !== null); return new Set(named).size === named.length; };
+  assert.deepEqual(ids(), ['node-1', 'node-2', null]);
+  assert.ok(unique(ids()));
+  // A peer with no node of its own never borrows another peer's.
+  w.adjust('node', 'node-2', { instance: 'peer-z' });
+  assert.deepEqual(ids(), ['node-1', null, null]);
+  assert.ok(unique(ids()));
+});

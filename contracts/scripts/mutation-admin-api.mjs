@@ -343,6 +343,7 @@ const MUTANTS = [
   M('x51', 'a replay is given a new action id', R, "body: { ...seen.body, replayed: true }", "body: { ...seen.body, replayed: true, action_id: this.next('act') }"),
   M('x52', 'every action has the same id', R, "    const action_id = this.next('act');", "    const action_id = 'act-1';"),
   M('x53', 'a node\'s last action names no action id', R, "n.last_action = { action, action_id, state: 'requested', at: this.now };", "n.last_action = { action, state: 'requested', at: this.now };"),
+  M('x55', 'a peer with no node of its own borrows the first Backend instance', R, "this.nodes[n].instance === id) ?? null;", "this.nodes[n].instance === id) ?? sorted(Object.keys(this.nodes)).find((n) => this.nodes[n].kind === 'backend') ?? null;"),
   M('x54', 'a conflict on a replayed key is marked as a replay', R, "replayed(seen) { return seen.status === 200 ? { ...seen, body: { ...seen.body, replayed: true } } : seen; }", "replayed(seen) { return { ...seen, body: { ...seen.body, replayed: true } }; }"),
 
   // direct run, preview, apply

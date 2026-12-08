@@ -55,7 +55,7 @@ class SessionResolver:
         self._clock = clock
         self._cache: dict[str, _Entry] = {}
         self._streams: dict[str, set[asyncio.Event]] = {}
-        self._feed_task: asyncio.Task | None = None
+        self._feed_task: asyncio.Task | None = None  # read by tests/facade_interop.py at teardown: rename both
         # The feed counts as up only after the core confirmed the subscription (Subscribed), and is down
         # again after any end or error until the next Subscribed. Nothing is cached while it is down.
         self.feed_up = False
@@ -117,7 +117,7 @@ class SessionResolver:
     def _expired(caller: Caller) -> bool:
         return caller.expires_at <= datetime.now(timezone.utc)
 
-    def drop_cache(self) -> None:
+    def drop_cache(self) -> None:  # also called by tests/facade_interop.py (session-authority-down)
         self._cache.clear()
 
     def forget_session(self, session_ref: str) -> None:

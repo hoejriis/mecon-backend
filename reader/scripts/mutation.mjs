@@ -1301,6 +1301,8 @@ try {
 
 const after = runVitest([]);
 console.log(`\nrestored; baseline ${after.kind === 'pass' ? 'passes' : 'FAILS'}`);
+// When the run after the matrix fails, say why (a timeout, a crash or the failing test), as the control does.
+if (after.kind !== 'pass') console.log(`closing baseline: ${after.kind} -- ${after.detail || after.failed.slice(0, 5).join('; ')}`);
 rmSync(tmp, { recursive: true, force: true });
 
 const killed = results.filter((r) => r.kind === 'killed').length;

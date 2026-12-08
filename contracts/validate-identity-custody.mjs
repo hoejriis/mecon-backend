@@ -10,9 +10,11 @@
 // - the profile fits its schema, names contracts that exist, and agrees with the reference model, the README's refusal tables and
 //   the schemas (one source of truth for the version, suite, states, uses, ends and both refusal orders);
 // - every case file fits the case schema, and every case is replayed against the reference model (identity-custody-reference.mjs):
-//   each step's answer meets its `expect`, every audit entry fits the audit schema, every status view fits its schema, no export
-//   refused before the seal opened a seal, no carrier can open or change an export, and after every step no private key material
-//   is visible anywhere anyone can read, and no nonce or sealed value outside the federated events;
+//   each step's answer meets its `expect`; every audit entry, of every peer the case has known (a cold recovery replaces the
+//   peers), fits the audit schema, checked after each step; every status view fits its schema; no export refused before the seal
+//   opened a seal; no carrier can open an export, and the bytes the model's carrier hands on (world.carry) are the bytes it took;
+//   after every step no private key material is visible anywhere anyone can read, and no nonce or sealed value outside the
+//   federated events. A case stops at its first exception;
 // - coverage: every rule the README defines is cited by a case, and the cases reach every refusal, state, end and carrier.
 // Called from validate.mjs.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -190,18 +192,29 @@ export function replayCase(c, { model, check, seen }) {
     return field ? vars[name]?.[field] : vars[name];
   };
   const deep = (v) => (Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : val(v));
+  // Audit entries are checked after every step, each once, on every peer the case has known: a cold recovery replaces the
+  // peers, and what the old peers wrote, before or during that step, must not escape the schema or the coverage count.
+  const checkedAudit = new WeakSet();
+  const knownPeers = new Set();
+  const meetPeers = () => Object.values(world.peers).forEach((p) => knownPeers.add(p));
   const noteAudit = () => {
-    for (const p of Object.values(world.peers)) for (const e of p.audit) {
+    meetPeers();
+    for (const p of knownPeers) for (const e of p.audit) {
+      if (checkedAudit.has(e)) continue;
+      checkedAudit.add(e);
       if (!check.audit(e)) errors.push(`${c.id}: audit entry ${JSON.stringify(e)} fails the audit schema`);
       if (e.kind === 'custody_ended') seen.endedBy.add(e.ended_by);
       seen.auditKinds.add(e.kind);
     }
   };
+  let stopped = false;
   c.steps.forEach((st, i) => {
+    if (stopped) return;
+    meetPeers();
     const where = `${c.id} step ${i + 1} (${st.do})`;
     const makesPeer = st.do === 'join' || st.do === 'recover'; // these name the peer they create
     const peer = st.peer && !makesPeer ? world.peers[st.peer] : null;
-    if (st.peer && !makesPeer && !peer) { errors.push(`${where}: peer ${st.peer} is not in the world`); return; }
+    if (st.peer && !makesPeer && !peer) { errors.push(`${where}: peer ${st.peer} is not in the world`); stopped = true; return; }
     let got;
     try {
       switch (st.do) {
@@ -218,8 +231,9 @@ export function replayCase(c, { model, check, seen }) {
             if (!CARRIERS.includes(st.via)) { errors.push(`${where}: unknown carrier ${st.via}`); return; }
             const bytes = JSON.stringify(x);
             if (world.opensWith(x.sealed_key, `carrier:${st.via}`)) errors.push(`${where}: the ${st.via} can open the export's seal (ic-carriers-blind)`);
-            x = JSON.parse(bytes);
-            if (JSON.stringify(x) !== bytes) errors.push(`${where}: the ${st.via} changed the export (ic-carriers-blind)`);
+            const out = world.carry(st.via, bytes);
+            if (out !== bytes) errors.push(`${where}: the ${st.via} changed the export in transit (ic-carriers-blind)`);
+            x = JSON.parse(out);
             seen.carriers.add(st.via);
           }
           const opened = peer.opened;
@@ -263,10 +277,11 @@ export function replayCase(c, { model, check, seen }) {
           if (!st.includes && !st.expect) errors.push(`${where}: an audit read that asserts nothing`);
           break;
         }
-        default: errors.push(`${where}: unknown step`); return;
+        default: errors.push(`${where}: unknown step`); stopped = true; return;
       }
     } catch (e) {
-      errors.push(`${where}: ${e.message}`);
+      errors.push(`${where}: ${e.message}`); // the case stops here: later steps would run on what this one never made
+      stopped = true;
       return;
     }
     seen.steps.add(st.do);
@@ -279,8 +294,9 @@ export function replayCase(c, { model, check, seen }) {
     const shown = visible(world, st.do === 'export' ? null : got);
     if (shown.includes(model.PRIVATE_MARK)) errors.push(`${where}: private key material is visible (ic-no-other-use)`);
     for (const s of secrets) if (s && shown.includes(s)) errors.push(`${where}: a nonce or sealed value is visible outside the events (ic-audit-no-material)`);
+    noteAudit();
   });
-  noteAudit();
+  noteAudit(); // a case stopped by an error still has its audit entries checked
   return errors;
 }
 

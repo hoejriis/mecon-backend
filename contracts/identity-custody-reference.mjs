@@ -341,6 +341,10 @@ export class CustodyWorld {
   }
   /** Whether a key opens a sealed value: only its recipient's does. A carrier holds no instance key (ic-carriers-blind). */
   opensWith(sealed, key) { return this.seals.get(sealed?.ciphertext)?.recipientKey === key; }
+
+  /** A carrier (broker, Connector, Reader or Proxy) takes the export's bytes and hands bytes on, unchanged and unopened
+   * (ic-carriers-blind). It holds no key: what it passes on is what it took. */
+  carry(via, bytes) { return bytes; }
   linked(a, b) { return !this.cuts.has([a, b].sort().join('|')); }
   cut(a, b) { this.cuts.add([a, b].sort().join('|')); }
   heal(a, b) { this.cuts.delete([a, b].sort().join('|')); }

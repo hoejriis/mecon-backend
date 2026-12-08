@@ -33,9 +33,10 @@ A case is a list of steps against a fresh world of full peers, devices and a clo
 `npm test` replays every case against the reference model and requires:
 
 - every step that answers has an `expect`, and the answer contains it (a subset, at any depth);
-- every audit entry fits `schemas/audit.schema.json`, and every status view fits its schema;
+- a case stops at its first error;
+- every audit entry fits `schemas/audit.schema.json`, checked after every step, including what peers replaced by a cold recovery wrote; every status view fits its schema;
 - an export refused by a check before `seal_failed` was refused without opening the seal;
-- a carrier (broker, Connector, Reader or Proxy) can neither open nor change an export it carries;
+- a carrier (broker, Connector, Reader or Proxy) can neither open an export it carries nor change its bytes in transit; that a Backend refuses a changed export is the `tamper` and `mutate` cases' part;
 - after every step, no private key material is visible in any answer, log, audit entry, record, status view, use count or backup, and no nonce or sealed value outside the federated events;
 - coverage: every rule of [Rules](#rules) is cited by a case and every citation names a rule; the cases reach every export and use refusal, every state, every way custody ends (including the two of cold recovery) and every carrier.
 

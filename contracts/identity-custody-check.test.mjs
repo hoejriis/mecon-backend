@@ -209,6 +209,27 @@ test('a model that opens the seal before a refusal that needs no private materia
   fails(r, /refused \w+ after opening the seal \(ic-export-accept\)/);
 });
 
+test('an audit entry written before a cold recovery replaces the peers is still checked', () => {
+  const r = broken(CustodyWorld, 'recover', function (orig, arg) {
+    for (const p of Object.values(this.peers)) p.audit.push({ kind: 'custody_ended', at: this.now, instance_id: p.id, actor: 'system', bogus: true });
+    return orig.call(this, arg);
+  }, () => run());
+  fails(r, /rec-\d+: audit entry .*"bogus":true.* fails the audit schema/);
+});
+
+test('a carrier that changes an export in transit is refused', () => {
+  const r = broken(CustodyWorld, 'carry', function (orig, via, bytes) { return via === 'connector' ? bytes.replace(/"nonce":"./, '"nonce":"~') : orig.call(this, via, bytes); }, () => run());
+  fails(r, /the connector changed the export in transit \(ic-carriers-blind\)/);
+});
+
+test('a case stops at its first exception', () => {
+  const cs = cases();
+  const c = findCase(cs, 'exp-01');
+  c.steps[2].job = '$zz.job_id';
+  const r = run({ cases: cs });
+  assert.equal(r.errors.filter((e) => e.includes('case exp-01 ')).length, 1, r.errors.filter((e) => e.includes('exp-01')).join('\n'));
+});
+
 test('a carrier that can open an export is refused', () => {
   const r = broken(CustodyWorld, 'opensWith', function (orig, sealed, key) { return key.startsWith('carrier:') || orig.call(this, sealed, key); }, () => run());
   fails(r, /the broker can open the export's seal \(ic-carriers-blind\)/);

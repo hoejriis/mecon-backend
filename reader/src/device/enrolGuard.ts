@@ -18,7 +18,8 @@ import type { ByteTransport } from './serialBytes';
  *  - `deployment.get` with no `args` (an open read: the device's own word on its Deployment record)
  *  - `config.apply` with `args` of exactly `{set: {...}}`: 1 to 16 keys, each a Wi-Fi or broker profile key
  *    (`wifi.profile.<n>.ssid|pwd|priority`, `mqtt.profile.<n>.type|host|port|tls|transport|path|site|user|pwd|priority`),
- *    each value a string, a whole number or a boolean; never `confirm`, `dry` or any other setting
+ *    each value a string of at most ENROL_VALUE_MAX_CHARS characters, a whole number or a boolean; never `confirm`, `dry`
+ *    or any other setting
  *  - `mqtt.profile.anchor` with `args` of `{profile}` and exactly one of `ca`, `fingerprint`, `ca_begin`, `ca_add`
  *    or `ca_end`, in the firmware's form; never `clear`
  *  - `deployment.provision` with `args` of exactly `{deployment: <object>}`
@@ -43,10 +44,21 @@ export const ENROL_SETUP_KEY =
   /^(?:wifi\.profile\.(?:0|[1-9][0-9]?)\.(?:ssid|pwd|priority)|mqtt\.profile\.(?:0|[1-9][0-9]?)\.(?:type|host|port|tls|transport|path|site|user|pwd|priority))$/;
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-/** The firmware's anchor limits: a whole CA in one request, a staged CA's DER size, one piece. */
+/**
+ * The firmware's anchor limits. Two units: a CA sent whole, a piece (`ca_add.data`) and a piece's place
+ * (`ca_add.offset`, the number of base64 characters already staged, as the device's `staged` answer counts them)
+ * are in base64 characters, at most 1,920 in all; `ca_begin.size` is the certificate's DER size in bytes, at most
+ * 1,440 (1,920 base64 characters decode to 1,440 bytes).
+ */
 export const ENROL_CA_MAX_CHARS = 1920;
 export const ENROL_CA_MAX_DER = 1440;
 export const ENROL_CA_PIECE_MAX = 1024;
+/**
+ * The longest text value a setup key may carry. Not a firmware figure (its integration document gives no per-key
+ * maximum): a bound above every profile value an enrolment sends (a host name is at most 253, a Wi-Fi secret 128,
+ * an SSID 32 bytes), so one value cannot fill a request. The device still checks its own limits.
+ */
+export const ENROL_VALUE_MAX_CHARS = 256;
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const isWhole = (x: unknown, min: number, max: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max;
@@ -61,6 +73,7 @@ function checkApply(args: unknown): void {
     if (!ENROL_SETUP_KEY.test(k)) return refuse('config.apply names a key that is not a Wi-Fi or broker profile key');
     const v = set[k];
     if (!(typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isInteger(v)))) return refuse('a setup value is not a string, a whole number or a boolean');
+    if (typeof v === 'string' && v.length > ENROL_VALUE_MAX_CHARS) return refuse(`a setup value is longer than ${ENROL_VALUE_MAX_CHARS} characters`);
   }
 }
 
@@ -80,6 +93,8 @@ function checkAnchor(args: unknown): void {
   } else if (form === 'ca_add') {
     if (!isObj(v) || Object.keys(v).length !== 2 || !isWhole(v.offset, 0, ENROL_CA_MAX_CHARS) || typeof v.data !== 'string' || v.data.length < 1 || v.data.length > ENROL_CA_PIECE_MAX || !BASE64.test(v.data))
       return refuse('ca_add must carry exactly an offset and a base64 piece');
+    // Both in base64 characters: the piece must end within the 1,920 a CA may have.
+    if (v.offset + v.data.length > ENROL_CA_MAX_CHARS) return refuse('ca_add runs past 1,920 base64 characters');
   } else if (form === 'ca_end') {
     if (v !== true) return refuse('ca_end must be true');
   } else return refuse('mqtt.profile.anchor carries a form an enrolment does not send');

@@ -117,6 +117,10 @@ describe('the setup steps before the provisioning', () => {
     for (const v of [null, 1.5, [], {}, ['a'], { v: 1 }])
       expect(throws(() => validateEnrolRequest(apply({ 'mqtt.profile.0.port': v }))), JSON.stringify(v)).toBe(true);
     for (const v of ['', 'x', 0, 65535, true, false]) expect(validateEnrolRequest(apply({ 'mqtt.profile.0.port': v }))).toBe('config.apply');
+    // A text value is at most ENROL_VALUE_MAX_CHARS (256) characters.
+    expect(validateEnrolRequest(apply({ 'mqtt.profile.0.host': 'h'.repeat(256) }))).toBe('config.apply');
+    expect(throws(() => validateEnrolRequest(apply({ 'mqtt.profile.0.host': 'h'.repeat(257) })))).toBe(true);
+    expect(throws(() => validateEnrolRequest(apply({ 'wifi.profile.0.pwd': 'p'.repeat(257) })))).toBe(true);
   });
 
   it('mqtt.profile.anchor: each form the firmware takes, at its limits', () => {
@@ -126,7 +130,8 @@ describe('the setup steps before the provisioning', () => {
     expect(validateEnrolRequest(anchor({ ca_begin: { size: 1, sha256: HEX } }))).toBe('mqtt.profile.anchor');
     expect(validateEnrolRequest(anchor({ ca_begin: { size: 1440, sha256: HEX } }))).toBe('mqtt.profile.anchor');
     expect(validateEnrolRequest(anchor({ ca_add: { offset: 0, data: 'A'.repeat(1024) } }))).toBe('mqtt.profile.anchor');
-    expect(validateEnrolRequest(anchor({ ca_add: { offset: 1920, data: 'A' } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_add: { offset: 1919, data: 'A' } }))).toBe('mqtt.profile.anchor');
+    expect(validateEnrolRequest(anchor({ ca_add: { offset: 896, data: 'A'.repeat(1024) } }))).toBe('mqtt.profile.anchor');
     expect(validateEnrolRequest(anchor({ ca_end: true }))).toBe('mqtt.profile.anchor');
     expect(validateEnrolRequest(anchor({ profile: 99, ca_end: true }))).toBe('mqtt.profile.anchor');
   });
@@ -152,6 +157,8 @@ describe('the setup steps before the provisioning', () => {
       ['ca_begin without sha256', { ca_begin: { size: 10 } }],
       ['ca_begin with more', { ca_begin: { size: 10, sha256: HEX, x: 1 } }],
       ['ca_add offset 1921', { ca_add: { offset: 1921, data: 'A' } }],
+      ['ca_add ending past 1,920 base64 characters', { ca_add: { offset: 1920, data: 'A' } }],
+      ['ca_add of 1,024 at 897', { ca_add: { offset: 897, data: 'A'.repeat(1024) } }],
       ['ca_add offset -1', { ca_add: { offset: -1, data: 'A' } }],
       ['ca_add empty', { ca_add: { offset: 0, data: '' } }],
       ['ca_add over 1,024', { ca_add: { offset: 0, data: 'A'.repeat(1025) } }],

@@ -5,7 +5,9 @@
 # Facts, from Meshat.se's public pages (https://meshat.se/mqtt/connect-to-mqtt/ and
 # https://meshat.se/mqtt/meshcore-till-mqtt/) and the broker's public documentation
 # (https://github.com/Bjorkan/meshcore-mqtt-broker, docs/protocol.md):
-#   - MeshCore data is served by meshcore-mqtt.meshat.se, port 443, TLS, MQTT over WebSocket (path /mqtt).
+#   - A subscriber account is accepted on mqtt.meshat.se, port 8883, MQTT over TCP with TLS, which carries the
+#     meshcore/ topics. The MeshCore WebSocket endpoint (meshcore-mqtt.meshat.se, port 443, path /mqtt) refused a
+#     subscriber account in a live connect on 2026-12-08 (CONNACK 135, not authorized).
 #   - The broker has no anonymous access: a subscriber needs an account its operator assigns (username and password,
 #     named below by environment variable, never written here). Observers use signed tokens; capture is not one.
 #   - Topics are meshcore/<IATA area code>/<64-hex observer public key>/<subtopic>; packets are on "packets".
@@ -40,10 +42,9 @@ level = "info"
 # processor; the profile is subscribe-only (no publish path exists).
 [[profile]]
 name = "meshat"               # the source name: list it as an external source in the public map eligibility file
-host = "meshcore-mqtt.meshat.se"
-port = 443
-transport = "websockets"
-ws_path = "/mqtt"
+host = "mqtt.meshat.se"
+port = 8883
+transport = "tcp"
 topics = ["meshcore/+/+/packets"]   # only packets; status and neighbors messages are not read downstream
 adapter = "observer_envelope"
 tls = { enabled = true, verify = true }

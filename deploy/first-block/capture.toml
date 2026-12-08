@@ -31,10 +31,9 @@ level = "info"
 
 [[profile]]
 name = "meshat"
-host = "meshcore-mqtt.meshat.se"
-port = 443
-transport = "websockets"
-ws_path = "/mqtt"
+host = "mqtt.meshat.se"
+port = 8883
+transport = "tcp"
 topics = ["meshcore/+/+/packets"]
 adapter = "observer_envelope"
 tls = { enabled = true, verify = true }

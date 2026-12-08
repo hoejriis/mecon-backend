@@ -111,7 +111,7 @@ def test_the_meshat_example_config_loads():
     cfg = C.load(str(pathlib.Path(__file__).resolve().parents[1] / "config.meshat.example.toml"))
     (p,) = cfg.profiles
     assert (p.name, p.host, p.port, p.transport, p.ws_path, p.adapter) == (
-        "meshat", "meshcore-mqtt.meshat.se", 443, "websockets", "/mqtt", "observer_envelope")
+        "meshat", "mqtt.meshat.se", 8883, "tcp", "/mqtt", "observer_envelope")
     assert p.tls_enabled and list(p.topics) == ["meshcore/+/+/packets"]
 
 

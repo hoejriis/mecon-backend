@@ -291,7 +291,8 @@ def test_a_repaired_file_publishes_again(filed):
 # ---- the entry point ----
 
 ENV = ("MECON_PUBLIC_MAP_STORE", "MECON_PUBLIC_MAP_ELIGIBILITY_FILE", "MECON_PUBLIC_MAP_PROCESSING_CONFIG",
-       "MECON_PUBLIC_MAP_HOST", "MECON_PUBLIC_MAP_PORT", "MECON_PUBLIC_MAP_TRUSTED_PROXIES", "MECON_PUBLIC_MAP_ENABLED")
+       "MECON_PUBLIC_MAP_HOST", "MECON_PUBLIC_MAP_PORT", "MECON_PUBLIC_MAP_TRUSTED_PROXIES", "MECON_PUBLIC_MAP_ENABLED",
+       "MECON_PUBLIC_MAP_FLEET_RECEIVERS_URL", "MECON_PUBLIC_MAP_SERVICE_TOKEN_FILE")
 
 
 @pytest.fixture
@@ -305,6 +306,7 @@ def test_the_defaults_are_loopback_8788_no_proxy_and_off(clean_env):
     args = public_map_main.parse(["--store", "s.sqlite", "--eligibility-file", "e.toml"])
     assert (args.store, args.eligibility_file, args.processing_config) == ("s.sqlite", "e.toml", None)
     assert (args.host, args.port, args.trusted_proxy, args.enabled) == ("127.0.0.1", 8788, [], False)
+    assert (args.fleet_receivers_url, args.service_token_file) == (None, None)
 
 
 def test_every_option_has_its_environment_variable(clean_env):
@@ -315,7 +317,11 @@ def test_every_option_has_its_environment_variable(clean_env):
     clean_env.setenv("MECON_PUBLIC_MAP_PORT", "9000")
     clean_env.setenv("MECON_PUBLIC_MAP_TRUSTED_PROXIES", "192.0.2.1, 198.51.100.0/24")
     clean_env.setenv("MECON_PUBLIC_MAP_ENABLED", "true")
+    clean_env.setenv("MECON_PUBLIC_MAP_FLEET_RECEIVERS_URL", "http://core.invalid/fleet-receivers")
+    clean_env.setenv("MECON_PUBLIC_MAP_SERVICE_TOKEN_FILE", "/srv/example/fleet-receivers.token")
     args = public_map_main.parse([])
+    assert args.fleet_receivers_url == "http://core.invalid/fleet-receivers"
+    assert args.service_token_file == "/srv/example/fleet-receivers.token"
     assert args.store == "/srv/example/processing.sqlite3"
     assert args.eligibility_file == "/srv/example/eligibility.toml"
     assert args.processing_config == "/srv/example/config.toml"
@@ -349,6 +355,10 @@ def test_the_switch_reads_the_usual_spellings(clean_env, value, on):
     (["--store", "s", "--eligibility-file", "e"], {"MECON_PUBLIC_MAP_ENABLED": "maybe"}),
     (["--store", "s", "--eligibility-file", "e"], {"MECON_PUBLIC_MAP_PORT": "http"}),
     (["--store", "s", "--eligibility-file", "e"], {"MECON_PUBLIC_MAP_TRUSTED_PROXIES": "192.0.2.1,nope"}),
+    (["--store", "s", "--eligibility-file", "e", "--fleet-receivers-url", "http://core.invalid/f"], {}),
+    (["--store", "s", "--eligibility-file", "e", "--service-token-file", "t"], {}),
+    (["--store", "s", "--eligibility-file", "e", "--fleet-receivers-url", "core.invalid/f",
+      "--service-token-file", "t"], {}),
 ])
 def test_a_missing_or_malformed_option_is_refused(clean_env, argv, env):
     for k, v in env.items():
@@ -423,13 +433,21 @@ def test_the_entry_point_never_loads_the_facade(tmp_path):
     assert not loaded & set(FACADE_MODULES)
 
 
+# The one credential the entry point names: the path of the feed's own outbound service token for the core's fleet
+# receivers operation, handed to public_map_fleet.py unread. No caller's credential is named anywhere.
+SERVICE_TOKEN_OPTION = re.compile(r"service[-_]token[-_]file|SERVICE_TOKEN_FILE")
+
+
 def test_the_runnable_feed_reads_no_credential():
-    """The entry point and the eligibility provider, like the feed, name no credential and import only the feed."""
-    for name in ("public_map_main.py", "public_map_eligibility.py"):
+    """The entry point and the eligibility provider, like the feed, name no caller's credential and import only the
+    feed (and, for the entry point, the fleet provider)."""
+    for name, allowed in (("public_map_main.py", {"public_map", "public_map_eligibility", "public_map_fleet"}),
+                          ("public_map_eligibility.py", {"public_map"})):
         code = re.sub(r'"""[\s\S]*?"""', "", (SRC / name).read_text())
+        code = SERVICE_TOKEN_OPTION.sub("", code) if name == "public_map_main.py" else code
         assert not re.search(r"cookie|authorization|session|token|\.headers", code, re.I), name
         imports = set(re.findall(r"^\s*from \.(\w*) import", code, re.M))
-        assert imports <= {"public_map", "public_map_eligibility"}, (name, imports)
+        assert imports <= allowed, (name, imports)
 
 
 def test_the_package_import_loads_no_facade_module():
@@ -469,3 +487,20 @@ def test_main_runs_uvicorn_on_the_options_without_its_own_proxy_rewrite(clean_en
     # uvicorn would otherwise rewrite the peer from X-Forwarded-For before the feed's own trusted-proxy rule
     assert seen["proxy_headers"] is False
     assert seen["app"].state.feed.enabled is False
+
+
+def test_the_built_feed_asks_the_core_when_given_its_url(clean_env, tmp_path):
+    from mecon_reader_backend.public_map_fleet import CoreFleetEligibility, CoreFleetReceivers
+    world = PublicMapWorld(DESC, tmp_path)
+    path = world_file(world, tmp_path / "eligibility.toml")
+    args = public_map_main.parse(["--store", world.path, "--eligibility-file", path, "--enabled",
+                                  "--fleet-receivers-url", "http://core.invalid/fleet-receivers",
+                                  "--service-token-file", str(tmp_path / "token")])
+    _, feed = public_map_main.build(args)
+    provider = feed._eligibility
+    assert isinstance(provider, CoreFleetEligibility) and isinstance(provider.file, EligibilityFile)
+    assert isinstance(provider.fleet, CoreFleetReceivers)
+    assert (provider.fleet.url, provider.fleet.token_file) == ("http://core.invalid/fleet-receivers",
+                                                               str(tmp_path / "token"))
+    assert provider.file.path == path
+    assert provider() == Eligibility()  # no token file: nothing is eligible

@@ -1,6 +1,6 @@
 # Reader MVP2 — offline continuity, safe updates and direct laptop USB
 
-**Status:** approved target design, 17 November 2026. **Sequence:** after P3 Reader MVP1 integration, no public Backend replacement. The existing private Backend remains account, capability and online messaging authority. This is a preparation/design programme; none of these functions is claimed implemented or hardware-verified.
+**Status:** approved target design, 17 November 2026. **Sequence:** after the first Reader MVP integration, no public Backend replacement. The existing private Backend remains account, capability and online messaging authority. The offline cache and leases, safe updates and direct USB access are implemented in the Reader and are in the served build (see the dated [availability record](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)); none is claimed hardware-verified, and a real passkey on a phone and a real USB hardware session are not yet checked ([acceptance matrix](MVP1_ACCEPTANCE.md)).
 
 ## Scope and separation
 - **Offline cache and lease:** bounded, per-user encrypted local cache, drafts, trusted unlock, server-authorized time-limited offline lease, safe reconnect and reconciliation.
@@ -9,7 +9,7 @@
 - The [USB Connector](USB_CONNECTOR_IMPLEMENTATION_DESIGN.md) is a **different** standalone headless serial-to-MQTT Connector; no coupling to browser USB.
 - Fleet Owner/Admin web GUI, public Backend implementation, federation and broad public deployment remain deferred.
 
-## Offline policy — owner accepted
+## Offline policy — accepted
 A previously authenticated, locally unlocked Device User with a **valid, Backend-issued bounded offline lease** may read authorized cached history and **send/receive through a locally connected BLE or USB Companion while the Backend is unreachable**, limited to identities and operations actually granted by the lease and verified device capabilities. No online gateway send or Backend history access while disconnected. The Reader is **not** a standalone authority; it cannot mint or extend leases or acquire new identity rights offline. When lease expires, locally cached private content becomes **read-only** where trusted unlock permits; block all outbound BLE/USB actions. If no trusted unlock, show only account-independent shell and quarantine protected content/drafts without silently erasing them.
 
 **Offline incoming messages:** display only if the local device/protocol can legitimately expose them and the cached authorization covers that identity/channel; otherwise hold as unavailable/unknown rather than bypassing identity privacy. Device private keys remain on Companion, not in Reader storage. Explicitly distinguish locally observed incoming messages from Backend-synced history.
@@ -26,7 +26,7 @@ A previously authenticated, locally unlocked Device User with a **valid, Backend
 "Offline" here has two meanings that the Reader keeps apart. **Backend offline:** the app runs but no known endpoint answers; the lease rules above apply (read-only cache, local BLE or USB sends while the lease is valid). **App offline:** the app has no network; only the shell and unlocked cache are available. In a multi-endpoint [deployment profile](DEPLOYMENTS.md) the Reader first tries direct trusted Local, then Cloud, then Local via Proxy, and uses local BLE or USB only when no endpoint authorizes. The encrypted cache is per account and origin; the lease is issued by an instance and recognising it at another instance is unresolved. Recovery to an endpoint never resends an uncertain attempt, and a send already tried on a local path is never rerouted to a Backend. See [security](SECURITY_AND_PRIVACY.md#app-offline-versus-backend-offline). Target, not implemented.
 
 ## Cache, sync and safety
-- Encrypted IndexedDB per account/deployment, bounded age/size, versioned schema and key separation; never store MeshCore private keys. Server issues signed/otherwise verifiable offline authorization lease with identity/operation scope, issue/expiry and replay protection; actual format/crypto and maximum duration must be specified with private Backend security owner before implementation.
+- Encrypted IndexedDB per account/deployment, bounded age/size, versioned schema and key separation; never store MeshCore private keys. Server issues signed/otherwise verifiable offline authorization lease with identity/operation scope, issue/expiry and replay protection; actual format/crypto and maximum duration are set by the Reader API's lease operations.
 - Store stable draft IDs, attempt IDs, native packet IDs where available, source transport, local receive evidence, status and authorization provenance. Reconnect obtains fresh authorization and authorized snapshots/cursors; deduplicate by stable identity/evidence, preserve uncertain attempts, never auto-resend or silently erase unique drafts. Account disablement/reassignment takes effect immediately online, while offline capability is necessarily bounded by lease expiry.
 - Cache and service-worker update must be atomic/recoverable; retain the prior version and encrypted data until migration verified. New version may download in background but **activation requires user confirmation** after checking drafts and in-flight attempts; no forced unsafe reload or automatic send.
 
@@ -35,9 +35,9 @@ A previously authenticated, locally unlocked Device User with a **valid, Backend
 2. **Offline cache and lease:** online/offline/expired lease/unsupported unlock, lost network, reassignment, account switching, eviction and reconnect; prove no private-data leakage and no ambiguous duplicate send.
 3. **Browser USB:** real laptop Chromium + supported Companion/firmware, permission, connect/receive/send/status, unplug/replug, busy port, lease-valid offline and lease-expired outbound denial.
 4. **Safe updates:** interrupted update, schema incompatibility, rollback, draft/attempt preservation, offline upgrade, no loss or duplicate RF sends.
-5. **Integration:** same Reader and Backend API as P3, independent rollback, no change to current private Backend UI or public Backend replacement.
+5. **Integration:** same Reader and Backend API as the first MVP, independent rollback, no change to current private Backend UI or public Backend replacement.
 
-## Open technical parameters, not new owner product decisions
+## Open technical parameters, not new product decisions
 Offline lease maximum duration and secure issuance/validation; exact trusted local unlock mechanism; firmware USB protocol mapping and board/browser matrix; cache quotas and retention defaults; update rollback retention. Validate and document these before claiming end-to-end acceptance.
 
 ## Local send path: what is built (simulated only)

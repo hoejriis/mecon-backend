@@ -1,0 +1,341 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "use",
+ "cases": [
+  {
+   "id": "use-01",
+   "title": "The assigned user's messaging decrypts and sends; each use is counted per identity, day and use, with no content",
+   "rules": [
+    "ic-use",
+    "ic-use-count",
+    "ic-no-other-use",
+    "ic-audit"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "send",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "send",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "counts",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "expect": {
+      "decrypt": 1,
+      "send": 2
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 86400
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "send",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "includes": [
+      {
+       "kind": "use_counted",
+       "use": "send",
+       "day": "2026-01-01",
+       "count": 2
+      },
+      {
+       "kind": "use_counted",
+       "use": "send",
+       "day": "2026-01-02",
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "use-02",
+   "title": "Nobody but the assigned user uses the copy; the Fleet Owner, an Instance Admin and the assigned user read the status view, nobody else does",
+   "rules": [
+    "ic-use",
+    "ic-status-view"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_bob",
+     "expect": {
+      "refused": "not_assigned_user"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "send",
+     "user": "usr_owner",
+     "expect": {
+      "refused": "not_assigned_user"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_admin",
+     "expect": {
+      "state": "held"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_alice",
+     "expect": {
+      "state": "held"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "actor": "usr_bob",
+     "expect": {
+      "refused": "forbidden"
+     }
+    }
+   ]
+  },
+  {
+   "id": "use-03",
+   "title": "A receive-only identity decrypts but never sends",
+   "rules": [
+    "ic-send-as",
+    "ic-use"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     },
+     "may_send": false
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "send",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "send_not_allowed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "use-04",
+   "title": "A peer restarted without its KEK shows custody unavailable and uses nothing; another peer goes on",
+   "rules": [
+    "ic-kek-missing",
+    "ic-use"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "kek_lost",
+     "peer": "peer-b",
+     "expect": {
+      "custody": "unavailable",
+      "backend": "running"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "unavailable",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "custody_unavailable"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    }
+   ]
+  }
+ ]
+}

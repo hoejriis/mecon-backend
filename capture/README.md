@@ -9,9 +9,9 @@ broker(s)  --MQTT 3.1.1, subscribe only-->  ingester  --receive bound, bounded b
 It is the public implementation of two published contracts:
 
 - [`contracts/observation-subscription/v1`](../contracts/observation-subscription/v1/README.md): the receive-only subscription profile (draft.2);
-- [`contracts/raw-capture/v1`](../contracts/raw-capture/v1/README.md): the raw capture append (draft.3).
+- [`contracts/raw-capture/v1`](../contracts/raw-capture/v1/README.md): the raw capture append (this service implements draft.3; the published contract is draft.4).
 
-**Status.** It passes the fixtures of both contracts and an integration test against a real mosquitto, in its own CI job (`.github/workflows/capture.yml`). Since 2026-11-25 release v0.9.2 has run as a bounded 7-day subscribe-only shadow trial beside the hosted Backend; it is connected and subscribed but has received no observation traffic, so it has not been run against a real feed or measured under load, and there is no parity evidence. Nothing is cut over. Nothing downstream of the archive (parsing, normalization, deduplication) is here.
+**Status.** It passes the fixtures of both contracts and an integration test against a real mosquitto, in its own CI job (`.github/workflows/capture.yml`). From 2026-11-25 release v0.9.2 ran as a bounded 7-day subscribe-only shadow trial beside the hosted Backend; the 7 days ended on 2026-12-02. At the last recorded check (2026-11-27) it was connected and subscribed but had received no observation traffic. The trial's outcome, and whether the service still runs anywhere, are not recorded in this repository. The only parity evidence recorded is a replay-parity run on 9,314 real captures (2026-12-02); there is no live-network test and it has not been measured under load. Nothing is cut over. Current availability is in [deployments](../docs/DEPLOYMENTS.md#restricted-reader-deployment-and-availability). Nothing downstream of the archive (parsing, normalization, deduplication) is here.
 
 ## Run
 

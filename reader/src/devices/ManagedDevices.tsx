@@ -12,6 +12,8 @@ import {
   type DmJob,
 } from '../api/deviceManagement';
 import type { Device } from '../api/types';
+import type { LocalPath } from '../messaging/attemptStatus';
+import { pathsText, type ConnectedDevices } from './connected';
 import { Empty, ErrorState, Loading, Offline, Unavailable, useOnline } from '../components/States';
 
 /**
@@ -257,14 +259,26 @@ function ManagedFacts({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
   );
 }
 
+/** The mark on the device connected to this browser (devices/connected.ts says which one it is). */
+function ConnectedMark({ paths }: { paths: readonly LocalPath[] | undefined }) {
+  if (!paths?.length) return null;
+  return (
+    <>
+      {' '}
+      <span className="device-connected">Connected over {pathsText(paths)}</span>
+    </>
+  );
+}
+
 /** A device the Device Management API lists and the Reader API does not assign to the account. */
-function ManagedOnly({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
+function ManagedOnly({ dm, d, connected }: { dm: DeviceManagementClient; d: DmDeviceCapabilities; connected: readonly LocalPath[] | undefined }) {
   return (
     <li className="node device-row">
       <p className="row-line">
         <span className="node-label row-title">
           {ROLE_TEXT[d.role]} {d.device_id}
         </span>
+        <ConnectedMark paths={connected} />
       </p>
       <ManagedFacts dm={dm} d={d} />
     </li>
@@ -272,21 +286,27 @@ function ManagedOnly({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabil
 }
 
 /** A device the Reader API assigns to the account, with its Device Management detail where there is one. */
-function AssignedDevice({ dm, d, managed }: { dm: DeviceManagementClient; d: Device; managed: DmDeviceCapabilities | undefined }) {
+function AssignedDevice({ dm, d, managed, connected }: { dm: DeviceManagementClient; d: Device; managed: DmDeviceCapabilities | undefined; connected: readonly LocalPath[] | undefined }) {
   return (
     <li className="node device-row">
       <p className="row-line">
-        <span className="node-label row-title">{d.label}</span>
+        {/* Not drawn between flex items; keeps the name and its facts apart when read out. */}
+        <span className="node-label row-title">{d.label}</span>{' '}
         <span className="row-meta">
           {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
         </span>
+        <ConnectedMark paths={connected} />
       </p>
       {managed && <ManagedFacts dm={dm} d={managed} />}
     </li>
   );
 }
 
-export function ManagedDevices({ assigned }: { assigned?: Device[] } = {}) {
+/**
+ * `connected`: which listed device this browser is connected to over USB or Bluetooth, when known.
+ * Absent: nothing is marked.
+ */
+export function ManagedDevices({ assigned, connected }: { assigned?: Device[]; connected?: ConnectedDevices } = {}) {
   const { api } = useAuth();
   const online = useOnline();
   const dm = useMemo(() => deviceManagementFor(api), [api]);
@@ -352,12 +372,18 @@ export function ManagedDevices({ assigned }: { assigned?: Device[] } = {}) {
       {count > 0 && (
         <ul className="node-list">
           {(assigned ?? []).map((d) => (
-            <AssignedDevice key={d.id} dm={dm} d={d} managed={byId.get(d.id)} />
+            <AssignedDevice key={d.id} dm={dm} d={d} managed={byId.get(d.id)} connected={connected?.byId.get(d.id)} />
           ))}
           {others.map((d) => (
-            <ManagedOnly key={d.device_id} dm={dm} d={d} />
+            <ManagedOnly key={d.device_id} dm={dm} d={d} connected={connected?.byId.get(d.device_id)} />
           ))}
         </ul>
+      )}
+      {connected && connected.unidentified.length > 0 && (
+        <p className="notice">
+          A device is connected over {pathsText(connected.unidentified)}. Which of your devices it is cannot be told, so none is
+          marked.
+        </p>
       )}
       {count === 0 && settled && (assigned || ready) && (
         <Empty title="No devices" body="No device is assigned to you or in a fleet you own." />

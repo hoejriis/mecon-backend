@@ -1,0 +1,358 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "recover",
+ "cases": [
+  {
+   "id": "rec-01",
+   "title": "After a cold recovery every restored copy is suspended until its device confirms the current assignment",
+   "rules": [
+    "ic-restore-suspend",
+    "ic-backup",
+    "ic-use"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "name": "b1",
+     "expect": {
+      "copies": 1
+     }
+    },
+    {
+     "do": "recover",
+     "backup": "b1",
+     "peer": "peer-r",
+     "kek": "kept",
+     "expect": {
+      "suspended": 1,
+      "unavailable": 0
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "suspended",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "custody_suspended"
+     }
+    },
+    {
+     "do": "confirm",
+     "device": "dev-1",
+     "peer": "peer-r",
+     "expect": {
+      "state": "held"
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-r",
+     "includes": [
+      {
+       "kind": "custody_suspended"
+      },
+      {
+       "kind": "custody_restored"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rec-02",
+   "title": "A restored copy whose assignment ended after the backup ends at confirmation",
+   "rules": [
+    "ic-restore-suspend",
+    "ic-follows-assignment"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "name": "b1",
+     "expect": {
+      "copies": 1
+     }
+    },
+    {
+     "do": "end",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "how": "unassign",
+     "by": "usr_owner",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "recover",
+     "backup": "b1",
+     "peer": "peer-r",
+     "kek": "kept",
+     "expect": {
+      "suspended": 1
+     }
+    },
+    {
+     "do": "confirm",
+     "device": "dev-1",
+     "peer": "peer-r",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-r",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "ended_by": "no_assignment_after_recovery"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rec-03",
+   "title": "A restored copy whose device was revoked ends at confirmation",
+   "rules": [
+    "ic-restore-suspend"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "name": "b1",
+     "expect": {
+      "copies": 1
+     }
+    },
+    {
+     "do": "revoke_device",
+     "device": "dev-1"
+    },
+    {
+     "do": "recover",
+     "backup": "b1",
+     "peer": "peer-r",
+     "kek": "kept",
+     "expect": {
+      "suspended": 1
+     }
+    },
+    {
+     "do": "confirm",
+     "device": "dev-1",
+     "peer": "peer-r",
+     "expect": {
+      "state": "ended"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-r",
+     "includes": [
+      {
+       "kind": "custody_ended",
+       "ended_by": "node_key_revoked"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rec-04",
+   "title": "A restore whose KEK generation was not kept restores every copy unavailable",
+   "rules": [
+    "ic-backup",
+    "ic-kek-missing"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "backup",
+     "peer": "peer-a",
+     "name": "b1",
+     "expect": {
+      "copies": 1
+     }
+    },
+    {
+     "do": "recover",
+     "backup": "b1",
+     "peer": "peer-r",
+     "kek": "lost",
+     "expect": {
+      "suspended": 0,
+      "unavailable": 1
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "unavailable",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "use",
+     "peer": "peer-r",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "custody_unavailable"
+     }
+    }
+   ]
+  }
+ ]
+}

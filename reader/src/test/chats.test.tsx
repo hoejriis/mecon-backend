@@ -99,7 +99,7 @@ describe('conversation list', () => {
 
   it('puts each conversation on one row line: the whole title in the name, its kind and time beside it', async () => {
     routes();
-    b.on('GET /conversations?limit=50', json(page([{ ...dmConversation, title: 'A synthetic peer whose name is far too long to fit on one phone-width row' }])));
+    b.on('GET /conversations?limit=50', json(page([{ ...dmConversation, unread_count: 2, title: 'A synthetic peer whose name is far too long to fit on one phone-width row' }])));
     mount();
     const row = await screen.findByRole('link', { name: /far too long/ });
     expect(row).toHaveClass('row-line');
@@ -108,6 +108,8 @@ describe('conversation list', () => {
     expect(name?.textContent).toBe('A synthetic peer whose name is far too long to fit on one phone-width row');
     expect(row.querySelector('.row-meta')?.textContent).toMatch(/^Direct · /);
     expect(row.querySelectorAll('.row-title, .row-meta')).toHaveLength(2);
+    // Read out, the title, its facts and the unread count are separate words, not run together.
+    expect(row).toHaveAccessibleName(/^A synthetic peer whose name is far too long to fit on one phone-width row Direct · \S.* 2 unread$/);
   });
 
   it('keeps one list element when a conversation opens and closes, so the list never loses its place', async () => {

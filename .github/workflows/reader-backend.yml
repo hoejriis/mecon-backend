@@ -26,7 +26,9 @@ jobs:
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Reader API, observation, session-lookup, reader-core and public map cases, facade, adapter and feed rules, guards
-        run: python -m pytest -q -ra --junitxml=pytest.xml
+        run: python -m pytest -q -ra -m "not interop" --junitxml=pytest.xml
+      - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters)
+        run: python -m pytest -q -ra -m interop
       - uses: actions/upload-artifact@v4
         if: always()
         with:

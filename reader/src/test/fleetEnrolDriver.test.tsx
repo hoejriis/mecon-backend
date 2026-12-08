@@ -3,7 +3,7 @@ import { createApiClient } from '../api/client';
 import { deviceManagementFor, DM_BASE, type DmCapabilities } from '../api/deviceManagement';
 import { AuthContext, type AuthValue } from '../auth/AuthContext';
 import { AddDevice } from '../fleet/AddDevice';
-import { EnrolDriverContext, type EnrolDriver } from '../fleet/enrol';
+import { EnrolDriverContext, SecretBox, type EnrolDriver } from '../fleet/enrol';
 import { createUsbEnrolDriver } from '../device/enrolDriver';
 import { serialRig } from '../device/rig.test-util';
 import { EnrolPeer, SIM_DEVICE_ID, SIM_NODE_KEY, type EnrolPeerOptions } from '../device/sim/enrolPeer';
@@ -44,7 +44,10 @@ function setNav(props: Record<string, unknown>) {
   }
 }
 
-function mount(b: Backend, driver: EnrolDriver | null) {
+/** The schema reads of a build without Wi-Fi (the simulated device's default): every recorded page. */
+const PLAIN_READS = Array<string>(5).fill('config.schema');
+
+function mount(b: Backend, driver: EnrolDriver | null, secrets?: SecretBox) {
   const session = sessionWith({ fleet: 'available', admin: 'unavailable' } as never);
   const api = createApiClient({ fetchImpl: b.fetchMock as unknown as typeof fetch, initialCapabilities: session.capabilities });
   const value = { status: 'signedIn', session, devices: { status: 'idle' }, api, refreshSession: async () => null, loadDevices: async () => {} } as unknown as AuthValue;
@@ -54,7 +57,7 @@ function mount(b: Backend, driver: EnrolDriver | null) {
   const ui = render(
     <AuthContext.Provider value={value}>
       <EnrolDriverContext.Provider value={driver}>
-        <AddDevice dm={dm} fleetId="fl-a" capsSource={caps} online onAdded={onAdded} />
+        <AddDevice dm={dm} fleetId="fl-a" capsSource={caps} online onAdded={onAdded} secrets={secrets} />
       </EnrolDriverContext.Provider>
     </AuthContext.Provider>,
   );
@@ -98,7 +101,7 @@ describe('add device with the USB driver', () => {
     const confirm = JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!);
     expect(confirm.outcome).toBe('provisioned');
     expect(confirm.read_back).toMatch(/"usig":"A{86}=="\}$/);
-    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'deployment.provision']);
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', ...PLAIN_READS, 'deployment.provision']);
     expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
     expect(onAdded).toHaveBeenCalledTimes(1);
     expect(r.h.closeCalls()).toBe(1);
@@ -152,7 +155,7 @@ describe('add device with the USB driver', () => {
     await click('Open an enrolment');
     await click('Connect over USB cable', 100);
     await settle(100);
-    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', ...PLAIN_READS, 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
     const confirm = calls(b, 'POST', '/enrolments/enr-1/confirm');
     expect(confirm).toHaveLength(1);
     expect(JSON.parse(confirm[0]!.body!)).toMatchObject({ outcome: 'provisioned' });
@@ -166,7 +169,7 @@ describe('add device with the USB driver', () => {
     await click('Open an enrolment');
     await click('Connect over USB cable', 100);
     await settle(100);
-    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply']);
+    expect(peer.received.map((e) => e.op)).toEqual(['hello', 'deployment.get', ...PLAIN_READS, 'config.apply']);
     expect(JSON.parse(calls(b, 'POST', '/enrolments/enr-1/confirm')[0]!.body!)).toEqual({ outcome: 'refused', code: 'bad_key' });
     expect(sec().queryByText(/Added:/)).toBeNull();
   });
@@ -193,5 +196,148 @@ describe('add device with the USB driver', () => {
     unmount();
     await settle(20);
     expect(r.h.closeCalls()).toBe(1);
+  });
+});
+
+describe("add device: the person's Wi-Fi, for a board that has it", () => {
+  const PWD = 'synthetic-wifi-secret-7f3a';
+  const storageDump = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+  const wifiForm = () => sec().queryByRole('group', { name: 'Wi-Fi for this device' });
+  const type = (label: string, value: string) => fireEvent.change(sec().getByLabelText(label), { target: { value } });
+  const nonReads = (peer: EnrolPeer) => peer.received.filter((e) => e.op !== 'config.schema');
+  const consoleSpies = () => (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+
+  async function toWifi(o: EnrolPeerOptions, bound = boundForSim(true), box?: SecretBox) {
+    const t = rig(o);
+    const b = backend(bound);
+    const m = mount(b, t.driver, box);
+    await click('Open an enrolment');
+    await click('Connect over USB cable', 100);
+    await settle(100);
+    return { ...t, b, ...m };
+  }
+
+  it('pauses after the hello with the Wi-Fi fields, binds nothing until a press, then writes the Wi-Fi first', async () => {
+    const spies = consoleSpies();
+    const box = new SecretBox();
+    const { peer, b, container } = await toWifi({ schema: 'wifi-companion' }, boundForSim(true), box);
+    expect(wifiForm()).not.toBeNull();
+    expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(0);
+    expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get']);
+    type('Network name', 'synthetic-net');
+    type('Password', PWD);
+    type('Priority (optional)', '4');
+    await click('Continue with this Wi-Fi', 100);
+    await settle(100);
+    expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect(nonReads(peer)[2]?.args).toEqual({ set: { 'wifi.profile.0.ssid': 'synthetic-net', 'wifi.profile.0.pwd': PWD, 'wifi.profile.0.priority': 4 } });
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+    // The password went to the device only: not the Backend, the page, the URL, storage or the console.
+    for (const c of b.calls) expect(`${c.path} ${c.body ?? ''}`).not.toContain(PWD);
+    for (const text of [container.innerHTML, document.body.textContent ?? '', location.href, storageDump(), spies.map((sp) => JSON.stringify(sp.mock.calls)).join('')]) expect(text).not.toContain(PWD);
+    for (const sp of spies) expect(sp).not.toHaveBeenCalled();
+    expect(box.empty).toBe(true);
+  });
+
+  it('empties the password field on the press, before the device is written', async () => {
+    const box = new SecretBox();
+    const { b } = await toWifi({ schema: 'wifi-repeater' }, boundForSim(true), box);
+    let fieldsAtBind: string[] | null = null;
+    route(b, 'POST', '/enrolments/enr-1/bind', () => {
+      fieldsAtBind = [...document.querySelectorAll('input')].map((i) => i.value);
+      expect(box.wifi?.pwd).toBe(PWD);
+      return new Response(JSON.stringify(boundForSim(true)), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    type('Network name', 'synthetic-net');
+    type('Password', PWD);
+    const field = sec().getByLabelText('Password') as HTMLInputElement;
+    expect(field.type).toBe('password');
+    expect(field.getAttribute('value')).toBeNull();
+    fireEvent.click(sec().getByRole('button', { name: 'Continue with this Wi-Fi' }));
+    expect(field.value).toBe('');
+    await settle(200);
+    expect(fieldsAtBind).not.toBeNull();
+    expect(fieldsAtBind!).not.toContain(PWD);
+    expect(document.body.innerHTML).not.toContain(PWD);
+  });
+
+  it('keeps the password out of every error text when the device step fails after it', async () => {
+    const spies = consoleSpies();
+    const { container } = await toWifi({ schema: 'wifi-companion', setup: 'silent' });
+    type('Network name', 'synthetic-net');
+    type('Password', PWD);
+    await click('Continue with this Wi-Fi', 300);
+    await settle(300);
+    expect(sec().getByText(/The device step failed: The device did not answer Wi-Fi profile 0/)).toBeInTheDocument();
+    expect(container.innerHTML).not.toContain(PWD);
+    for (const sp of spies) expect(JSON.stringify(sp.mock.calls)).not.toContain(PWD);
+  });
+
+  it("checks the lengths against the board's limits, with no typed value in the message", async () => {
+    await toWifi({ schema: 'wifi-companion' });
+    const long = 'p'.repeat(64);
+    type('Network name', 'synthetic-net');
+    type('Password', long);
+    expect(sec().getByRole('alert')).toHaveTextContent('The password is at most 63 bytes.');
+    expect(sec().getByRole('button', { name: 'Continue with this Wi-Fi' })).toBeDisabled();
+    expect(document.body.innerHTML).not.toContain(long);
+    type('Password', 'p'.repeat(63));
+    expect(sec().getByRole('button', { name: 'Continue with this Wi-Fi' })).toBeEnabled();
+    type('Network name', 'n'.repeat(33));
+    expect(sec().getByRole('alert')).toHaveTextContent('The network name is 1 to 32 bytes');
+    expect(sec().getByRole('button', { name: 'Continue with this Wi-Fi' })).toBeDisabled();
+    type('Network name', 'synthetic-net');
+    type('Priority (optional)', '256');
+    expect(sec().getByRole('alert')).toHaveTextContent('The priority is a whole number from 0 to 255');
+    expect(sec().getByRole('button', { name: 'Continue with this Wi-Fi' })).toBeDisabled();
+  });
+
+  it('"Continue without Wi-Fi" writes no Wi-Fi', async () => {
+    const { peer } = await toWifi({ schema: 'wifi-companion' });
+    type('Network name', 'synthetic-net');
+    await click('Continue without Wi-Fi', 100);
+    await settle(100);
+    expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect([...peer.settings.keys()].some((k) => k.startsWith('wifi.'))).toBe(false);
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+  });
+
+  for (const schema of ['plain', 'plain-room'] as const) {
+    it(`a board without Wi-Fi is not asked, and no Wi-Fi key is written (${schema})`, async () => {
+      const { peer, b } = await toWifi({ schema });
+      expect(sec().queryByText(/Wi-Fi for this device/)).toBeNull();
+      expect(sec().queryByLabelText('Password')).toBeNull();
+      expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(1);
+      expect([...peer.settings.keys()].some((k) => k.startsWith('wifi.'))).toBe(false);
+      expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+    });
+  }
+
+  it('a board that refuses to list its settings is not asked, says so, and the enrolment goes on', async () => {
+    const { peer } = await toWifi({ schema: 'refuse' });
+    expect(wifiForm()).toBeNull();
+    expect(sec().getByText(/did not say which settings it has \(The device did not accept the request to list its settings \(locked\)\.\), so no Wi-Fi is asked for/)).toBeInTheDocument();
+    expect(nonReads(peer).map((e) => e.op)).toEqual(['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision']);
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+  });
+
+  it('writes the same Wi-Fi again on "Write again" after a device refusal, and empties it when the flow ends', async () => {
+    const box = new SecretBox();
+    const { peer, b, unmount } = await toWifi({ schema: 'wifi-companion', provision: 'refuse', refuseWith: 'bad_broker_roles' }, boundForSim(false), box);
+    route(b, 'POST', '/enrolments/enr-1/confirm', json({ ...enrolmentCompleted, state: 'bound', device_refusal: 'bad_broker_roles', job: { ...enrolmentCompleted.job, state: 'dispatched', outcome: null } }, 200));
+    type('Network name', 'synthetic-net');
+    type('Password', PWD);
+    await click('Continue with this Wi-Fi', 100);
+    await settle(100);
+    expect(sec().getByText(/refused the provisioning \(bad_broker_roles\)/)).toBeInTheDocument();
+    expect(box.wifi?.ssid).toBe('synthetic-net');
+    await click('Write again', 100);
+    await settle(100);
+    expect(nonReads(peer).filter((e) => e.op === 'config.apply').map((e) => Object.keys((e.args as { set: object }).set))).toEqual([
+      ['wifi.profile.0.ssid', 'wifi.profile.0.pwd'],
+      ['wifi.profile.0.ssid', 'wifi.profile.0.pwd'],
+    ]);
+    unmount();
+    expect(box.empty).toBe(true);
   });
 });

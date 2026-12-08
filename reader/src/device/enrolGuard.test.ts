@@ -92,6 +92,32 @@ describe('enrolment request validation', () => {
   });
 });
 
+describe('config.schema: an open read of which settings the build has', () => {
+  const schema = (args?: unknown) => JSON.stringify(args === undefined ? { v: 1, id: 'e6', op: 'config.schema' } : { v: 1, id: 'e6', op: 'config.schema', args });
+
+  it('takes no args, or exactly a cursor of 0 to 10,000', () => {
+    expect(validateEnrolRequest(schema())).toBe('config.schema');
+    for (const cursor of [0, 6, 36, 10000]) expect(validateEnrolRequest(schema({ cursor })), String(cursor)).toBe('config.schema');
+  });
+
+  it('refuses any other args', () => {
+    for (const args of [{}, null, [], 0, 'x', { cursor: -1 }, { cursor: 10001 }, { cursor: 1.5 }, { cursor: '0' }, { cursor: null }, { cursor: 0, key: 'wifi.profile.0.pwd' }, { cursor: 0, set: {} }, { key: 'name' }, { keys: ['name'] }])
+      expect(throws(() => validateEnrolRequest(schema(args))), JSON.stringify(args)).toBe(true);
+    expect(throws(() => validateEnrolRequest('{"v":1,"id":"e6","op":"config.schema","args":{"cursor":0,"cursor":1}}'))).toBe(true);
+  });
+
+  it('is permitted through the capability, once', async () => {
+    const inner = stub();
+    const cap = new EnrolCapability();
+    const guarded = guardEnrolBytes(inner, cap);
+    const units = cap.permit(schema({ cursor: 24 }), 'companion-frames', { xid: 3 });
+    for (const u of units) await guarded.writeBytes(u);
+    expect(inner.wrote.length).toBe(units.length);
+    expect(await rejects(guarded.writeBytes(units[0]!))).toBe(true);
+    expect(throws(() => cap.permit(schema({ cursor: 24, extra: 1 }), 'companion-frames', { xid: 4 }))).toBe(true);
+  });
+});
+
 describe('the setup steps before the provisioning', () => {
   it('config.apply: every Wi-Fi and broker profile key, a whole broker profile in one request, at indexes 0 to 99', () => {
     expect(validateEnrolRequest(apply(BROKER))).toBe('config.apply');

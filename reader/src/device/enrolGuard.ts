@@ -16,6 +16,8 @@ import type { ByteTransport } from './serialBytes';
  * What a capability can permit, and nothing else (the firmware's device interface contract):
  *  - `hello` with `args` of exactly `{nonce}`, the enrolment's 32 lowercase hex characters
  *  - `deployment.get` with no `args` (an open read: the device's own word on its Deployment record)
+ *  - `config.schema` with no `args` or `args` of exactly `{cursor}`, a whole number 0 to ENROL_SCHEMA_CURSOR_MAX
+ *    (an open read: which settings the build has, so a board without Wi-Fi is not asked for any)
  *  - `config.apply` with `args` of exactly `{set: {...}}`: 1 to 16 keys, each a Wi-Fi or broker profile key
  *    (`wifi.profile.<n>.ssid|pwd|priority`, `mqtt.profile.<n>.type|host|port|tls|transport|path|site|user|pwd|priority`),
  *    each value a string of at most ENROL_VALUE_MAX_CHARS characters, a whole number or a boolean; never `confirm`, `dry`
@@ -34,9 +36,11 @@ export type EnrolCarriage = 'console-line' | 'companion-frames';
 
 const ID = /^[0-9A-Za-z._:-]{1,32}$/;
 export const ENROL_NONCE = /^[0-9a-f]{32}$/;
-const OPS = ['hello', 'deployment.get', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
+const OPS = ['hello', 'deployment.get', 'config.schema', 'config.apply', 'mqtt.profile.anchor', 'deployment.provision'] as const;
 export type EnrolOp = (typeof OPS)[number];
 
+/** The highest `config.schema` cursor an enrolment sends (the firmware's cursors are key offsets, under 100 today). */
+export const ENROL_SCHEMA_CURSOR_MAX = 10000;
 /** The firmware's limit on keys in one `config.apply`. */
 export const ENROL_APPLY_MAX_KEYS = 16;
 /** A setup key an enrolment may write: a Wi-Fi or broker profile key, profile index 0 to 99. */
@@ -167,6 +171,9 @@ export function validateEnrolRequest(text: string): EnrolOp {
   } else if (op === 'hello') {
     if (!argKeys || argKeys.length !== 1 || argKeys[0] !== 'nonce' || typeof (args as { nonce?: unknown }).nonce !== 'string' || !ENROL_NONCE.test((args as { nonce: string }).nonce))
       return refuse('hello may carry only the enrolment nonce');
+  } else if (op === 'config.schema') {
+    if ('args' in e && !(argKeys && argKeys.length === 1 && argKeys[0] === 'cursor' && isWhole((args as { cursor?: unknown }).cursor, 0, ENROL_SCHEMA_CURSOR_MAX)))
+      return refuse('config.schema may carry only a cursor');
   } else if (op === 'config.apply') {
     checkApply(args);
   } else if (op === 'mqtt.profile.anchor') {

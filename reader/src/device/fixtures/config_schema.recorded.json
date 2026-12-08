@@ -1,0 +1,588 @@
+{
+  "description": "Every config.schema page answered by one build, in order, as recorded from the simulated standalone Companion (the same key table as the Heltec V3 and V4 standalone builds). A Backend maps its own keys only to keys listed here. sim/tests/test_device_interface.py fails if the firmware's schema drifts from this recording.",
+  "build": {
+    "role": "companion",
+    "interface": "1.0",
+    "upstream": "v1.18.0"
+  },
+  "pages": [
+    {
+      "cursor": 0,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "name",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 31,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "tz.offset",
+            "type": "integer",
+            "min": -12,
+            "max": 14,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "tx",
+            "type": "integer",
+            "min": -9,
+            "max": 30,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "radio",
+            "type": "string",
+            "min_len": 7,
+            "max_len": 40,
+            "format": "freq,bw,sf,cr",
+            "writable": true,
+            "write_only": false,
+            "reboot": true,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "af",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 12,
+            "format": "airtime-factor",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "int.thresh",
+            "type": "integer",
+            "min": 0,
+            "max": 255,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          }
+        ],
+        "next": 6
+      }
+    },
+    {
+      "cursor": 6,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "cad",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "radio.rxgain",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "rxdelay",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 12,
+            "format": "rx-delay",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "txdelay",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 12,
+            "format": "tx-delay",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "direct.txdelay",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 12,
+            "format": "tx-delay",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "agc.reset.interval",
+            "type": "integer",
+            "min": 0,
+            "max": 1020,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          }
+        ],
+        "next": 12
+      }
+    },
+    {
+      "cursor": 12,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "path.hash.mode",
+            "type": "integer",
+            "min": 0,
+            "max": 2,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "multi.acks",
+            "type": "integer",
+            "min": 0,
+            "max": 1,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.manual_add",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.autoadd.chat",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.autoadd.repeater",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.autoadd.room",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          }
+        ],
+        "next": 18
+      }
+    },
+    {
+      "cursor": 18,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "contacts.autoadd.sensor",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.autoadd.overwrite",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "contacts.autoadd.max_hops",
+            "type": "integer",
+            "min": 0,
+            "max": 64,
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "telemetry.base",
+            "type": "enum",
+            "choices": [
+              "deny",
+              "flags",
+              "all"
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "telemetry.location",
+            "type": "enum",
+            "choices": [
+              "deny",
+              "flags",
+              "all"
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "telemetry.environment",
+            "type": "enum",
+            "choices": [
+              "deny",
+              "flags",
+              "all"
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          }
+        ],
+        "next": 24
+      }
+    },
+    {
+      "cursor": 24,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "advert.location",
+            "type": "enum",
+            "choices": [
+              "none",
+              "share"
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": false
+          },
+          {
+            "key": "battery.guard",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 63,
+            "format": "battery.guard",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "connectivity.mode",
+            "type": "enum",
+            "choices": [
+              "ble",
+              "wifi"
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": true,
+            "confirm": true
+          },
+          {
+            "key": "wifi.enabled",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": true,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "wifi.profile.{n}.ssid",
+            "type": "string",
+            "min_len": 0,
+            "max_len": 32,
+            "index": [
+              0,
+              9
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "wifi.profile.{n}.pwd",
+            "type": "string",
+            "min_len": 0,
+            "max_len": 63,
+            "index": [
+              0,
+              9
+            ],
+            "writable": true,
+            "write_only": true,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          }
+        ],
+        "next": 30
+      }
+    },
+    {
+      "cursor": 30,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "wifi.profile.{n}.priority",
+            "type": "integer",
+            "min": 0,
+            "max": 255,
+            "index": [
+              0,
+              9
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.enabled",
+            "type": "boolean",
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.type",
+            "type": "enum",
+            "choices": [
+              "static",
+              "discovery"
+            ],
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.host",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 63,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.port",
+            "type": "integer",
+            "min": 0,
+            "max": 65535,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.tls",
+            "type": "boolean",
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          }
+        ],
+        "next": 36
+      }
+    },
+    {
+      "cursor": 36,
+      "result": {
+        "profile": "config/1.0",
+        "keys": [
+          {
+            "key": "mqtt.profile.{n}.transport",
+            "type": "enum",
+            "choices": [
+              "tcp",
+              "ws"
+            ],
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.path",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 63,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.site",
+            "type": "string",
+            "min_len": 1,
+            "max_len": 23,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.user",
+            "type": "string",
+            "min_len": 0,
+            "max_len": 63,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": true,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.pwd",
+            "type": "string",
+            "min_len": 0,
+            "max_len": 63,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": true,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          },
+          {
+            "key": "mqtt.profile.{n}.priority",
+            "type": "integer",
+            "min": 0,
+            "max": 255,
+            "index": [
+              0,
+              5
+            ],
+            "writable": true,
+            "write_only": false,
+            "reboot": false,
+            "restarts": false,
+            "confirm": true
+          }
+        ],
+        "next": null
+      }
+    }
+  ]
+}

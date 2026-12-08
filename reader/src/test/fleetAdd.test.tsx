@@ -416,6 +416,36 @@ describe('add device: the flow', () => {
   });
 });
 
+describe('add device: the Wi-Fi step and the driver', () => {
+  it('asks no Wi-Fi of a driver that cannot read the settings, nor of a board that has none, and passes none to the write', async () => {
+    const fake = fakeDriver();
+    mountAdd(happy(), { driver: fake.driver });
+    await click('Open an enrolment');
+    await click('Connect over USB cable');
+    expect(sec().queryByText(/Wi-Fi for this device/)).toBeNull();
+    expect(fake.provision.mock.calls).toHaveLength(1);
+    expect(fake.provision.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('pauses for a board with Wi-Fi and passes the step for its first profile', async () => {
+    const fake = fakeDriver();
+    const wifi = vi.fn(async () => ({ ssidMax: 32, pwdMax: 63, profileLow: 0, priority: false, priorityMax: 255 }));
+    const driver: EnrolDriver = { open: async (t) => ({ ...(await fake.driver.open(t)), wifi }) };
+    const b = happy();
+    mountAdd(b, { driver });
+    await click('Open an enrolment');
+    await click('Connect over USB cable');
+    expect(sec().getByRole('group', { name: 'Wi-Fi for this device' })).toBeInTheDocument();
+    expect(sec().queryByLabelText('Priority (optional)')).toBeNull();
+    expect(calls(b, 'POST', '/enrolments/enr-1/bind')).toHaveLength(0);
+    fireEvent.change(sec().getByLabelText('Network name'), { target: { value: 'synthetic-net' } });
+    fireEvent.change(sec().getByLabelText('Password'), { target: { value: 'synthetic-wifi-secret' } });
+    await click('Continue with this Wi-Fi');
+    expect(fake.provision).toHaveBeenCalledWith(expect.anything(), { step: 1, kind: 'wifi_profile', profile: 0, ssid: 'synthetic-net', pwd: 'synthetic-wifi-secret' });
+    expect(sec().getByText(/^Added: the Backend confirmed/)).toBeInTheDocument();
+  });
+});
+
 describe('add device: the enrolment\'s secrets', () => {
   const storageDump = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
 

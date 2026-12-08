@@ -1,8 +1,8 @@
 import { SerialDeframer } from '../ble/serialFraming';
 import { BleError } from '../ble/transport';
 import type { DmBindRequest, DmConfirmRequest } from '../api/deviceManagement';
-import type { EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiStep } from '../fleet/enrol';
-import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_NONCE, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
+import type { EnrolDeviceSession, EnrolDriver, EnrolProvisioning, EnrolRole, EnrolStep, EnrolTransport, EnrolWifiFields, EnrolWifiStep } from '../fleet/enrol';
+import { ENROL_CA_MAX_CHARS, ENROL_CA_MAX_DER, ENROL_NONCE, ENROL_SCHEMA_CURSOR_MAX, EnrolCapability, guardEnrolBytes, type EnrolCarriage } from './enrolGuard';
 import { MECON_LINE_PREFIX, MeconReassembler, type Envelope } from './meconIface';
 import type { ByteTransport } from './serialBytes';
 import { WebSerialTransport } from './webSerialTransport';
@@ -32,6 +32,12 @@ import { WebSerialTransport } from './webSerialTransport';
  * person's, never the Backend's) one of `wifi.profile.<n>.*`, and `ca_anchor` an `mqtt.profile.anchor`,
  * in pieces (`ca_begin`, `ca_add`, `ca_end`) when the CA is longer than one advised piece. They are all
  * checked before the first is written, and the first refusal ends the provisioning.
+ *
+ * Whether to ask for the person's Wi-Fi at all comes from the board: `config.schema` (paged, `{cursor}` in,
+ * `next` out; DEVICE_INTERFACE.md section 5 and schema/config.schema.result.json) lists no `wifi.*` key on a
+ * build without Wi-Fi, and a `config.apply` of one would be refused `invalid`, ending the enrolment. So a Wi-Fi
+ * step is offered only for a build that lists a writable `wifi.profile.{n}.ssid` and `.pwd`, within the limits
+ * it gives. Tested against the firmware's recorded pages (fixtures/config_schema*.recorded.json).
  * UNVERIFIED on hardware: nothing here has talked to a board.
  */
 
@@ -81,6 +87,16 @@ type KeyType = 'text' | 'port' | 'flag' | 'whole';
 const BROKER_KEYS: Readonly<Record<string, KeyType>> = {
   type: 'text', host: 'text', port: 'port', tls: 'flag', transport: 'text', path: 'text', site: 'text', user: 'text', pwd: 'text', priority: 'whole',
 };
+
+/** Most `config.schema` pages read for the Wi-Fi fields (the recorded builds have at most 7). */
+export const SCHEMA_PAGES_MAX = 32;
+/** The contract's own bounds on the person's Wi-Fi (device management WifiProfileStep): a schema may only narrow them. */
+export const WIFI_SSID_MAX = 32;
+export const WIFI_PWD_MAX = 128;
+const WIFI_SSID_KEY = 'wifi.profile.{n}.ssid';
+const WIFI_PWD_KEY = 'wifi.profile.{n}.pwd';
+const WIFI_PRIORITY_KEY = 'wifi.profile.{n}.priority';
+const WIFI_KEYS: ReadonlySet<string> = new Set([WIFI_SSID_KEY, WIFI_PWD_KEY, WIFI_PRIORITY_KEY]);
 
 /** One device request a setup step becomes, and what its answer must say. */
 export interface SetupRequest {
@@ -196,6 +212,27 @@ export async function planSetup(before: readonly EnrolStep[], wifi?: EnrolWifiSt
     } else if (s.kind !== 'wifi_profile') notTaken(`${label} is of a kind the Reader does not know`);
   }
   return out;
+}
+
+/**
+ * The Wi-Fi fields from a build's `config.schema` entries (by key), or null when the build lists no writable
+ * Wi-Fi network name and password. A `max_len` may narrow the contract's limits, never widen them.
+ */
+export function wifiFieldsOf(entries: ReadonlyMap<string, Record<string, unknown>>): EnrolWifiFields | null {
+  const ssid = entries.get(WIFI_SSID_KEY);
+  const pwd = entries.get(WIFI_PWD_KEY);
+  if (!ssid || !pwd || ssid.writable !== true || pwd.writable !== true) return null;
+  const limit = (x: unknown, cap: number) => (isWhole(x, 0, Number.MAX_SAFE_INTEGER) ? Math.min(x, cap) : cap);
+  const ssidMax = limit(ssid.max_len, WIFI_SSID_MAX);
+  if (ssidMax < 1) return null;
+  let profileLow = 0;
+  if (ssid.index !== undefined) {
+    if (!Array.isArray(ssid.index) || !isWhole(ssid.index[0], 0, PROFILE_MAX)) return null;
+    profileLow = ssid.index[0] as number;
+  }
+  const prio = entries.get(WIFI_PRIORITY_KEY);
+  const priority = !!prio && prio.writable === true;
+  return { ssidMax, pwdMax: limit(pwd.max_len, WIFI_PWD_MAX), profileLow, priority, priorityMax: priority && isWhole(prio.max, 0, 65535) ? prio.max : 255 };
 }
 
 /** An anchor answer names the profile and what the device now holds; any other answer is not the one expected. */
@@ -415,6 +452,33 @@ class UsbEnrolSession implements EnrolDeviceSession {
     const answer = readHelloAnswer(a.env, nonce, readState(got.env));
     this.nodeKey = answer.node_key;
     return answer;
+  }
+
+  /**
+   * The board's Wi-Fi fields, read from its settings schema page by page on the hello's carriage: null for a
+   * build that lists no Wi-Fi. A refusal, no answer or a page not in the contract's shape throws, with no value
+   * in its text; the caller then asks for no Wi-Fi.
+   */
+  async wifi(): Promise<EnrolWifiFields | null> {
+    this.assertOpen();
+    const carriage = this.carriage;
+    if (!carriage) throw new EnrolDeviceError('The device has not answered the hello of this enrolment.', 'closed');
+    const found = new Map<string, Record<string, unknown>>();
+    let cursor = 0;
+    for (let page = 0; page < SCHEMA_PAGES_MAX; page++) {
+      const at = cursor;
+      const a = await this.ask((id) => JSON.stringify({ v: 1, id, op: 'config.schema', args: { cursor: at } }), carriage, this.o.replyMs);
+      if (!a) throw new EnrolDeviceError('The device did not list its settings.', 'no_answer');
+      if (a.env.status !== 'ok') throw refusal(a.env, 'the request to list its settings');
+      const r = a.env.result;
+      // A next page must lie ahead of this one, so a device cannot keep the Reader reading the same page.
+      if (!isObj(r) || !Array.isArray(r.keys) || !(r.next === null || isWhole(r.next, at + 1, ENROL_SCHEMA_CURSOR_MAX)))
+        throw new EnrolDeviceError("The device's list of its settings is not the one expected.", 'shape');
+      for (const k of r.keys) if (isObj(k) && typeof k.key === 'string' && WIFI_KEYS.has(k.key)) found.set(k.key, k);
+      if (r.next === null || [...WIFI_KEYS].every((k) => found.has(k))) break;
+      cursor = r.next;
+    }
+    return wifiFieldsOf(found);
   }
 
   async provision(p: EnrolProvisioning, wifi?: EnrolWifiStep): Promise<DmConfirmRequest> {

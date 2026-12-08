@@ -127,7 +127,7 @@ describe('admin api client: refusals and failures', () => {
 
 describe('admin api client: actions', () => {
   const TOKEN = `ct_${'b'.repeat(32)}`;
-  const result = { action: 'node.drain', target_id: 'node-3', result: 'applied', audit_id: 'aud-1', admin_rev: 1 };
+  const result = { action: 'node.drain', action_id: 'act-1', target_id: 'node-3', result: 'applied', audit_id: 'aud-1', admin_rev: 1, replayed: false };
   const preview = { preview_id: 'prv-1', action: 'node.restart', target_id: 'node-3', admin_rev: 0, expires_at: 9, confirm_token: TOKEN, effects: { interrupts: true } };
   const post = (b: Backend, path: string, ...r: Array<() => Response>) => b.on(`POST ${ADMIN_BASE}${path}`, ...r);
   function writer(extra: { csrf?: string | null; refresh?: () => Promise<unknown> } = {}) {

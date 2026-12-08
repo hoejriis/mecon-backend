@@ -221,6 +221,8 @@ export function InfraOverview({ infra, online }: { infra: Infra; online: boolean
 }
 
 function credentialText(n: AdminNode): string {
+  // Admin API draft.2: a Backend instance never has one (its key is the endpoint catalogue's instance key).
+  if (n.kind === 'backend') return 'Not applicable to a Backend instance';
   if (!n.credential) return NOT_REPORTED;
   if (n.credential.state === 'unset') return 'Not set';
   return n.credential.rotated_at === undefined ? 'Set; rotation time not reported' : `Set; last rotated ${formatBackendTime(n.credential.rotated_at)}`;
@@ -294,6 +296,9 @@ export function InfraNodePage({ nodeId, admin, infra, online }: { nodeId: string
   const proxy = n.kind === 'proxy' ? infra.status.proxy : null;
   const brokerRow = broker?.kind === 'ready' ? broker.value.brokers.find((b) => b.id === n.id) : undefined;
   const proxyRow = proxy?.kind === 'ready' ? proxy.value.proxies.find((p) => p.id === n.id) : undefined;
+  // Admin API draft.2: the peer that is this Backend instance is the one whose node_id names it.
+  const federation = n.kind === 'backend' ? infra.status.federation : null;
+  const peerRow = federation?.kind === 'ready' ? federation.value.peers.find((p) => p.node_id === n.id) : undefined;
   return (
     <div className="fleet-device">
       {back}
@@ -311,10 +316,20 @@ export function InfraNodePage({ nodeId, admin, infra, online }: { nodeId: string
         <Field label="Transport credential" value={credentialText(n)} />
         <Field label="Last action" value={lastActionText(n)} />
       </ul>
-      {n.kind === 'backend' && (
-        <p className="state-body">
-          The federation status of this Deployment is on the <Link to={INFRA_PATH}>status overview</Link>.
-        </p>
+      {federation && (
+        <section className="fleet-section" aria-labelledby="infra-node-fed-h">
+          <h3 id="infra-node-fed-h">Federation</h3>
+          <ReadState load={federation} what="the federation status" retry={infra.reload} online={online} />
+          <StaleNote load={federation} />
+          {federation.kind === 'ready' &&
+            (peerRow ? (
+              <PeerRows peer={peerRow} isolatedAfter={federation.value.isolated_after_s} />
+            ) : (
+              <p className="state-body">
+                No peer of the federation status names this node. The whole status is on the <Link to={INFRA_PATH}>status overview</Link>.
+              </p>
+            ))}
+        </section>
       )}
       {broker && (
         <section className="fleet-section" aria-labelledby="infra-node-brk-h">

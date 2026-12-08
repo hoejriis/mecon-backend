@@ -9,6 +9,7 @@ import {
   ACTION_POLL_MS,
   actionFailure,
   followOutcome,
+  isReplay,
   nodeActionOffers,
   resultText,
   type ActionFailure,
@@ -73,8 +74,6 @@ export function NodeActionControls({
   const alive = useRef(true);
   const inFlight = useRef(false);
   const runs = useRef(0);
-  /** What the node showed as its last action before the request: a later state is the request's. */
-  const beforeAction = useRef<AdminNode['last_action']>(node.last_action);
   const changed = useRef(onChanged);
   useEffect(() => {
     changed.current = onChanged;
@@ -107,6 +106,7 @@ export function NodeActionControls({
   // A requested action is followed on the node, for a bounded time. Leaving the page ends it.
   const followRun = flow.s === 'done' && flow.follow === 'polling' ? flow.runId : null;
   const followAction = flow.s === 'done' ? flow.action : null;
+  const followResult = flow.s === 'done' ? flow.result : null;
   useEffect(() => {
     if (followRun === null) return;
     let live = true;
@@ -120,7 +120,7 @@ export function NodeActionControls({
         try {
           const n = await admin.getNode(node.id);
           if (!live) return;
-          const o = followOutcome(n, action, beforeAction.current);
+          const o = followOutcome(n, followResult as AdminActionResult);
           if (o === 'succeeded' || o === 'failed') {
             settle(o);
             changed.current(action);
@@ -142,7 +142,7 @@ export function NodeActionControls({
       live = false;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [followRun, followAction, admin, node.id]);
+  }, [followRun, followAction, followResult, admin, node.id]);
 
   const land = useCallback(
     (action: NodeAction, result: AdminActionResult, checked: boolean) => {
@@ -188,7 +188,6 @@ export function NodeActionControls({
   };
 
   const begin = (action: NodeAction, destructive: boolean) => {
-    beforeAction.current = node.last_action;
     if (destructive) makePreview(action);
     else setFlow({ s: 'confirming', action });
   };
@@ -296,7 +295,7 @@ export function NodeActionControls({
       const { result, follow, checked } = flow;
       progress = (
         <div className="fleet-read">
-          {checked && <p className="state-body">This is the Backend&apos;s answer to the request sent before; it was done once.</p>}
+          {isReplay(result, checked) && <p className="state-body">This is the Backend&apos;s answer to the request sent before; it was done once.</p>}
           <p className="state-body" role="status">
             {resultText(result)}
           </p>

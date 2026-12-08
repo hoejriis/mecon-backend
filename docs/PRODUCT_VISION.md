@@ -30,10 +30,10 @@ A Fleet Owner assigns each device to at most one Device User, including themselv
 
 ## What MVP1 is not
 
-Not a new firmware protocol, standalone fully offline Reader, Fleet Owner/Admin GUI, observation explorer, OTA manager, public Backend rewrite, or replacement for the stock MeshCore app or for MeshCore One. Direct BLE in Bluefy may work while Backend is unavailable, but **offline authorization, secure local private-history storage and Backend reconciliation are later product work** (the restricted Reader implements an offline cache and leases that still await acceptance; see [availability](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)). Do not market this MVP as full offline operation.
+Not a new firmware protocol, standalone fully offline Reader, a verified Fleet Owner/Admin GUI (the Reader source has a Fleet workspace, built against draft contracts and a mock Backend only), observation explorer, OTA manager, public Backend rewrite, or replacement for the stock MeshCore app or for MeshCore One. Direct BLE in Bluefy may work while Backend is unavailable, but **offline authorization, secure local private-history storage and Backend reconciliation are later product work** (the restricted Reader implements an offline cache and leases that still await acceptance; see [availability](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)). Do not market this MVP as full offline operation.
 
 ## Outcome
 
 A user can go from stock MeshCore to MECON Reader and perform the same everyday messaging tasks without relearning the concepts, with MECON's own branding and clear optional Backend advantages.
 
-[Interaction specification](READER_UX.md) · [Bluefy and Backend architecture](MVP1_ARCHITECTURE.md) · [delivery plan and availability](MVP1_PLAN.md) · [implementation design](MVP1_IMPLEMENTATION_DESIGN.md) · [Reader API contract](READER_API_CONTRACT.md)
+[Interaction specification](READER_UX.md) · [Bluefy and Backend architecture](MVP1_ARCHITECTURE.md) · [delivery plan](MVP1_PLAN.md) · [availability](DEPLOYMENTS.md#restricted-reader-deployment-and-availability) · [implementation design](MVP1_IMPLEMENTATION_DESIGN.md) · [Reader API contract](READER_API_CONTRACT.md)

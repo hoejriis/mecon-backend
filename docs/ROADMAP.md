@@ -4,7 +4,7 @@ MeshContinuum's application grows from a familiar messaging Reader into a self-h
 
 ## Reader for everyday messaging
 
-The first application experience focuses on Device Users: chats (with channels inside), nodes, map, tools, contacts, Companion selection and reliable explanations of what a message's status actually means.
+The first application experience focuses on Device Users: chats (with channels inside), map, contacts, Companion selection, and the account's devices in Settings and reliable explanations of what a message's status actually means.
 
 - Direct Web Bluetooth access to a compatible Companion where the browser and hardware support it.
 - Account-authorized online history and messaging through a versioned Backend API.
@@ -12,11 +12,18 @@ The first application experience focuses on Device Users: chats (with channels i
 - MeshCore One-inspired GUI workflows with original React components, official MECON branding and existing Apache-2.0 license.
 - Privacy boundaries that prevent administrators and fleet owners from reading other users' private messages.
 
-The [Reader architecture](MVP1_ARCHITECTURE.md), [experience design](READER_UX.md) and [delivery and acceptance](MVP1_PLAN.md) describe this first increment. Hardware and browser compatibility must be demonstrated before it is advertised as available. A restricted shell is deployed for existing users; see the [availability table](MVP1_PLAN.md#restricted-reader-deployment-and-availability).
+The [Reader architecture](MVP1_ARCHITECTURE.md), [experience design](READER_UX.md) and [delivery and acceptance](MVP1_PLAN.md) describe this first increment. Hardware and browser compatibility must be demonstrated before it is advertised as available. A restricted Reader is deployed for existing users; see the dated [availability record](DEPLOYMENTS.md#restricted-reader-deployment-and-availability).
 
-## Future native Apple Reader
+## Native Apple app
 
-The separate `mecon-app` will fork [MeshCore One](https://github.com/Avi0n/MeshCoreOne) to reuse its native iOS/iPadOS features as much as practical and integrate MECON Backend online services under the same authorization and messaging contracts. MC1 application code is GPLv3; verify dependency licenses, source obligations, upstream maintenance and distribution before release. The React web Reader remains mandatory; Fleet Owner and Instance Admin GUI use cases remain **web-only**. This is target direction, not implemented or verified.
+The native iOS/iPadOS app is developed in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app), which has a pinned import of the upstream [MeshCore One](https://github.com/Avi0n/MeshCoreOne) code (GPLv3) and a tested Swift adapter for this repository's Reader API (`MECONReaderAPI`). Its design, licensing and release work are kept in that repository, not here, and nothing in this repository states that its GUI is identical to, or approved as the same as, the web Reader's. The React web Reader remains mandatory; Fleet Owner and Instance Admin GUI use cases remain **web-only**.
+
+Two decisions about how the app uses this Backend are made and **not built**:
+
+- **Sign-in and session.** The app authenticates to the Reader API exactly as the web Reader does: a host-only session cookie, a CSRF token, the web Reader's origin, and a magic-link sign-in completed by polling `GET /login/{request_id}`. No new credential kind is added.
+- **Push.** The Backend will push to native apps through the platform push service with minimal content only: the conversation id and a count, never message text, sender, identity or keys.
+
+This section changes no contract.
 
 ## Fleet operations and administration
 
@@ -24,19 +31,19 @@ Fleet Owners gain device inventory, assignment, configuration, diagnostics and o
 
 ## Self-hosting, continuity and resilience
 
-The complete application brings together a Python/FastAPI Backend, served TypeScript/React Reader, SQLite state, a standard MQTT broker and optional transparent USB Connector. It is designed for a single small site first, then trusted multi-Backend federation, continuity and recovery. A secure local Reader cache and broader offline support are later capabilities.
+The complete application brings together a Python Backend (FastAPI is the framework named in the architecture decision; the facade built so far is Starlette, see [components](COMPONENTS.md#framework-note)), served TypeScript/React Reader, SQLite state, a standard MQTT broker and optional transparent USB Connector. It is designed for a single small site first, then trusted multi-Backend federation, continuity and recovery. A secure local Reader cache and broader offline support are later capabilities.
 
 See [deployments](DEPLOYMENTS.md), [components](COMPONENTS.md), [security](SECURITY_AND_PRIVACY.md) and [roles](ROLES_AND_PERMISSIONS.md).
 
 ## Staged public Backend
 
-The Backend moves into this repository one testable block at a time: the contract and synthetic conformance cases live here, the private reference Backend replays them in its own CI, and a block has moved when a public implementation passes the same cases and runs behind a switch with a tested way back. The order is capture and processing, then the observation contracts, the Reader API facade, the job lifecycle and device dispatch, and last the core (accounts, identity, key custody, domain persistence, federation).
+The Backend moves into this repository one testable block at a time: the contract and synthetic conformance cases live here, the existing, still private, reference Backend replays them in its own CI, and a block has moved when a public implementation passes the same cases and runs behind a switch with a tested way back. The order is capture and processing, then the observation contracts, the Reader API facade, the job lifecycle and device dispatch, and last the core (accounts, identity, key custody, domain persistence, federation).
 
-**Shipped so far (merged, none serving users):** contracts with conformance cases or fixtures for the Reader API, session lookup, reader-core, observations, the anonymous public map feed, observation capture and processing, job lifecycle and device dispatch; public capture and processing services; the Reader facade with its session-lookup and reader-core HTTP adapters, which serves REST and SSE and has run only against fakes and a stub. **Next:** an interop run of the facade against the reference Backend's reader-core, and then a public core, with message history, deduplication and send outcomes. **Planned, not built:** the anonymous public map feed in a public Backend, job lifecycle and device dispatch implementations, and the core. Per-block status and the conformance replays are in [migration status](MIGRATION_STATUS.md).
+**Merged so far (none recorded as serving users, see [availability](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)):** contracts with conformance cases or fixtures for the Reader API, session lookup, reader-core, observations, the anonymous public map feed, observation capture and processing, job lifecycle and device dispatch, and the draft contracts for the deployment profiles; public capture and processing services; the Reader facade with its session-lookup and reader-core HTTP adapters, which serves REST and SSE and has run only against fakes and a stub; the anonymous public map feed as a separate app, off by default; and the coverage ingestion service, which has not run in any deployment. **Next:** an interop run of the facade against the reference Backend's reader-core, and then a public core, with message history, deduplication and send outcomes. **Planned, not built:** job lifecycle and device dispatch implementations, and the core. Per-block status and the conformance replays are in [migration status](MIGRATION_STATUS.md).
 
 ## Deployment profiles (target)
 
-The public Backend is planned as four composable profiles: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy, all running identical Backend software with a standard coverage component. A hosted managed service is a product offering, not a fifth architecture. Nothing in this section is shipped. Planned, in dependency order: the broker and Proxy contracts and implementation, the Reader endpoint discovery and failover contract, the coverage contracts, and federation, which depends on the core and so moves last. Lowest-tier hosting feasibility is not yet measured. See [deployments](DEPLOYMENTS.md), the [decision](ARCHITECTURE_DECISIONS.md#deployment-profiles-proxy-and-reader-endpoints--accepted-29-november-2026) and the [contract inventory](MIGRATION_STATUS.md#contract-inventory).
+The public Backend is planned as four composable profiles: Cloud Only, Local Only, Local + Proxy (recommended) and N × Local + Cloud + Proxy, all running identical Backend software with a standard coverage component. A hosted managed service is a product offering, not a fifth architecture. Nothing in this section is shipped. Planned, in dependency order: the broker and Proxy contracts and implementation, the Reader endpoint discovery and failover contract, the coverage service wired into a Backend, and federation, which depends on the core and so moves last. Lowest-tier hosting feasibility is not yet measured. See [deployments](DEPLOYMENTS.md), the [decision](ARCHITECTURE_DECISIONS.md#deployment-profiles-proxy-and-reader-endpoints--accepted-29-november-2026) and the [contract inventory](MIGRATION_STATUS.md#contract-inventory).
 
 ## Availability
 
@@ -44,4 +51,4 @@ The roadmap describes intended capabilities, not a claim that they are implement
 
 ## Reader MVP2 offline continuity and desktop USB (approved target)
 
-After the P3 Reader MVP, the Reader supports encrypted bounded offline cache, trusted local unlock, Backend-issued scoped offline leases, and **direct desktop Chromium Web Serial** to a Companion. With a valid lease, an authenticated and locally unlocked user may send/receive through authorized **BLE or USB** while the Backend is unreachable. Lease expiry blocks outbound local actions; locally unlocked private cache becomes read-only. Browser USB is separate from the headless USB-to-MQTT Connector. Updates require user-confirmed activation and safe draft/attempt-preserving migration. The private Backend remains online authority; no functionality or hardware support is claimed verified. See [Reader MVP2 design](READER_MVP2_DESIGN.md) and [ADR](ARCHITECTURE_DECISIONS.md).
+After the first Reader MVP, the Reader supports encrypted bounded offline cache, trusted local unlock, Backend-issued scoped offline leases, and **direct desktop Chromium Web Serial** to a Companion. With a valid lease, an authenticated and locally unlocked user may send/receive through authorized **BLE or USB** while the Backend is unreachable. Lease expiry blocks outbound local actions; locally unlocked private cache becomes read-only. Browser USB is separate from the headless USB-to-MQTT Connector. Updates require user-confirmed activation and safe draft/attempt-preserving migration. The private Backend remains online authority; no functionality or hardware support is claimed verified. See [Reader MVP2 design](READER_MVP2_DESIGN.md) and [ADR](ARCHITECTURE_DECISIONS.md).

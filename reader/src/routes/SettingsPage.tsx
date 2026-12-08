@@ -7,6 +7,9 @@ import { hasRole } from '../tabs';
 import { OfflineSettings } from '../offline/OfflineSettings';
 import { PushSettings } from '../push/PushSettings';
 import { ManagedDevices } from '../devices/ManagedDevices';
+import { connectedDevices, connectedLinks, type ConnectedDevices } from '../devices/connected';
+import { useDevices } from '../device/DeviceContext';
+import { useMessaging } from '../messaging/MessagingContext';
 import { Empty, ErrorState, Forbidden, Loading, Offline, Unavailable, useOnline } from '../components/States';
 
 /*
@@ -40,9 +43,26 @@ function CapState({ state }: { state: Exclude<CapabilityState, 'available'> }) {
  * Device Settings: the account's own devices in one list (formerly the Nodes tab). The Reader API's
  * assigned devices are the entries; the Device Management API's detail joins them inside ManagedDevices.
  */
+/**
+ * The device connected to this browser over USB or Bluetooth, matched to a listed device through the
+ * account's identities (devices/connected.ts). Undefined while no device is connected or the identities
+ * are not loaded: then nothing is marked and nothing is claimed.
+ */
+function useConnected(): ConnectedDevices | undefined {
+  const { handles } = useDevices();
+  const { identities, loadIdentities } = useMessaging();
+  const links = connectedLinks(handles);
+  const up = links.length > 0;
+  useEffect(() => {
+    if (up && identities.status === 'idle') loadIdentities();
+  }, [up, identities.status, loadIdentities]);
+  return up && identities.status === 'ready' ? connectedDevices(links, identities.items) : undefined;
+}
+
 function DevicesBody({ state }: { state: CapabilityState }) {
   const { devices, loadDevices } = useAuth();
   const online = useOnline();
+  const connected = useConnected();
   useEffect(() => {
     if (state === 'available') void loadDevices();
   }, [state, loadDevices]);
@@ -50,7 +70,7 @@ function DevicesBody({ state }: { state: CapabilityState }) {
     return (
       <>
         <CapState state={state} />
-        <ManagedDevices />
+        <ManagedDevices connected={connected} />
       </>
     );
   }
@@ -58,12 +78,12 @@ function DevicesBody({ state }: { state: CapabilityState }) {
     return (
       <>
         {online ? <ErrorState title="Could not load your devices" body={devices.message} /> : <Offline />}
-        <ManagedDevices />
+        <ManagedDevices connected={connected} />
       </>
     );
   }
   if (devices.status !== 'ready') return online ? <Loading label="Loading your devices" /> : <Offline />;
-  return <ManagedDevices assigned={devices.items} />;
+  return <ManagedDevices assigned={devices.items} connected={connected} />;
 }
 
 function UserSettings() {

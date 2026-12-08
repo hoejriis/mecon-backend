@@ -47,6 +47,9 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     runs-on: ubuntu-latest
+    # A full set's slowest shard takes about an hour; a shard still running at two hours is stuck, and without a
+    # limit it held main's concurrency group (and a hosted slot) for GitHub's default six hours.
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: read
@@ -95,13 +98,23 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Which mutants run
         # A pull request runs only the mutants on the lines it changes, unless it carries the full-ci label
-        # (add the label, then re-run the jobs). Pushes to main, the nightly run and a manual run select every mutant.
-        if: github.event_name == 'pull_request'
+        # (add the label, then re-run the jobs). A push to main runs only the mutants on the lines that push changed
+        # (since the commit main was at before it). The nightly run and a manual run select every mutant, so a gap a
+        # changed-only run cannot see (say, a test weakened in a file the selector does not map) is caught within a day.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then echo "no previous commit: every mutant runs"; exit 0; fi
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BEFORE" || { echo "cannot fetch $BEFORE: every mutant runs"; exit 0; }
+            echo "push changes since $BEFORE"
+            echo "MUTATION_BASE=$BEFORE" >> "$GITHUB_ENV"
+            exit 0
+          fi
           labels=$(gh api "repos/${{ github.repository }}/issues/$PR/labels" --jq '.[].name') || labels=full-ci
           if printf '%s\n' "$labels" | grep -qx full-ci; then echo "full-ci: every mutant runs"; exit 0; fi
           base=$(git rev-parse HEAD^1)

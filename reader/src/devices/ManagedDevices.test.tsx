@@ -246,7 +246,7 @@ describe('device settings: one list', () => {
     const items = within(lists[0]!).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('.node-label')?.textContent)).toEqual(['Desk companion', 'Pocket companion', 'Companion dev-9']);
     // An assigned device: its name and its role, reachability and battery on one row line.
-    expect(items[1]!.querySelector('.row-line')?.textContent).toBe('Pocket companioncompanion · online · battery 80%');
+    expect(items[1]!.querySelector('.row-line')?.textContent).toBe('Pocket companion companion · online · battery 80%'); // a gap, so the two are not read as one word
     // The matched entry carries the detail and the health read; the unmatched assigned one carries neither.
     expect(within(items[0]!).getByText('assigned to you')).toBeInTheDocument();
     expect(within(items[0]!).getByRole('button', { name: 'Read health' })).toBeInTheDocument();

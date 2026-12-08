@@ -1,0 +1,338 @@
+{
+ "contract": "mecon-identity-custody/1.0.0-draft.1",
+ "synthetic": true,
+ "group": "federate",
+ "cases": [
+  {
+   "id": "fed-01",
+   "title": "The recipient seals a copy to every other active full peer as a custody event; each peer opens its own, wraps it and holds it",
+   "rules": [
+    "ic-federate",
+    "ic-at-rest",
+    "ic-seal"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b",
+     "peer-c"
+    ]
+   },
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "custodian_count": 3
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "custodian_count": 3
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-b",
+     "includes": [
+      {
+       "kind": "copy_received",
+       "peer_instance_id": "peer-a"
+      }
+     ]
+    },
+    {
+     "do": "use",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "fed-02",
+   "title": "A peer that joins later gets its copy from a custodian once it has converged",
+   "rules": [
+    "ic-federate"
+   ],
+   "steps": [
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "join",
+     "peer": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held"
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-c",
+     "includes": [
+      {
+       "kind": "copy_received"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fed-03",
+   "title": "No copy is sealed to a retiring peer",
+   "rules": [
+    "ic-no-seal-to-retiring",
+    "ic-federate"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b",
+     "peer-c"
+    ]
+   },
+   "steps": [
+    {
+     "do": "retire",
+     "peer": "peer-c"
+    },
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-b",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held"
+     }
+    },
+    {
+     "do": "status",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "pending",
+      "custodian_count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "peer": "peer-a",
+     "expect": {
+      "counts": {
+       "copy_sealed": 1
+      }
+     },
+     "includes": [
+      {
+       "kind": "copy_sealed",
+       "peer_instance_id": "peer-b"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fed-04",
+   "title": "A peer cut off while custody started gets its copy once it hears again; until then it holds none",
+   "rules": [
+    "ic-federate",
+    "ic-end-limits"
+   ],
+   "setup": {
+    "peers": [
+     "peer-a",
+     "peer-b",
+     "peer-c"
+    ]
+   },
+   "steps": [
+    {
+     "do": "cut",
+     "a": "peer-a",
+     "b": "peer-c"
+    },
+    {
+     "do": "cut",
+     "a": "peer-b",
+     "b": "peer-c"
+    },
+    {
+     "do": "assign",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "user": "usr_alice",
+     "as": "a1",
+     "expect": {
+      "state": "pending",
+      "recipient": "peer-a"
+     }
+    },
+    {
+     "do": "export",
+     "peer": "peer-a",
+     "device": "dev-1",
+     "job": "$a1.job_id",
+     "as": "x1"
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "export": "$x1",
+     "via": "broker",
+     "expect": {
+      "accepted": true,
+      "state": "held"
+     }
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "use",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "use": "decrypt",
+     "user": "usr_alice",
+     "expect": {
+      "refused": "identity_ended"
+     }
+    },
+    {
+     "do": "heal",
+     "a": "peer-a",
+     "b": "peer-c"
+    },
+    {
+     "do": "sync"
+    },
+    {
+     "do": "status",
+     "peer": "peer-c",
+     "device": "dev-1",
+     "actor": "usr_owner",
+     "expect": {
+      "state": "held",
+      "limits": [
+       "history_kept",
+       "companion_copy_until_retired",
+       "operator_copy_unrecallable",
+       "isolated_peer_until_it_hears"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

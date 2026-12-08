@@ -1,7 +1,7 @@
 # mecon-coverage
 
 Takes coverage observations in and stores them, as the coverage ingestion contract
-([`contracts/coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md)) describes. It runs as its own
+([`contracts/coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md), draft.2) describes. It runs as its own
 process with its own store directory of SQLite files, apart from every other database.
 
 What it covers so far:
@@ -11,6 +11,8 @@ What it covers so far:
   endpoint, with `X-API-Key` and a credential of kind `adapter`.
 - `GET /api/coverage/v1/federation/events`: catch-up between full peers of one Deployment, with a Bearer credential
   of kind `peer`.
+
+**Status.** Implemented and tested; it has not run in any deployment, and it is on `main` after release v0.9.20. The container image uses a file-backed test authority, not the Backend's own credential directory. It is off by default.
 
 It also holds the read and credential-scope rules (`access.py`) that the reading surface and credential minting
 will call. Those surfaces and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked

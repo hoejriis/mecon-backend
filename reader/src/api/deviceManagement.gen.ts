@@ -250,6 +250,15 @@ export interface paths {
          *     lifecycle state before and after and the assignee whose authorization ends; a removal also names the fleet it leaves.
          *     On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
          *     that would act on it is `device_revoked`.
+         *
+         *     An offer (`device.offer`, with `account_id` and an optional `expires_in_s`, 300 to 604800 seconds, 604800 when absent)
+         *     is refused where an assignment would be: a Repeater is `unsupported`, an account that is not an enabled owner or member
+         *     of the fleet is `user_not_in_fleet`, a device that has an assignee is `device_assigned` (it is unassigned first, then
+         *     offered), an account holding five devices is `assignment_limit`, and a lifetime out of bounds is `invalid_value`. The
+         *     preview names the account, the expiry the offer would have from now (`offer_expires_at`) and the pending offer it would
+         *     withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
+         *     this device: one of another device, or none, is `not_found`, and one that is no longer pending is `offer_expired`,
+         *     `offer_answered` or `offer_withdrawn`. Any owner of the fleet may withdraw an offer, whoever made it.
          */
         post: operations["previewOperation"];
         delete?: never;
@@ -283,7 +292,14 @@ export interface paths {
          *     assignment, whose `job` is the identity job of that unassignment. A move checks again that the caller owns the
          *     destination, that an assignee the preview kept is still in it (`user_not_in_fleet` otherwise) and that no job has
          *     opened since (`device_busy`). A replay of a removal, a revocation or a report of loss is answered with the first answer
-         *     before the device is looked at, because the act itself ended what would be looked at.
+         *     before the device is looked at, because the act itself ended what would be looked at. A move, a removal, a revocation and
+         *     a report of loss withdraw the device's pending offer.
+         *
+         *     An offer and its withdrawal make no job (`job` is null) and answer with the offer as it is after the apply; neither moves
+         *     the device's revision. An offer checks again that the account is still in the fleet and holds fewer than five devices,
+         *     and that no other offer of the device became pending since its preview (`stale_preview`); its expiry is computed from
+         *     the apply's time, and it withdraws the device's older pending offer. A withdrawal checks again that the offer is still
+         *     pending.
          */
         post: operations["applyPreview"];
         delete?: never;
@@ -530,6 +546,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/devices/{device_id}/assignment-offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every assignment offer of a device, in every state, for a Fleet Owner of its fleet
+         * @description A direct read of the Backend's records (`offers.list`). A Fleet Owner of the device's fleet reads it; a member of the
+         *     fleet, its Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`. Every
+         *     offer of the device, newest first, in every state: `pending`, `accepted`, `declined`, `withdrawn` or `expired` (once the
+         *     Backend's clock reaches `expires_at` while pending, with nothing run). Each is ids and times only: the account offered
+         *     the device, the account that offered it, `created_at`, `expires_at`, and `answered_at` or `withdrawn_at` where it has
+         *     one. No address, no name, no message content, no secret. Not paged: a device has few offers. A device whose credentials
+         *     are revoked keeps its offers readable.
+         */
+        get: operations["listDeviceAssignmentOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fleets": {
         parameters: {
             query?: never;
@@ -614,7 +656,7 @@ export interface components {
     schemas: {
         Error: {
             /** @enum {string} */
-            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "subscription_limit" | "subscription_ended" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
+            code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "preview_not_found" | "already_enrolled" | "wrong_fleet" | "enrolment_state" | "device_assigned" | "not_assigned" | "assignment_limit" | "device_busy" | "needs_recovery" | "not_reachable" | "not_cancellable" | "device_revoked" | "subscription_limit" | "subscription_ended" | "offer_answered" | "offer_withdrawn" | "offer_expired" | "stale_preview" | "preview_expired" | "preview_consumed" | "confirmation_invalid" | "idempotency_conflict" | "invalid_value" | "user_not_in_fleet" | "role_mismatch" | "proof_invalid" | "binding_invalid" | "cable_required" | "release_not_published" | "release_incompatible" | "confirmation_required" | "unsupported" | "not_enabled" | "unavailable";
             message: string;
             request_id: string;
             retryable: boolean;
@@ -624,7 +666,7 @@ export interface components {
         /** @enum {string} */
         Principal: "assigned_user" | "enrolee" | "fleet_owner" | "instance_admin";
         /** @enum {string} */
-        Operation: "enrolment.create" | "enrolment.complete" | "enrolment.read" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "fleet.accounts" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe";
+        Operation: "enrolment.create" | "enrolment.complete" | "enrolment.read" | "device.read" | "releases.list" | "audit.read" | "health.read" | "diagnostics.read" | "logs.read" | "firmware.update" | "device.assign" | "device.unassign" | "fleets.list" | "fleet.inventory" | "fleet.accounts" | "config.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost" | "console.run" | "logtail.subscribe" | "device.offer" | "device.offer_withdraw" | "offers.list";
         /** @enum {string} */
         JobOperation: "device.enrol" | "device.assign" | "device.unassign" | "firmware.update" | "health.read" | "diagnostics.read" | "logs.read" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "console.run";
         /** @enum {string} */
@@ -968,12 +1010,27 @@ export interface components {
         } | {
             /** @enum {string} */
             operation: "device.remove" | "device.revoke" | "device.report_lost";
+        } | {
+            /** @constant */
+            operation: "device.offer";
+            /** @description The account offered the device: an enabled owner or member of its fleet. */
+            account_id: components["schemas"]["Id"];
+            /**
+             * @description How long the offer is pending, in seconds from the apply.
+             * @default 604800
+             */
+            expires_in_s: number;
+        } | {
+            /** @constant */
+            operation: "device.offer_withdraw";
+            /** @description A pending offer of this device. */
+            offer_id: components["schemas"]["Id"];
         };
         Preview: {
             preview_id: string;
             device_id: components["schemas"]["Id"];
             /** @enum {string} */
-            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
+            operation: "firmware.update" | "device.assign" | "device.unassign" | "config.apply" | "region.set" | "power.saving" | "device.reboot" | "device.offer" | "device.offer_withdraw" | "device.move" | "device.remove" | "device.revoke" | "device.report_lost";
             device_rev: number;
             expires_at: number;
             /** @constant */
@@ -1012,6 +1069,14 @@ export interface components {
                  * @enum {string}
                  */
                 lifecycle_after?: "active" | "revoked" | "lost";
+                /** @description An offer or its withdrawal: the account offered the device. */
+                offer_account_id?: components["schemas"]["Id"];
+                /** @description An offer: when it would expire if applied now. The offer's own expiry is computed from the apply's time. */
+                offer_expires_at?: number;
+                /** @description An offer: the pending offer of the device it withdraws, or null when there is none. */
+                withdraws_offer_id?: string | null;
+                /** @description A withdrawal: the offer it withdraws. */
+                offer_id?: components["schemas"]["Id"];
             };
         };
         ApplyRequest: {
@@ -1021,8 +1086,10 @@ export interface components {
             preview_id: string;
             device_rev: number;
             audit_id: string;
-            /** @description The job the apply made; null for a move, a removal, a revocation and a report of loss, which are done at the apply, except a move that ends an assignment, which makes the identity job of that unassignment. */
+            /** @description The job the apply made; null for a move, a removal, a revocation, a report of loss, an offer and a withdrawal of one, which are done at the apply, except a move that ends an assignment, which makes the identity job of that unassignment. */
             job: components["schemas"]["Job"] | null;
+            /** @description An offer or its withdrawal: the offer as it is after the apply. */
+            offer?: components["schemas"]["DeviceAssignmentOffer"];
         };
         StartReadRequest: {
             /** @enum {string} */
@@ -1038,7 +1105,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;
@@ -1056,7 +1123,41 @@ export interface components {
             line_bytes?: number;
             /** @description The live log subscription of a `logtail_` entry, and of no other. */
             subscription_id?: string;
+            /** @description The assignment offer of an `offer_` entry, and of no other. Its account is `target_user_id`, by id: never an address. */
+            offer_id?: components["schemas"]["Id"];
+            /** @description On an `offer_withdrawn` entry only: the newer offer of the device that withdrew this one. */
+            replaced_by_offer_id?: components["schemas"]["Id"];
             request_id: string;
+        };
+        /**
+         * @description The states of an offer, the Reader API's. `pending` until it is answered or ends; `accepted` and `declined` by the
+         *     account it was made to; `withdrawn` by an owner of the fleet, by a newer offer for the same device, or by a move, a
+         *     removal, a revocation or a report of loss; `expired` once the Backend's clock reaches `expires_at` while `pending`.
+         *     Every state but `pending` is final.
+         * @enum {string}
+         */
+        AssignmentOfferState: "pending" | "accepted" | "declined" | "withdrawn" | "expired";
+        /** @description An offer as the offering side reads it: ids and times only, never an address or a name. */
+        DeviceAssignmentOffer: {
+            /** @description The offer's id, the one the Reader API shows the account it was made to. */
+            id: components["schemas"]["Id"];
+            device_id: components["schemas"]["Id"];
+            /** @description The account offered the device. */
+            account_id: components["schemas"]["Id"];
+            /** @description The account that made the offer. */
+            offered_by: components["schemas"]["Id"];
+            state: components["schemas"]["AssignmentOfferState"];
+            created_at: number;
+            expires_at: number;
+            /** @description When it was accepted or declined; on those two states only. */
+            answered_at?: number;
+            /** @description When it was withdrawn; on that state only. */
+            withdrawn_at?: number;
+        };
+        /** @description Every offer of one device, newest first. Not paged. */
+        DeviceAssignmentOfferList: {
+            device_id: components["schemas"]["Id"];
+            items: components["schemas"]["DeviceAssignmentOffer"][];
         };
         AuditPage: {
             entries: components["schemas"]["AuditEntry"][];
@@ -2067,6 +2168,32 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["LogTailEvent"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listDeviceAssignmentOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["parameters"]["DeviceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offers of the device. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceAssignmentOfferList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.9",
+ "contract": "mecon-device-management/1.0.0-draft.10",
  "synthetic": true,
  "group": "reads",
  "cases": [

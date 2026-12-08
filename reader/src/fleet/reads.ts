@@ -251,6 +251,10 @@ export const AUDIT_ACTION_TEXT: Record<DmAuditEntry['action'], string> = {
   logtail_renewed: 'Live log renewed',
   logtail_ended: 'Live log ended',
   logtail_expired: 'Live log expired',
+  offer_made: 'Device offered',
+  offer_withdrawn: 'Offer withdrawn',
+  offer_accepted: 'Offer accepted',
+  offer_declined: 'Offer declined',
 };
 
 /** The ids an audit entry names, labelled: the audit holds ids and nothing else. */

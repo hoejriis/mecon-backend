@@ -53,6 +53,9 @@ const NO_CLI = 'The device does not list cli.run: the Console is unsupported unt
 const NO_LOGS = 'The device does not list stream.logs: it has no live log to tail.';
 /** The Console and the live log as an owner sees them listed for a device that lists neither cli.run nor stream.logs. */
 const TAIL_OPS_BARE = [un('console.run', NO_CLI), un('logtail.subscribe', NO_LOGS)];
+/** The offer operations of the allowlist as an owner sees them listed for a Companion and for a Repeater: the list of offers is a read of the Backend's records. */
+const OFFER_OPS = [av('device.offer'), av('device.offer_withdraw'), av('offers.list')];
+const OFFER_OPS_REPEATER = [un('device.offer', ROLE), un('device.offer_withdraw', ROLE), av('offers.list')];
 
 const UPDATE = (release_id, method) => ({ operation: 'firmware.update', release_id, ...(method ? { method } : {}) });
 const ASSIGN = (user_id) => ({ operation: 'device.assign', user_id });
@@ -1091,7 +1094,7 @@ const update = file('update', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE,
+      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS,
     ] } } }), 'dev-4'),
     peek('jobs', { count: 0 }),
   ]),
@@ -1352,7 +1355,7 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_COMPANION, ...LC_OPS, ...TAIL_OPS_BARE,
+      ...CONFIG_OPS_COMPANION, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS,
     ] } } })),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { principals: ['assigned_user', 'fleet_owner'] } } }), 'dev-4'),
   ]),
@@ -1366,13 +1369,13 @@ const discovery = file('discovery', [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'available' }, { operation: 'diagnostics.read', allowed: true, availability: 'available' }, { operation: 'logs.read', allowed: true, availability: 'available' },
       { operation: 'firmware.update', allowed: true, availability: 'available' }, { operation: 'device.assign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' }, { operation: 'device.unassign', allowed: true, availability: 'unsupported', reason: 'This operation does not apply to a device of this role.' },
-      ...CONFIG_OPS_REPEATER, ...LC_OPS, ...TAIL_OPS_BARE,
+      ...CONFIG_OPS_REPEATER, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS_REPEATER,
     ] } } }), 'dev-6'),
     caps('u-owner-a', e(200, null, { devices: { 'dev-4': { operations: [
       { operation: 'device.read', allowed: true, availability: 'available' }, { operation: 'releases.list', allowed: true, availability: 'available' }, { operation: 'audit.read', allowed: true, availability: 'available' },
       { operation: 'health.read', allowed: true, availability: 'unsupported', reason: 'The device does not advertise that it can do this.' }, { operation: 'diagnostics.read', allowed: true, availability: 'unsupported' }, { operation: 'logs.read', allowed: true, availability: 'unsupported' },
       { operation: 'firmware.update', allowed: true, availability: 'unsupported' }, { operation: 'device.assign', allowed: true, availability: 'available' }, { operation: 'device.unassign', allowed: true, availability: 'available' },
-      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE,
+      ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS,
     ] } } }), 'dev-4'),
   ]),
   c('cap-04', 'An Instance Admin who owns nothing holds a principal toward a device and no operation; a member holds none; an outsider is told not_found', ['dm-capabilities', 'dm-no-widen', 'dm-hide'], [
@@ -1387,7 +1390,7 @@ const discovery = file('discovery', [
     device('u-owner-a', 'dev-3', e(200, null, { body: { device_id: 'dev-3', firmware_version: null, reported: ['hardware', 'capabilities'] } })),
     inventory('u-owner-a', 'fl-a', e(200, null, { body: { items: [{ device_id: 'dev-1', firmware_version: '0.3.20' }, { device_id: 'dev-2' }, { device_id: 'dev-3', firmware_version: null, reported: ['hardware', 'capabilities'] }] } }), { limit: 3 }),
     releases('u-owner-a', 'dev-3', e(200, null, { body: { current_version: null } })),
-    caps('u-owner-a', e(200, null, { devices: { 'dev-3': { operations: [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), un('diagnostics.read', NO_CAP), un('logs.read', NO_CAP), un('firmware.update', 'The device has not reported the version it runs, so no release can be shown to be newer.'), av('device.assign'), av('device.unassign'), ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE] } } }), 'dev-3'),
+    caps('u-owner-a', e(200, null, { devices: { 'dev-3': { operations: [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), un('diagnostics.read', NO_CAP), un('logs.read', NO_CAP), un('firmware.update', 'The device has not reported the version it runs, so no release can be shown to be newer.'), av('device.assign'), av('device.unassign'), ...CONFIG_OPS_BARE, ...LC_OPS, ...TAIL_OPS_BARE, ...OFFER_OPS] } } }), 'dev-3'),
     preview('u-owner-a', 'dev-3', UPDATE('rel-3'), e(501, 'unsupported')),
     hello('dev-3', '0.3.20'),
     device('u-owner-a', 'dev-3', e(200, null, { body: { firmware_version: '0.3.20', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
@@ -2007,7 +2010,7 @@ const WEST_NAME = 'West fleet (synthetic)';
 const WEST = { fleets: { 'fl-e': { name: WEST_NAME, owners: ['u-owner-a'], members: ['u-user-1'] } } };
 /** A change of the lifecycle by owner-a, from its preview to its apply: the preview is `p<n>`, its key `k-<n>`. */
 const lifecycle = (n, dev, body, actor = 'u-owner-a', expect = e(202, null, { body: { job: null } })) => [preview(actor, dev, body, e(200), `p${n}`), apply(actor, `$p${n}`, `k-${n}`, expect, `$p${n}`)];
-const REVOKED_OPS = [av('device.read'), av('releases.list'), av('audit.read'), un('health.read', RV), un('diagnostics.read', RV), un('logs.read', RV), un('firmware.update', RV), un('device.assign', RV), un('device.unassign', RV), av('config.read'), un('config.apply', RV), un('region.set', RV), un('power.saving', RV), un('device.reboot', RV), un('device.move', RV), av('device.remove'), un('device.revoke', RV), av('device.report_lost'), un('console.run', RV), un('logtail.subscribe', RV)];
+const REVOKED_OPS = [av('device.read'), av('releases.list'), av('audit.read'), un('health.read', RV), un('diagnostics.read', RV), un('logs.read', RV), un('firmware.update', RV), un('device.assign', RV), un('device.unassign', RV), av('config.read'), un('config.apply', RV), un('region.set', RV), un('power.saving', RV), un('device.reboot', RV), un('device.move', RV), av('device.remove'), un('device.revoke', RV), av('device.report_lost'), un('console.run', RV), un('logtail.subscribe', RV), un('device.offer', RV), un('device.offer_withdraw', RV), av('offers.list')];
 const NOT_LIVE = () => ({ writable: 'unsupported', reason: RV });
 const lifecycleCases = file('lifecycle', [
   c('lc-01', 'A Fleet Owner of both fleets moves an unassigned device: the preview names the two fleets, the apply is in force at once with no job, and the device is in the destination and no longer in the fleet it left', ['dm-move', 'dm-lifecycle-owners', 'dm-preview', 'dm-stale', 'dm-fleets-list'], [
@@ -2281,7 +2284,7 @@ const send = (actor, dev, body, idem, expect) => ({ do: 'console', actor, device
 /** A console line by owner-a on `dev`, accepted, under the key `k-<n>`. */
 const typed = (n, line, dev = 'dev-6', actor = 'u-owner-a') => [send(actor, dev, line, `k-${n}`, e(202))];
 /** The operations of the allowlist as owner-a sees them listed for dev-6, a Repeater, with the Console and the live log as given. */
-const DEV6_OPS = (tail) => [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), av('diagnostics.read'), av('logs.read'), av('firmware.update'), un('device.assign', ROLE), un('device.unassign', ROLE), ...CONFIG_OPS_REPEATER, ...LC_OPS, ...tail];
+const DEV6_OPS = (tail) => [av('device.read'), av('releases.list'), av('audit.read'), av('health.read'), av('diagnostics.read'), av('logs.read'), av('firmware.update'), un('device.assign', ROLE), un('device.unassign', ROLE), ...CONFIG_OPS_REPEATER, ...LC_OPS, ...tail, ...OFFER_OPS_REPEATER];
 const consoleCases = file('console', [
   c('con-01', 'A Fleet Owner sends one console line: it is one job at once, with no preview, and one entry with the length; the line leaves exactly as typed as the signed cli.run, and the device\'s signed result is shown as lines', ['dm-console', 'dm-console-result', 'dm-console-line-kept', 'dm-audit-ids-only', 'dm-job-states'], [
     send('u-owner-a', 'dev-6', 'set flood.max 8', 'k-1', e(202, null, { fixture: 'console-accepted', body: { job: { id: 'job-1', operation: 'console.run', state: 'accepted', args: { line_bytes: 15 }, expires_at: 1000600, console: { line_bytes: 15, outcome: 'pending' } } } })),
@@ -2641,6 +2644,272 @@ const logtailCases = file('logtail', [
   ], TAILED),
 ]);
 
+// ---- device assignment offers, the offering half: made, withdrawn and read back here; answered on the Reader API (the world step `offer-answered`)
+const OFFER = (account_id, expires_in_s) => ({ operation: 'device.offer', account_id, ...(expires_in_s === undefined ? {} : { expires_in_s }) });
+const WITHDRAW = (offer_id) => ({ operation: 'device.offer_withdraw', offer_id });
+const offersOf = (actor, dev, expect) => ({ do: 'offers', actor, device: dev, expect });
+/** The answer of the account offered a device, made on the Reader API: `accept` or `decline`, and what it left or was refused with. */
+const answer = (offer, user, ans, expect) => world('offer-answered', { offer, user, answer: ans, expect });
+/** An offer made by its preview and its apply: the preview is `o<n>`, its key `k-o<n>`. */
+const offerMade = (n, dev, account, actor = 'u-owner-a', ttl) => [preview(actor, dev, OFFER(account, ttl), e(200), `o${n}`), apply(actor, `$o${n}`, `k-o${n}`, e(202, null, { body: { job: null, offer: { state: 'pending' } } }), `$o${n}`)];
+const DAY7 = 604800;
+
+const offerCases = file('offers', [
+  c('off-01', 'Offering a device is a preview that writes nothing and an apply that makes a pending offer, with no job and no change of the device; the offer is read back and audited', ['dm-offer', 'dm-preview', 'dm-offer-read', 'dm-offer-audit'], [
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(200, null, { fixture: 'preview-offer', body: { device_id: 'dev-3', operation: 'device.offer', device_rev: 0, requires_confirmation: true, change: { offer_account_id: 'u-user-1', offer_expires_at: 1000000 + DAY7, withdraws_offer_id: null } } }), 'o1'),
+    peek('audit', { count: 0 }),
+    peek('jobs', { count: 0 }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { device_id: 'dev-3', items: [] } })),
+    apply('u-owner-a', '$o1', 'k-1', e(202, null, { fixture: 'apply-offer', body: { preview_id: 'prv-1', device_rev: 0, job: null, offer: { id: 'aoff-1', device_id: 'dev-3', account_id: 'u-user-1', offered_by: 'u-owner-a', state: 'pending', created_at: 1000000, expires_at: 1000000 + DAY7 } } }), '$o1'),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null, identity_sync: 'none', device_rev: 0 } })),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { device_id: 'dev-3', items: [{ id: 'aoff-1', account_id: 'u-user-1', offered_by: 'u-owner-a', state: 'pending', created_at: 1000000, expires_at: 1000000 + DAY7 }] } })),
+    peek('jobs', { count: 0 }),
+    peek('events', { count: 0 }),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made', actor_id: 'u-owner-a', device_id: 'dev-3', fleet_id: 'fl-a', offer_id: 'aoff-1', target_user_id: 'u-user-1', preview_id: 'prv-1' }] } })),
+  ]),
+  c('off-02', 'An offer is refused where an assignment would be: a Repeater, a device that has an assignee, an account outside the fleet, disabled or unknown, one that holds five devices and a bad id; and asked only by a Fleet Owner of the fleet', ['dm-offer-refusals', 'dm-hide', 'dm-allowlist', 'dm-no-widen'], [
+    preview('u-owner-a', 'dev-6', OFFER('u-user-1'), e(501, 'unsupported')),
+    preview('u-owner-a', 'dev-1', OFFER('u-user-2'), e(409, 'device_assigned')),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-3'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', OFFER('u-gone'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', OFFER('u-nobody'), e(422, 'user_not_in_fleet')),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-4'), e(409, 'assignment_limit')),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer', account_id: '' }, e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer' }, e(422, 'invalid_value'))),
+    preview('u-user-1', 'dev-1', OFFER('u-user-1'), e(403, 'forbidden')),
+    preview('u-user-2', 'dev-3', OFFER('u-user-2'), e(403, 'forbidden')),
+    preview('u-admin', 'dev-3', OFFER('u-user-1'), e(403, 'forbidden')),
+    preview('u-owner-b', 'dev-3', OFFER('u-user-1'), e(404, 'not_found')),
+    preview(null, 'dev-3', OFFER('u-user-1'), e(401, 'unauthenticated')),
+    peek('previews', { count: 0 }),
+    peek('audit', { count: 0 }),
+  ], devs(5)),
+  c('off-03', 'An offer lives seven days unless asked for less, never under 300 seconds or over seven days, counted from its apply; it is expired once the clock reaches its expiry, with nothing run and nothing audited', ['dm-offer-lifetime', 'dm-offer-states'], [
+    bad(preview('u-owner-a', 'dev-3', OFFER('u-user-1', 299), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', OFFER('u-user-1', DAY7 + 1), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', OFFER('u-user-1', 600.5), e(422, 'invalid_value'))),
+    bad(preview('u-owner-a', 'dev-3', OFFER('u-user-1', '600'), e(422, 'invalid_value'))),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1', DAY7), e(200, null, { body: { change: { offer_expires_at: 1000000 + DAY7 } } })),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1', 300), e(200, null, { body: { change: { offer_expires_at: 1000300 } } }), 'o1'),
+    tick(100),
+    apply('u-owner-a', '$o1', 'k-1', e(202, null, { body: { offer: { id: 'aoff-1', created_at: 1000100, expires_at: 1000400, state: 'pending' } } }), '$o1'),
+    tick(299),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    tick(1),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'expired', expires_at: 1000400 }] } })),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-2'), e(200, null, { body: { change: { offer_expires_at: 1000400 + DAY7, withdraws_offer_id: null } } })),
+    peek('audit', { count: 1, items: [{ action: 'offer_made' }] }),
+  ]),
+  c('off-04', 'A device has one pending offer: a newer offer names the older in its preview and withdraws it at its apply, and the audit says which offer replaced it', ['dm-offer-one-pending', 'dm-offer-audit', 'dm-offer-read'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-2'), e(200, null, { body: { change: { offer_account_id: 'u-user-2', withdraws_offer_id: 'aoff-1' } } }), 'o2'),
+    apply('u-owner-a', '$o2', 'k-o2', e(202, null, { body: { job: null, offer: { id: 'aoff-2', account_id: 'u-user-2', state: 'pending' } } }), '$o2'),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-2', state: 'pending' }, { id: 'aoff-1', state: 'withdrawn', withdrawn_at: 1000000 }] } })),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [
+      { action: 'offer_made', offer_id: 'aoff-1', target_user_id: 'u-user-1', preview_id: 'prv-1' },
+      { action: 'offer_made', offer_id: 'aoff-2', target_user_id: 'u-user-2', preview_id: 'prv-2' },
+      { action: 'offer_withdrawn', actor_id: 'u-owner-a', offer_id: 'aoff-1', replaced_by_offer_id: 'aoff-2', target_user_id: 'u-user-1', preview_id: 'prv-2' },
+    ] } })),
+  ]),
+  c('off-05', 'An offer made by a co-owner after another owner\'s preview of one makes that preview stale; a new preview names the offer it withdraws', ['dm-offer-one-pending', 'dm-stale', 'dm-co-equal'], [
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(200, null, { body: { change: { withdraws_offer_id: null } } }), 'o1'),
+    ...offerMade(2, 'dev-3', 'u-user-2', 'u-owner-a2'),
+    apply('u-owner-a', '$o1', 'k-o1', e(409, 'stale_preview'), '$o1'),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(200, null, { body: { change: { withdraws_offer_id: 'aoff-1' } } }), 'o3'),
+    apply('u-owner-a', '$o3', 'k-o3', e(202, null, { body: { offer: { id: 'aoff-2', offered_by: 'u-owner-a' } } }), '$o3'),
+    offersOf('u-owner-a2', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-2', offered_by: 'u-owner-a', state: 'pending' }, { id: 'aoff-1', offered_by: 'u-owner-a2', state: 'withdrawn' }] } })),
+  ], COOWNERS),
+  c('off-06', 'Any owner of the fleet withdraws a pending offer by a preview and an apply, whoever made it; a withdrawn offer, one of another device, one that does not exist and a bad id are refused', ['dm-offer-withdraw', 'dm-co-equal', 'dm-offer-audit'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    preview('u-owner-a2', 'dev-3', WITHDRAW('aoff-1'), e(200, null, { body: { operation: 'device.offer_withdraw', change: { offer_id: 'aoff-1', offer_account_id: 'u-user-1' } } }), 'w1'),
+    peek('audit', { count: 1 }),
+    apply('u-owner-a2', '$w1', 'k-w1', e(202, null, { body: { job: null, device_rev: 0, offer: { id: 'aoff-1', state: 'withdrawn', withdrawn_at: 1000000 } } }), '$w1'),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-1'), e(409, 'offer_withdrawn')),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-9'), e(404, 'not_found')),
+    preview('u-owner-a', 'dev-7', WITHDRAW('aoff-1'), e(404, 'not_found')),
+    bad(preview('u-owner-a', 'dev-3', { operation: 'device.offer_withdraw', offer_id: '' }, e(422, 'invalid_value'))),
+    preview('u-user-2', 'dev-3', WITHDRAW('aoff-1'), e(403, 'forbidden')),
+    preview('u-owner-a', 'dev-6', WITHDRAW('aoff-1'), e(501, 'unsupported')),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null } })),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made', actor_id: 'u-owner-a' }, { action: 'offer_withdrawn', actor_id: 'u-owner-a2', offer_id: 'aoff-1', target_user_id: 'u-user-1', preview_id: 'prv-2' }] } })),
+  ], COOWNERS),
+  c('off-07', 'Only a pending offer is withdrawn: a declined one is offer_answered and an expired one offer_expired, at the preview and again at the apply', ['dm-offer-withdraw', 'dm-order', 'dm-offer-states'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: true, state: 'declined' }),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-1'), e(409, 'offer_answered')),
+    ...offerMade(2, 'dev-7', 'u-user-2', 'u-owner-a', 300),
+    preview('u-owner-a', 'dev-7', WITHDRAW('aoff-2'), e(200), 'w2'),
+    tick(300),
+    preview('u-owner-a', 'dev-7', WITHDRAW('aoff-2'), e(409, 'offer_expired')),
+    ...offerMade(3, 'dev-8', 'u-user-4'),
+    preview('u-owner-a', 'dev-8', WITHDRAW('aoff-3'), e(200), 'w3'),
+    answer('aoff-3', 'u-user-4', 'decline', { answered: true, state: 'declined' }),
+    apply('u-owner-a', '$w3', 'k-w3', e(409, 'offer_answered'), '$w3'),
+    ...offerMade(4, 'dev-3', 'u-user-2', 'u-owner-a', 300),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-4'), e(200), 'w4'),
+    tick(299),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-4'), e(200), 'w5'),
+    tick(1),
+    apply('u-owner-a', '$w5', 'k-w5', e(409, 'offer_expired'), '$w5'),
+    peek('audit', { count: 6, items: [{ action: 'offer_made' }, { action: 'offer_declined' }, { action: 'offer_made' }, { action: 'offer_made' }, { action: 'offer_declined' }, { action: 'offer_made' }] }),
+  ]),
+  c('off-08', 'An accept assigns the device with the effect of the offerer\'s own assignment: in force at once, one federated put, the identity job, and the offer accepted; nothing more is done with it', ['dm-offer-answer', 'dm-assign-immediate', 'dm-offer-audit', 'dm-offer-read'], [
+    ...offerMade(1, 'dev-3', 'u-user-2'),
+    ...offerMade(2, 'dev-3', 'u-user-1'),
+    answer('aoff-2', 'u-user-1', 'accept', { answered: true, state: 'accepted', job_id: 'job-1' }),
+    device('u-user-1', 'dev-3', e(200, null, { body: { assigned_user_id: 'u-user-1', identity_sync: 'pending', device_rev: 1 } })),
+    job('u-owner-a', 'job-1', e(200, null, { body: { operation: 'device.assign', caller_id: 'u-owner-a', state: 'accepted', args: { user_id: 'u-user-1' } } })),
+    peek('events', { count: 1, items: [{ kind: 'assignment', entity: 'dev-3', data: { device_id: 'dev-3', fleet_id: 'fl-a', user_id: 'u-user-1' } }] }),
+    deliver('peer-a', 'job-1', { delivered: true }),
+    event('job-1', { kind: 'result', data: { kind: 'identity' } }, { applied: true, state: 'succeeded' }),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { identity_sync: 'done' } })),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { fixture: 'assignment-offers', body: { device_id: 'dev-3', items: [{ id: 'aoff-2', state: 'accepted', answered_at: 1000000 }, { id: 'aoff-1', state: 'withdrawn', withdrawn_at: 1000000 }] } })),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-2'), e(409, 'offer_answered')),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-2'), e(409, 'device_assigned')),
+    answer('aoff-2', 'u-user-1', 'decline', { answered: false, refused: 'offer_answered' }),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [
+      { action: 'offer_made', offer_id: 'aoff-1' }, { action: 'offer_made', offer_id: 'aoff-2' }, { action: 'offer_withdrawn', offer_id: 'aoff-1', replaced_by_offer_id: 'aoff-2' },
+      { action: 'offer_accepted', actor_id: 'u-user-1', device_id: 'dev-3', fleet_id: 'fl-a', offer_id: 'aoff-2', job_id: 'job-1', target_user_id: 'u-user-1' },
+    ] } })),
+  ]),
+  c('off-09', 'A decline assigns nothing and makes the offer declined, which no later answer changes; the device can be offered again', ['dm-offer-answer', 'dm-offer-states', 'dm-offer-audit'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: true, state: 'declined' }),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null, device_rev: 0 } })),
+    peek('jobs', { count: 0 }),
+    peek('events', { count: 0 }),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_answered' }),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: false, refused: 'offer_answered' }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'declined', answered_at: 1000000 }] } })),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-2'), e(200, null, { body: { change: { withdraws_offer_id: null } } })),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made' }, { action: 'offer_declined', actor_id: 'u-user-1', offer_id: 'aoff-1', target_user_id: 'u-user-1' }] } })),
+  ]),
+  c('off-10', 'An accept of a device that got another assignee since is device_assigned and the offer stays pending; once the device is unassigned the same offer is accepted', ['dm-offer-answer'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-2'), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202), '$p1'),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'device_assigned' }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: 'u-user-2' } })),
+    preview('u-owner-a', 'dev-3', UNASSIGN, e(200), 'p2'),
+    apply('u-owner-a', '$p2', 'k-2', e(202), '$p2'),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: true, state: 'accepted', job_id: 'job-3' }),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: 'u-user-1' } })),
+  ]),
+  c('off-11', 'An accept after the offerer lost device.assign (demoted, or disabled) is offer_authority_lost and the offer stays pending; a decline needs no authority of the offerer', ['dm-offer-answer', 'dm-revoke-now'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    ...offerMade(2, 'dev-7', 'u-user-2', 'u-owner-a2'),
+    world('fleet', DEMOTE_A),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_authority_lost' }),
+    offersOf('u-owner-a2', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-1'), e(403, 'forbidden')),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: true, state: 'declined' }),
+    world('user', { user: 'u-owner-a2', set: { disabled: true } }),
+    answer('aoff-2', 'u-user-2', 'accept', { answered: false, refused: 'offer_authority_lost' }),
+    device('u-user-2', 'dev-2', e(200, null, { body: { assigned_user_id: 'u-user-2' } })),
+    peek('events', { count: 0 }),
+    peek('jobs', { count: 0 }),
+  ], COOWNERS),
+  c('off-12', 'An offer is expired once the clock reaches its expiry, whether or not anything ran: an accept and a decline are then offer_expired', ['dm-offer-lifetime', 'dm-offer-answer'], [
+    ...offerMade(1, 'dev-3', 'u-user-1', 'u-owner-a', 300),
+    tick(299),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    tick(1),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_expired' }),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: false, refused: 'offer_expired' }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'expired' }] } })),
+    device('u-owner-a', 'dev-3', e(200, null, { body: { assigned_user_id: null } })),
+  ]),
+  c('off-13', 'An accept is the offered account\'s alone, and is checked again against the rules of an assignment: an account that left the fleet, or that reached five devices, is refused and the offer stays pending', ['dm-offer-answer', 'dm-enrol-limit'], [
+    ...offerMade(1, 'dev-3', 'u-user-4'),
+    ...offerMade(2, 'dev-7', 'u-user-4'),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: false, refused: 'not_found' }),
+    answer('aoff-9', 'u-user-4', 'accept', { answered: false, refused: 'not_found' }),
+    answer('aoff-1', 'u-user-4', 'accept', { answered: true, state: 'accepted' }),
+    answer('aoff-2', 'u-user-4', 'accept', { answered: false, refused: 'assignment_limit' }),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ id: 'aoff-2', state: 'pending' }] } })),
+    ...offerMade(3, 'dev-8', 'u-user-2'),
+    world('fleet', { fleet: 'fl-a', set: { members: ['u-user-1', 'u-user-4'] } }),
+    answer('aoff-3', 'u-user-2', 'accept', { answered: false, refused: 'user_not_in_fleet' }),
+    device('u-owner-a', 'dev-8', e(200, null, { body: { assigned_user_id: null } })),
+    caps('u-user-4', e(200, null, { device_ids: ids('dev-l1', 'dev-l2', 'dev-l3', 'dev-l4', 'dev-3') })),
+  ], devs(4)),
+  c('off-14', 'An accept waits for an open update, and every answer waits for the audit: both are refused and leave the offer pending', ['dm-offer-answer', 'dm-audit-fail-closed', 'dm-update-single'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    ...startUpdate(1, 'rel-3', undefined, 'dev-3'),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'device_busy' }),
+    world('audit', { down: true }),
+    answer('aoff-1', 'u-user-1', 'decline', { answered: false, refused: 'unavailable' }),
+    world('audit', { down: false }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'pending' }] } })),
+    peek('audit', { count: 2, items: [{ action: 'offer_made' }, { action: 'update_started' }] }),
+  ]),
+  c('off-15', 'An accept by the account that already holds the device is accepted and assigns nothing again: no put, no job, and the limit of five is not counted twice', ['dm-offer-answer'], [
+    ...offerMade(1, 'dev-3', 'u-user-4'),
+    preview('u-owner-a', 'dev-3', ASSIGN('u-user-4'), e(200), 'p1'),
+    apply('u-owner-a', '$p1', 'k-1', e(202), '$p1'),
+    answer('aoff-1', 'u-user-4', 'accept', { answered: true, state: 'accepted' }),
+    peek('events', { count: 1 }),
+    peek('jobs', { count: 1 }),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'accepted' }] } })),
+  ], devs(4)),
+  c('off-16', 'A revocation, a removal and a move withdraw the device\'s pending offer in the same apply; a revoked device is offered nothing and its offers stay readable', ['dm-offer-one-pending', 'dm-revoked', 'dm-offer-audit'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    ...lifecycle(1, 'dev-3', REVOKE),
+    offersOf('u-owner-a', 'dev-3', e(200, null, { body: { items: [{ id: 'aoff-1', state: 'withdrawn', withdrawn_at: 1000000 }] } })),
+    answer('aoff-1', 'u-user-1', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(409, 'device_revoked')),
+    preview('u-owner-a', 'dev-3', WITHDRAW('aoff-1'), e(409, 'device_revoked')),
+    ...offerMade(2, 'dev-7', 'u-user-1'),
+    ...lifecycle(2, 'dev-7', MOVE('fl-e')),
+    offersOf('u-owner-a', 'dev-7', e(200, null, { body: { items: [{ id: 'aoff-2', state: 'withdrawn' }] } })),
+    ...offerMade(3, 'dev-8', 'u-user-2'),
+    ...lifecycle(3, 'dev-8', REMOVE),
+    answer('aoff-3', 'u-user-2', 'accept', { answered: false, refused: 'offer_withdrawn' }),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ action: 'offer_made' }, { action: 'credentials_revoked', preview_id: 'prv-2' }, { action: 'offer_withdrawn', actor_id: 'u-owner-a', offer_id: 'aoff-1', preview_id: 'prv-2' }] } })),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{}, {}, {}, { action: 'offer_made', offer_id: 'aoff-2' }, { action: 'device_moved' }, { action: 'offer_withdrawn', offer_id: 'aoff-2', fleet_id: 'fl-a' }, { action: 'offer_made', offer_id: 'aoff-3' }, { action: 'device_removed' }, { action: 'offer_withdrawn', offer_id: 'aoff-3' }] } })),
+  ], WEST),
+  c('off-17', 'The offers of a device are a Fleet Owner\'s read: a member, its Device User and an Instance Admin are forbidden, anyone else not found', ['dm-offer-read', 'dm-hide', 'dm-no-widen'], [
+    ...offerMade(1, 'dev-3', 'u-user-1'),
+    offersOf('u-user-2', 'dev-3', e(403, 'forbidden')),
+    offersOf('u-user-1', 'dev-1', e(403, 'forbidden')),
+    offersOf('u-admin', 'dev-3', e(403, 'forbidden')),
+    offersOf('u-owner-b', 'dev-3', e(404, 'not_found')),
+    offersOf('u-owner-a', 'dev-99', e(404, 'not_found')),
+    offersOf(null, 'dev-3', e(401, 'unauthenticated')),
+    offersOf('u-owner-a', 'dev-1', e(200, null, { body: { device_id: 'dev-1', items: [] } })),
+  ]),
+  c('off-18', 'The apply of an offer checks again, in order: the account\'s place and count, a newer offer or a change of the device, the confirmation, the audit; and a replay is the first answer', ['dm-offer-refusals', 'dm-order', 'dm-confirm', 'dm-idempotent', 'dm-stale', 'dm-audit-fail-closed'], [
+    preview('u-owner-a', 'dev-3', OFFER('u-user-2'), e(200), 'o1'),
+    world('fleet', { fleet: 'fl-a', set: { members: ['u-user-1', 'u-user-4'] } }),
+    apply('u-owner-a', '$o1', 'k-1', e(422, 'user_not_in_fleet'), '$o1'),
+    world('fleet', { fleet: 'fl-a', set: { members: ['u-user-1', 'u-user-2', 'u-user-4'] } }),
+    preview('u-owner-a', 'dev-3', OFFER('u-user-1'), e(200), 'o2'),
+    apply('u-owner-a', '$o2', null, e(400, 'bad_request')),
+    apply('u-owner-a', '$o2', 'k-2', e(428, 'confirmation_required')),
+    apply('u-owner-a', '$o2', 'k-2', e(409, 'confirmation_invalid'), BAD_TOKEN),
+    world('audit', { down: true }),
+    apply('u-owner-a', '$o2', 'k-2', e(503, 'unavailable'), '$o2'),
+    world('audit', { down: false }),
+    apply('u-owner-a', '$o2', 'k-2', e(202, null, { body: { offer: { id: 'aoff-1' } } }), '$o2'),
+    apply('u-owner-a', '$o2', 'k-2', e(200, null, { same_body_as: 12 }), '$o2'),
+    apply('u-owner-a', '$o2', 'k-3', e(409, 'preview_consumed'), '$o2'),
+    preview('u-owner-a', 'dev-7', OFFER('u-user-4'), e(200), 'o3'),
+    preview('u-owner-a', 'dev-8', ASSIGN('u-user-4'), e(200), 'p4'),
+    apply('u-owner-a', '$p4', 'k-4', e(202), '$p4'),
+    apply('u-owner-a', '$o3', 'k-5', e(409, 'assignment_limit'), '$o3'),
+    preview('u-owner-a', 'dev-2', UNASSIGN, e(200), 'p6'),
+    apply('u-owner-a', '$p6', 'k-6', e(202), '$p6'),
+    preview('u-owner-a', 'dev-2', OFFER('u-user-1'), e(200), 'o7'),
+    world('device', { device: 'dev-2', set: { firmware: '0.3.21' } }),
+    apply('u-owner-a', '$o7', 'k-7', e(409, 'stale_preview'), '$o7'),
+    peek('audit', { count: 3, items: [{ action: 'offer_made' }, { action: 'device_assigned' }, { action: 'device_unassigned' }] }),
+  ], devs(4)),
+]);
+
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');
-for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');
+for (const [name, doc] of Object.entries({ access, enrol: enrolment, assign, update, reads, jobs: jobsCases, discovery, audit: auditCases, fleets: fleetCases, config: configCases, lifecycle: lifecycleCases, console: consoleCases, logtail: logtailCases, offers: offerCases })) emit(`cases/${name}.json`, JSON.stringify(doc, null, 1) + '\n');

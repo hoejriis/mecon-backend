@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.9",
+ "contract": "mecon-device-management/1.0.0-draft.10",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {

@@ -38,10 +38,24 @@
     "lifecycle",
     "console",
     "logtail",
-    "steps"
+    "steps",
+    "offers"
   ],
   "additionalProperties": false,
   "properties": {
+    "offers": {
+      "type": "object",
+      "description": "Device assignment offers, the offering half: the states shared with the Reader API, the operations that make and withdraw one, their audit actions, the refusal for each final state, and what an answer is refused with, in order.",
+      "required": ["states", "operations", "audit_actions", "closed", "accept_refusals"],
+      "additionalProperties": false,
+      "properties": {
+        "states": {"type": "array", "items": {"enum": ["pending", "accepted", "declined", "withdrawn", "expired"]}},
+        "operations": {"type": "array", "items": {"type": "string"}},
+        "audit_actions": {"type": "array", "items": {"type": "string"}},
+        "closed": {"type": "object", "additionalProperties": {"type": "string"}},
+        "accept_refusals": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "steps": {
       "type": "object",
       "description": "The typed steps of an enrolment: their kinds, the kinds the Backend issues, the members of each, the keys of a broker profile as the firmware documents them with the kind of value each takes, which fields are secret, and the longest CA.",

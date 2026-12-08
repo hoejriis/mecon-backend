@@ -1,0 +1,14 @@
+{
+ "preview_id": "prv-1",
+ "device_id": "dev-3",
+ "operation": "device.offer",
+ "device_rev": 0,
+ "expires_at": 1000300,
+ "requires_confirmation": true,
+ "confirm_token": "ct_04235cf38ee974b1f44ca2a663a57876",
+ "change": {
+  "offer_account_id": "u-user-1",
+  "offer_expires_at": 1604800,
+  "withdraws_offer_id": null
+ }
+}

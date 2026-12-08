@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.9",
+ "contract": "mecon-device-management/1.0.0-draft.10",
  "synthetic": true,
  "group": "lifecycle",
  "cases": [
@@ -1566,6 +1566,23 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "The device's credentials are revoked: nothing is sent to it. It comes back only as a new device, after a factory reset by cable and a new enrolment."
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }

@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.9';
+export const CONTRACT_VERSION = '1.0.0-draft.10';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -55,11 +55,12 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
   device_busy: 409, needs_recovery: 409, not_reachable: 409, not_cancellable: 409, device_revoked: 409, subscription_limit: 409, subscription_ended: 409,
+  offer_answered: 409, offer_withdrawn: 409, offer_expired: 409,
   stale_preview: 409, preview_expired: 409, preview_consumed: 409, confirmation_invalid: 409, idempotency_conflict: 409,
   invalid_value: 422, user_not_in_fleet: 422, role_mismatch: 422, proof_invalid: 422, binding_invalid: 422, cable_required: 422, release_not_published: 422, release_incompatible: 422,
   confirmation_required: 428, unsupported: 501, not_enabled: 501, unavailable: 503,
@@ -113,7 +114,30 @@ export const OPERATIONS = {
   'device.report_lost': { allow: ['fleet_owner'], kind: 'change' },
   'console.run': { allow: ['fleet_owner'], kind: 'run' },
   'logtail.subscribe': { allow: ['fleet_owner'], kind: 'stream', capability: 'stream.logs' },
+  'device.offer': { allow: ['fleet_owner'], kind: 'change' },
+  'device.offer_withdraw': { allow: ['fleet_owner'], kind: 'change' },
+  'offers.list': { allow: ['fleet_owner'], kind: 'direct' },
 };
+
+// ---- device assignment offers, the offering half: the receiving half (list, accept, decline) is the Reader API's
+/** The changes of an offer: making one and withdrawing one. Each is a Fleet Owner's, previewed, confirmed and audited, and makes no job: an offer is not a change of the device and does not move its revision. */
+export const OFFER_OPERATIONS = ['device.offer', 'device.offer_withdraw'];
+/** The states of an offer, shared with the Reader API: every state but `pending` is final. `expired` is the clock's: a pending offer is expired once now >= expires_at, with no sweep. */
+export const OFFER_STATES = ['pending', 'accepted', 'declined', 'withdrawn', 'expired'];
+/** The lifetime of an offer, in seconds: the default, and the least and the most a Fleet Owner may ask for. */
+export const OFFER_TTL_DEFAULT_S = 604800;
+export const OFFER_TTL_MIN_S = 300;
+export const OFFER_TTL_MAX_S = 604800;
+/** The audit actions of an offer. Its expiry writes none: it is the clock. */
+export const OFFER_ACTIONS = ['offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined'];
+/** The refusal for an offer that is no longer pending, by its state: the Reader API's codes for the same states. */
+export const OFFER_CLOSED = { expired: 'offer_expired', accepted: 'offer_answered', declined: 'offer_answered', withdrawn: 'offer_withdrawn' };
+/**
+ * What an answer to an offer, made on the Reader API, is refused with here, in the order it is checked; a refusal changes nothing.
+ * A decline is checked up to and including `offer_withdrawn`, and then for the audit only. The last four are this contract's
+ * rules of an assignment (`dm-assign`, `dm-enrol-limit`, `dc-one-update`) applied again at the accept.
+ */
+export const ACCEPT_REFUSALS = ['not_found', 'offer_expired', 'offer_answered', 'offer_withdrawn', 'offer_authority_lost', 'device_assigned', 'user_not_in_fleet', 'assignment_limit', 'device_busy', 'unavailable'];
 
 // ---- the lifecycle of a device: moved to another fleet, removed from its fleet, its credentials revoked, reported lost
 /** The operations that change where a device belongs or whether its credentials are accepted. Each is a change of a Fleet Owner of its fleet, previewed, confirmed and audited, in force at the apply, and makes no job: a move that ends an assignment makes the unassignment's identity job. */
@@ -185,7 +209,7 @@ export const CONFIG_OUTCOMES = ['pending', 'applied', 'refused', 'unknown'];
 /** The keys that hold a position: never in an answer about a Companion, whose position is its user's and consent-controlled elsewhere. */
 export const LOCATION_KEYS = ['lat', 'lon'];
 /** The operations a preview shows and an apply does. */
-export const PREVIEW_OPERATIONS = ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...LIFECYCLE_OPERATIONS];
+export const PREVIEW_OPERATIONS = ['firmware.update', 'device.assign', 'device.unassign', ...Object.keys(CONFIG_KINDS), 'device.reboot', ...OFFER_OPERATIONS, ...LIFECYCLE_OPERATIONS];
 const BOTH = ['companion', 'repeater'];
 const REP = ['repeater'];
 const FW = 'the public firmware, ';
@@ -447,7 +471,11 @@ export class Backend {
     this.jobs = [];
     this.audit = [];
     this.events = [];
-    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0 };
+    this.counters = { req: 0, aud: 0, prv: 0, job: 0, enr: 0, dev: 0, tail: 0, tev: 0, aoff: 0 };
+    /** The device assignment offers made at this peer, by id, each with every state it has been in. */
+    this.offers = new Map();
+    /** Each accept that assigned a device: the offer, the account, and whether its offerer held `device.assign` then. */
+    this.accepts = [];
     this.auditDown = false;
     /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
     this.consoleLines = new Map();
@@ -540,7 +568,7 @@ export class Backend {
       if (this.versionOf(dev) === null) return { availability: 'unsupported', reason: REASONS.no_version };
       return dev.capabilities.some((c) => c === 'update.ota' || c === 'update.serial_dfu') ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
     }
-    if (operation === 'device.assign' || operation === 'device.unassign') return dev.role === 'companion' ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.role };
+    if (operation === 'device.assign' || operation === 'device.unassign' || OFFER_OPERATIONS.includes(operation)) return dev.role === 'companion' ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.role };
     if (CONFIG_KINDS[operation]) {
       if (!CONFIG_KINDS[operation].roles.includes(dev.role)) return { availability: 'unsupported', reason: REASONS.role };
       return dev.capabilities.includes(CONFIG_KINDS[operation].capability) ? { availability: 'available' } : { availability: 'unsupported', reason: REASONS.no_capability };
@@ -1591,6 +1619,27 @@ export class Backend {
       const after = op === 'device.report_lost' ? 'lost' : before === 'active' ? 'revoked' : before;
       args = {};
       change = { lifecycle_before: before, lifecycle_after: after, assigned_user_before: u, assigned_user_after: null, authorization_revoked_for: u !== null ? [u] : [], ...(op === 'device.remove' ? { fleet_before: dev.fleet, fleet_after: null } : {}) };
+    } else if (op === 'device.offer') {
+      // an offer is refused as an assignment would be: the account must be able to hold a device of the fleet, and a device that has an assignee is unassigned first
+      const account = body.account_id;
+      if (typeof account !== 'string' || !ID.test(account)) return this.fail('invalid_value');
+      const ttl = body.expires_in_s ?? OFFER_TTL_DEFAULT_S;
+      if (!Number.isInteger(ttl) || ttl < OFFER_TTL_MIN_S || ttl > OFFER_TTL_MAX_S) return this.fail('invalid_value');
+      if (!this.inFleet(account, dev.fleet)) return this.fail('user_not_in_fleet');
+      if (dev.assigned ?? null) return this.fail('device_assigned');
+      if (this.assignedCount(account) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+      args = { account_id: account, expires_in_s: ttl };
+      change = { offer_account_id: account, offer_expires_at: this.now + ttl, withdraws_offer_id: this.pendingOffer(deviceId)?.id ?? null };
+    } else if (op === 'device.offer_withdraw') {
+      const id = body.offer_id;
+      if (typeof id !== 'string' || !ID.test(id)) return this.fail('invalid_value');
+      const offer = this.offers.get(id);
+      // an offer of another device is one this device does not have
+      if (!offer || offer.device_id !== deviceId) return this.fail('not_found');
+      const closed = OFFER_CLOSED[this.offerState(offer)];
+      if (closed) return this.fail(closed);
+      args = { offer_id: id };
+      change = { offer_id: id, offer_account_id: offer.account_id };
     } else if (op === 'device.assign') {
       const u = body.user_id;
       if (typeof u !== 'string' || !ID.test(u)) return this.fail('invalid_value');
@@ -1649,6 +1698,18 @@ export class Backend {
       if (p.change.assigned_user_after !== null && !this.inFleet(p.change.assigned_user_after, p.args.fleet_id)) return this.fail('user_not_in_fleet');
       if (this.busyForMove(p.device, o.dev)) return this.fail('device_busy');
     }
+    if (p.operation === 'device.offer') {
+      // the account is not the device's, and an offer does not move the revision: both are checked again as they are now
+      const u = p.args.account_id;
+      if (!this.inFleet(u, o.dev.fleet)) return this.fail('user_not_in_fleet');
+      if (this.assignedCount(u) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
+      const pending = this.pendingOffer(p.device);
+      if (pending && pending.id !== p.change.withdraws_offer_id) return this.fail('stale_preview');
+    }
+    if (p.operation === 'device.offer_withdraw') {
+      const closed = OFFER_CLOSED[this.offerState(this.offers.get(p.args.offer_id))];
+      if (closed) return this.fail(closed);
+    }
     if (token === undefined) return this.fail('confirmation_required');
     if (token !== p.confirm_token) return this.fail('confirmation_invalid');
     if (this.auditDown) return this.fail('unavailable');
@@ -1657,6 +1718,9 @@ export class Backend {
     let job = null;
     let action;
     let cleared;
+    let offer = null;
+    /** Pending offers this apply withdraws besides the one it names: an older offer of the device, or every pending one when its place or its credentials end. */
+    const withdrawn = [];
     if (p.operation === 'firmware.update') {
       const r = now;
       job = this.makeJob('firmware.update', actor, dev, p.device, { release_id: p.args.release_id, method: p.args.method }, JOB_TTL_S);
@@ -1691,6 +1755,16 @@ export class Backend {
       job.assignment_stamp = this.applied.get(p.device);
       dev.retire = { stamp: job.assignment_stamp, was };
       action = 'device_unassigned';
+    } else if (p.operation === 'device.offer') {
+      // a newer offer for the device withdraws the older pending one: a device has at most one pending offer
+      const older = this.pendingOffer(p.device);
+      offer = this.makeOffer(actor, p.device, p.args);
+      if (older) withdrawn.push([older, { replaced_by_offer_id: offer.id }]);
+      action = 'offer_made';
+    } else if (p.operation === 'device.offer_withdraw') {
+      offer = this.offers.get(p.args.offer_id);
+      this.closeOffer(offer, 'withdrawn');
+      action = 'offer_withdrawn';
     } else if (p.operation === 'device.move') {
       dev.fleet = p.args.fleet_id;
       if (p.change.assigned_user_after === null && dev.assigned) {
@@ -1709,18 +1783,26 @@ export class Backend {
       if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }
       action = LIFECYCLE_ACTIONS[p.operation];
     }
-    this.bump(p.device);
+    // an offer is made for the device in its fleet: a move, a removal, a revocation and a report of loss withdraw a pending one
+    if (LIFECYCLE_OPERATIONS.includes(p.operation) && this.pendingOffer(p.device)) withdrawn.push([this.pendingOffer(p.device), {}]);
+    if (!OFFER_OPERATIONS.includes(p.operation)) this.bump(p.device);
     p.consumed = true;
     const ids = { device_id: p.device, fleet_id: p.operation === 'device.remove' ? fleetBefore : dev.fleet, job_id: job?.id, preview_id: p.id };
+    if (offer) { ids.offer_id = offer.id; ids.target_user_id = offer.account_id; }
     if (p.operation === 'device.move') ids.from_fleet_id = fleetBefore;
     if (cleared) ids.target_user_id = cleared;
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);
     const audit_id = this.writeAudit(actor, action, ids);
+    for (const [older, more] of withdrawn) {
+      this.closeOffer(older, 'withdrawn');
+      this.writeAudit(actor, 'offer_withdrawn', { device_id: p.device, fleet_id: fleetBefore, offer_id: older.id, target_user_id: older.account_id, preview_id: p.id, ...more });
+    }
     // a subscription to the live log of a device that moved, or whose credentials ended, ends with it
     if (LIFECYCLE_OPERATIONS.includes(p.operation)) this.sweepTails();
     const body = { preview_id: p.id, device_rev: this.revOf(p.device), audit_id, job: job ? this.jobView(job) : null };
+    if (offer) body.offer = this.offerView(offer);
     this.idem.set(`${actor}|${idem}`, { preview: previewId, body, early: LIFECYCLE_OPERATIONS.includes(p.operation) && p.operation !== 'device.move' });
     return this.ok(202, body);
   }
@@ -1748,6 +1830,111 @@ export class Backend {
       for (const j of this.jobs) if (j.device_id === deviceId) j.sealed_at = j.history.length;
     }
     return was;
+  }
+  // ---- device assignment offers: the offering half. Making and withdrawing one go through the preview and the apply above.
+  /** The state of an offer now: a pending offer is expired once the clock reaches its expiry, with or without anything run. */
+  offerState(o) { return o.state === 'pending' && this.now >= o.expires_at ? 'expired' : o.state; }
+  /** The one pending offer of a device, or none. */
+  pendingOffer(deviceId) { return [...this.offers.values()].find((o) => o.device_id === deviceId && this.offerState(o) === 'pending') ?? null; }
+  makeOffer(actor, deviceId, args) {
+    const o = { id: this.next('aoff'), device_id: deviceId, account_id: args.account_id, offered_by: actor, state: 'pending', created_at: this.now, expires_at: this.now + args.expires_in_s, answered_at: null, withdrawn_at: null, history: ['pending'] };
+    this.offers.set(o.id, o);
+    return o;
+  }
+  /** An offer leaves `pending` once, for a final state, at the time of the clock. */
+  closeOffer(o, state) {
+    o.state = state;
+    o.history.push(state);
+    if (state === 'withdrawn') o.withdrawn_at = this.now; else o.answered_at = this.now;
+  }
+  /** An offer as its offerer's side reads it: ids, its state and its times, and nothing else. */
+  offerView(o) {
+    const state = this.offerState(o);
+    return { id: o.id, device_id: o.device_id, account_id: o.account_id, offered_by: o.offered_by, state, created_at: o.created_at, expires_at: o.expires_at, ...(o.answered_at !== null ? { answered_at: o.answered_at } : {}), ...(o.withdrawn_at !== null ? { withdrawn_at: o.withdrawn_at } : {}) };
+  }
+  /** Whether an account holds `device.assign` on a device now: an enabled owner of its fleet, the device in it and live. */
+  holdsAssign(u, deviceId) {
+    const s = this.standing(u, deviceId);
+    return this.enabled(u) && s.exists && this.allowed('device.assign', s.held) && this.stillAllowed('device.assign', s.dev);
+  }
+  /** Every offer of a device, in every state, newest first: a direct read of the Backend's records for a Fleet Owner of its fleet. */
+  listDeviceAssignmentOffers(actor, deviceId) {
+    const o = this.open(actor, deviceId);
+    if (o.err) return o.err;
+    if (!this.allowed('offers.list', o.s.held)) return this.fail('forbidden');
+    const n = (x) => Number(x.id.replace('aoff-', ''));
+    const items = [...this.offers.values()].filter((x) => x.device_id === deviceId).sort((x, y) => y.created_at - x.created_at || n(y) - n(x)).map((x) => this.offerView(x));
+    return this.ok(200, { device_id: deviceId, items });
+  }
+  /**
+   * The answer to an offer, made by the account offered the device on the Reader API: not a request of this API, so a world step
+   * in the cases. An accept assigns the device with the effect of the offerer's own `device.assign`: the assignment is in force at
+   * once, one federated put, the identity job (the offerer's, as theirs would have been) and `identity_sync` pending. A refusal
+   * changes nothing and the offer stays as it was. A decline needs no authority of the offerer and looks at nobody's devices.
+   */
+  answerOffer(offerId, account, answer) {
+    const refuse = (code) => ({ answered: false, refused: code });
+    const o = this.offers.get(offerId);
+    // another account's offer, like one that does not exist, is not found: the Reader API's own rule
+    if (!o || o.account_id !== account || !this.session(account)) return refuse('not_found');
+    const closed = OFFER_CLOSED[this.offerState(o)];
+    if (closed) return refuse(closed);
+    const dev = this.devices[o.device_id];
+    if (answer === 'accept') {
+      if (!this.holdsAssign(o.offered_by, o.device_id)) return refuse('offer_authority_lost');
+      // the account the offer names may already hold the device: then nothing is assigned again
+      if (dev.assigned && dev.assigned !== account) return refuse('device_assigned');
+      if (!this.inFleet(account, dev.fleet)) return refuse('user_not_in_fleet');
+      if (!dev.assigned && this.assignedCount(account) >= MAX_DEVICES_PER_USER) return refuse('assignment_limit');
+      if (dev.update) return refuse('device_busy');
+    }
+    if (this.auditDown) return refuse('unavailable');
+    const ids = { device_id: o.device_id, fleet_id: dev.fleet, offer_id: o.id, target_user_id: account };
+    if (answer !== 'accept') {
+      this.closeOffer(o, 'declined');
+      this.writeAudit(account, 'offer_declined', ids);
+      return { answered: true, state: 'declined' };
+    }
+    let job = null;
+    if (!dev.assigned) {
+      dev.assigned = account;
+      dev.identity_sync = 'pending';
+      this.emitAssignment(o.device_id, account);
+      job = this.makeJob('device.assign', o.offered_by, dev, o.device_id, { user_id: account }, JOB_TTL_S);
+      job.assignment_stamp = this.applied.get(o.device_id);
+      dev.grant = { stamp: job.assignment_stamp, user: account };
+      this.bump(o.device_id);
+    }
+    this.accepts.push({ offer: o.id, account: account, right: this.holdsAssign(o.offered_by, o.device_id) });
+    this.closeOffer(o, 'accepted');
+    this.writeAudit(account, 'offer_accepted', { ...ids, job_id: job?.id });
+    return { answered: true, state: 'accepted', ...(job ? { job_id: job.id } : {}) };
+  }
+  /**
+   * What must hold of every offer: a device has at most one pending offer; a final state is never left; the lifetime is within its
+   * bounds; an answer time only on an answered offer and a withdrawal time only on a withdrawn one; every accept was made while its
+   * offerer held `device.assign` and left its offer `accepted`; no offer, list or audit entry carries an account's
+   * address; and the audit names an offer on an offer's entries and on no other.
+   */
+  offerProblems() {
+    const bad = [];
+    const offers = [...this.offers.values()];
+    const pending = offers.filter((o) => this.offerState(o) === 'pending').map((o) => o.device_id);
+    if (new Set(pending).size !== pending.length) bad.push('a device has two pending offers');
+    for (const o of offers) {
+      if (o.history.slice(1).some((x) => x === 'pending') || o.history.length > 2 || !o.history.every((x) => OFFER_STATES.includes(x))) bad.push(`offer ${o.id} left a final state, or is in a state that is not one: ${o.history.join(' -> ')}`);
+      const ttl = o.expires_at - o.created_at;
+      if (ttl < OFFER_TTL_MIN_S || ttl > OFFER_TTL_MAX_S) bad.push(`offer ${o.id} lives ${ttl} seconds`);
+      if ((o.answered_at !== null) !== ['accepted', 'declined'].includes(o.state) || (o.withdrawn_at !== null) !== (o.state === 'withdrawn')) bad.push(`offer ${o.id} is ${o.state} and its times disagree`);
+    }
+    for (const a of this.accepts) {
+      if (!a.right) bad.push(`offer ${a.offer} was accepted after its offerer lost device.assign`);
+      if (this.offers.get(a.offer).state !== 'accepted') bad.push(`offer ${a.offer} was accepted and is ${this.offers.get(a.offer).state}`);
+    }
+    const text = JSON.stringify([offers, offers.map((o) => this.offerView(o)), this.audit]);
+    for (const u of Object.values(this.users)) if (u.email && text.includes(u.email)) bad.push('an offer or the audit carries an account\'s address');
+    for (const e of this.audit) if ((e.offer_id !== undefined) !== OFFER_ACTIONS.includes(e.action) || (e.replaced_by_offer_id !== undefined && e.action !== 'offer_withdrawn')) bad.push(`audit entry ${e.id} names an offer without being an offer's, or is one's that names none`);
+    return bad;
   }
   /** What a device holds that only its own word may change: sealed when its credentials are revoked, never to change after. */
   sealOf(dev) { return canon({ firmware: dev.firmware, needs_recovery: dev.needs_recovery === true, config: dev.config ?? null, usig: dev.usig ?? null }); }
@@ -2063,7 +2250,7 @@ export class Backend {
       for (const j of this.jobs.filter((x) => x.device_id === id && x.operation === 'firmware.update' && x.state === 'succeeded')) if (d.firmware !== j.update.to_version && !this.jobs.some((y) => y.device_id === id && y.operation === 'firmware.update' && y.state === 'succeeded' && y.created_at > j.created_at)) bad.push(`device ${id} did not confirm the version of its succeeded update`);
     }
     bad.push(...this.lifecycleProblems());
-    bad.push(...this.consoleProblems(), ...this.tailProblems());
+    bad.push(...this.consoleProblems(), ...this.tailProblems(), ...this.offerProblems());
     return bad;
   }
   /**

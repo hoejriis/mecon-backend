@@ -141,7 +141,7 @@ class World:
                 self.registry[c["handle"]] = {**c, "deployment_id": c.get("deployment_id", dep.id)}
             auth = MemoryAuthority(dep.id, self.registry, dep.sources)
             for name in d["peers"]:
-                store = Store(str(tmp / f"{name}.sqlite3"), clock=lambda dep=dep: dep.now, retention_days=dep.retention_days)
+                store = Store(str(tmp / name), clock=lambda dep=dep: dep.now, retention_days=dep.retention_days)
                 client = TestClient(create_app(store, auth, dep.admission))
                 self.peers[name] = (dep, store, client)
 

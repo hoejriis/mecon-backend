@@ -44,7 +44,7 @@ def test_coarsening_rounds_half_up_and_drops_what_names_an_observer():
 
 @pytest.fixture
 def store(tmp_path):
-    s = Store(str(tmp_path / "c.sqlite3"), clock=lambda: NOW)
+    s = Store(str(tmp_path / "store"), clock=lambda: NOW)
     yield s
     s.close()
 

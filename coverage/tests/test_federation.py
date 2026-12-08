@@ -1,6 +1,5 @@
-"""Catch-up beyond the contract's cases: the v1 to v2 migration, pages applied whole or not at all, malformed pages,
-the parameters, and catch-up only for a peer of this Deployment."""
-import sqlite3
+"""Catch-up beyond the contract's cases: pages applied whole or not at all, malformed pages, the parameters, and
+catch-up only for a peer of this Deployment."""
 
 import pytest
 from starlette.testclient import TestClient
@@ -8,7 +7,7 @@ from starlette.testclient import TestClient
 from mecon_coverage.app import PREFIX, create_app
 from mecon_coverage.authority import MemoryAuthority
 from mecon_coverage.federation import pull
-from mecon_coverage.store import _SCHEMA_V1, StorageUnavailable, Store
+from mecon_coverage.store import StorageUnavailable, Store
 
 NOW = 1768800000
 
@@ -21,8 +20,8 @@ def rec(i, src="src_aaaa000000000001"):
 
 @pytest.fixture
 def pair(tmp_path):
-    a = Store(str(tmp_path / "a.sqlite3"), clock=lambda: NOW)
-    b = Store(str(tmp_path / "b.sqlite3"), clock=lambda: NOW)
+    a = Store(str(tmp_path / "a"), clock=lambda: NOW)
+    b = Store(str(tmp_path / "b"), clock=lambda: NOW)
     creds = {"peer": {"kind": "peer", "deployment_id": "dep"},
              "peer-other": {"kind": "peer", "deployment_id": "dep-b"},
              "peer-nodep": {"kind": "peer"},
@@ -40,21 +39,6 @@ def fetcher(client, token="peer"):
         r = client.get(PREFIX + "/federation/events", params=params, headers={"authorization": f"Bearer {token}"})
         return r.status_code, r.json()
     return fetch
-
-
-def test_a_version_1_store_migrates_to_2_and_keeps_its_records(tmp_path):
-    p = str(tmp_path / "v1.sqlite3")
-    db = sqlite3.connect(p, isolation_level=None)
-    for stmt in _SCHEMA_V1.split(";"):
-        if stmt.strip():
-            db.execute(stmt)
-    db.execute("INSERT INTO observations VALUES ('n_" + "0" * 31 + "1', 'src_aaaa000000000001', 1, 'd', '{}')")
-    db.execute("PRAGMA user_version=1")
-    db.close()
-    s = Store(p, clock=lambda: NOW)
-    assert s._db.execute("PRAGMA user_version").fetchone()[0] == 2
-    assert s.count_all() == 1 and s.epoch() == 1
-    s.close()
 
 
 @pytest.mark.parametrize("token, status, code", [("peer-other", 401, "unauthenticated"),

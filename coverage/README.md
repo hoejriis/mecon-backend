@@ -2,7 +2,7 @@
 
 Takes coverage observations in and stores them, as the coverage ingestion contract
 ([`contracts/coverage-ingestion/v1`](../contracts/coverage-ingestion/v1/README.md)) describes. It runs as its own
-process with its own SQLite file, apart from every other database.
+process with its own store directory of SQLite files, apart from every other database.
 
 What it covers so far:
 
@@ -13,7 +13,7 @@ What it covers so far:
   of kind `peer`.
 
 It also holds the read and credential-scope rules (`access.py`) that the reading surface and credential minting
-will call. Those surfaces, scheduled pruning and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
+will call. Those surfaces, scheduled pruning and compaction, and wiring into the Backend's profiles come in later slices. Nothing is claimed to work with the third-party app until it has been checked
 against a real device.
 
 ## How a request is handled
@@ -32,10 +32,10 @@ Then every item is judged on its own. A rejected item does not stop the others.
 first is `accepted` and the later one `duplicate`. A write starts as soon as the writer is free, after an optional
 linger of at most 1 second, or at once when the group holds 5,000 items. While a write runs, new requests form the
 next group. Items are judged before joining, so one request's bad item never fails another's write. All database work
-runs on the event loop's thread, on one connection.
+runs on the event loop's thread.
 
-Everything a group stores goes into that one transaction. `journal_mode` is WAL and `synchronous`
-is FULL. The answer says `durable: true` only after `COMMIT` has returned. If the commit fails, every request in the group
+Everything a group stores goes into that one transaction on the current day's file. Every file uses WAL with
+`synchronous` FULL. The answer says `durable: true` only after `COMMIT` has returned. If the commit fails, every request in the group
 is answered 503 and nothing from any of them is stored, so each client sends the same batch again.
 
 Dedup is decided by `observation_id`:
@@ -47,8 +47,34 @@ Dedup is decided by `observation_id`:
 A forwarded item has no identifier of its own. It gets `a_` plus the first 32 hex digits of a SHA-256 over its
 source and content (section 5.2). Coordinates in that hash are rounded to six decimals, with ties to the even digit.
 
-Every stored record also appends a row to an append-only event table, so the catch-up route can be served later
-from the same file. The schema version is kept in `PRAGMA user_version`.
+Every stored record also appends a row to an append-only event table, so the catch-up route can be served from the
+same files. The layout version is kept in each file's `PRAGMA user_version`, and a newer one is refused.
+
+## Daily files (section 7.7)
+
+The store is a directory:
+
+- `days/YYYY-MM-DD.sqlite3`, one per UTC day of storage (not of `captured_at`): observations, events and the file's
+  own `pending_delete` rows. Only today's file takes group commits; older files are written only to delete rows. A
+  commit never spans two files.
+- `guards.sqlite3`: tombstones, retired sources and the log epoch. They must outlive any day file.
+- `ids.sqlite3`: an index from `observation_id` to its day. It is only a hint. A hit is confirmed in its file;
+  a miss or a stale entry falls back to probing the files from `day(captured_at − 300 s)` to today (a record is
+  never stored more than 300 s before its `captured_at`).
+
+Writes that touch two files are ordered so a crash between them leaves something the startup sweep finishes:
+
+- **A smaller-digest copy of a record held in an older file** is written to today's file with a `pending_delete`
+  row in the same commit; the older copy is deleted after it. Until then the lookup prefers the newer copy, so
+  catch-up sends exactly one.
+- **A tombstone or retirement** commits its event and a `pending_delete` row in today's file first. The guard is
+  written after that commit, then the records are deleted from whichever files hold them. A crash can leave an event
+  without its guard, never a guard without its event.
+- **The startup sweep** reads `pending_delete` in every day file and finishes each row, writing a missing guard.
+
+**Retention is a file delete** (`expire_files()`). A day file goes once every record in it is past retention, it has
+no pending row, no tombstone or retirement event in it belongs to a guard still kept, and the processor has taken it
+(`oldest_untaken_day`, a seam until the processor exists). Today's file is never deleted.
 
 ## Catch-up between peers
 
@@ -57,8 +83,10 @@ are records, tombstones and source retirements, never database pages.
 
 - **Who:** only a credential of kind `peer` that belongs to this Deployment. Any other credential is refused before
   anything is read.
-- **Cursor:** `c<epoch>.<position>`. A cursor that is not one is 400 `bad_cursor`. A cursor from a log that was
-  rebuilt (compaction starts a new epoch), or one past the end of the log, is 410 `cursor_expired`. The reader then
+- **Cursor:** `c<epoch>.<position>`. The position is one sequence across the day files. A cursor that is not one is
+  400 `bad_cursor`. A cursor from a log that was rebuilt (compaction starts a new epoch), or one whose event is no
+  longer in any file (past the end, or in a day file deleted at retention), is 410 `cursor_expired`, never a silent
+  skip. The reader then
   starts again from the beginning; applying an event twice changes nothing.
 - **What is sent:** a record only while it is still the stored, eligible one. A deleted, retired, expired or
   superseded record is skipped; its tombstone or retirement is sent. A tombstone or retirement deletes the stored
@@ -69,6 +97,8 @@ are records, tombstones and source retirements, never database pages.
   between peers belongs to the federation contract; `pull` takes a `fetch` callable.
 - **Forgetting:** `prune()` forgets tombstones and retirements after retention plus 30 days. A copy that old is
   refused as `expired`, so nothing comes back. Running it on a schedule is a later slice.
+- **Compaction** rebuilds the log in today's file in a new epoch and clears the other files' events; the sweep
+  finishes it after a crash.
 
 ## Who may read, and who may create a credential
 
@@ -98,7 +128,7 @@ python scripts/mutation.py   # every mutant must make a test fail
 ```
 
 `tests/test_contract_cases.py` replays the contract's cases against the app through ASGI. Each peer has its own
-SQLite file. The replay checks:
+store directory. The replay checks:
 
 - every request body against its OpenAPI schema;
 - every answer for status, error code, `retryable`, `Retry-After`, counts and results;

@@ -205,7 +205,7 @@ The Fleet and Admin workspaces are web only: they are part of the web Reader and
 - [Acceptance](MVP1_ACCEPTANCE.md)
 - the repository README
 
-Target UX: not implemented or verified. The deployed Reader still shows the five-tab shell.
+Implementation note (2026-12-08): the four-tab shell, connectivity header, role-aware Settings and Fleet workspace are implemented in the Reader and contained in release v0.9.20, which the restricted Reader serves; none is verified on real devices, and the Fleet and admin screens have run against a mock Backend only. See [what the Reader implements](READER_UX.md#what-the-reader-source-implements-release-v0920).
 
 ## ADR-025 Observation pipeline: per-receiver inboxes, batched commits and one processor — accepted 7 December 2026
 

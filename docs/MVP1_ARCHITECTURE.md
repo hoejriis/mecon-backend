@@ -19,7 +19,7 @@ flowchart TD
 
 ## Responsibilities
 
-**Reader:** persistent bottom **Chats / Map / Fleet / Settings** navigation across phone, tablet and web, under a connectivity top bar, with Channels inside Chats and Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); the deployed shell still has the earlier five tabs); presentation, device/transport state, user interactions, local BLE adapter, identity selection and normalized message display. No direct MQTT credentials, MECON Backend internals, fleet-management bypass or Backend business logic.
+**Reader:** persistent bottom **Chats / Map / Fleet / Settings** navigation across phone, tablet and web, under a connectivity top bar, with Channels inside Chats and Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)); presentation, device/transport state, user interactions, local BLE adapter, identity selection and normalized message display. No direct MQTT credentials, MECON Backend internals, fleet-management bypass or Backend business logic.
 
 **Companion:** canonical device identity and native MeshCore BLE operations; BLE may provide local messages and sends where supported. No assumption that browser can export keys or perform all stock-app operations.
 
@@ -53,18 +53,5 @@ Broad offline history (a bounded encrypted cache with passkey unlock and leases 
 
 ## Restricted Reader deployment and availability
 
-**Approved 17 November 2026; availability as of 27 November 2026.** The first Reader deployment is an access-restricted integration environment, independently deployed from the public Reader code and connected to the existing hosted Backend. It is **not** a public beta, a cutover or a public Backend replacement.
+**Availability is recorded once, dated, in [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability)**; this document does not restate it. The first Reader deployment, approved 17 November 2026, is an access-restricted integration environment for existing hosted-Backend users only, independently deployed from the public Reader code and connected to the existing hosted Backend. It is **not** a public beta, a cutover or a public Backend replacement; public beta/GA and production RF writes each need their own acceptance and approval. Evidence is in the [acceptance matrix](MVP1_ACCEPTANCE.md); the normative design is [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md).
 
-- **Access:** exactly the existing hosted-Backend users, through the Backend's own login, session and per-user capability checks. No independent user store, self-signup, extra grants or bypass through the API or live updates. Administrators and Fleet Owners do not gain other users' private messages.
-- **Integration:** the versioned Reader API ([contract](READER_API_CONTRACT.md), [OpenAPI](../contracts/reader-api/v1/openapi.yaml)), HTTPS, a secure cross-origin session/CSRF/live-update arrangement, sanitized fixtures and auditable configuration. No private credentials in public client code.
-- **Coexistence:** the existing hosted Backend's UI, Backend, MQTT and USB agent stay in service.
-- **Separate gates:** public beta/GA and production RF writes each need their own acceptance and approval. Nothing in the restricted deployment waits for, or is blocked by, those gates or by real-hardware Bluefy results.
-
-| Status | What |
-|---|---|
-| **Deployed (restricted, existing hosted-Backend users only)** | The Reader shell with the five-tab navigation (Chats / Nodes / Map / Tools / Settings), the login client, the design system and a read-only Bluetooth diagnostics page. The Reader API is routed to the existing Backend. Live acceptance with two test users passed on 2026-11-19 (33 passed, 1 manual row skipped), as the [acceptance matrix](MVP1_ACCEPTANCE.md) records. |
-| **Deployed, awaiting acceptance** | The encrypted offline cache with Backend-issued leases, safe updates with confirmed activation, USB access and the Backend-path messaging client. Each is checked by its own tests and, where the matrix says so, live with test users; each waits on a hands-on acceptance step on real hardware or a real passkey. The Map's live observation view passes its live checks for one test user (only `scope=self` requests, pins for located observers); the two-user comparison has not run. |
-| **Simulated only** | The BLE Companion adapter, exercised through an Android Chrome profile simulation; not verified on hardware. Bluefy on iPhone/iPad still awaits real-hardware testing. |
-| **Planned** | Contacts, and the public Backend. The public Backend moves in testable blocks (see the [migration status](MIGRATION_STATUS.md)) and does not replace the hosted Backend. |
-
-Evidence is recorded in the [acceptance matrix](MVP1_ACCEPTANCE.md); the normative design is [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md). Nothing here implies public availability or verified full messaging.

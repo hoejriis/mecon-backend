@@ -1,6 +1,6 @@
 # Device User — target product experience
 
-**Target UX; only the Device User Reader GUI (Bluefy-targeted) is MVP1.** Navigation is the bottom bar Chats / Map / Fleet / Settings, with Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)); see the [Reader interaction specification](READER_UX.md).
+**Target UX; the Device User Reader GUI (Bluefy-targeted) is the MVP1 scope.** Navigation is the bottom bar Chats / Map / Fleet / Settings, with Fleet shown only to Fleet Owners and Instance Admins ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)); see the [Reader interaction specification](READER_UX.md).
 
 ## Everyday tasks
 

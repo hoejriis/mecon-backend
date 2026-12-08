@@ -54,6 +54,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The device management set is the largest; it runs in six shards so the slowest shard stays near an hour. Its shards
+          # come first: GitHub starts matrix jobs in order, so under the hosted concurrent-job limit the long ones never wait.
+          - { name: Device management 1/6, shard: 1/6, script: mutation-device-management.mjs }
+          - { name: Device management 2/6, shard: 2/6, script: mutation-device-management.mjs }
+          - { name: Device management 3/6, shard: 3/6, script: mutation-device-management.mjs }
+          - { name: Device management 4/6, shard: 4/6, script: mutation-device-management.mjs }
+          - { name: Device management 5/6, shard: 5/6, script: mutation-device-management.mjs }
+          - { name: Device management 6/6, shard: 6/6, script: mutation-device-management.mjs }
           - { name: Public map, script: mutation-public-map.mjs }
           - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
@@ -65,11 +73,6 @@ jobs:
           - { name: Join and recovery, script: mutation-join-recovery.mjs }
           - { name: Settings and fleet scopes, script: mutation-settings-scopes.mjs }
           - { name: Admin API, script: mutation-admin-api.mjs }
-          # The device management set is the largest; it runs in four shards so each fits the hosted job's time limit.
-          - { name: Device management 1/4, shard: 1/4, script: mutation-device-management.mjs }
-          - { name: Device management 2/4, shard: 2/4, script: mutation-device-management.mjs }
-          - { name: Device management 3/4, shard: 3/4, script: mutation-device-management.mjs }
-          - { name: Device management 4/4, shard: 4/4, script: mutation-device-management.mjs }
           - { name: Reader chat send, script: mutation-reader-chat-send.mjs }
           - { name: Reader contact and channel writes, script: mutation-reader-writes.mjs }
           - { name: Reader Web Push, script: mutation-reader-push.mjs }

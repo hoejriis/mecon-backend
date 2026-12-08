@@ -11,12 +11,12 @@
  * test; a crash, a syntax error or a timeout is "inconclusive", never a kill. Several copies run at once
  * (MUTATION_WORKERS, default 4). Any survivor, inconclusive mutant or failing control makes the exit code non-zero.
  */
-import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { repoPath, selectChanged } from './lib/select-changed.mjs';
+import { makeTestRunner } from './lib/run-tests.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 'reader-offers-reference.mjs';
@@ -134,18 +134,7 @@ if (SELECTED.length === 0) { console.log('no mutants in the changed code; nothin
 const WORKERS = Number(process.env.MUTATION_WORKERS ?? 4);
 
 /** Runs the test file in a directory; returns the names of the tests that failed. */
-const runTests = (cwd) => new Promise((done) => {
-  const child = spawn('node', ['--test', '--test-reporter=spec', 'reader-offers-check.test.mjs'], { cwd });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  const timer = setTimeout(() => child.kill('SIGKILL'), 300000);
-  child.on('close', (status, signal) => {
-    clearTimeout(timer);
-    const named = [...new Set([...out.matchAll(/^✖ (.+?) \(/gm)].map((x) => x[1]))].filter((n) => n !== 'failing tests:');
-    done({ status, signal, named, out });
-  });
-});
+const runTests = makeTestRunner('reader-offers-check.test.mjs');
 
 // Each worker owns a copy of the contracts directory, so the real files are never edited and a killed run leaves nothing behind.
 const copies = Array.from({ length: WORKERS }, (_, k) => {
@@ -195,7 +184,7 @@ const worker = async (dir) => {
     }
     if (text === backup) throw new Error(`${mu.id}: mutation changed nothing`);
     writeFileSync(path, text);
-    const r = await runTests(dir);
+    const r = await runTests.mutant(dir);
     writeFileSync(path, backup);
     let line = `${mu.id}: ${mu.description}\n`;
     if (r.named.length) { killed++; line += `  killed by: ${r.named.join('; ')}`; }

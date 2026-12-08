@@ -8,10 +8,14 @@ not a kill). The file is compared with its backup to prove the edit changed it, 
 whatever happens, and compared again; a final control run proves the tree is back. The public map feed's
 mutants (pm*) run only the feed's own tests (PUBLIC_MAP_TESTS): the feed shares no code with the facade.
 Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
+MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
+matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
+without running any test.
 """
 import filecmp
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -596,14 +600,37 @@ def run_tests(paths=()):
     return p.returncode, p.stdout + p.stderr
 
 
+def check_patterns():
+    bad = 0
+    for mid, _desc, fname, edits in MUTANTS:
+        text = (SRC / fname).read_text()
+        for old, new in edits:
+            n = text.count(old)
+            if n != 1 or old == new:
+                bad += 1
+                print(f"{mid}: {n} occurrences of {old[:60]!r}")
+                break
+            text = text.replace(old, new)
+    print(f"{len(MUTANTS)} mutants, {bad} bad pattern(s)")
+    return 1 if bad else 0
+
+
 def main():
+    if "--check-patterns" in sys.argv[1:]:
+        return check_patterns()
+    m = re.fullmatch(r"(\d+)/(\d+)", os.environ.get("MUTATION_SHARD", "1/1"))
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        print("MUTATION_SHARD must be i/n with 1 <= i <= n")
+        return 2
     rc, out = run_tests()
     if rc != 0:
         print("control run (unmutated) fails; fix the tests first\n" + out[-2000:])
         return 2
     print("control run: unmutated tree passes")
     only = set(sys.argv[1:])
-    todo = [m for m in MUTANTS if not only or m[0] in only]
+    todo = [x for x in MUTANTS if not only or x[0] in only]
+    todo = [x for i, x in enumerate(todo) if i % int(m[2]) == int(m[1]) - 1]
+    print(f"shard {m[1]}/{m[2]}: {len(todo)} mutants")
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         for mid, desc, fname, edits in todo:

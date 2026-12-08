@@ -287,3 +287,16 @@ def test_the_contracts_example_answers_are_read_as_documented():
     version, own, fleeted = parse_answer(json.loads((fixtures / "answer.json").read_text()))
     assert own and own <= fleeted and len(fleeted) == 2 and version
     assert parse_answer(json.loads((fixtures / "answer-empty.json").read_text()))[1:] == (frozenset(), frozenset())
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o644, 0o660])
+def test_a_token_file_others_can_read_fails_closed_without_asking(token_file, mode):
+    core = Core()
+    token_file.chmod(mode)
+    assert refused(receivers(core, token_file)) == "token_mode"
+    assert core.requests == []
+
+
+def test_an_owner_only_token_file_is_used(token_file):
+    token_file.chmod(0o400)
+    assert receivers(Core((200, answer())), token_file)()[0] == {OWN.upper()}

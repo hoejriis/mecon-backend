@@ -8,7 +8,7 @@ in a fleet counts only if the fleet is the owner's; a receiver in no fleet count
 **It fails closed.** A timeout, a connection error, a status other than 200 or 304, an answer over `MAX_BYTES`, one
 that is not the documented JSON (an unknown or missing field, a key that is not 64 hex digits, a set over
 `MAX_KEYS`, a key in `own` missing from `fleeted`), a 304 with no answer this provider has kept, an unreadable or
-empty token file, or a refused eligibility file: each gives `Eligibility()`, so the feed lists no node and revokes
+empty token file, a token file others can read, or a refused eligibility file: each gives `Eligibility()`, so the feed lists no node and revokes
 every node it listed. Nothing older is used: an answer is kept only to serve the core's own 304 for it, and any
 failure drops it. Only a reason code and counts are logged, never a key, the token or the answer.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 from typing import Any, Callable
@@ -65,8 +66,12 @@ def parse_answer(raw: Any) -> tuple[str, frozenset[str], frozenset[str]]:
 
 
 def _read_token(path: str) -> str:
+    """The service token, from a file only its owner may read: a file others can read is refused, since this
+    process faces the internet and the token is a credential."""
     try:
         with open(path, encoding="utf-8") as f:
+            if os.fstat(f.fileno()).st_mode & 0o077:
+                raise FleetRefused("token_mode")
             token = f.read().strip()
     except (OSError, UnicodeDecodeError):
         raise FleetRefused("token_unreadable") from None

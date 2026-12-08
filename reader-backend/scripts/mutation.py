@@ -616,6 +616,8 @@ MUTANTS = [
        '_read_token(self.token_file); headers = {')]),
     ("pm78", "public map: an empty token file is used", "public_map_fleet.py",
      [("    if not token:\n", "    if False:\n")]),
+    ("pm84", "public map: a token file others can read is used", "public_map_fleet.py",
+     [("            if os.fstat(f.fileno()).st_mode & 0o077:\n", "            if False:\n")]),
     ("pm79", "public map: an unforeseen error asking the core escapes the provider", "public_map_fleet.py",
      [("            except Exception as e:  # anything unforeseen fails closed too\n",
        "            except KeyError as e:\n")]),

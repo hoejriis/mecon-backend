@@ -143,7 +143,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.5"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.6"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -446,6 +446,8 @@ def r(code, retryable=False, **extra):
     return dict({"code": code, "retryable": retryable}, **extra)
 
 
+OVER_BUDGET = fixture("refusal-over-budget.json")
+
 REFUSALS = {
     "403 session_ended": ("list_devices", (C, None, 50), 403, r("session_ended"),
                           ("forbidden", "session_ended", False, None)),
@@ -468,6 +470,7 @@ REFUSALS = {
     "422 validation_failed": ("mark_read", (C, "cnv_1", "msg_9"), 422, r("validation_failed"),
                               ("invalid", "validation_failed", False, None)),
     "422 invalid content": ("create_send_attempt", (C, SEND), 422, r("invalid"), ("invalid", "invalid", False, None)),
+    "422 over_budget": ("create_send_attempt", (C, SEND), 422, OVER_BUDGET, ("invalid", "over_budget", False, None)),
     "429 rate_limited on start": ("start_login", ("a@example.test",), 429, r("rate_limited", True, retry_after_s=60),
                                   ("throttled", "rate_limited", True, 60)),
     "429 rate_limited on poll": ("poll_login", ("r" * 20,), 429, r("rate_limited", True, retry_after_s=7),
@@ -490,6 +493,15 @@ REFUSALS = {
     "404 carrying session_ended": ("get_conversation", (C, "cnv_1"), 404, r("session_ended"), UNAVAILABLE),
     "403 carrying not_found": ("get_conversation", (C, "cnv_1"), 403, r("not_found"), UNAVAILABLE),
     "403 origin_rejected on a read": ("list_devices", (C, None, 50), 403, r("origin_rejected"), UNAVAILABLE),
+    "422 over_budget on a read": ("list_devices", (C, None, 50), 422, OVER_BUDGET, UNAVAILABLE),
+    "422 scope_not_available on a send": ("create_send_attempt", (C, SEND), 422, r("scope_not_available"), UNAVAILABLE),
+    "422 over_budget without the budget": ("create_send_attempt", (C, SEND), 422, r("over_budget", used_bytes=95),
+                                           UNAVAILABLE),
+    "422 over_budget without used_bytes": ("create_send_attempt", (C, SEND), 422,
+                                           r("over_budget", budget=OVER_BUDGET["budget"]), UNAVAILABLE),
+    "422 over_budget marked retryable": ("create_send_attempt", (C, SEND), 422, dict(OVER_BUDGET, retryable=True),
+                                         UNAVAILABLE),
+    "422 invalid carrying a budget": ("create_send_attempt", (C, SEND), 422, r("invalid", used_bytes=95), UNAVAILABLE),
     "409 carrying invalid": ("create_send_attempt", (C, SEND), 409, r("invalid"), UNAVAILABLE),
     "422 validation_failed on a page": ("list_devices", (C, None, 50), 422, r("validation_failed"), UNAVAILABLE),
     "429 throttled on login": ("start_login", ("a@example.test",), 429, r("throttled", True, retry_after_s=60),
@@ -518,6 +530,26 @@ def test_each_refusal_keeps_its_meaning(tmp_path):
     inv = [(REFUSALS[w][0], REFUSALS[w][1], _login_kwargs(REFUSALS[w][0])) for w in whys]
     got, _ = run(calls(tmp_path, handlers, inv), bound=60)
     assert {w: g for w, g in zip(whys, got) if g != REFUSALS[w][4]} == {}
+
+
+def test_over_budget_reaches_the_port_with_the_budget_and_the_bytes_used(tmp_path):
+    async def go():
+        got = []
+
+        async def handler(req, receive, send):
+            await answer(422, OVER_BUDGET)(req, receive, send)
+        async with serve(Scripted(handler)) as base:
+            core = HttpReaderCore(base, token_file(tmp_path), timeout_s=2.0)
+            try:
+                await core.create_send_attempt(C, SEND)
+            except CoreError as e:
+                got.append(e)
+            finally:
+                await core.aclose()
+        return got
+    (e,) = run(go())
+    assert (e.kind, e.code, e.retryable) == ("invalid", "over_budget", False)
+    assert e.extra == {"budget": OVER_BUDGET["budget"], "used_bytes": OVER_BUDGET["used_bytes"]}
 
 
 RETRY_AFTER = [
@@ -620,6 +652,43 @@ def test_the_facade_over_the_adapter(tmp_path):
     out = run(go(), bound=30)
     assert out == {"devices": (200, 1), "login over the limit": (202, ["expires_at", "poll_after_ms", "request_id"]),
                    "degraded": (503, "unavailable", False), "ended": (401, "unauthenticated", True)}
+
+
+def test_the_facade_relays_the_cores_over_budget_with_its_budget_and_bytes(tmp_path):
+    desc = CORE.worlds["worlds"]["two-fleets"]
+    world = world_from_core_description(desc)
+    stub = StubReaderCore(world)
+    s = world.mint_session("alice")
+    alice = Caller(session_ref=world.session_ref(s), user_id=world.users["alice"].id, display_name="Alice",
+                   role="user", break_glass=False, capabilities=dict(C.capabilities), expires_at=C.expires_at)
+    origin = desc["origin_allow_list"][0]
+
+    async def go():
+        async with serve(stub) as base:
+            core = HttpReaderCore(base, token_file(tmp_path, stub.token), timeout_s=2.0)
+            app = create_app(FixedLookup(alice), core, FacadeConfig(reader_origins=(origin,)))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=origin) as client:
+                client.cookies.set(COOKIE, "synthetic-cookie-value", domain=httpx.URL(origin).host, path="/")
+                idn = (await client.get(PREFIX + "/identities")).json()["items"][0]["id"]
+                contacts = (await client.get(PREFIX + "/contacts")).json()["items"]
+                peer = next(c["id"] for c in contacts if c["display_name"] == "Bob (synthetic)")
+
+                async def send(text):
+                    body = dict(SEND, identity_id=idn, target={"kind": "contact", "id": peer},
+                                content={"kind": "text", "text": text})
+                    return await client.post(PREFIX + "/send-attempts", json=body,
+                                             headers={"Idempotency-Key": body["client_attempt_id"],
+                                                      "Origin": origin})
+                over = await send("b" + "x" * 94)
+                fits = await send("b" + "x" * 93)
+            await core.aclose()
+            return over, fits
+    over, fits = run(go(), bound=30)
+    body = over.json()
+    assert over.status_code == 422 and body["code"] == "over_budget" and body["retryable"] is False
+    assert body["used_bytes"] == 95 and body["budget"]["max_bytes"] == 94 and body["budget"]["unit"] == "bytes"
+    assert sorted(body) == ["budget", "code", "message", "request_id", "retryable", "used_bytes"]
+    assert fits.status_code == 201  # the refused attempt id was not recorded: the same id is a new attempt
 
 
 # ---- the entry point ----

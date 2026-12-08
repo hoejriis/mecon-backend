@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.5",
+ "contract": "mecon-reader-core/1.0.0-draft.6",
  "synthetic": true,
  "group": "send",
  "cases": [
@@ -1690,6 +1690,476 @@
      "expect": {
       "status": 201,
       "schema": "SendAttempt"
+     }
+    }
+   ]
+  },
+  {
+   "id": "send-09",
+   "title": "A text one byte over the budget is refused 422 over_budget with the budget and the bytes used, and nothing is recorded",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_idn": "/items/0/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_peer": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s09",
+        "client_attempt_id": "cat_synthetic_s09",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "SendInvalid",
+      "body": {
+       "/code": "over_budget",
+       "/retryable": false,
+       "/budget/unit": "bytes",
+       "/budget/encoding": "utf-8",
+       "/budget/native_payload_bytes": 100,
+       "/budget/overhead/framing_bytes": 4,
+       "/budget/overhead/scope_bytes": 2,
+       "/budget/overhead/sender_label_bytes": 0,
+       "/budget/max_bytes": 94,
+       "/used_bytes": 95
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s09",
+        "client_attempt_id": "cat_synthetic_s09",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt",
+      "body": {
+       "/client_attempt_id": "cat_synthetic_s09"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "send-10",
+   "title": "The budget counts UTF-8 bytes, not characters: 47 two-byte characters fit, 48 do not",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_idn": "/items/0/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_peer": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s10a",
+        "client_attempt_id": "cat_synthetic_s10a",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "ééééééééééééééééééééééééééééééééééééééééééééééé"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt"
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s10b",
+        "client_attempt_id": "cat_synthetic_s10b",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "éééééééééééééééééééééééééééééééééééééééééééééééé"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "SendInvalid",
+      "body": {
+       "/code": "over_budget",
+       "/retryable": false,
+       "/budget/unit": "bytes",
+       "/budget/encoding": "utf-8",
+       "/budget/native_payload_bytes": 100,
+       "/budget/overhead/framing_bytes": 4,
+       "/budget/overhead/scope_bytes": 2,
+       "/budget/overhead/sender_label_bytes": 0,
+       "/budget/max_bytes": 94,
+       "/used_bytes": 96
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "send-11",
+   "title": "An over-budget refusal is final: the same request gets the same answer, and a shortened text under a new attempt is accepted once",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_idn": "/items/0/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_peer": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s11",
+        "client_attempt_id": "cat_synthetic_s11",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "SendInvalid",
+      "body": {
+       "/code": "over_budget",
+       "/retryable": false,
+       "/budget/unit": "bytes",
+       "/budget/encoding": "utf-8",
+       "/budget/native_payload_bytes": 100,
+       "/budget/overhead/framing_bytes": 4,
+       "/budget/overhead/scope_bytes": 2,
+       "/budget/overhead/sender_label_bytes": 0,
+       "/budget/max_bytes": 94,
+       "/used_bytes": 95
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s11",
+        "client_attempt_id": "cat_synthetic_s11",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "SendInvalid",
+      "body": {
+       "/code": "over_budget",
+       "/retryable": false,
+       "/budget/unit": "bytes",
+       "/budget/encoding": "utf-8",
+       "/budget/native_payload_bytes": 100,
+       "/budget/overhead/framing_bytes": 4,
+       "/budget/overhead/scope_bytes": 2,
+       "/budget/overhead/sender_label_bytes": 0,
+       "/budget/max_bytes": 94,
+       "/used_bytes": 95
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s11b",
+        "client_attempt_id": "cat_synthetic_s11b",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt",
+      "body": {
+       "/client_attempt_id": "cat_synthetic_s11b"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_s11b",
+        "client_attempt_id": "cat_synthetic_s11b",
+        "identity_id": "${a_idn}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_peer}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendAttempt",
+      "body": {
+       "/client_attempt_id": "cat_synthetic_s11b"
+      }
      }
     }
    ]

@@ -142,6 +142,9 @@ class World:
     obs_seq: int = 0
     obs_floor: int = 0
     observes: bool = False
+    radio: dict[str, Any] | None = None  # the world's radio profile; None: no payload budget is enforced
+    scopes: dict[str, dict] = field(default_factory=dict)  # region scopes, each with its own overhead
+    fleet_default_scopes: dict[str, dict] = field(default_factory=dict)  # fleet -> target kind -> scope
     reports_roles: bool = False  # whether the world says who owns a fleet or administers; then the session reports both roles
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
@@ -178,6 +181,9 @@ class World:
                                       m["text"], m.get("sender_label"), at, bool(m.get("read", False))))
         for r in sorted(desc.get("receptions", []), key=lambda r: -r["ago_s"]):  # oldest first
             w.add_reception(r["observer"], r["packet"], r["rssi"], r.get("snr", 0), ago_s=r["ago_s"])
+        w.radio = dict(desc["radio"]) if "radio" in desc else None
+        w.scopes = dict(desc.get("scopes", {}))
+        w.fleet_default_scopes = dict(desc.get("fleet_default_scopes", {}))
         w.switches.update(desc.get("switches", {}))
         w.switches.update({"sending": "on", "lease_signing": "on"})  # every case starts with both on
         w.add_lease_key()

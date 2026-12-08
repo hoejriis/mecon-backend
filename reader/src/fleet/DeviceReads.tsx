@@ -37,15 +37,15 @@ import {
  * alone, and the others go on.
  */
 
-type OnJob = (job: DmJob, stale: boolean) => void;
-type Follow = (key: string, first: DmJob, onJob: OnJob) => Promise<void>;
+export type OnJob = (job: DmJob, stale: boolean) => void;
+export type Follow = (key: string, first: DmJob, onJob: OnJob) => Promise<void>;
 
 /**
  * Follows jobs by polling getJob every JOB_POLL_MS, for at most JOB_POLL_LIMIT_MS each, until each
  * ends. One loop per key: a newer loop for the same key ends the older one. Leaving the page stops
  * every loop and clears every timer.
  */
-function useJobPoller(dm: DeviceManagementClient): Follow {
+export function useJobPoller(dm: DeviceManagementClient): Follow {
   const alive = useRef(true);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const gens = useRef(new Map<string, number>());

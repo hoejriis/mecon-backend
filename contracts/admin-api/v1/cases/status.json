@@ -1,14 +1,15 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.1",
+ "contract": "mecon-admin-api/1.0.0-draft.2",
  "synthetic": true,
  "group": "status",
  "cases": [
   {
    "id": "sta-01",
-   "title": "The federation status shows each peer, its authorization age and whether it is isolated",
+   "title": "The federation status shows each peer, the Backend instance of the inventory that is it, its authorization age and whether it is isolated",
    "rules": [
     "ad-fed-status",
-    "ad-isolated-accepts"
+    "ad-isolated-accepts",
+    "ad-peer-node"
    ],
    "steps": [
     {
@@ -28,6 +29,7 @@
       ],
       "items": {
        "peer-a": {
+        "node_id": "node-1",
         "self": true,
         "state": "active",
         "last_converged_at": 999990,
@@ -39,12 +41,14 @@
         "owner_action": null
        },
        "peer-b": {
+        "node_id": "node-2",
         "self": false,
         "authorization_age_s": 1000,
         "isolated": false,
         "issues_grants": true
        },
        "peer-c": {
+        "node_id": null,
         "authorization_age_s": 10000,
         "isolated": true,
         "issues_grants": false,

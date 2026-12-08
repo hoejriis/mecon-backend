@@ -8,9 +8,14 @@
  *   identity changed for the same conversation id, is moved to a held area
  *   (kept encrypted, not shown as live, not merged with server data).
  * - Drafts are untouched.
- * - Attempts keep their ids and requests. Interrupted ones become ambiguous.
- *   Nothing here sends and nothing here takes a client: an uncertain attempt is
- *   resolved only by the user, by re-checking the same attempt or sending anew.
+ * - Attempts are not touched: they keep their ids, requests and phases. A send
+ *   that was in flight when the page died is marked ambiguous once, at unlock
+ *   (`OfflineSession`, `cache.recoverInterruptedAttempts`), never here. This runs
+ *   on every live snapshot, and a read-modify-write of attempts from here could
+ *   overwrite a newer record the write-through had just saved (Issue 287: a USB
+ *   attempt's `unknown` flag reverted). Nothing here sends and nothing here takes
+ *   a client: an uncertain attempt is resolved only by the user, by re-checking
+ *   the same attempt or sending anew.
  */
 import type { Channel, Contact, Conversation, Identity, Message } from '../api/types';
 import type { OfflineCache } from './cache';
@@ -59,7 +64,6 @@ export async function reconcile(cache: OfflineCache, snap: Snapshot): Promise<Re
   }
   await cache.enforceCaps();
 
-  await cache.recoverInterruptedAttempts();
   const uncertain = (await cache.listAttempts()).filter((a) => a.phase === 'ambiguous' || a.phase === 'posting').length;
 
   return { refreshed, held, draftsKept: (await cache.listDrafts()).length, uncertainAttempts: uncertain };

@@ -1,6 +1,6 @@
 """One test per published Reader API case, replayed against the facade over the fake adapters.
 
-A case either passes, or is one of the chat send extension cases (draft 12) and the contact and channel write cases (draft 13) and the Web Push cases (draft 14) the facade does not implement yet. Those are
+A case either passes, or is one of the chat send extension cases (draft 12) and the contact and channel write cases (draft 13) and the Web Push cases (draft 14) and the device assignment offer cases (draft 16) the facade does not implement yet. Those are
 recorded below as strict expected failures with their reason, never as passes: a listed case that passes fails the
 suite (so the entry is removed when the facade catches up), and a case that fails without being listed fails it too.
 A case the runner cannot express is not applicable, with its reason.
@@ -13,7 +13,7 @@ import pytest
 from replay import CASES_DIR, NotApplicable, Replay, load_cases
 
 CASES = load_cases()
-EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat", "relay", "contacts", "channels", "push")
+EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat", "relay", "contacts", "channels", "push", "offers")
 
 NO_ROUTE = "GET /send-options is not served: the facade answers 404 where the extension answers 200 or its own refusal"
 NO_REPORT = "POST /local-send-reports is not served: the facade answers 404 where the extension records the report"
@@ -28,6 +28,8 @@ NO_WRITES = "the contact and channel writes are not served: the facade answers 4
 NO_WRITES_CAPABILITY = "the session does not advertise capabilities.contact_channel_writes, which the extension adds"
 NO_PUSH = "Web Push is not served: the facade answers 404 where the extension answers 200, 201, 204, 202 or its own refusal"
 NO_PUSH_CAPABILITY = "the session does not advertise capabilities.web_push, which the extension adds"
+NO_OFFERS = "device assignment offers are not served: the facade answers 404 where the extension lists the offers or answers 200 or its own refusal"
+NO_OFFERS_CAPABILITY = "the session does not advertise capabilities.assignment_offers, which the extension adds"
 NO_WRITES_NODE = "the fake core lists no contact that only the fleet's observers heard, which the world's writes cases start from"
 
 # case id -> why the facade does not pass it yet. Only the extension cases may be listed.
@@ -152,6 +154,8 @@ EXPECTED_FAILURES = {
     "channels-33": NO_WRITES,
     "push-01": NO_PUSH_CAPABILITY,
     **{f"push-{n:02d}": NO_PUSH for n in range(3, 41) if n != 32},
+    "offers-01": NO_OFFERS_CAPABILITY,
+    **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
 }
 # case id -> why the runner cannot express it for this target.
 NOT_APPLICABLE = {
@@ -169,6 +173,7 @@ NOT_APPLICABLE = {
     "channels-31": "unknown switch invite_max_uses",
     "channels-32": "unknown switch invite_throttle",
     "push-02": "unknown switch web_push",
+    "offers-11": "unknown switch assignment_offers",
 }
 
 

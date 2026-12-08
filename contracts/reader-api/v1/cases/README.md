@@ -14,6 +14,7 @@ What several peers of one Deployment do about the same send attempt (its identit
 - `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`, `relay.json`: the chat send extensions (draft 12), 94 cases in the `chat-send` world, 26 of them the relay path; see below.
 - `contacts.json`, `channels.json`: the contact and channel writes (draft 13), in the `contact-channel-writes` world.
 - `push.json`: Web Push (draft 14), in the `web-push` world; see below.
+- `offers.json`: device assignment offers (draft 16), in the `assignment-offers` world; see below.
 - `session.json` cases `session-17` and `session-18` test the session roles (draft 15) in the `fleet-roles` world: `two-fleets` where alice owns fleet `north`, dora is an Instance Admin, and frank is an ordinary `north` member with a conversation of his own, so the cases test the roles inside one fleet as well as across fleets.
 
 ## Replaying a case
@@ -63,6 +64,14 @@ The extension files test what [the extension section of the contract text](../..
 - **Actions.** `receive-direct` and `receive-channel` bring in a new inbound message; `renew-session` gives a sign-in a new session id (the subscription follows it); `end-session` ends it (the subscription goes); `push-service-gone` makes the push service answer 410; `rotate-push-key` replaces the VAPID key; the `web_push` and `push_throttle` switches turn the capability and the test push throttle on or off.
 - **What is observed.** Each push record is the decrypted `PushPayload` plus what the push service sees in the clear (`topic`, `urgency`, `ttl`) and the payload size. The cases pin when a push goes out (a new inbound message, the preferences, a mute, the user's own message never), to which subscriptions (the user's live ones only), what it carries (the sender label and the text as the conversation view shows them, cut and marked `truncated` past the size limit) and that the Topic is no id.
 - **What `contracts/` adds.** The reference model (`reader-push-reference.mjs`) executes every case, and after every step checks that no push exceeds 3000 bytes, carries a subscription key or goes to a user who cannot read its conversation, that no Topic contains an id, that no answer carries an auth secret, and that no subscription outlives its session, shares an endpoint or names a host off the allowlist.
+
+## Device assignment offer cases
+
+`offers.json` tests the "Device assignment offers" section of the contract (draft 16), 15 cases in the `assignment-offers` world: the `north` fleet's owner has offered four Companions, three to one member (one of them already the other member's) and one to the other member, and one of the Companions carries an identity that becomes the member's on an accept. The world has a clock (`now`); an offer is expired once the clock reaches its `expires_at`.
+
+- **Actions.** `advance-clock` moves the clock forward with no sweep, so a Backend that expires offers only by a periodic sweep fails; `expire-offers` is such a sweep, ending every pending offer; `withdraw-offer` is the offerer withdrawing one offer of the world; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices; the `assignment_offers` switch turns the capability off.
+- **What each case reads.** A case that accepts an offer reads `GET /devices` afterwards, and so does a case that is refused an accept, so that "the device is assigned" and "nothing changed" are observed, not assumed. The offer's `device.id` is captured and matched against `GET /devices` and `GET /identities`.
+- **What `contracts/` adds.** The reference model (`reader-offers-reference.mjs`) executes every case, and after every step checks that an assignment changes only by an accepted offer, that no offer is accepted after its offerer lost the right or takes a device another account held, that a device has at most one pending offer, that a final state stays final, and that no answer carries an email address or names an offerer by one or by its local part.
 
 ## Adding a case
 

@@ -112,19 +112,56 @@ describe('reconnect', () => {
   it('uncertain attempts keep their ids and requests, and nothing is ever re-sent', async () => {
     const { cache } = await open();
     await cache.saveAttempt(att('att_1', 'ambiguous'));
-    await cache.saveAttempt(att('att_2', 'posting')); // in flight when the page died
+    await cache.saveAttempt(att('att_2', 'posting')); // in flight right now, or when the page died
     await cache.saveAttempt(att('att_3', 'accepted'));
     const api = { createSendAttempt: vi.fn(), getSendAttempt: vi.fn(), markConversationRead: vi.fn() };
     const r = await reconcile(cache, snap({ conversations: [conv('c1')] }));
     expect(r.uncertainAttempts).toBe(2);
     const all = Object.fromEntries((await cache.listAttempts()).map((a) => [a.clientAttemptId, a]));
     expect(all.att_1).toMatchObject({ phase: 'ambiguous', request: { client_attempt_id: 'att_1', content: { text: 'synthetic' } } });
-    expect(all.att_2).toMatchObject({ phase: 'ambiguous', request: { client_attempt_id: 'att_2' } });
+    // Issue 287: reconcile runs on every live snapshot and leaves attempts alone; the unlock marks a send
+    // interrupted by a dead page ambiguous (see the recoverInterruptedAttempts test below).
+    expect(all.att_2).toMatchObject({ phase: 'posting', request: { client_attempt_id: 'att_2' } });
     expect(all.att_3!.phase).toBe('accepted');
     expect(Object.values(api).every((f) => f.mock.calls.length === 0)).toBe(true);
     // Running reconcile again changes nothing about the uncertain ones.
     await reconcile(cache, snap());
-    expect((await cache.listAttempts()).filter((a) => a.phase === 'ambiguous')).toHaveLength(2);
+    expect((await cache.listAttempts()).map((a) => a.phase).sort()).toEqual(['accepted', 'ambiguous', 'posting']);
+  });
+
+  it('never overwrites an attempt the write-through saved while it ran (Issue 287)', async () => {
+    // The losing order seen in CI: reconcile reads a USB attempt still `posting`, the write-through then saves it
+    // as ambiguous with local.unknown, and a stale read-modify-write from reconcile must not put the old copy back.
+    const { cache } = await open();
+    const local = { writeIssued: true, notSent: false, deviceAccepted: false, rfTransmitted: false, dmAck: false, ackTimedOut: false, unknown: false, deviceError: null, reason: null };
+    await cache.saveAttempt({ ...att('att_usb', 'posting'), path: 'usb', localTarget: {}, local });
+    const newer = { ...att('att_usb', 'ambiguous'), path: 'usb' as const, localTarget: {}, local: { ...local, unknown: true } };
+    const realList = cache.listAttempts.bind(cache);
+    let interleaved = false;
+    cache.listAttempts = async () => {
+      const read = await realList();
+      if (!interleaved) {
+        interleaved = true;
+        await cache.saveAttempt(newer); // the write-through lands between reconcile's read and anything it writes
+      }
+      return read;
+    };
+    await reconcile(cache, snap({ conversations: [conv('c1')] }));
+    cache.listAttempts = realList;
+    const [saved] = await cache.listAttempts();
+    expect(saved).toMatchObject({ phase: 'ambiguous', local: { unknown: true } });
+  });
+
+  it('recoverInterruptedAttempts (run once at unlock) marks only posting attempts ambiguous', async () => {
+    const { cache } = await open();
+    await cache.saveAttempt(att('att_1', 'ambiguous'));
+    await cache.saveAttempt(att('att_2', 'posting'));
+    await cache.saveAttempt(att('att_3', 'accepted'));
+    await cache.saveAttempt(att('att_4', 'local'));
+    expect(await cache.recoverInterruptedAttempts()).toBe(1);
+    const all = Object.fromEntries((await cache.listAttempts()).map((a) => [a.clientAttemptId, a]));
+    expect(all.att_2).toMatchObject({ phase: 'ambiguous', request: { client_attempt_id: 'att_2', content: { text: 'synthetic' } } });
+    expect([all.att_1!.phase, all.att_3!.phase, all.att_4!.phase]).toEqual(['ambiguous', 'accepted', 'local']);
   });
 
   it('does not merge a conversation whose identity the Backend does not list; it is held, intact', async () => {

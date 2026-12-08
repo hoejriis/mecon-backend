@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.1",
+ "contract": "mecon-admin-api/1.0.0-draft.2",
  "synthetic": true,
  "note": "The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.",
  "world": {
@@ -168,6 +168,7 @@
   "nodes": {
    "node-1": {
     "kind": "backend",
+    "instance": "peer-a",
     "label": "Backend one",
     "connectivity": "connected",
     "version": "0.9.0",
@@ -179,6 +180,7 @@
    },
    "node-2": {
     "kind": "backend",
+    "instance": "peer-b",
     "label": "Backend two",
     "connectivity": "connected",
     "version": "0.9.0",
@@ -254,7 +256,7 @@
     "label": "Connector two",
     "connectivity": "unknown",
     "version": "0.4.0",
-    "last_report_at": 0,
+    "last_report_at": null,
     "admin_state": "in_service",
     "serves": [],
     "credential_set": false

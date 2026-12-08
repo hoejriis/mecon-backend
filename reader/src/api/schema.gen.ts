@@ -735,6 +735,114 @@ export interface paths {
         patch: operations["updatePushPreferences"];
         trace?: never;
     };
+    "/assignment-offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M8 draft) The device assignment offers made to the caller that are still open
+         * @description Device assignment offers. Served only when
+         *     `capabilities.assignment_offers` is `available`; otherwise 404
+         *     (`not_found`).
+         *
+         *     Lists only offers made to the caller's own account (`offer-own`) that
+         *     are `pending`: an accepted, declined, withdrawn or expired offer is
+         *     not listed. An offer is expired once the Backend's clock reaches its
+         *     `expires_at` (`now >= expires_at`), whether or not anything has swept
+         *     it. An offer to another account
+         *     is never listed, whoever the caller is (a Fleet Owner or an Instance
+         *     Admin included). Newest first. Not paged: the whole list is returned
+         *     with `next_cursor: null`.
+         */
+        get: operations["listAssignmentOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assignment-offers/{offer_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M8 draft) Accept an offer; the device is assigned to the caller
+         * @description Served only when `capabilities.assignment_offers` is `available`;
+         *     otherwise 404.
+         *
+         *     Accepting assigns the offered device to the caller, with the effect
+         *     of the offerer's own `device.assign` in the device management
+         *     contract: the assignment is in force at once, the device is listed
+         *     by `GET /devices` and its identity, if one is linked, by `GET
+         *     /identities` (`offer-effect`). The answer is the offer, now
+         *     `accepted`.
+         *
+         *     Refusals, checked in this order (`offer-order`); a refusal changes
+         *     nothing and records nothing, its key included:
+         *     1. the capability (404), then CSRF and origin (403);
+         *     2. a missing or malformed `Idempotency-Key` (422 `invalid`);
+         *     3. an offer to another account, or one that does not exist: 404
+         *        `not_found`, never 403 (`offer-own`);
+         *     4. the key: the same key with the same request replays the first
+         *        answer (200) whatever the offer's state is now; with another
+         *        request (another offer, or a decline) it is 409 `conflict`
+         *        (`offer-idempotent`);
+         *     5. 409 `offer_expired` once `now >= expires_at`, then
+         *        `offer_answered` (already accepted or declined), then
+         *        `offer_withdrawn` (`offer-closed`);
+         *     6. 409 `offer_authority_lost` when the offerer no longer holds
+         *        `device.assign` on the device; the offer stays `pending`, and a
+         *        client shows it with a decline only (`offer-authority`);
+         *     7. 409 `device_assigned` when the device is assigned to another
+         *        account; the offer stays `pending` (`offer-held`). The offering
+         *        half of device management may relax this when it defines a
+         *        reassignment.
+         */
+        post: operations["acceptAssignmentOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assignment-offers/{offer_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M8 draft) Decline an offer; nothing is assigned
+         * @description Served only when `capabilities.assignment_offers` is `available`;
+         *     otherwise 404.
+         *
+         *     Declining ends the offer and assigns nothing. The answer is the
+         *     offer, now `declined`. It needs no authority of the offerer and does
+         *     not look at who holds the device, so an offer refused on an accept
+         *     with `offer_authority_lost` or `device_assigned` may still be
+         *     declined. Its refusals are those of the accept, in the same order,
+         *     up to and including `offer_withdrawn`.
+         */
+        post: operations["declineAssignmentOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/send-attempts": {
         parameters: {
             query?: never;
@@ -1159,6 +1267,11 @@ export interface components {
              * @example channel_not_shareable
              * @example public_channel_fixed
              * @example push_endpoint_rejected
+             * @example offer_expired
+             * @example offer_answered
+             * @example offer_withdrawn
+             * @example offer_authority_lost
+             * @example device_assigned
              */
             code: string;
             message: string;
@@ -1259,6 +1372,15 @@ export interface components {
                  *     `unavailable` when absent, as `fleet` is.
                  */
                 admin?: components["schemas"]["CapabilityState"];
+                /**
+                 * @description Device assignment offers: `GET /assignment-offers` and `POST
+                 *     /assignment-offers/{offer_id}/accept` and `.../decline`. A
+                 *     Backend that does not serve them omits this member, and a
+                 *     client reads an absent member as `unavailable`. A client calls
+                 *     these operations only when this is `available`; otherwise they
+                 *     answer 404.
+                 */
+                assignment_offers?: components["schemas"]["CapabilityState"];
             } & {
                 [key: string]: components["schemas"]["CapabilityState"];
             };
@@ -1684,6 +1806,45 @@ export interface components {
         };
         PushSubscriptionList: components["schemas"]["ListMeta"] & {
             items: components["schemas"]["PushSubscription"][];
+        };
+        /**
+         * @description The states of an offer, shared with the offer side of device
+         *     management. `pending` until it is answered or ends; `accepted` and
+         *     `declined` by the account it was made to; `withdrawn` by the offerer
+         *     or by a newer offer for the same device (a device has at most one
+         *     `pending` offer); `expired` once the Backend's clock reaches
+         *     `expires_at` (`now >= expires_at`) while `pending`. Every state but
+         *     `pending` is final.
+         * @enum {string}
+         */
+        AssignmentOfferState: "pending" | "accepted" | "declined" | "withdrawn" | "expired";
+        /**
+         * @description An offer to assign one device to the caller's account, made by an
+         *     account that held `device.assign` on the device when it made it. It
+         *     names the offerer by display name only, never by email address or
+         *     account id: the offerer account's own display name, or `a fleet
+         *     owner` when it has none, and never anything derived from an email
+         *     address (its local part included).
+         */
+        AssignmentOffer: {
+            /** @description The offer's id, the same at every peer of the Deployment and on the offer side of device management. */
+            id: components["schemas"]["OpaqueId"];
+            device: {
+                /** @description The id `GET /devices` lists the device by once it is assigned to the caller. */
+                id: components["schemas"]["OpaqueId"];
+                /** @enum {string} */
+                role: "companion" | "repeater" | "room_server" | "unknown";
+                label: string;
+            };
+            offered_by: {
+                display_name: string;
+            };
+            created_at: components["schemas"]["Timestamp"];
+            expires_at: components["schemas"]["Timestamp"];
+            state: components["schemas"]["AssignmentOfferState"];
+        };
+        AssignmentOfferList: components["schemas"]["ListMeta"] & {
+            items: components["schemas"]["AssignmentOffer"][];
         };
         PushTestResult: {
             subscription_id: components["schemas"]["OpaqueId"];
@@ -2209,6 +2370,24 @@ export interface components {
         };
         /** @description Idempotency key reused with a different request */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description The offer cannot be answered, and nothing changed: `offer_expired`
+         *     (past `expires_at`), `offer_answered` (already accepted or
+         *     declined), `offer_withdrawn` (the offerer withdrew or replaced it),
+         *     `offer_authority_lost` (on an accept: the offerer no longer holds
+         *     `device.assign` on the device), `device_assigned` (on an accept: the
+         *     device is assigned to another account), or `conflict` (the
+         *     `Idempotency-Key` was used for another request). Always
+         *     `retryable: false`.
+         */
+        OfferConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3161,6 +3340,95 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listAssignmentOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's open offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentOfferList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    acceptAssignmentOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                offer_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted (or the replay of the same request); the offer is `accepted` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentOffer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OfferConflict"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    declineAssignmentOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Value of `csrf_token` from `GET /session`. */
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A client-chosen key, unique per answer to an offer. The same key with the same request returns the same answer (200); with another request, 409 `conflict`. Scoped to the caller. */
+                "Idempotency-Key": components["schemas"]["OpaqueId"];
+            };
+            path: {
+                offer_id: components["schemas"]["OpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declined (or the replay of the same request); the offer is `declined` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignmentOffer"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["OfferConflict"];
             422: components["responses"]["Invalid"];
             503: components["responses"]["Unavailable"];
         };

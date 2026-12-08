@@ -22,6 +22,14 @@ const sweep = (expect) => ({ do: 'sweep', expect });
 const world = (change, o = {}) => ({ do: 'world', change, ...o });
 const peek = (what, expect) => ({ do: 'peek', what, expect });
 const A = 'u-admin';
+/** The kinds of node each node action applies to, as the README's table says them: written out here, not read from the reference, so that a reference that drifts from the table fails. */
+const NODE_KINDS_SAID = {
+  'node.drain': ['backend', 'broker'],
+  'node.resume': ['backend', 'broker'],
+  'node.restart': ['backend', 'broker', 'connector', 'proxy'],
+  'node.rotate_credential': ['broker', 'connector', 'proxy'],
+  'node.remove': ['broker', 'connector', 'proxy'],
+};
 /** A preview, then an apply with its token, of one destructive action. */
 const destroy = (actor, action, target, key, as = 'p') => [preview(actor, action, target, e(200), as), apply(actor, `$${as}`, key, e(200, null, { body: { action, target_id: target, result: ACTIONS[action].target === 'deployment' ? 'requested' : 'applied' } }), `$${as}`)];
 const OTHERS = ['u-admin2', 'u-both', 'u-owner-a', 'u-owner-b', 'u-user-1', 'u-user-2', 'u-user-3', 'u-outsider'];
@@ -489,11 +497,12 @@ const infra = file('infra', [
         'node-4': { kind: 'broker', connectivity: 'unreachable', health: 'down' },
         'node-5': { kind: 'connector', connectivity: 'connected', health: 'stale', credential: { state: 'set', rotated_at: 400000 } },
         'node-6': { kind: 'proxy', health: 'ok' },
-        'node-7': { kind: 'connector', connectivity: 'unknown', health: 'unknown', credential: { state: 'unset' } },
+        'node-7': { kind: 'connector', connectivity: 'unknown', last_report_at: null, health: 'unknown', credential: { state: 'unset' } },
       },
       fixture: 'nodes',
     })),
     get('getNode', A, 'node-1', e(200, null, { body: { id: 'node-1', kind: 'backend' }, absent: ['credential', 'last_action'] })),
+    get('getNode', A, 'node-2', e(200, null, { body: { id: 'node-2', kind: 'backend' }, absent: ['credential'] })),
     get('getNode', A, 'node-3', e(200, null, { body: { credential: { state: 'set', rotated_at: 500000 } } })),
     get('getNode', A, 'node-nobody', e(404, 'not_found')),
   ]),
@@ -501,8 +510,8 @@ const infra = file('infra', [
     get('getNode', A, 'node-1', e(200, null, { body: { health: 'ok' } })),
     world('node', { id: 'node-1', set: { last_report_at: 999099 } }),
     get('getNode', A, 'node-1', e(200, null, { body: { health: 'stale' } })),
-    world('node', { id: 'node-1', set: { last_report_at: 0 } }),
-    get('getNode', A, 'node-1', e(200, null, { body: { connectivity: 'connected', health: 'unknown' } })),
+    world('node', { id: 'node-1', set: { last_report_at: null } }),
+    get('getNode', A, 'node-1', e(200, null, { body: { connectivity: 'connected', last_report_at: null, health: 'unknown' } })),
     world('node', { id: 'node-1', set: { connectivity: 'unreachable', last_report_at: 999999 } }),
     get('getNode', A, 'node-1', e(200, null, { body: { health: 'down' } })),
   ], { nodes: { 'node-1': { last_report_at: 999100 } } }),
@@ -539,13 +548,28 @@ const infra = file('infra', [
   ], { nodes: { 'node-2': { connectivity: 'unreachable' } } }),
   c('nod-06', 'A restart is previewed and confirmed, answered requested, and shows its later state as the node reports it', ['ad-node-actions', 'ad-direct', 'ad-confirm', 'ad-audit-write'], [
     preview(A, 'node.restart', 'node-3', e(200, null, { body: { effects: { interrupts: true } } }), 'p1'),
-    apply(A, '$p1', 'k-1', e(200, null, { body: { action: 'node.restart', target_id: 'node-3', result: 'requested' } }), '$p1'),
-    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { action: 'node.restart', state: 'requested', at: 1000000 } } })),
-    world('node', { id: 'node-3', set: { last_action: { action: 'node.restart', state: 'succeeded', at: 1000005 } } }),
-    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { state: 'succeeded', at: 1000005 } } })),
+    apply(A, '$p1', 'k-1', e(200, null, { body: { action: 'node.restart', action_id: 'act-1', target_id: 'node-3', result: 'requested', replayed: false } }), '$p1'),
+    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { action: 'node.restart', action_id: 'act-1', state: 'requested', at: 1000000 } } })),
+    world('node', { id: 'node-3', set: { last_action: { action: 'node.restart', action_id: 'act-1', state: 'succeeded', at: 1000005 } } }),
+    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { action_id: 'act-1', state: 'succeeded', at: 1000005 } } })),
     peek('audit', { count: 1, items: [entry('node_restart_requested', 'node', 'node-3', { preview_id: 'prv-1' })] }),
     run(A, 'k-2', 'node.restart', 'node-3', e(409, 'preview_required')),
   ]),
+  c('nod-14', 'A second restart of the same node has its own action id, so the first one\'s end is never taken for the second\'s', ['ad-action-id', 'ad-node-actions'], [
+    preview(A, 'node.restart', 'node-3', e(200), 'p1'),
+    apply(A, '$p1', 'k-1', e(200, null, { body: { action_id: 'act-1', result: 'requested' } }), '$p1'),
+    world('node', { id: 'node-3', set: { last_action: { action: 'node.restart', action_id: 'act-1', state: 'succeeded', at: 1000005 } } }),
+    preview(A, 'node.restart', 'node-3', e(200), 'p2'),
+    apply(A, '$p2', 'k-2', e(200, null, { body: { action_id: 'act-2', result: 'requested' } }), '$p2'),
+    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { action: 'node.restart', action_id: 'act-2', state: 'requested', at: 1000000 } } })),
+    apply(A, '$p1', 'k-1', e(200, null, { body: { action_id: 'act-1', replayed: true } }), '$p1'),
+    get('getNode', A, 'node-3', e(200, null, { body: { last_action: { action_id: 'act-2', state: 'requested' } } })),
+  ]),
+  c('nod-15', 'A broker or a Proxy that has never reported says so with null, never a time', ['ad-health', 'ad-broker-status', 'ad-proxy-status'], [
+    list('getBrokerStatus', A, e(200, null, { items: { 'node-4': { last_report_at: null, health: 'down' } } })),
+    list('getProxyStatus', A, e(200, null, { items: { 'node-6': { connectivity: 'unknown', last_report_at: null, health: 'unknown' } } })),
+    get('getNode', A, 'node-6', e(200, null, { body: { last_report_at: null, health: 'unknown' } })),
+  ], { nodes: { 'node-4': { last_report_at: null }, 'node-6': { connectivity: 'unknown', last_report_at: null } } }),
   c('nod-07', 'A restart needs a node that is connected, and is allowed for every kind of node', ['ad-node-actions'], [
     preview(A, 'node.restart', 'node-4', e(409, 'node_unreachable')),
     preview(A, 'node.restart', 'node-7', e(409, 'node_unreachable')),
@@ -593,14 +617,14 @@ const infra = file('infra', [
 ]);
 
 const status = file('status', [
-  c('sta-01', 'The federation status shows each peer, its authorization age and whether it is isolated', ['ad-fed-status', 'ad-isolated-accepts'], [
+  c('sta-01', 'The federation status shows each peer, the Backend instance of the inventory that is it, its authorization age and whether it is isolated', ['ad-fed-status', 'ad-isolated-accepts', 'ad-peer-node'], [
     list('getFederationStatus', A, e(200, null, {
       body: { instance_id: 'peer-a', isolated_after_s: 3600 },
       ids: ['peer-a', 'peer-b', 'peer-c'],
       items: {
-        'peer-a': { self: true, state: 'active', last_converged_at: 999990, authorization_age_s: 10, isolated: false, issues_grants: true, accepts_ingestion: true, local_data: 'present', owner_action: null },
-        'peer-b': { self: false, authorization_age_s: 1000, isolated: false, issues_grants: true },
-        'peer-c': { authorization_age_s: 10000, isolated: true, issues_grants: false, accepts_ingestion: true, local_data: 'present' },
+        'peer-a': { node_id: 'node-1', self: true, state: 'active', last_converged_at: 999990, authorization_age_s: 10, isolated: false, issues_grants: true, accepts_ingestion: true, local_data: 'present', owner_action: null },
+        'peer-b': { node_id: 'node-2', self: false, authorization_age_s: 1000, isolated: false, issues_grants: true },
+        'peer-c': { node_id: null, authorization_age_s: 10000, isolated: true, issues_grants: false, accepts_ingestion: true, local_data: 'present' },
       },
       fixture: 'status-federation',
     })),
@@ -692,8 +716,8 @@ const actionCases = file('actions', [
     apply(A, 'prv-77', '', e(400, 'bad_request')),
     preview(A, 'node.restart', 'node-1', e(200), 'p1'),
     apply(A, '$p1', null, e(400, 'bad_request'), '$p1'),
-    apply(A, '$p1', 'k-1', e(200, null, { body: { audit_id: 'aud-1' } }), '$p1'),
-    apply(A, '$p1', 'k-1', e(200, null, { body: { audit_id: 'aud-1' } }), '$p1'),
+    apply(A, '$p1', 'k-1', e(200, null, { body: { audit_id: 'aud-1', action_id: 'act-1', replayed: false } }), '$p1'),
+    apply(A, '$p1', 'k-1', e(200, null, { body: { audit_id: 'aud-1', action_id: 'act-1', replayed: true } }), '$p1'),
     peek('audit', { count: 1 }),
     apply(A, '$p1', 'k-2', e(409, 'preview_consumed'), '$p1'),
     apply(A, '$p1', 'k-2', e(409, 'preview_consumed')),
@@ -802,8 +826,8 @@ const actionCases = file('actions', [
     peek('audit', { count: 1 }),
   ]),
   c('act-08', 'A direct action is idempotent: the same key and action return the first answer, another action with the key is a conflict', ['ad-idempotent'], [
-    run(A, 'k-1', 'account.enable', 'u-gone', e(200, null, { body: { audit_id: 'aud-1' } })),
-    run(A, 'k-1', 'account.enable', 'u-gone', e(200, null, { body: { audit_id: 'aud-1' } })),
+    run(A, 'k-1', 'account.enable', 'u-gone', e(200, null, { body: { audit_id: 'aud-1', action_id: 'act-1', replayed: false } })),
+    run(A, 'k-1', 'account.enable', 'u-gone', e(200, null, { body: { audit_id: 'aud-1', action_id: 'act-1', replayed: true } })),
     peek('audit', { count: 1 }),
     run(A, 'k-1', 'account.enable', 'u-gone-admin', e(409, 'idempotency_conflict')),
     run(A, 'k-1', 'source.pause', 'u-gone', e(409, 'idempotency_conflict')),
@@ -849,11 +873,11 @@ const actionCases = file('actions', [
     world('audit', { down: false }),
     apply(A, '$p1', 'k-1', e(200), '$p1'),
   ]),
-  c('act-11', 'The capabilities list every action, which are destructive, and the limits', ['ad-direct', 'ad-confirm'], [
+  c('act-11', 'The capabilities list every action, which are destructive, the kinds of node each node action applies to, and the limits', ['ad-direct', 'ad-confirm', 'ad-node-actions'], [
     list('getCapabilities', A, e(200, null, {
       body: {
         contract: `mecon-admin-api/${CONTRACT_VERSION}`, caller: { user_id: A }, limits: { preview_ttl_s: 300, page_default: 50, page_max: 100 },
-        actions: Object.entries(ACTIONS).map(([action, a]) => ({ action, target: a.target, destructive: a.destructive })),
+        actions: Object.entries(ACTIONS).map(([action, a]) => ({ action, target: a.target, destructive: a.destructive, ...(NODE_KINDS_SAID[action] ? { node_kinds: NODE_KINDS_SAID[action] } : {}) })),
       },
       count: Object.keys(ACTIONS).length,
       fixture: 'capabilities',

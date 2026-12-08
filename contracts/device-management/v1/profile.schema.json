@@ -37,10 +37,25 @@
     "configuration",
     "lifecycle",
     "console",
-    "logtail"
+    "logtail",
+    "steps"
   ],
   "additionalProperties": false,
   "properties": {
+    "steps": {
+      "type": "object",
+      "description": "The typed steps of an enrolment: their kinds, the kinds the Backend issues, the members of each, the keys of a broker profile as the firmware documents them with the kind of value each takes, which fields are secret, and the longest CA.",
+      "required": ["kinds", "issued", "members", "broker_profile_keys", "secret_fields", "ca_max_chars"],
+      "additionalProperties": false,
+      "properties": {
+        "kinds": {"type": "array", "items": {"enum": ["broker_profile", "ca_anchor", "wifi_profile"]}},
+        "issued": {"type": "array", "items": {"enum": ["broker_profile", "ca_anchor"]}},
+        "members": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "broker_profile_keys": {"type": "object", "additionalProperties": {"enum": ["string", "integer", "boolean"]}},
+        "secret_fields": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "ca_max_chars": {"type": "integer", "minimum": 1}
+      }
+    },
     "console": {
       "type": "object",
       "description": "The Console: what a device must list for it, the classes of the firmware's privilege table and the statuses its signed result names, and the outcomes a console job shows.",

@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.15",
+  "contract": "mecon-reader-api/1.0.0-draft.16",
   "synthetic": true,
   "group": "relay",
   "cases": [
@@ -226,7 +226,7 @@
       {"as":"alice","request":{"operation":"getSendOptions","query":{"identity_id":"${me}","target_kind":"contact","target_id":"${bob}"}},"expect":{"status":200,"schema":"SendOptions","body":{"/paths/relay/state":"unavailable","/paths/relay/reason":"own_companion_available"}}},
       {"as":"alice","request":{"operation":"getSendOptions","query":{"identity_id":"${alt}","target_kind":"contact","target_id":"${bob}"}},"expect":{"status":200,"schema":"SendOptions","body":{"/paths/backend/state":"available","/paths/relay/state":"available","/paths/relay/reason":null}}},
       {"as":"alice","request":{"operation":"createSendAttempt","headers":{"Idempotency-Key":"att_chat_rl18"},"body":{"client_draft_id":"drf_att_chat_rl18","client_attempt_id":"att_chat_rl18","identity_id":"${alt}","target":{"kind":"contact","id":"${bob}"},"content":{"kind":"text","text":"second identity (synthetic)"}}},"expect":{"schema":"SendAttempt","status":201,"body":{"/status":"transmitted","/identity_id":"${alt}","/status_evidence/relay_origin/label":"North repeater (synthetic)"}}},
-      {"as":"alice","request":{"operation":"listConversations"},"expect":{"status":200,"schema":"ConversationList"},"capture":{"cv":{"at":"/items","where":{"/identity_id":"${alt}","/target/id":"${bob}"},"field":"/id"}}},
+      {"as":"alice","request":{"operation":"listConversations"},"expect":{"status":200,"schema":"ConversationList"},"capture":{"cv":{"at":"/items","where":{"/target/id":"${bob}"},"field":"/id"}}},
       {"as":"alice","request":{"operation":"listMessages","path":{"conversation_id":"${cv}"}},"expect":{"status":200,"schema":"MessageList","match":[{"at":"/items","where":{"/content/text":"second identity (synthetic)","/identity_id":"${alt}","/relay_origin/label":"North repeater (synthetic)"},"count":1},{"at":"/items","where":{"/content/text":"second identity (synthetic)"},"count":1}]}} ] },
     { "id": "relay-19", "title": "A held attempt is released only when its repeater is both online and has time: with time back but the repeater offline it stays held, and it is transmitted when the repeater is online again", "world": "chat-send", "steps": [
       {"action":"sign-in","args":{"client":"alice","user":"alice"}},

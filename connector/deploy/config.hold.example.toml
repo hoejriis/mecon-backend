@@ -57,3 +57,8 @@ token_presentation = "header"
 enabled = true
 bind = "127.0.0.1"
 port = 9464
+
+[log]
+# level = "info"              # or "debug"
+# event_timing = false        # true: one line per uploaded event with a hash of its text, its stream and the
+#                             # read, send and ack times, to see where a late event spent its time (README)

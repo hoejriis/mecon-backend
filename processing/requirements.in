@@ -1,1 +1,2 @@
-# No runtime dependencies: the standard library only.
+# One runtime dependency: Ed25519 verification of node advertisements (the public map projection).
+cryptography==50.0.2

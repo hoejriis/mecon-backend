@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { AmbiguousSendError, ApiError } from '../api/client';
 import {
@@ -225,25 +225,31 @@ function ManagedFacts({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
     };
   }, [dm, d.device_id, readable]);
 
+  // The secondary facts, each its own element, on one muted line (truncated when it does not fit; the text stays whole).
+  const facts: Array<[string, string]> = [['relation', relation(d)]];
+  if (readable && view.status === 'loading') facts.push(['loading', 'Loading the device…']);
+  if (readable && view.status === 'error') facts.push(['error', `Could not load the device: ${view.message}`]);
+  if (readable && view.status === 'ready') {
+    const v = view.device;
+    facts.push(['firmware', `Firmware ${v.firmware_version ?? 'not reported'} · ${v.online ? 'online' : 'offline'} (as the Backend last knew it)`]);
+    if (v.identity_sync === 'pending') facts.push(['identity', 'Its identity change has not reached the device yet.']);
+    if (v.identity_sync === 'failed') facts.push(['identity', 'Its identity change failed on the device.']);
+    if (v.update) facts.push(['update', `A firmware update is open: ${v.update.phase}.`]);
+  }
   return (
     <>
-      <p className="state-body">{relation(d)}</p>
+      <p className="row-sub">
+        {facts.map(([key, text], i) => (
+          <Fragment key={key}>
+            {i > 0 && ' · '}
+            <span>{text}</span>
+          </Fragment>
+        ))}
+      </p>
       {d.needs_recovery && (
         <p className="notice" role="alert">
           This device needs a recovery (a UF2 copy) before it can be updated.
         </p>
-      )}
-      {readable && view.status === 'loading' && <p className="state-body">Loading the device…</p>}
-      {readable && view.status === 'error' && <p className="state-body">Could not load the device: {view.message}</p>}
-      {readable && view.status === 'ready' && (
-        <>
-          <p className="state-body">
-            Firmware {view.device.firmware_version ?? 'not reported'} · {view.device.online ? 'online' : 'offline'} (as the Backend last knew it)
-          </p>
-          {view.device.identity_sync === 'pending' && <p className="state-body">Its identity change has not reached the device yet.</p>}
-          {view.device.identity_sync === 'failed' && <p className="state-body">Its identity change failed on the device.</p>}
-          {view.device.update && <p className="state-body">A firmware update is open: {view.device.update.phase}.</p>}
-        </>
       )}
       {health === 'available' && <HealthRead dm={dm} deviceId={d.device_id} />}
       {health === 'unsupported' && <p className="state-body">This device does not support a health read.</p>}
@@ -254,9 +260,11 @@ function ManagedFacts({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabi
 /** A device the Device Management API lists and the Reader API does not assign to the account. */
 function ManagedOnly({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabilities }) {
   return (
-    <li className="node">
-      <p className="node-label">
-        {ROLE_TEXT[d.role]} {d.device_id}
+    <li className="node device-row">
+      <p className="row-line">
+        <span className="node-label row-title">
+          {ROLE_TEXT[d.role]} {d.device_id}
+        </span>
       </p>
       <ManagedFacts dm={dm} d={d} />
     </li>
@@ -266,10 +274,12 @@ function ManagedOnly({ dm, d }: { dm: DeviceManagementClient; d: DmDeviceCapabil
 /** A device the Reader API assigns to the account, with its Device Management detail where there is one. */
 function AssignedDevice({ dm, d, managed }: { dm: DeviceManagementClient; d: Device; managed: DmDeviceCapabilities | undefined }) {
   return (
-    <li className="node">
-      <p className="node-label">{d.label}</p>
-      <p className="state-body">
-        {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
+    <li className="node device-row">
+      <p className="row-line">
+        <span className="node-label row-title">{d.label}</span>
+        <span className="row-meta">
+          {d.role} · {d.reachability} · battery {batteryText(d.battery_pct)}
+        </span>
       </p>
       {managed && <ManagedFacts dm={dm} d={managed} />}
     </li>

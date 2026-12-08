@@ -19,7 +19,7 @@ from mecon_connector.logutil import Log
 from mecon_connector.metrics import Metrics
 
 
-def hold_cfg(server_url, token_file, mode="companion", presentation="header", dfu=None, **hold):
+def hold_cfg(server_url, token_file, mode="companion", presentation="header", dfu=None, log=None, **hold):
     raw = {
         "transport": "hold",
         "device": {"mode": mode, "select": {"by_id": "usb-TEST_synthetic-*"}},
@@ -35,18 +35,20 @@ def hold_cfg(server_url, token_file, mode="companion", presentation="header", df
     }
     if dfu is not None:
         raw["dfu"] = dfu
+    if log is not None:
+        raw["log"] = log
     return parse(raw)
 
 
 class HoldRig:
     def __init__(self, tmp_path, server=None, mode="companion", presentation="header", enrolment="provisioned",
-                 plugged=True, token=TOKEN, dfu=None, bridge_kw=None, opener=None, **hold):
+                 plugged=True, token=TOKEN, dfu=None, bridge_kw=None, opener=None, log=None, **hold):
         self.server = server or FakeHoldServer()
         self.own_server = server is None
         self.token_file = tmp_path / "hold-token"
         self.token_file.write_text(token + "\n")
         self.token_file.chmod(0o600)
-        self.cfg = hold_cfg(self.server.url, self.token_file, mode, presentation, dfu, **hold)
+        self.cfg = hold_cfg(self.server.url, self.token_file, mode, presentation, dfu, log, **hold)
         self.opener = opener or FakeOpener(mode=mode, enrolment=enrolment)
         self.dev = self.opener.plug() if plugged and opener is None else None
         if self.dev is not None:

@@ -140,6 +140,12 @@ import { validateReaderPush } from './validate-reader-push.mjs';
 const push = validateReaderPush();
 checked += push.checked;
 failures += push.failures;
+
+// The Reader API's device assignment offer cases, executed against a reference Backend (offers, accepts, declines, assignments).
+import { validateReaderOffers } from './validate-reader-offers.mjs';
+const offers = validateReaderOffers();
+checked += offers.checked;
+failures += offers.failures;
 // The anonymous public map feed: conformance cases (with their absence and span checks) and its own rules.
 const publicMap = validatePublicMap();
 checked += publicMap.checked;
@@ -183,7 +189,9 @@ import { validateJoinRecovery } from './validate-join-recovery.mjs';
 import { validateAdminApi } from './validate-admin-api.mjs';
 // The Device Management API contract: the OpenAPI document, profile, schemas, fixtures, and every case replayed against the reference model.
 import { validateDeviceManagement } from './validate-device-management.mjs';
-for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi()]) {
+// The identity custody contract: the export, sealed copy, custody and audit schemas against their examples, and the README's rules and refusals.
+import { validateIdentityCustody } from './validate-identity-custody.mjs';
+for (const r of [validateBroker(), validateProxy(), validateBrokerDiscovery(), validateCoverageIngestion(), validateEndpointDiscovery(), validateCrossPeerSends(), validateFederation(), validateJoinRecovery(), validateSettingsScopes(), validateDeviceManagement(), validateAdminApi(), validateIdentityCustody()]) {
   checked += r.checked;
   failures += r.failures;
 }

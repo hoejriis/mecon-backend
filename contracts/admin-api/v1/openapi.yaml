@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Admin API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   summary: 'What an Instance Admin does to the Deployment itself: accounts, the oversight of fleets without touching them, public observation sources, the infrastructure inventory and its node actions, the audit, the backup and retention state, and the status of federation, brokers and the Proxy.'
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
@@ -288,7 +288,7 @@ paths:
       description: |
         Enabling an account within its retention, pausing and resuming a source, draining and resuming a node, and
         starting a backup. A destructive action is `preview_required`. Replay: the same `Idempotency-Key` and the same
-        action and target return the first answer and do nothing again.
+        action and target return the first answer, with `replayed: true`, and do nothing again.
       security:
         - sessionCookie: []
       parameters:
@@ -625,6 +625,12 @@ components:
               action: { $ref: '#/components/schemas/ActionName' }
               target: { type: string, enum: [account, source, node, deployment] }
               destructive: { type: boolean, description: 'True when the action is previewed and applied with a confirmation token.' }
+              node_kinds:
+                description: 'Of an action on a node, and only of one: the kinds of node it applies to. Another kind is 422 `action_not_applicable`.'
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: { type: string, enum: [backend, broker, connector, proxy] }
         limits:
           type: object
           required: [preview_ttl_s, page_default, page_max]
@@ -716,12 +722,12 @@ components:
         label: { type: string }
         connectivity: { type: string, enum: [connected, unreachable, unknown] }
         version: { type: string }
-        last_report_at: { type: integer, minimum: 0 }
+        last_report_at: { type: [integer, 'null'], minimum: 0, description: 'Null when the node has never reported; its health is then `unknown`.' }
         health: { type: string, enum: [ok, stale, down, unknown] }
         admin_state: { type: string, enum: [in_service, draining] }
         serves_count: { type: integer, minimum: 0, description: 'How many fleets it serves; their ids are not listed.' }
         credential:
-          description: 'Of a broker, Connector or Proxy: whether its transport credential is set and when it was last rotated. Never the credential.'
+          description: 'Of a broker, Connector or Proxy: whether its transport credential is set and when it was last rotated. Never the credential. Absent for a Backend instance, always: it holds no transport credential this contract manages, because its key is the instance key of the endpoint catalogue and is neither shown nor rotated here.'
           type: object
           required: [state]
           additionalProperties: false
@@ -730,10 +736,11 @@ components:
             rotated_at: { type: integer, minimum: 0 }
         last_action:
           type: object
-          required: [action, state, at]
+          required: [action, action_id, state, at]
           additionalProperties: false
           properties:
             action: { $ref: '#/components/schemas/ActionName' }
+            action_id: { $ref: '#/components/schemas/ActionId' }
             state: { type: string, enum: [requested, succeeded, failed] }
             at: { type: integer, minimum: 0 }
     NodeList:
@@ -784,16 +791,22 @@ components:
       additionalProperties: false
       properties:
         confirm_token: { type: string, pattern: '^ct_[0-9a-f]{32}$' }
+    ActionId:
+      description: 'The id of one action as it was run or applied: a replay answers the same id, and the node''s `last_action` names it, so a later state is told to be this action''s and not an earlier one''s.'
+      type: string
+      pattern: '^act-[0-9]+$'
     ActionResult:
       type: object
-      required: [action, target_id, result, audit_id, admin_rev]
+      required: [action, action_id, target_id, result, audit_id, admin_rev, replayed]
       additionalProperties: false
       properties:
         action: { $ref: '#/components/schemas/ActionName' }
+        action_id: { $ref: '#/components/schemas/ActionId' }
         target_id: { $ref: '#/components/schemas/Id' }
         result: { type: string, enum: [applied, requested], description: '`requested` of a node restart and of a backup, whose end is a later state.' }
         audit_id: { type: string, pattern: '^aud-[0-9]+$' }
         admin_rev: { type: integer, minimum: 0 }
+        replayed: { type: boolean, description: 'False on the answer that did the action; true on the answer to a replay of its `Idempotency-Key`, which did nothing again.' }
 
     AuditEntry:
       description: 'What was done, by whom, to what. Ids, never values.'
@@ -855,10 +868,15 @@ components:
 
     PeerStatus:
       type: object
-      required: [instance_id, self, state, last_converged_at, authorization_age_s, isolated, issues_grants, accepts_ingestion, local_data, owner_action]
+      required: [instance_id, node_id, self, state, last_converged_at, authorization_age_s, isolated, issues_grants, accepts_ingestion, local_data, owner_action]
       additionalProperties: false
       properties:
         instance_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        node_id:
+          description: 'The Backend instance of the inventory (`listNodes`) that is this peer, or null when the inventory holds no node for it.'
+          oneOf:
+            - { $ref: '#/components/schemas/Id' }
+            - { type: 'null' }
         self: { type: boolean }
         state: { type: string, enum: [active, retiring, retired] }
         last_converged_at: { type: [integer, 'null'], minimum: 0, description: 'Null for a peer that has no peers.' }
@@ -893,7 +911,7 @@ components:
               role: { type: string, enum: [primary, secondary] }
               connectivity: { type: string, enum: [connected, unreachable, unknown] }
               health: { type: string, enum: [ok, stale, down, unknown] }
-              last_report_at: { type: integer, minimum: 0 }
+              last_report_at: { type: [integer, 'null'], minimum: 0, description: 'Null when it has never reported.' }
               devices:
                 type: object
                 required: [online, unknown, offline]
@@ -918,6 +936,6 @@ components:
               label: { type: string }
               connectivity: { type: string, enum: [connected, unreachable, unknown] }
               health: { type: string, enum: [ok, stale, down, unknown] }
-              last_report_at: { type: integer, minimum: 0 }
+              last_report_at: { type: [integer, 'null'], minimum: 0, description: 'Null when it has never reported.' }
               tunnel: { type: string, enum: [registered, unregistered] }
               routes: { type: integer, minimum: 0 }

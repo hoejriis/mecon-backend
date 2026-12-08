@@ -103,9 +103,9 @@ export function ChatsList({ state }: { state: CapabilityState }) {
       <ul className="conv-list">
         {shown.map((c) => (
           <li key={c.id}>
-            <Link to={`/chats/c/${encodeURIComponent(c.id)}`} className="conv">
-              <span className="conv-title">{c.title}</span>
-              <span className="conv-meta">
+            <Link to={`/chats/c/${encodeURIComponent(c.id)}`} className="conv row-line">
+              <span className="conv-title row-title">{c.title}</span>
+              <span className="conv-meta row-meta">
                 {c.target.kind === 'channel' ? 'Channel' : 'Direct'} · {fmtTime(c.last_activity_at)}
               </span>
               {c.unread_count > 0 && (
@@ -120,9 +120,9 @@ export function ChatsList({ state }: { state: CapabilityState }) {
         {showEmptyChannels &&
           channelsWithoutChat.map((ch) => (
             <li key={`ch-${ch.id}`}>
-              <Link to={`/chats/channel/${encodeURIComponent(ch.id)}`} className="conv">
-                <span className="conv-title">{ch.name}</span>
-                <span className="conv-meta">Channel · {ch.visibility} · no messages yet</span>
+              <Link to={`/chats/channel/${encodeURIComponent(ch.id)}`} className="conv row-line">
+                <span className="conv-title row-title">{ch.name}</span>
+                <span className="conv-meta row-meta">Channel · {ch.visibility} · no messages yet</span>
               </Link>
             </li>
           ))}

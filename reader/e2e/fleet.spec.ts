@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { fixture, mockBackend } from './backend';
+import { installUsbSim } from './usbSim';
 
 const DM_FIX = resolve(process.cwd(), '../contracts/device-management/v1/fixtures');
 const dmFixture = (name: string) => JSON.parse(readFileSync(resolve(DM_FIX, `${name}.json`), 'utf8'));
@@ -142,6 +143,70 @@ test('device page: a health read is followed to its result', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: 'Read jobs again' })).toBeVisible();
 });
 
+test('add device: an enrolment is opened once for the chosen fleet, and only the transport the browser has and the driver supports is offered', async ({ page }) => {
+  // Add Device sits in the overview pane, which a phone does not show yet (Issue #306); a wide viewport reaches it.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The browser has Web Serial and no Web Bluetooth; the transport itself is not run here.
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as unknown as Record<string, unknown>).bluetooth;
+    Object.defineProperty(navigator, 'serial', { value: {}, configurable: true });
+  });
+  await fleetOwner(page);
+  const opened: string[] = [];
+  await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => {
+    const asked = route.request().postData() ?? '';
+    opened.push(asked);
+    // The Backend opens the enrolment for the role asked for.
+    const body = { ...dmFixture('enrolment-open'), role: (JSON.parse(asked) as { role: string }).role };
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = page.getByRole('region', { name: 'Add device' });
+  await add.getByRole('radio', { name: 'Repeater' }).check();
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await expect(add.getByText(/Enrolment enr-1 is open for a Repeater/)).toBeVisible();
+  expect(opened).toEqual([JSON.stringify({ role: 'repeater' })]);
+  await expect(add.getByRole('list', { name: 'Transports of this browser' })).toContainText('This browser has no Web Bluetooth');
+  await expect(add.getByRole('button', { name: 'Connect over USB cable' })).toHaveCount(1);
+  await expect(add.getByRole('button', { name: /Bluetooth/ })).toHaveCount(0);
+  await expect(add.getByText(/not shown/)).toBeVisible();
+});
+
+test('add device: a simulated device on a simulated USB cable is enrolled, and shown added only after the Backend confirms', async ({ page }) => {
+  // A wide viewport, as above: a phone does not show Add Device yet (Issue #306).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installUsbSim(page, { device: 'enrol' });
+  await fleetOwner(page);
+  const open = dmFixture('enrolment-open');
+  const bound = dmFixture('enrolment-bound');
+  // The simulated device's own key (synthetic), no steps before the provisioning.
+  const NODE_KEY = 'f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17';
+  bound.provisioning.before = [];
+  bound.provisioning.deployment.node_public_key = NODE_KEY;
+  bound.provisioning.deployment_text = JSON.stringify({ ...JSON.parse(bound.provisioning.deployment_text), node_public_key: NODE_KEY });
+  const seen: Record<string, string> = {};
+  const fulfil = (route: import('@playwright/test').Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/device-management/v1/fleets/fl-a/enrolments', (route) => fulfil(route, 201, open));
+  await page.route('**/api/device-management/v1/enrolments/enr-1/bind', (route) => {
+    seen.bind = route.request().postData() ?? '';
+    return fulfil(route, 200, bound);
+  });
+  await page.route('**/api/device-management/v1/enrolments/enr-1/confirm', (route) => {
+    seen.confirm = route.request().postData() ?? '';
+    return fulfil(route, 200, dmFixture('enrolment-completed'));
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const add = page.getByRole('region', { name: 'Add device' });
+  await add.getByRole('button', { name: 'Open an enrolment' }).click();
+  await add.getByRole('button', { name: 'Connect over USB cable' }).click();
+  await expect(add.getByText(/^Added: the Backend confirmed/)).toBeVisible({ timeout: 20000 });
+  expect(JSON.parse(seen.bind!)).toMatchObject({ connection: { transport: 'usb' }, device: { node_key: NODE_KEY, deployment_state: 'none' } });
+  expect(JSON.parse(seen.confirm!)).toMatchObject({ outcome: 'provisioned' });
+  await expect(page.getByText(open.binding_nonce)).toHaveCount(0);
+});
+
 for (const vp of VIEWPORTS) {
   test(`fleet inventory at ${vp.width}x${vp.height}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -175,6 +240,32 @@ for (const vp of VIEWPORTS) {
   });
 }
 
+test('fleet actions: a Health Ping over two devices, one refused, shows each device its own result', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fleetOwner(page);
+  // Registered after the owner's routes, so it wins: the second device's read is refused.
+  await page.route('**/api/device-management/v1/devices/dev-2/reads', (route) =>
+    route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'forbidden', message: 'not your device', request_id: 'req-e2e', retryable: false }) }),
+  );
+  const starts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/reads')) starts.push(r.url().split('/').slice(-2)[0]!);
+  });
+  await page.goto('/fleet');
+  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  const actions = page.locator('section.fleet-actions');
+  await actions.getByRole('button', { name: 'Check what the devices offer (2)' }).click();
+  await actions.getByRole('button', { name: 'Ping health (2)' }).click();
+  await expect(actions.getByRole('group', { name: 'Confirm Health Ping' })).toContainText('one per device');
+  expect(starts).toEqual([]);
+  await actions.getByRole('button', { name: 'Confirm Health Ping (2)' }).click();
+  const results = actions.getByRole('region', { name: 'Health Ping results' });
+  await expect(results.getByRole('row', { name: /dev-2/ })).toContainText('Refused');
+  await expect(results.getByRole('row', { name: /dev-2/ })).toContainText('req-e2e');
+  await expect(results.getByRole('row', { name: /Synthetic node one|dev-1/ })).toContainText(/Accepted|Succeeded/, { timeout: 10_000 });
+  expect([...starts].sort()).toEqual(['dev-1', 'dev-2']);
+});
+
 for (const scheme of SCHEMES) {
   for (const vp of VIEWPORTS) {
     test(`fleet axe: ${scheme} ${vp.name}`, async ({ page }) => {
@@ -204,4 +295,84 @@ test('a Device User reaching /fleet directly is refused', async ({ page }) => {
   await page.goto('/fleet');
   await expect(page.getByText('Fleet is not available to your account')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Fleet' })).toHaveCount(0);
+});
+
+const ADMIN_FIX = resolve(process.cwd(), '../contracts/admin-api/v1/fixtures');
+const adminFixture = (name: string) => JSON.parse(readFileSync(resolve(ADMIN_FIX, `${name}.json`), 'utf8'));
+
+/** An Instance Admin on a Backend that serves the Admin API (mocked), who owns no fleet. */
+async function instanceAdmin(page: Page, roles: { fleet: string; admin: string } = { fleet: 'unavailable', admin: 'available' }) {
+  const state = await mockBackend(page);
+  state.signedIn = true;
+  const session = fixture('session-device-user');
+  session.capabilities = { ...session.capabilities, ...roles };
+  await page.route('**/api/reader/v1/session', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }));
+  await page.route('**/api/device-management/v1/**', (route) =>
+    route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }),
+  );
+  const nodes = adminFixture('nodes');
+  await page.route('**/api/admin/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/admin/v1', '');
+    const j = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/nodes') return j(nodes);
+    const n = /^\/nodes\/(node-[0-9])$/.exec(path);
+    if (n) return j(nodes.nodes.find((x: { id: string }) => x.id === n[1]));
+    if (path === '/status/federation') return j(adminFixture('status-federation'));
+    if (path === '/status/brokers') return j({ brokers: [] });
+    if (path === '/status/proxy') return j({ proxies: [] });
+    if (path === '/capabilities') return j(adminFixture('capabilities'));
+    return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
+  });
+}
+
+test('infrastructure: an Instance Admin reads the nodes and a node page, read-only, and a Fleet Owner is refused a direct link', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await instanceAdmin(page);
+  await page.goto('/fleet');
+  const group = page.getByRole('navigation', { name: 'Infrastructure' });
+  await expect(group.getByRole('list', { name: 'Nodes' }).getByRole('link')).toHaveCount(7);
+  await group.getByRole('link', { name: /Broker secondary/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Broker secondary' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Node', exact: true })).toContainText('Down');
+  // Its actions are controls of this node alone, and no device bulk action is on the page.
+  await expect(page.getByRole('list', { name: 'Node actions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Upgrade All|Health Ping/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to fleet' }).click();
+  await expect(group).toBeVisible();
+
+  const owner = await page.context().newPage();
+  await instanceAdmin(owner, { fleet: 'available', admin: 'unavailable' });
+  await owner.goto('/fleet/infra');
+  await expect(owner.getByText('Infrastructure is not available to your account')).toBeVisible();
+  await expect(owner.getByRole('navigation', { name: 'Infrastructure' })).toHaveCount(0);
+});
+
+test('infrastructure: a destructive node action goes through preview, confirmation and one apply', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await instanceAdmin(page);
+  const sent: string[] = [];
+  const preview = {
+    preview_id: 'prv-1',
+    action: 'node.restart',
+    target_id: 'node-3',
+    admin_rev: 0,
+    expires_at: 4102444800,
+    confirm_token: `ct_${'c'.repeat(32)}`,
+    effects: { interrupts: true },
+  };
+  await page.route('**/api/admin/v1/actions/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/admin/v1', '');
+    sent.push(`${route.request().method()} ${path} ${route.request().headers()['idempotency-key'] ?? '-'}`);
+    const body = path === '/actions/previews' ? preview : { action: 'node.restart', target_id: 'node-3', result: 'applied', audit_id: 'aud-1', admin_rev: 1 };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/fleet/infra/node-3');
+  await page.getByRole('button', { name: /^Preview Restart Broker primary/ }).click();
+  await expect(page.getByText('It interrupts the node: what it serves is interrupted.')).toBeVisible();
+  // The preview wrote nothing and applied nothing.
+  expect(sent).toEqual(['POST /actions/previews -']);
+  await page.getByRole('button', { name: 'Confirm restart of Broker primary' }).click();
+  await expect(page.getByText(/Applied: the Backend answered that node\.restart was applied to node-3/)).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatch(/^POST \/actions\/previews\/prv-1\/apply adm-/);
 });

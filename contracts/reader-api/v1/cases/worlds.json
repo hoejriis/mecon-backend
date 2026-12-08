@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.15",
+  "contract": "mecon-reader-api/1.0.0-draft.16",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1216,6 +1216,113 @@
       "observables": [
         "pushes"
       ]
+    },
+    "assignment-offers": {
+      "description": "Device assignment offers (draft 16). The `north` fleet is owned by Olga, who has offered four Companions of it: three to Pia and one to Quinn, both ordinary members of `north`. `north_companion_4` is already assigned to Quinn, so Pia's offer of it is refused with `device_assigned`. `north_companion_1` carries the identity `pia_radio_id`, which is linked to no account until the device is assigned; the other Companions carry none. The clock starts at `now`, 2030-01-01T00:00:00Z. Every offer in `offers` starts `pending`, made at its `created_at` (Pia's second offer newest, her offer of Quinn's Companion oldest) and open until 2030-01-08T00:00:00Z; an offer is expired once the clock reaches its `expires_at` (no case pins a lifetime). A device has at most one pending offer. Each case starts from a fresh copy with the capability on. `advance-clock` moves the clock forward with no sweep; `expire-offers` is a sweep that ends every pending offer; `withdraw-offer` is the offerer withdrawing one; `lose-assign-right` takes a fleet from its owner, so they hold `device.assign` on none of its devices. Every name, key prefix and address is made up.",
+      "fleets": [
+        "north",
+        "south"
+      ],
+      "users": {
+        "olga": {
+          "email": "olga@example.test",
+          "display_name": "Olga (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": [],
+          "owns": [
+            "north"
+          ]
+        },
+        "pia": {
+          "email": "pia@example.test",
+          "display_name": "Pia (synthetic)",
+          "fleet": "north",
+          "devices": [],
+          "identities": []
+        },
+        "quinn": {
+          "email": "quinn@example.test",
+          "display_name": "Quinn (synthetic)",
+          "fleet": "north",
+          "devices": [
+            "north_companion_4"
+          ],
+          "identities": []
+        }
+      },
+      "devices": {
+        "north_companion_1": {
+          "role": "companion",
+          "label": "North companion one (synthetic)",
+          "fleet": "north",
+          "reachable": true
+        },
+        "north_companion_2": {
+          "role": "companion",
+          "label": "North companion two (synthetic)",
+          "fleet": "north",
+          "reachable": true
+        },
+        "north_companion_3": {
+          "role": "companion",
+          "label": "North companion three (synthetic)",
+          "fleet": "north",
+          "reachable": true
+        },
+        "north_companion_4": {
+          "role": "companion",
+          "label": "North companion four (synthetic)",
+          "fleet": "north",
+          "reachable": true
+        }
+      },
+      "identities": {
+        "pia_radio_id": {
+          "display_name": "Pia radio (synthetic)",
+          "public_key_prefix": "d4d4d4d4",
+          "device": "north_companion_1",
+          "can_send": true
+        }
+      },
+      "contacts": {},
+      "channels": {},
+      "messages": [],
+      "switches": {
+        "sending": "on",
+        "lease_signing": "on"
+      },
+      "offers": {
+        "pia_offer": {
+          "device": "north_companion_1",
+          "to": "pia",
+          "by": "olga",
+          "created_at": "2030-01-01T00:00:00Z",
+          "expires_at": "2030-01-08T00:00:00Z"
+        },
+        "pia_offer_two": {
+          "device": "north_companion_2",
+          "to": "pia",
+          "by": "olga",
+          "created_at": "2030-01-01T00:01:00Z",
+          "expires_at": "2030-01-08T00:00:00Z"
+        },
+        "quinn_offer": {
+          "device": "north_companion_3",
+          "to": "quinn",
+          "by": "olga",
+          "created_at": "2030-01-01T00:00:00Z",
+          "expires_at": "2030-01-08T00:00:00Z"
+        },
+        "pia_offer_held": {
+          "device": "north_companion_4",
+          "to": "pia",
+          "by": "olga",
+          "created_at": "2029-12-31T23:00:00Z",
+          "expires_at": "2030-01-08T00:00:00Z"
+        }
+      },
+      "now": "2030-01-01T00:00:00Z"
     }
   },
   "actions": {
@@ -1237,7 +1344,7 @@
         "switch",
         "value"
       ],
-      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off."
+      "description": "`sending`: on or off (the operator's Reader sending switch). `lease_signing`: on, off (leases offered, signing key unusable) or absent (leases not offered at all). An implementation that always offers leases cannot express `absent`: it reports the cases that use it as not applicable, never as passed. `transmission`: on (default: an accepted attempt is transmitted at once) or held (it stays queued, not transmitted, until `transmit-pending`). `invite_throttle`: on (a session that mints an invite is answered 429 throttled with Retry-After, and nothing is minted) or off. `invite_max_uses`: the number of uses this Backend allows an invite (default 1). `contact_channel_writes`: on, or off (the Backend does not serve the contact and channel writes: the session omits or reports the capability `unavailable` and every write operation answers 404). `web_push`: on, or off (the Backend does not serve Web Push: the session reports the capability `unavailable` and every push operation answers 404). `push_throttle`: on (a test push is answered 429 throttled with Retry-After, and nothing is sent) or off. `assignment_offers`: on, or off (the Backend does not serve device assignment offers: the session reports the capability `unavailable` and every offer operation answers 404)."
     },
     "events-checkpoint": {
       "args": [],
@@ -1371,6 +1478,29 @@
     "rotate-push-key": {
       "args": [],
       "description": "The Backend replaces its VAPID key pair: `GET /push/key` names a new `key_id`."
+    },
+    "expire-offers": {
+      "args": [],
+      "description": "A sweep: the lifetime of every `pending` offer has ended, whatever the clock says. Each is now `expired`, is no longer listed, and is refused on an accept or a decline with 409 `offer_expired`."
+    },
+    "withdraw-offer": {
+      "args": [
+        "offer"
+      ],
+      "description": "The offerer withdraws this offer of the world (by the offer side of device management): it is now `withdrawn`, is no longer listed, and is refused on an accept or a decline with 409 `offer_withdrawn`."
+    },
+    "lose-assign-right": {
+      "args": [
+        "user",
+        "fleet"
+      ],
+      "description": "`user` no longer owns `fleet` (a co-owner removed, or the fleet handed on), so holds `device.assign` on none of its devices. Offers the user made stay `pending`; an accept of one is refused with 409 `offer_authority_lost`."
+    },
+    "advance-clock": {
+      "args": [
+        "to"
+      ],
+      "description": "The Backend's clock moves forward to `to` (an RFC 3339 time, never earlier than now), and nothing else happens: no sweep runs. A pending offer whose `expires_at` is at or before the new time is expired: it is no longer listed and an accept or a decline of it is 409 `offer_expired`."
     }
   },
   "observables": {

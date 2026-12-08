@@ -22,7 +22,7 @@ mecon-processing --config config.toml          # loops, picking up new captures 
 mecon-processing --config config.toml --once   # processes what is pending, then exits
 ```
 
-Python 3.11 or newer; no runtime dependencies (the standard library's `sqlite3`, `json`, `hashlib`).
+Python 3.11 or newer. One runtime dependency, `cryptography` (hash-pinned in `requirements.lock`, the same pin as `reader-backend/`), for the Ed25519 check of node advertisements in the public map projection; the processing contract's own outputs use the standard library only (`sqlite3`, `json`, `hashlib`).
 
 Tests: `pip install --require-hashes --no-deps -r requirements-dev.lock && python -m pytest -q`, then `python scripts/mutation.py` (see [Mutation check](#mutation-check)).
 
@@ -52,6 +52,31 @@ Per section of the contract.
 - **Section 6, counters.** `processed` = `receptions` + the sum of `skipped`, counted only after a batch commits; `pending` and `oldest_pending_ms` are read from the input side (the archive) against the progress mark. Served at `GET /healthz` as `counters`, validated against `counters.schema.json` in the tests.
 - **Section 8, budgets.** Batches are at most 500 captures and one short write transaction each. There is no adaptive chunk sizing and no measured budget.
 
+## The public map projection
+
+Beside the outputs the processing contract fixes, the store keeps what the anonymous public map feed (`contracts/public-map/v1`) needs and the contract outputs do not carry. These tables are not part of the processing contract, and with them disabled the contract outputs are the same (a test checks this).
+
+- **`adverts`**: one row per distinct advertisement whose **signature verifies** (Ed25519 over the node's key, its timestamp and the app data), keyed by its `packet_id`: node key, type, position, name, the node's own timestamp, the signature, `first_heard_at` and `rank` (`adverts.py`). An advertisement that does not decode (no app data, a field cut short, a name that is not UTF-8 or over 64 bytes, a position outside the globe) or whose signature does not verify is still a reception and records nothing here: a forged advertisement carrying a real node's key, whatever its timestamp, can neither replace the node's advertisement nor count as a hearing of it.
+  - `rank` orders the advertisements that became the node's current one (1, 2, ...); the highest is current (`Store.current_adverts()`). An advertisement becomes current at its first hearing when it is newer by the node's own clock than the current one, or, for a node whose clock was set back by a restart, when it is first heard more than `CLOCK_RESET_MARGIN_S` (one hour) after the current one was. An equal or older timestamp within that hour is kept with no rank. A newer advertisement without a position withdraws the position, as one after a clock reset does. **Limit:** the rule also accepts an old genuine advertisement that someone replays, or an observer uploads, more than an hour after the current one, if this store never received that packet before. If that old advertisement carried a position the node has since withdrawn, the position comes back until the node's next advertisement, which is newer by the node's clock and wins at once.
+  - A later hearing of an advertisement already stored (the same `packet_id`) changes no advertisement, so a replay of a stored one never brings it back, whenever it comes.
+  - **Eligibility.** `adverts.packet_id` joins `receptions` (`source`, `observer_key`), so the feed can tell who heard each advertisement (`Store.advert_hearers(packet_id)`) and take a position only from an advertisement an eligible source and receiver heard: when a private source alone heard the newest one, the data shows it.
+- **`advert_hearings`**: per node, source and observer (`observer_key` is `''` for a reception that names none), the last time it was heard advertising (a verified advertisement); it never moves back. A duplicate report is not a hearing.
+- **`reception_paths`**: for each reception with at least one hop, the path bytes and their hash size (1 to 3). A direct packet gets no row, and neither does a TRACE packet: a forwarding node appends its measured signal-to-noise ratio to a TRACE packet's path, so those bytes are not hop hashes (the hashes of the route travel in its payload).
+
+Nothing here decides what is published: eligibility, the no-fix filter and relay naming belong to the feed server.
+
+**Residual limits.** The clock-reset rule cannot tell a node whose clock went back from a genuine, correctly signed advertisement of the node that this store never saw and that someone replays, or an observer uploads, more than an hour later: either becomes current until the node's next advertisement, which is newer by the node's clock and wins at once. Advertisements are kept without pruning (only verified ones, one row per distinct advertisement).
+
+### Backfill
+
+The projection is filled as captures are processed. Captures processed before the projection existed are replayed into it once:
+
+```sh
+mecon-processing --config config.toml --backfill-adverts
+```
+
+It reads the archive from the start up to the progress mark, takes every capture whose outcome is a reception, and applies the advertisement projection (not paths, which serve only live pulses), one transaction per batch, then exits. Every write is keyed (an advertisement by `packet_id`, a hearing by node, source and observer, keeping the latest time), so a rerun changes nothing. Run it with the processor stopped, after upgrading and before the new version processes new captures: advertisements are then ranked in capture order, as if the projection had always existed.
+
 ## Health
 
 `GET http://127.0.0.1:9471/healthz` returns JSON `{"counters": {...}, "progress": <last capture_id processed>}`. Read-only, loopback by default.
@@ -68,7 +93,7 @@ SIGTERM or SIGINT stops the loop after the batch in flight has committed (or rol
 
 ### Mutation check
 
-`python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
+`python scripts/mutation.py` breaks each rule in the source in turn (TRACE's path byte left out of the identity, the route in the identity, oversize payloads and the reserved hash mode accepted, RSSI 0 kept, a widened device-time window, a case-sensitive origin check, own transmissions not filtered, each part of the duplicate rule dropped, the packet seen only after the duplicate check, retained before stub, progress committed apart from its output, `capture_id` uniqueness dropped, null observers folded, a rebuild that differs from the incremental result, an unknown adapter defaulting, and in the map projection an older or equal advertisement becoming current, an unverified advertisement recorded, a bad key verifying, last heard moving back, the observer of a hearing lost, a replay ranked again, the clock-reset margin and its boundary, a newer advertisement without a position not withdrawing it, an undecodable advertisement not counted as a reception, each decoding limit, duplicates counted as hearings, TRACE SNR bytes stored as a path, the path bytes or their hash size lost, and the backfill counting a duplicate report, and more) and requires the tests to fail. A control run of the unmutated tree comes first; every edit is checked to have changed its file and is restored and compared afterwards.
 
 ## Parity with another implementation
 

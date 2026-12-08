@@ -35,12 +35,21 @@ export interface EnrolDeviceSession {
  * browser's chooser has its user gesture.
  */
 export interface EnrolDriver {
+  /** The transports this driver can carry an enrolment over; absent means every transport. */
+  readonly transports?: readonly EnrolTransport[];
   open(transport: EnrolTransport): Promise<EnrolDeviceSession>;
 }
 
+/** The connect buttons: a transport the browser has and the driver supports, and never one it lacks. */
+export function offeredTransports(options: readonly TransportOption[], driver: EnrolDriver | null): TransportOption[] {
+  if (!driver) return [];
+  return options.filter((t) => t.available && (driver.transports === undefined || driver.transports.includes(t.id)));
+}
+
 /**
- * The Reader's device layer is read-only today (class `read` operations only, on every link): it has no
- * signed hello with a nonce and no provisioning write, so the default is no driver, and the page says so.
+ * The default is no driver (the page then offers no connection and says so). The Reader's probe layer
+ * stays read-only on every link; the USB driver (device/enrolDriver.ts) carries its own, narrower write
+ * permission for the enrolment's own requests only.
  */
 export const EnrolDriverContext = createContext<EnrolDriver | null>(null);
 export const useEnrolDriver = () => useContext(EnrolDriverContext);

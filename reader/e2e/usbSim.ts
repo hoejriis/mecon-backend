@@ -22,7 +22,7 @@ export async function fakeSerialScript(): Promise<string> {
   return cached;
 }
 
-export type Device = 'companion' | 'stock-companion' | 'repeater' | 'stock-repeater' | 'room' | 'sensor' | 'silent' | 'misleading-board';
+export type Device = 'companion' | 'stock-companion' | 'repeater' | 'stock-repeater' | 'room' | 'sensor' | 'silent' | 'misleading-board' | 'enrol';
 
 export interface UsbSim {
   /** Frames the host wrote to the port (as hex strings of the raw bytes). */

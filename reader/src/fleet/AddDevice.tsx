@@ -10,6 +10,7 @@ import {
   ENDING_CODES,
   enrolOffer,
   jobVerdict,
+  offeredTransports,
   publicOf,
   SecretBox,
   useEnrolDriver,
@@ -489,7 +490,7 @@ export function AddDevice({
   } else {
     // open, bind_unknown, confirm_unknown
     const busy = ph.k === 'open' ? ph.busy : null;
-    const options = transports.filter((t) => t.available && driver);
+    const options = offeredTransports(transports, driver);
     content = (
       <>
         <p className="state-body">
@@ -542,12 +543,17 @@ export function AddDevice({
             {!driver ? (
               <p className="state-body">
                 This Reader cannot yet run the device&apos;s steps of an enrolment (the signed hello with the enrolment&apos;s code and the
-                provisioning writes): its device layer is read-only. No connection is offered; the enrolment can be cancelled or left to
-                expire.
+                provisioning writes). No connection is offered; the enrolment can be cancelled or left to expire.
               </p>
             ) : (
               <>
-                {options.length === 0 && <p className="state-body">This browser has neither Web Serial nor Web Bluetooth, so it cannot reach a device.</p>}
+                {options.length === 0 && (
+                  <p className="state-body">
+                    {transports.some((t) => t.available)
+                      ? 'This browser has no connection to a device that this Reader can use for an enrolment.'
+                      : 'This browser has neither Web Serial nor Web Bluetooth, so it cannot reach a device.'}
+                  </p>
+                )}
                 <div role="group" aria-label="Connect over">
                   {options.map((t) => (
                     <button key={t.id} type="button" className="btn btn-small" onClick={() => connect(t.id)} disabled={!online || busy !== null}>
@@ -560,7 +566,7 @@ export function AddDevice({
             <ul className="cap-list" aria-label="Transports of this browser">
               {transports.map((t) => (
                 <li key={t.id}>
-                  <span>{t.label}</span> <span>{t.available ? 'in this browser. ' : 'not in this browser. '}{t.note}</span>
+                  <span>{t.label}</span> <span>{t.available ? 'in this browser. ' : 'not in this browser. '}{t.note}{driver && driver.transports && !driver.transports.includes(t.id) ? ' This Reader does not use it for an enrolment.' : ''}</span>
                 </li>
               ))}
             </ul>

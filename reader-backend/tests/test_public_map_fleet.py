@@ -87,6 +87,12 @@ def test_a_receiver_in_no_fleet_does_not_count_on_any_other_source():
     assert not core_elig().admits("some-other-feed", OWN)
 
 
+@pytest.mark.parametrize("observer", ["gw12", "a-gateway-name", "a1" * 31, "a1" * 33, "a1" * 31 + "zz"])
+def test_with_the_core_a_receiver_not_named_by_a_public_key_cannot_be_placed_and_does_not_count(observer):
+    assert not core_elig().admits("own-broker", observer)
+    assert Eligibility(sources=SOURCES).admits("own-broker", observer)  # without the core, only the file's rule
+
+
 def test_the_files_deny_list_still_applies_beside_the_core():
     e = core_elig(other_fleet_receivers=frozenset({("open-feed", FREE)}))
     assert not e.admits("open-feed", FREE) and e.admits("own-broker", FREE)

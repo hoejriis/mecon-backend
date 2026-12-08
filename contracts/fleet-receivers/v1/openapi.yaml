@@ -50,8 +50,12 @@ info:
 
     ## Eligibility, given the answer
 
-    A hearing through receiver `k` on source `s` counts when `s` is a source the owner operates or approved, and
-    either `k` is in `own` or `k` is not in `fleeted`.
+    A hearing through receiver `k` on source `s` counts when `s` is a source the owner operates or approved, `k` is
+    a 64 hexadecimal digit public key, and either `k` is in `own` or `k` is not in `fleeted`. A receiver a source
+    names by anything else (a gateway id, a name) cannot be placed by these sets, so its hearings do not count.
+
+    A core lists every public key a receiver may report under: a gateway with both a node key and a Companion key
+    is listed under both.
 servers:
   - url: http://core.invalid
     description: The core on the deployment's private network (illustrative).

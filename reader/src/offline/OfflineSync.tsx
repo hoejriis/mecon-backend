@@ -85,6 +85,7 @@ export function OfflineSync() {
     if (!m.messaging) return; // nothing to restore into yet; retried when messaging is available
     if (queued.current) return; // the waiting run will write the latest state when it starts
     queued.current = true;
+    const queuedFor = cache;
     const prior = syncChain.current;
     const run = (async () => {
       // Never abandon the previous run (a later delete could then race its save); say so if it hangs.
@@ -102,8 +103,12 @@ export function OfflineSync() {
       // Issue 340: write to the newest cache, not the one this run was queued for. A cache that changed while
       // this run waited had its own effect return early (this run was queued), so returning here too would
       // leave the new cache without the current drafts and attempts until something else changed.
+      // Only for the same user, though: the drafts and attempts in memory are the queuing user's, and must never
+      // be written into another user's cache. On a user change the run is dropped (sign-out unmounts the Shell,
+      // so the next user starts from fresh state and its own changes write its cache).
+      const forUser = queuedFor.userId;
       const cache = cacheRef.current;
-      if (!cache) return; // signed out or locked meanwhile
+      if (!cache || cache.userId !== forUser) return; // signed out, locked, or another user meanwhile
       const m = mRef.current;
       const targets = targetsRef.current;
       if (restored.current !== cache.userId) {

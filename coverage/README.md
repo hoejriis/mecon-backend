@@ -117,7 +117,7 @@ on the event loop's thread, so a pass never interleaves with a group write or a 
 4. compacts the log only when it holds at least 10,000 events and more than half of them would not be sent.
    Compaction sends every peer back to the start of the log, so it is kept rare.
 
-A pass that fails is logged; the next one runs on schedule.
+A pass that fails, for any reason, is logged with its error class and counted (`failed_passes`); the next one runs on schedule.
 
 ## Who may read, and who may create a credential
 

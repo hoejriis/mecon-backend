@@ -19,11 +19,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 from dataclasses import dataclass, field
 
 from . import params as P
-from .store import StorageUnavailable, Store
+from .store import Store
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +34,7 @@ class Maintenance:
     compact_min_events: int = P.COMPACT_MIN_EVENTS
     compact_dead_share: float = P.COMPACT_DEAD_SHARE
     passes: int = 0
+    failed_passes: int = 0
     last: dict = field(default_factory=dict)
 
     def should_compact(self) -> bool:
@@ -58,10 +58,12 @@ class Maintenance:
         return self.last
 
     async def run(self) -> None:
-        """Runs a pass every ``interval_s`` until cancelled. A failed pass is logged and the next one tries again."""
+        """Runs a pass every ``interval_s`` until cancelled. A pass that fails, for any reason, is logged and counted,
+        and the next one runs on schedule: the schedule carries the deletion retries, so it never ends on an error."""
         while True:
             await asyncio.sleep(self.interval_s)
             try:
                 self.run_once()
-            except (StorageUnavailable, sqlite3.Error) as e:
-                log.warning("coverage maintenance pass failed: %s", e)
+            except Exception as e:  # never only database errors: any escape would end the task silently
+                self.failed_passes += 1
+                log.warning("coverage maintenance pass failed (%s): %s", type(e).__name__, e)

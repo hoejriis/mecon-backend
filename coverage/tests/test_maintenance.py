@@ -269,5 +269,35 @@ def test_a_failed_pass_is_logged_and_the_next_one_runs(store, monkeypatch, caplo
 
     with caplog.at_level(logging.WARNING):
         asyncio.run(asyncio.wait_for(go(), timeout=5))
-    assert len(calls) >= 2 and m.passes >= 1
-    assert "maintenance pass failed" in caplog.text
+    assert len(calls) >= 2 and m.passes >= 1 and m.failed_passes == 1
+    assert "maintenance pass failed (OperationalError)" in caplog.text
+
+
+def test_a_pass_that_fails_with_any_error_does_not_end_the_schedule(store, monkeypatch, caplog):
+    put(store, rec(1))
+    store.faults.follow_up = True
+    with store.transaction() as tx:
+        tx.tombstone(oid(1))
+    store.faults.follow_up = False  # the next attempt can succeed, and no commit comes to make it
+    m = Maintenance(store, interval_s=0.01)
+    real, calls = store.finish_pending, []
+
+    def broken():
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("a defect, not a database error")
+        return real()
+
+    monkeypatch.setattr(store, "finish_pending", broken)
+
+    async def go():
+        task = asyncio.create_task(m.run())
+        while m.passes < 1:
+            await asyncio.sleep(0.005)
+        task.cancel()
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(asyncio.wait_for(go(), timeout=5))
+    assert m.failed_passes == 1 and m.passes >= 1
+    assert "maintenance pass failed (KeyError)" in caplog.text
+    assert store.tombstone_count() == 1 and store.count_all() == 0 and store.pending_count() == 0

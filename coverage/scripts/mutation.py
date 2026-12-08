@@ -234,9 +234,13 @@ MUTANTS = [
     ('s10', 'the app never starts its maintenance passes', 'app.py',
      [('        task = asyncio.create_task(maintenance.run()) if maintenance else None', '        task = None')]),
     ('s11', 'a failed pass stops the schedule', 'maintenance.py',
-     [('            except (StorageUnavailable, sqlite3.Error) as e:', '            except GeneratorExit as e:')]),
+     [('            except Exception as e:  # never only database errors: any escape would end the task silently', '            except GeneratorExit as e:  # never only database errors: any escape would end the task silently')]),
     ('s12', "an unfinished replacement's newer file is forgotten after a failed follow-up", 'store.py',
      [('                self._replacing.setdefault(key[1], set()).add(key[2])\n', '                pass\n')]),
+    ('s13', 'only database errors are caught, so any other error ends the schedule', 'maintenance.py',
+     [('            except Exception as e:  # never only database errors: any escape would end the task silently', '            except (ArithmeticError, __import__("sqlite3").Error) as e:')]),
+    ('s14', 'a failed pass is not counted', 'maintenance.py',
+     [('                self.failed_passes += 1\n', '')]),
 ]
 
 

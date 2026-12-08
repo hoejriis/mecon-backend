@@ -206,15 +206,56 @@ describe('infrastructure: the node page', () => {
     expect(node.getByText('Transport credential').parentElement).toHaveTextContent('Not set');
   });
 
-  it('says "not reported" for the credential of a node the contract gives none, and for a broker missing from the broker status', async () => {
+  it('a Backend instance shows the federation peer that names it, and only that one', async () => {
+    const b = createBackend();
+    devices(b);
+    serving(b);
+    mount(b, '/fleet/infra/node-2', BOTH);
+    await screen.findByRole('heading', { name: 'Backend two' });
+    const fed = await screen.findByRole('heading', { name: 'Federation' });
+    const section = within(fed.closest('section')!);
+    const peerB = federation.peers.find((p) => p.node_id === 'node-2')!;
+    expect(section.getByRole('list', { name: `Peer ${peerB.instance_id}` })).toBeInTheDocument();
+    for (const p of federation.peers.filter((q) => q.node_id !== 'node-2')) expect(section.queryByRole('list', { name: `Peer ${p.instance_id}` })).toBeNull();
+  });
+
+  it('a Backend instance no peer names says so, and a broker shows no federation section', async () => {
+    const b = createBackend();
+    devices(b);
+    serving(b);
+    adm(b, '/status/federation', json({ ...federation, peers: federation.peers.map((p) => ({ ...p, node_id: null })) }));
+    mount(b, '/fleet/infra/node-1', BOTH);
+    await screen.findByRole('heading', { name: 'Backend one' });
+    expect(await screen.findByText(/No peer of the federation status names this node\./)).toBeInTheDocument();
+    const b2 = createBackend();
+    devices(b2);
+    serving(b2);
+    document.body.innerHTML = '';
+    mount(b2, '/fleet/infra/node-3', BOTH);
+    await screen.findByRole('heading', { name: 'Broker primary' });
+    expect(screen.queryByRole('heading', { name: 'Federation' })).toBeNull();
+  });
+
+  it('says a Backend instance has no transport credential to show, and "not reported" for a broker missing from the broker status', async () => {
     const b = createBackend();
     devices(b);
     serving(b);
     adm(b, '/status/brokers', json({ brokers: [brokers.brokers[1]] }));
     mount(b, '/fleet/infra/node-1', BOTH);
     await screen.findByRole('heading', { name: 'Backend one' });
-    expect(within(screen.getByRole('list', { name: 'Node' })).getByText('Transport credential').parentElement).toHaveTextContent('not reported');
+    expect(within(screen.getByRole('list', { name: 'Node' })).getByText('Transport credential').parentElement).toHaveTextContent('Not applicable to a Backend instance');
     expect(screen.queryByRole('heading', { name: 'Broker status' })).toBeNull();
+    // A Connector the Backend gives no credential field: not reported, never "not set".
+    const bc = createBackend();
+    devices(bc);
+    serving(bc);
+    const { credential: _gone, ...node5 } = nodes.nodes.find((n) => n.id === 'node-5')! as Record<string, unknown> & { credential?: unknown };
+    void _gone;
+    adm(bc, '/nodes/node-5', json(node5));
+    document.body.innerHTML = '';
+    mount(bc, '/fleet/infra/node-5', BOTH);
+    await screen.findByRole('heading', { name: 'Connector one' });
+    expect(within(screen.getByRole('list', { name: 'Node' })).getByText('Transport credential').parentElement).toHaveTextContent('not reported');
     // The same broker page of a broker the status read omits.
     const b2 = createBackend();
     devices(b2);
@@ -442,8 +483,8 @@ describe('infrastructure: node actions', () => {
     confirm_token: `ct_${'a'.repeat(32)}`,
     effects: { interrupts: true },
   };
-  const RESULT = { action: 'node.restart', target_id: 'node-3', result: 'requested', audit_id: 'aud-4', admin_rev: 1 };
-  const DRAINED = { action: 'node.drain', target_id: 'node-3', result: 'applied', audit_id: 'aud-3', admin_rev: 1 };
+  const RESULT = { action: 'node.restart', action_id: 'act-4', target_id: 'node-3', result: 'requested', audit_id: 'aud-4', admin_rev: 1, replayed: false };
+  const DRAINED = { action: 'node.drain', action_id: 'act-3', target_id: 'node-3', result: 'applied', audit_id: 'aud-3', admin_rev: 1, replayed: false };
   const apiError = (code: string, status: number, request_id = 'req-31', message = `${code} message`) => json({ code, message, request_id, retryable: false }, status);
   const node3 = nodes.nodes.find((n) => n.id === 'node-3')!;
   const withAction = (last_action: unknown) => ({ ...node3, last_action });
@@ -522,6 +563,43 @@ describe('infrastructure: node actions', () => {
     expect(list.getByText('Not offered: The Backend does not list it for you.')).toBeInTheDocument();
   });
 
+  it('an action whose node kinds the Backend does not name is not offered, and is offered only for the kinds it names', async () => {
+    const b = createBackend();
+    devices(b);
+    serving(b);
+    const actions = adminCapabilities.actions.map((a) =>
+      a.action === 'node.restart' ? { action: a.action, target: a.target, destructive: a.destructive } : a.action === 'node.drain' ? { ...a, node_kinds: ['backend'] } : a,
+    );
+    adm(b, '/capabilities', json({ ...adminCapabilities, actions }));
+    mount(b, '/fleet/infra/node-3', BOTH);
+    await settle();
+    await settle();
+    const list = within(screen.getByRole('list', { name: 'Node actions' }));
+    expect(list.queryByRole('button', { name: /Restart/ })).toBeNull();
+    expect(list.getByText('Not offered: The Backend does not say which kinds of node it applies to.')).toBeInTheDocument();
+    // The Backend names only Backend instances for a drain: a broker is not offered one, whatever the README's table says.
+    expect(list.queryByRole('button', { name: /^Drain/ })).toBeNull();
+    expect(list.getAllByText('Not offered: Does not apply to a broker.').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('an answer the Backend marks as a replay is told as the answer to the request sent before', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions`, json({ ...DRAINED, replayed: true }));
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    expect(screen.getByText(/This is the Backend.s answer to the request sent before; it was done once\./)).toBeInTheDocument();
+  });
+
+  it('a first answer is not told as a replay', async () => {
+    const b = createBackend();
+    await open(b);
+    b.on(`POST ${ADMIN_BASE}/actions`, json(DRAINED));
+    await press(/^Drain Broker primary/);
+    await press('Confirm drain of Broker primary');
+    expect(screen.queryByText(/answer to the request sent before/)).toBeNull();
+  });
+
   it('a draining node is offered a resume and not a drain', async () => {
     const b = createBackend();
     devices(b);
@@ -591,7 +669,7 @@ describe('infrastructure: node actions', () => {
   it('a requested restart is not shown as done until the node reports it; it is followed for a bounded time', async () => {
     const b = createBackend();
     // The node shows an earlier restart that succeeded.
-    await open(b, 'node-3', withAction({ action: 'node.restart', state: 'succeeded', at: 1000010 }));
+    await open(b, 'node-3', withAction({ action: 'node.restart', action_id: 'act-2', state: 'succeeded', at: 1000010 }));
     b.on(`POST ${ADMIN_BASE}/actions/previews`, json(PREVIEW));
     b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
     await press(/^Preview Restart Broker primary/);
@@ -600,14 +678,18 @@ describe('infrastructure: node actions', () => {
     expect(screen.getByText('Waiting for the node to report the end of node.restart. Not done yet.')).toBeInTheDocument();
     expect(screen.queryByText(/^Done:/)).toBeNull();
     // The node still says "requested": still not done.
-    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'requested', at: 1000010 })));
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', action_id: 'act-4', state: 'requested', at: 1000010 })));
     await settle(ACTION_POLL_MS);
     expect(screen.queryByText(/^Done:/)).toBeNull();
-    // An older restart's end, from before the request, is not this one's.
-    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'succeeded', at: 1000010 })));
+    // Another restart's end is not this one's, even reported later with the same outcome: only act-4 is this request.
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', action_id: 'act-2', state: 'succeeded', at: 1000030 })));
     await settle(ACTION_POLL_MS);
     expect(screen.queryByText(/^Done:/)).toBeNull();
-    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'succeeded', at: 1000020 })));
+    // A last action that names no action (a draft.1 Backend's shape) is no one's: not this one's either.
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'succeeded', at: 1000040 })));
+    await settle(ACTION_POLL_MS);
+    expect(screen.queryByText(/^Done:/)).toBeNull();
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', action_id: 'act-4', state: 'succeeded', at: 1000020 })));
     await settle(ACTION_POLL_MS);
     expect(screen.getByText('Done: the node reports node.restart as succeeded.')).toBeInTheDocument();
     const reads = nodeGets(b);
@@ -622,7 +704,7 @@ describe('infrastructure: node actions', () => {
     b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
     await press(/^Preview Restart Broker primary/);
     await press('Confirm restart of Broker primary');
-    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'failed', at: 1000020 })));
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', action_id: 'act-4', state: 'failed', at: 1000020 })));
     await settle(ACTION_POLL_MS);
     expect(screen.getByText('Not done: the node reports node.restart as failed.')).toBeInTheDocument();
     expect(screen.queryByText(/^Done:/)).toBeNull();
@@ -635,7 +717,7 @@ describe('infrastructure: node actions', () => {
     b.on(`POST ${ADMIN_BASE}/actions/previews/prv-1/apply`, json(RESULT));
     await press(/^Preview Restart Broker primary/);
     await press('Confirm restart of Broker primary');
-    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', state: 'requested', at: 1000020 })));
+    adm(b, '/nodes/node-3', json(withAction({ action: 'node.restart', action_id: 'act-4', state: 'requested', at: 1000020 })));
     await settle(ACTION_POLL_LIMIT_MS + ACTION_POLL_MS);
     expect(screen.getByText(/has not reported the end of node\.restart within 60 s\. It is not known whether it happened\./)).toBeInTheDocument();
     const reads = nodeGets(b);

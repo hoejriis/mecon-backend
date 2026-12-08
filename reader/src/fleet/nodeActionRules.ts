@@ -6,8 +6,9 @@ import { AdminArgumentError, AdminNotServedError, type AdminActionName, type Adm
  * which node, why one is not, what a failed preview or apply says, and what a result says. The
  * components are in NodeActions.tsx.
  *
- * Truthful UI: an action is offered only where the Backend lists it for the caller AND the contract
- * says it applies to the node's kind. A destructive one is a preview, then an explicit confirmation,
+ * Truthful UI: an action is offered only where the Backend lists it for the caller AND names the
+ * node's kind in its `node_kinds` (Admin API draft.2). A Backend that names no kinds for an action
+ * gets no guess: the action is not offered, with that reason. A destructive one is a preview, then an explicit confirmation,
  * then one apply. `requested` is not done: the end of a restart is a later state of the node.
  */
 
@@ -15,18 +16,6 @@ export const NODE_ACTIONS = ['node.drain', 'node.resume', 'node.restart', 'node.
 export type NodeAction = (typeof NODE_ACTIONS)[number];
 type Kind = AdminNode['kind'];
 
-/**
- * The node kinds an action applies to. The Admin API's operations carry no node kinds (a known gap):
- * this is the contract README's table of actions (rule ad-node-actions), and an action it does not
- * list for a kind is never offered for it.
- */
-export const NODE_ACTION_KINDS: Record<NodeAction, readonly Kind[]> = {
-  'node.drain': ['backend', 'broker'],
-  'node.resume': ['backend', 'broker'],
-  'node.restart': ['backend', 'broker', 'connector', 'proxy'],
-  'node.rotate_credential': ['broker', 'connector', 'proxy'],
-  'node.remove': ['broker', 'connector', 'proxy'],
-};
 
 export const ACTION_LABEL: Record<NodeAction, string> = {
   'node.drain': 'Drain',
@@ -52,11 +41,10 @@ export type ActionOffer =
 /** Every node action, offered or not offered with the reason. */
 export function nodeActionOffers(node: AdminNode, caps: AdminCapabilities): ActionOffer[] {
   return NODE_ACTIONS.map((action): ActionOffer => {
-    if (!NODE_ACTION_KINDS[action].includes(node.kind)) {
-      return { kind: 'not_offered', action, reason: `Does not apply to ${KIND_NAME[node.kind]}.` };
-    }
     const listed = caps.actions.find((a) => a.action === action && a.target === 'node');
     if (!listed) return { kind: 'not_offered', action, reason: 'The Backend does not list it for you.' };
+    if (!listed.node_kinds) return { kind: 'not_offered', action, reason: 'The Backend does not say which kinds of node it applies to.' };
+    if (!listed.node_kinds.includes(node.kind)) return { kind: 'not_offered', action, reason: `Does not apply to ${KIND_NAME[node.kind]}.` };
     if (action === 'node.drain' && node.admin_state !== 'in_service') return { kind: 'not_offered', action, reason: 'Needs a node in service; this one is draining.' };
     if (action === 'node.resume' && node.admin_state !== 'draining') return { kind: 'not_offered', action, reason: 'Needs a draining node; this one is in service.' };
     return { kind: 'offered', action, destructive: listed.destructive };
@@ -123,12 +111,15 @@ export const ACTION_POLL_MS = 3000;
 export const ACTION_POLL_LIMIT_MS = 60_000;
 
 /**
- * What the node's last action says of a requested one. Only a state the node reports after the one
- * it showed before the request counts; `requested` is not an end.
+ * What the node's last action says of a requested one: only the state of the same action, named by
+ * its `action_id`, counts (Admin API draft.2), so an earlier action's end, even with the same name
+ * and outcome, is never taken for this one's. `requested` is not an end.
  */
-export function followOutcome(node: AdminNode, action: NodeAction, before: AdminNode['last_action'] | undefined): 'succeeded' | 'failed' | 'requested' | 'none' {
+export function followOutcome(node: AdminNode, result: AdminActionResult): 'succeeded' | 'failed' | 'requested' | 'none' {
   const la = node.last_action;
-  if (!la || la.action !== action) return 'none';
-  if (before && before.action === action && la.at <= before.at && la.state === before.state) return 'none';
+  if (!la || la.action_id !== result.action_id) return 'none';
   return la.state;
 }
+
+/** Whether an answer is the Backend's answer to a request sent before: it says so (`replayed`), or the Reader resent the key itself. */
+export const isReplay = (r: AdminActionResult, resent: boolean): boolean => resent || r.replayed;

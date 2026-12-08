@@ -179,7 +179,7 @@ export interface paths {
          * Run an action that is not destructive
          * @description Enabling an account within its retention, pausing and resuming a source, draining and resuming a node, and
          *     starting a backup. A destructive action is `preview_required`. Replay: the same `Idempotency-Key` and the same
-         *     action and target return the first answer and do nothing again.
+         *     action and target return the first answer, with `replayed: true`, and do nothing again.
          */
         post: operations["runAction"];
         delete?: never;
@@ -387,6 +387,8 @@ export interface components {
                 target: "account" | "source" | "node" | "deployment";
                 /** @description True when the action is previewed and applied with a confirmation token. */
                 destructive: boolean;
+                /** @description Of an action on a node, and only of one: the kinds of node it applies to. Another kind is 422 `action_not_applicable`. */
+                node_kinds?: ("backend" | "broker" | "connector" | "proxy")[];
             }[];
             limits: {
                 preview_ttl_s: number;
@@ -458,14 +460,15 @@ export interface components {
             /** @enum {string} */
             connectivity: "connected" | "unreachable" | "unknown";
             version: string;
-            last_report_at: number;
+            /** @description Null when the node has never reported; its health is then `unknown`. */
+            last_report_at: number | null;
             /** @enum {string} */
             health: "ok" | "stale" | "down" | "unknown";
             /** @enum {string} */
             admin_state: "in_service" | "draining";
             /** @description How many fleets it serves; their ids are not listed. */
             serves_count: number;
-            /** @description Of a broker, Connector or Proxy: whether its transport credential is set and when it was last rotated. Never the credential. */
+            /** @description Of a broker, Connector or Proxy: whether its transport credential is set and when it was last rotated. Never the credential. Absent for a Backend instance, always: it holds no transport credential this contract manages, because its key is the instance key of the endpoint catalogue and is neither shown nor rotated here. */
             credential?: {
                 /** @enum {string} */
                 state: "set" | "unset";
@@ -473,6 +476,7 @@ export interface components {
             };
             last_action?: {
                 action: components["schemas"]["ActionName"];
+                action_id: components["schemas"]["ActionId"];
                 /** @enum {string} */
                 state: "requested" | "succeeded" | "failed";
                 at: number;
@@ -516,8 +520,11 @@ export interface components {
         ApplyRequest: {
             confirm_token?: string;
         };
+        /** @description The id of one action as it was run or applied: a replay answers the same id, and the node's `last_action` names it, so a later state is told to be this action's and not an earlier one's. */
+        ActionId: string;
         ActionResult: {
             action: components["schemas"]["ActionName"];
+            action_id: components["schemas"]["ActionId"];
             target_id: components["schemas"]["Id"];
             /**
              * @description `requested` of a node restart and of a backup, whose end is a later state.
@@ -526,6 +533,8 @@ export interface components {
             result: "applied" | "requested";
             audit_id: string;
             admin_rev: number;
+            /** @description False on the answer that did the action; true on the answer to a replay of its `Idempotency-Key`, which did nothing again. */
+            replayed: boolean;
         };
         /** @description What was done, by whom, to what. Ids, never values. */
         AuditEntry: {
@@ -573,6 +582,8 @@ export interface components {
         };
         PeerStatus: {
             instance_id: string;
+            /** @description The Backend instance of the inventory (`listNodes`) that is this peer, or null when the inventory holds no node for it. */
+            node_id: components["schemas"]["Id"] | null;
             self: boolean;
             /** @enum {string} */
             state: "active" | "retiring" | "retired";
@@ -603,7 +614,8 @@ export interface components {
                 connectivity: "connected" | "unreachable" | "unknown";
                 /** @enum {string} */
                 health: "ok" | "stale" | "down" | "unknown";
-                last_report_at: number;
+                /** @description Null when it has never reported. */
+                last_report_at: number | null;
                 devices: {
                     online: number;
                     unknown: number;
@@ -619,7 +631,8 @@ export interface components {
                 connectivity: "connected" | "unreachable" | "unknown";
                 /** @enum {string} */
                 health: "ok" | "stale" | "down" | "unknown";
-                last_report_at: number;
+                /** @description Null when it has never reported. */
+                last_report_at: number | null;
                 /** @enum {string} */
                 tunnel: "registered" | "unregistered";
                 routes: number;

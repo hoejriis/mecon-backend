@@ -1,5 +1,5 @@
 {
- "contract": "mecon-admin-api/1.0.0-draft.1",
+ "contract": "mecon-admin-api/1.0.0-draft.2",
  "synthetic": true,
  "group": "actions",
  "cases": [
@@ -520,7 +520,9 @@
      "expect": {
       "status": 200,
       "body": {
-       "audit_id": "aud-1"
+       "audit_id": "aud-1",
+       "action_id": "act-1",
+       "replayed": false
       }
      }
     },
@@ -534,7 +536,9 @@
      "expect": {
       "status": 200,
       "body": {
-       "audit_id": "aud-1"
+       "audit_id": "aud-1",
+       "action_id": "act-1",
+       "replayed": true
       }
      }
     },
@@ -1626,7 +1630,9 @@
      "expect": {
       "status": 200,
       "body": {
-       "audit_id": "aud-1"
+       "audit_id": "aud-1",
+       "action_id": "act-1",
+       "replayed": false
       }
      }
     },
@@ -1642,7 +1648,9 @@
      "expect": {
       "status": 200,
       "body": {
-       "audit_id": "aud-1"
+       "audit_id": "aud-1",
+       "action_id": "act-1",
+       "replayed": true
       }
      }
     },
@@ -2114,10 +2122,11 @@
   },
   {
    "id": "act-11",
-   "title": "The capabilities list every action, which are destructive, and the limits",
+   "title": "The capabilities list every action, which are destructive, the kinds of node each node action applies to, and the limits",
    "rules": [
     "ad-direct",
-    "ad-confirm"
+    "ad-confirm",
+    "ad-node-actions"
    ],
    "steps": [
     {
@@ -2127,7 +2136,7 @@
      "expect": {
       "status": 200,
       "body": {
-       "contract": "mecon-admin-api/1.0.0-draft.1",
+       "contract": "mecon-admin-api/1.0.0-draft.2",
        "caller": {
         "user_id": "u-admin"
        },
@@ -2175,27 +2184,51 @@
         {
          "action": "node.drain",
          "target": "node",
-         "destructive": false
+         "destructive": false,
+         "node_kinds": [
+          "backend",
+          "broker"
+         ]
         },
         {
          "action": "node.resume",
          "target": "node",
-         "destructive": false
+         "destructive": false,
+         "node_kinds": [
+          "backend",
+          "broker"
+         ]
         },
         {
          "action": "node.restart",
          "target": "node",
-         "destructive": true
+         "destructive": true,
+         "node_kinds": [
+          "backend",
+          "broker",
+          "connector",
+          "proxy"
+         ]
         },
         {
          "action": "node.rotate_credential",
          "target": "node",
-         "destructive": true
+         "destructive": true,
+         "node_kinds": [
+          "broker",
+          "connector",
+          "proxy"
+         ]
         },
         {
          "action": "node.remove",
          "target": "node",
-         "destructive": true
+         "destructive": true,
+         "node_kinds": [
+          "broker",
+          "connector",
+          "proxy"
+         ]
         },
         {
          "action": "backup.run",

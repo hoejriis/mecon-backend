@@ -4172,10 +4172,9 @@ test('the numbers and names of an offer are the Reader API\'s and the profile\'s
   const profile = JSON.parse(readFileSync('device-management/v1/profile.json', 'utf8'));
   assert.deepEqual([profile.parameters.offer_ttl_default_s, profile.parameters.offer_ttl_min_s, profile.parameters.offer_ttl_max_s], [604800, 300, 604800]);
   assert.deepEqual(profile.offers.accept_refusals, ACCEPT_REFUSALS);
-  // the receiving half, where it is beside this one, names the same states
-  const reader = 'reader-api/v1/openapi.yaml';
-  const states = parse(readFileSync(reader, 'utf8')).components.schemas.AssignmentOfferState?.enum;
-  if (states) assert.deepEqual(states, OFFER_STATES);
+  // the receiving half (the Reader API) names the same states
+  const states = parse(readFileSync('reader-api/v1/openapi.yaml', 'utf8')).components.schemas.AssignmentOfferState?.enum;
+  assert.deepEqual(states, OFFER_STATES);
 });
 
 test('an offer: one pending per device, a newer one withdraws the older, an accept is the assignment\'s effect and each refusal of an answer changes nothing', () => {

@@ -1,9 +1,11 @@
 """Test credentials for the authority file (``fileauthority.py``).
 
     python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_0123456789abcdef
+    python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_... --out token.txt
     python -m mecon_coverage.credentials revoke --file authority.json --prefix <first hex digits of its hash>
 
-``new`` prints the token once, on standard output, and stores only its SHA-256. ``list`` shows each credential's hash
+``new`` prints the token once, on standard output, or with ``--out`` writes it to a new file of mode 600 and prints
+nothing (for a terminal whose output is recorded). Only its SHA-256 is stored. ``list`` shows each credential's hash
 prefix, kind, source and whether it is revoked, never a token.
 """
 from __future__ import annotations
@@ -51,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--file", required=True)
     n.add_argument("--kind", required=True, choices=KINDS)
     n.add_argument("--source", help="the source_id (not for a peer)")
+    n.add_argument("--out", help="write the token to this new file (mode 600) instead of printing it")
     r = sub.add_parser("revoke")
     r.add_argument("--file", required=True)
     r.add_argument("--prefix", required=True, help="at least 8 hex digits of the credential's hash")
@@ -65,13 +68,20 @@ def main(argv: list[str] | None = None) -> int:
             p.error("a peer credential names no source; every other kind names one")
         if a.source and a.source not in {s.get("source_id") for s in data.get("sources", [])}:
             p.error("no such source in the file")
+        if a.out and os.path.lexists(a.out):
+            p.error("--out names a file that exists; it is never overwritten")
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        if a.out:  # created before the credential exists, so a failure here leaves no credential nobody holds
+            fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(token + "\n")
         entry = {"sha256": token_hash(token), "kind": a.kind, "revoked": False}
         if a.source:
             entry["source_id"] = a.source
         creds.append(entry)
         _write(a.file, data)
-        print(token)
+        if not a.out:
+            print(token)
         return 0
     if a.cmd == "revoke":
         if len(a.prefix) < 8:

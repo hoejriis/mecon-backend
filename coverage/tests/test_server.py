@@ -178,6 +178,20 @@ def test_the_kind_and_consent_rules_hold_through_the_file(setup):
     assert a.authenticate(token, "adapter").code == "consent_withdrawn"
 
 
+def test_the_credential_tool_can_write_the_token_to_a_new_private_file_and_print_nothing(setup, capsys):
+    tmp, auth, cfg, mint = setup
+    out = tmp / "token.txt"
+    assert credentials.main(["new", "--file", str(auth), "--kind", "adapter", "--source", SRC, "--out", str(out)]) == 0
+    assert capsys.readouterr().out == ""
+    token = out.read_text().strip()
+    assert token.startswith("mcv_") and oct(os.stat(out).st_mode & 0o777) == "0o600"
+    assert FileAuthority(str(auth)).authenticate(token, "adapter").__class__.__name__ == "Granted"
+    n = len(json.loads(auth.read_text())["credentials"])
+    with pytest.raises(SystemExit):  # never overwritten
+        credentials.main(["new", "--file", str(auth), "--kind", "adapter", "--source", SRC, "--out", str(out)])
+    assert out.read_text().strip() == token and len(json.loads(auth.read_text())["credentials"]) == n
+
+
 def test_the_credential_tool_refuses_an_unknown_source_and_an_ambiguous_revoke(setup):
     tmp, auth, cfg, mint = setup
     with pytest.raises(SystemExit):

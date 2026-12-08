@@ -164,6 +164,7 @@ each credential's kind, source and SHA-256, never a token.
 
 ```sh
 python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_0123456789abcdef  # prints the token once
+python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_0123456789abcdef --out token.txt  # or writes it to a new mode-600 file
 python -m mecon_coverage.credentials list --file authority.json                                             # hash prefixes, never tokens
 python -m mecon_coverage.credentials revoke --file authority.json --prefix 1a2b3c4d
 ```

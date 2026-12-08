@@ -27,8 +27,8 @@ Found by the app's Reader API adapter against draft.16. Each is open in this rep
 | No rule for unknown values of the closed enums, and no closed list of error codes; the `Retry-After` date form is not covered. | Reader API | Contract work to do |
 | The SSE `id:` field is not tied to `event_id`; no snapshot names the events cursor it matches; no minimum event retention or `retry:` value. | Reader API | Contract work to do |
 | No fixture for `Identity`, for `Session` with the optional capabilities, or for an SSE wire transcript; no case for revocation or reconnect on a live stream. | Reader API | Contract work to do |
-| A native client authenticates as a browser: a cookie, a CSRF token, the web Reader's claimed origin, and magic-link sign-in by polling. | Reader API, endpoint discovery | Needs the owner's decision |
-| Background delivery is Web Push only; there is no native push registration, and events carry no content. | Reader API | Needs the owner's decision |
+| A native client authenticates as a browser: a cookie, a CSRF token, the web Reader's claimed origin, and magic-link sign-in by polling. | Reader API, endpoint discovery | Decided by the owner on 2026-12-08: the browser model stays, with no new credential kind; documenting it for native clients is contract work to do |
+| Background delivery is Web Push only; there is no native push registration, and events carry no content. | Reader API | Decided by the owner on 2026-12-08: native platform push carrying only a conversation id and a count, with the Backend holding the platform's push credential; contract work to do |
 | The API root is not discoverable from a Backend address. | Endpoint discovery | Specified by the signed catalogue at `/.well-known/mecon/endpoints/v1/catalogue`; not built |
 
 What a native client must keep is unchanged: standalone MeshCore operation with no Backend, explicit send safety, identity authorization and account isolation. Mobile packet observation goes through a scoped ingestion interface, never an internal capture port.

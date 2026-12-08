@@ -138,11 +138,45 @@ A pass that fails, for any reason, is logged with its error class and counted (`
 consent. Token format and minting are not defined here. The tests use `MemoryAuthority`, seeded from the contract's
 `cases/world.json`.
 
+## Running it
+
+`python -m mecon_coverage` serves the routes with uvicorn on `MECON_COVERAGE_HOST:MECON_COVERAGE_PORT`
+(`0.0.0.0:8080`). The image is built from the repository root:
+`docker build -f coverage/Dockerfile --target runtime -t mecon-coverage .`
+
+**It is off by default.** The service reads the JSON file named by `MECON_COVERAGE_CONFIG`
+(`/etc/mecon-coverage/config.json` in the image):
+
+```json
+{"store_dir": "/data/store", "authority_file": "/etc/mecon-coverage/authority.json",
+ "retention_days": 365, "maintenance": true}
+```
+
+With no such file, one that cannot be read, one with an unknown key, or one that names no `authority_file`, no coverage
+route exists: every request is 404, `/healthz` answers 503 with the reason, and nothing is stored.
+`python -m mecon_coverage --check-config` prints `on`, or `off:` and the reason.
+
+**The authority file** (`fileauthority.py`) is for a test deployment, until the service is wired into the Backend's
+own directory of credentials and sources. It holds the Deployment id, the sources with their consent records, and
+each credential's kind, source and SHA-256, never a token.
+- It is read again when it changes, so a revocation refuses the next request without a restart.
+- A file that cannot be read or checked refuses every credential.
+
+```sh
+python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_0123456789abcdef  # prints the token once
+python -m mecon_coverage.credentials new --file authority.json --kind adapter --source src_0123456789abcdef --out token.txt  # or writes it to a new mode-600 file
+python -m mecon_coverage.credentials list --file authority.json                                             # hash prefixes, never tokens
+python -m mecon_coverage.credentials revoke --file authority.json --prefix 1a2b3c4d
+```
+
+The image runs as an unprivileged user with a read-only root, the store on a volume at `/data`, and the config and
+authority file mounted read-only. It logs no request lines.
+
 ## Tests
 
 ```sh
 pip install --require-hashes --no-deps -r requirements-dev.lock
-python -m pytest -q          # contract replay, store, routes, canonical forms
+python -m pytest -q          # contract replay, store, routes, canonical forms, the runnable service
 python scripts/mutation.py   # every mutant must make a test fail
 ```
 
@@ -157,4 +191,4 @@ store directory. The replay checks:
 It serves all 41 cases, and the test pins that exact list. A case can
 neither drop out of the run unnoticed nor be claimed early.
 
-CI (`.github/workflows/coverage.yml`) runs both commands.
+CI (`.github/workflows/coverage.yml`) runs both commands, then builds the image and checks it off without a config and on with one (read-only root, no capabilities: an upload is durable, a wrong token refused, no token in the log).

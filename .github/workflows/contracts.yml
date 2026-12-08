@@ -55,6 +55,7 @@ jobs:
       matrix:
         include:
           - { name: Public map, script: mutation-public-map.mjs }
+          - { name: Fleet receivers, script: mutation-fleet-receivers.mjs }
           - { name: Broker and Proxy, script: mutation-broker-proxy.mjs }
           - { name: Broker discovery, script: mutation-broker-discovery.mjs }
           - { name: Coverage ingestion, script: mutation-coverage-ingestion.mjs }

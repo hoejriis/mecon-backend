@@ -625,8 +625,11 @@ def main():
                     print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")
         finally:
             path.write_text(original)
-    rc, _ = run_tests()
+    rc, out = run_tests()
     print("restored; baseline " + ("passes" if rc == 0 else "FAILS"))
+    if rc != 0:
+        # The run after the matrix proves the tree is back; when it fails, say why (a timeout, or the failing test).
+        print(out[-2000:])
     total = len(todo)
     print(f"{total - len(survivors)} of {total} mutants killed ({len(MUTANTS)} transport and packaging, {len(HOLD_MUTANTS)} hold)")
     return 1 if survivors or rc != 0 else 0

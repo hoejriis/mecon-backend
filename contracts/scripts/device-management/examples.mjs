@@ -11,6 +11,7 @@ const ex = {
   audit_entry_move: { id: 'aud-5', at: 1000004, actor_id: 'u-owner-a', action: 'device_moved', fleet_id: 'fl-e', from_fleet_id: 'fl-a', device_id: 'dev-2', job_id: 'job-5', preview_id: 'prv-5', target_user_id: 'u-user-2', request_id: 'req-16' },
   audit_entry_console: { id: 'aud-6', at: 1000005, actor_id: 'u-owner-a', action: 'console_requested', fleet_id: 'fl-a', device_id: 'dev-6', job_id: 'job-6', preview_id: 'prv-6', line_bytes: 12, request_id: 'req-18' },
   audit_entry_logtail: { id: 'aud-7', at: 1000006, actor_id: 'u-owner-a', action: 'logtail_started', fleet_id: 'fl-a', device_id: 'dev-6', subscription_id: 'tail-1', request_id: 'req-19' },
+  audit_entry_offer: { id: 'aud-8', at: 1000007, actor_id: 'u-owner-a', action: 'offer_withdrawn', fleet_id: 'fl-a', device_id: 'dev-3', offer_id: 'aoff-1', replaced_by_offer_id: 'aoff-2', target_user_id: 'u-user-1', preview_id: 'prv-8', request_id: 'req-21' },
   invalid: {
     audit_with_a_version: { ...audit, version: '0.3.21' },
     audit_with_a_log_line: { ...audit, log: 'boot ok' },
@@ -42,6 +43,9 @@ const ex = {
     audit_console_with_the_reply: { ...audit, action: 'console_requested', line_bytes: 8, reply: 'ok' },
     audit_logtail_with_a_line: { ...audit, action: 'logtail_started', subscription_id: 'tail-1', log_line: 'refused write' },
     audit_logtail_not_an_id: { ...audit, action: 'logtail_started', subscription_id: 'the tail' },
+    audit_offer_with_the_account_address: { ...audit, action: 'offer_made', offer_id: 'aoff-1', target_user_id: 'u-user-1', account_address: 'a@example.org' },
+    audit_offer_not_an_id: { ...audit, action: 'offer_made', offer_id: 'the offer' },
+    audit_offer_with_a_message: { ...audit, action: 'offer_made', offer_id: 'aoff-1', message: 'take this one' },
   },
 };
 void audit;

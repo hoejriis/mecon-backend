@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.9",
+ "version": "1.0.0-draft.10",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -206,6 +206,27 @@
    ],
    "kind": "stream",
    "capability": "stream.logs"
+  },
+  {
+   "operation": "device.offer",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "device.offer_withdraw",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "change"
+  },
+  {
+   "operation": "offers.list",
+   "allow": [
+    "fleet_owner"
+   ],
+   "kind": "direct"
   }
  ],
  "system_operations": [
@@ -215,6 +236,15 @@
    "trigger": "account_disabled",
    "job_operation": "device.unassign",
    "audit_action": "device_unassigned",
+   "needs_preview": false,
+   "callable_by": []
+  },
+  {
+   "operation": "system.offer.withdraw",
+   "actor": "system",
+   "trigger": "member_removed",
+   "job_operation": null,
+   "audit_action": "offer_withdrawn",
    "needs_preview": false,
    "callable_by": []
   }
@@ -373,7 +403,11 @@
   "logtail_started",
   "logtail_renewed",
   "logtail_ended",
-  "logtail_expired"
+  "logtail_expired",
+  "offer_made",
+  "offer_withdrawn",
+  "offer_accepted",
+  "offer_declined"
  ],
  "errors": {
   "bad_request": 400,
@@ -394,6 +428,9 @@
   "device_revoked": 409,
   "subscription_limit": 409,
   "subscription_ended": 409,
+  "offer_answered": 409,
+  "offer_withdrawn": 409,
+  "offer_expired": 409,
   "stale_preview": 409,
   "preview_expired": 409,
   "preview_consumed": 409,
@@ -432,7 +469,10 @@
   "logtail_lease_s": 900,
   "logtail_max_per_device": 2,
   "logtail_max_per_caller": 4,
-  "logtail_buffer": 200
+  "logtail_buffer": 200,
+  "offer_ttl_default_s": 604800,
+  "offer_ttl_min_s": 300,
+  "offer_ttl_max_s": 604800
  },
  "rules": [
   {
@@ -549,7 +589,7 @@
   },
   {
    "id": "dm-confirm",
-   "text": "Every assignment, unassignment, update, move, removal, revocation and report of loss needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
+   "text": "Every assignment, unassignment, update, move, removal, revocation, report of loss, offer and withdrawal of an offer needs the token of its preview: none is 428 `confirmation_required`, another is 409 `confirmation_invalid`. A token is used once, with its preview. Reads and an enrolment need none."
   },
   {
    "id": "dm-idempotent",
@@ -645,7 +685,7 @@
   },
   {
    "id": "dm-audit-write",
-   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority, recovery flag, move, removal, revocation, report of loss, console line, and subscribe, renewal and end of a live log tail is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
+   "text": "Every enrolment step, assignment, unassignment, update start and end, read request, cancellation, expiry, refusal on authority, recovery flag, move, removal, revocation, report of loss, console line, subscribe, renewal and end of a live log tail, and offer made, withdrawn, accepted or declined is one audit entry written with the change; if it cannot be written the change is not made. A refused attempt is not an entry; it belongs to the security log, which this contract does not define."
   },
   {
    "id": "dm-audit-fail-closed",
@@ -790,6 +830,46 @@
   {
    "id": "dm-logtail-audit",
    "text": "Every subscribe (`logtail_started`), renewal (`logtail_renewed`) and end (`logtail_ended`, by its caller or by the peer; `logtail_expired` at the end of the lease) is one audit entry with the subscription, the device and the fleet, and never a line. A subscribe and a renewal are refused with the audit down (`unavailable`); an end is never refused for the audit: the subscription ends at once and its entry, stamped with the time it ended, is written when the audit is back."
+  },
+  {
+   "id": "dm-offer",
+   "text": "A Fleet Owner of the device's fleet offers it to an account (`device.offer`, with `account_id` and an optional `expires_in_s`): a change, by `previewOperation` and `applyPreview`, under the same preview, confirmation, idempotency, order and stale rules as an assignment (`dm-preview`, `dm-apply`, `dm-confirm`, `dm-idempotent`, `dm-order`, `dm-stale`). The preview writes nothing and shows the account, the expiry the offer would have (`offer_expires_at`) and the id of the pending offer it would withdraw, or null (`withdraws_offer_id`). The apply makes the offer `pending` and answers 202 with `job: null` and the offer. An offer is not a change of the device: it makes no job and does not move the device's revision. The offer's id is the one the Reader API shows the account it was made to; the accept, the decline and the list of the account's own offers are that contract's."
+  },
+  {
+   "id": "dm-offer-refusals",
+   "text": "An offer is refused as an assignment would be (`dm-assign`): the device must be a Companion (a Repeater is `unsupported`); an account that is not an enabled owner or member of the fleet (`dm-members`) is `user_not_in_fleet`; a device that has an assignee is `device_assigned` and is offered by unassigning it first (the owner decided on 2026-12-08 that a reassignment is an unassignment and then an offer); an account that holds five devices is `assignment_limit`. A device that is not found and a caller without the right are told as for any change (`dm-hide`). At the apply the account's place in the fleet and its count are checked again as they are now."
+  },
+  {
+   "id": "dm-offer-lifetime",
+   "text": "An offer lives `expires_in_s` seconds from its apply, on the Backend's clock: 604800 (seven days) when absent, at least 300 and at most 604800; any other value, or one that is not a whole number, is `invalid_value`. A pending offer is `expired` once now >= `expires_at`: the clock decides, and nothing needs to run for it. The preview's `offer_expires_at` is computed from the preview's time; the offer's is from the apply's."
+  },
+  {
+   "id": "dm-offer-one-pending",
+   "text": "A device has at most one `pending` offer. An offer made for a device that has one withdraws the older at its apply, in the same apply, and names it in its preview. A pending offer made after a preview of an offer makes that preview `stale_preview` at its apply. A move, a removal, a revocation and a report of loss withdraw the device's pending offer at their apply: an offer is made for a device in its fleet."
+  },
+  {
+   "id": "dm-offer-withdraw",
+   "text": "Any account that holds `device.assign` on the device withdraws its pending offer (`device.offer_withdraw`, with `offer_id`), by a preview and an apply like any change: co-owners have equal rights, the offerer or not. An offer that is not the device's, or does not exist, is `not_found`; one that is no longer pending is refused with the Reader API's code for its state: `offer_expired`, `offer_answered` (accepted or declined) or `offer_withdrawn`, at the preview and again at the apply."
+  },
+  {
+   "id": "dm-offer-states",
+   "text": "An offer is `pending`, `accepted`, `declined`, `withdrawn` or `expired`, the states the Reader API shows; every state but `pending` is final and is never left. `answered_at` is the time of an accept or a decline and `withdrawn_at` the time of a withdrawal; an expired offer has neither."
+  },
+  {
+   "id": "dm-offer-member-removed",
+   "text": "When the settings and fleet scopes contract removes an account (a member or a co-owner) from a fleet, the peer that accepted the removal withdraws every pending offer to that account of a device in that fleet, by itself and at once: the actor is `system`, as for the system unassignment (`dm-system-unassign`), and the operation is `system.offer.withdraw` of `system_operations`, which makes no job, needs no preview and no confirmation token (the removal was that contract's to confirm) and is no operation of the allowlist and no path of the document: a preview of it is `invalid_value`. Each offer withdrawn is `withdrawn` with its `withdrawn_at`, a later accept of it is `offer_withdrawn`, and it writes one `offer_withdrawn` entry by `system` that names the device, the fleet, the offer and the account, and no preview, newer offer or job. The account's offers of devices in other fleets, and the offers to other accounts, are untouched. With the audit down no offer is withdrawn and the offers stay `pending`; the removal is reported again when the audit is back, and the trigger made again with nothing pending does nothing. An accept that reaches an offer before the removal does is still refused `user_not_in_fleet` (`dm-offer-answer`)."
+  },
+  {
+   "id": "dm-offer-read",
+   "text": "A Fleet Owner of the device's fleet reads its offers (`listDeviceAssignmentOffers`, `GET /devices/{device_id}/assignment-offers`, `offers.list`): every offer of the device in every state, newest first, each with its id, the device, the account offered it, the account that offered it, its state, `created_at` and `expires_at`, and `answered_at` or `withdrawn_at` where it has one. Ids and times only: no address, no name, no message content, no secret. It is a direct read: a member, a Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`; a device whose credentials are revoked keeps its offers readable."
+  },
+  {
+   "id": "dm-offer-answer",
+   "text": "The account an offer names answers it on the Reader API. An accept assigns the device with the effect of the offerer's own `device.assign` (`dm-assign-immediate`): the assignment is in force at once, one federated put, the identity job (the offerer's job, as theirs would have been) and `identity_sync` pending; the offer is `accepted`. A decline makes it `declined` and assigns nothing. An answer is refused, and changes nothing, in this order: not the offered account's offer, or none (`not_found`); `offer_expired`, `offer_answered`, `offer_withdrawn`; then, for an accept only, the offerer no longer holds `device.assign` (`offer_authority_lost`); the device has another assignee (`device_assigned`); the account is no longer in the fleet (`user_not_in_fleet`); it holds five devices (`assignment_limit`); an update is open on the device (`device_busy`); and, for both, the audit is down (`unavailable`). An accept of a device the account already holds is `accepted` and assigns nothing again."
+  },
+  {
+   "id": "dm-offer-audit",
+   "text": "Making an offer is `offer_made`, a withdrawal `offer_withdrawn` (by a Fleet Owner, by a newer offer, which the entry names as `replaced_by_offer_id`, by a move, a removal, a revocation or a report of loss, or by `system` when the account offered the device leaves the fleet, `dm-offer-member-removed`), an accept `offer_accepted` with its job, and a decline `offer_declined`, each by the account that did it. An entry names the offer, the device, the fleet and the account offered it by id, and never an address. An expiry writes no entry: it is the clock."
   }
  ],
  "decisions": [
@@ -1176,6 +1256,34 @@
     "dm-enrol-steps",
     "dm-enrol-provisioning"
    ]
+  },
+  {
+   "id": "dc-offer-two-halves",
+   "by": "decided by the coder, with the Reader API's receiving half",
+   "decision": "An offer is made and withdrawn here, by a Fleet Owner, and answered on the Reader API by the account it names, under one id and in one set of states. Making and withdrawing one are changes of the allowlist, through the preview and the apply, because an accepted offer assigns a device; the answer is not an operation of this contract, and the cases show it as a world step.",
+   "rules": [
+    "dm-offer",
+    "dm-offer-withdraw",
+    "dm-offer-answer",
+    "dm-offer-states"
+   ]
+  },
+  {
+   "id": "dc-offer-as-assign",
+   "by": "the owner, 2026-12-08 (\"Unassign, then offer\"), and the coder for the readings the answer left open",
+   "decision": "An offer is refused where an assignment would be and an accept is the assignment's effect, so that an offer never gives a person a device an assignment could not. A device with an assignee is not offered: the owner decided that a reassignment is an unassignment and then an offer, so that nobody loses a device by somebody else's click. The rules of an assignment that can change while an offer waits (the account's place in the fleet, its five devices, an open update) are checked again at the accept.",
+   "rules": [
+    "dm-offer-refusals",
+    "dm-offer-answer"
+   ]
+  },
+  {
+   "id": "dc-offer-one-pending",
+   "by": "decided by the coder, with the Reader API's receiving half",
+   "decision": "One pending offer per device, so that two accepts cannot race for one device: a newer offer withdraws the older, and a change of the device's place or credentials withdraws it too.",
+   "rules": [
+    "dm-offer-one-pending"
+   ]
   }
  ],
  "unchanged": {
@@ -1242,6 +1350,14 @@
   {
    "contract": "device-dispatch/v1 and the firmware",
    "need": "The live log needs the device's own `logs` stream (`sub.start` with `stream: logs`, signed by a Deployment member, over a TLS-verified broker session or another link the firmware allows for the `posture` class), started while any subscription of the device is open, renewed within the firmware's lifetime of at most 600 seconds and stopped when the last one ends, and its events delivered to the peer that serves the tail."
+  },
+  {
+   "contract": "reader-api/v1",
+   "need": "The accept of an offer is refused here, besides the Reader API's own refusals, when the account is no longer in the fleet (`user_not_in_fleet`), holds five devices (`assignment_limit`) or an update is open on the device (`device_busy`), and when the audit is down (`unavailable`): the Reader API's accept needs an answer for each, with the offer still `pending`. The offer ids and the five states are shared as they are."
+  },
+  {
+   "contract": "federation/v1",
+   "need": "An offer is the record of the peer that made it. For an offer to be answered at another peer, and for one pending offer per device to hold across peers, the federation contract needs an `assignment_offer` entity; until then the receiving half and the offering half meet only at the peer that holds the offer."
   }
  ],
  "residual_risks": [
@@ -1278,7 +1394,9 @@
   "The Backend removes from a console reply and a log line only the secrets it holds. A secret it does not hold (one typed on the device's own console, or a setting it never received) is removed only by the firmware, which masks secret arguments in its reply, refuses the secret class and keeps no argument in its log ring.",
   "A signed console request is not encrypted: a line that sets a password crosses every link the request crosses. The firmware says to send one only over a link that may carry it; the Backend does not know which links a request will take.",
   "A subscription to the live log lasts up to its lease after a page vanishes without ending it: at most 900 seconds of lines go to a stream nobody reads, and the caller who made it can read them when they return.",
-  "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data."
+  "The Fleet Owner can ask a device for its log. What a device puts in a log is the device's own; the contract bounds its size and withholds it from the audit, and does not know whether it holds personal data.",
+  "An offer is checked against the account when it is made and again when it is accepted. An account removed from the fleet loses its pending offers there when the peer that accepted the removal withdraws them (`dm-offer-member-removed`); offers are not federated, so an offer held by another peer is withdrawn only when that peer hears of the removal, and until then an accept of it is refused `user_not_in_fleet`.",
+  "An offer of up to seven days outlives a change of mind: an offerer who no longer wants the device given withdraws the offer, and an accept made before that assigns it."
  ],
  "not_established": [
   "Anything about a real Backend, a real database, a real device, a real radio or a real clock: the reference has none of them. A device answer is a step of a case.",
@@ -1302,7 +1420,8 @@
   "The live log: how the Backend starts, renews and stops the device's own `logs` subscription (the firmware's `sub.start` takes a lifetime of 10 to 600 seconds, so the Backend renews it while any subscription of the device is open) and how its events reach the peer that serves the tail are the device dispatch contract's and the Backend's. The reference models the stream as a read of the events after `Last-Event-ID`; the heartbeat, the reconnect and the transport of a real stream are not modelled. A tail is served by the peer that holds the device's connection, and is not federated.",
   "The steps of an enrolment are read from the firmware's step-by-step enrolment over the cable (the integration document's section \"Enrolling over the cable, step by step\", read from a change to it that was not yet merged when this was written). It names the keys of a broker profile, the anchor as a CA of at most 1,920 characters or a fingerprint, and the Wi-Fi keys. It states no kind of value for a key, no bound on an SSID or a Wi-Fi secret and no form for a fingerprint: those are this contract's draft values (a port and a priority are numbers, a flag is a boolean, the rest text; an SSID of at most 32 bytes; a Wi-Fi secret of at most 128 characters; a fingerprint of 1 to 128 characters). The anchor in pieces (`ca_begin`, `ca_add`, `ca_end`) is not modelled.",
   "Whether the Backend gives the device a broker user and password in a bind is not decided here. The schema allows `user` and `pwd` in a broker profile and marks them secret, and the reference's profile has a host, a port and a flag only. Where a Backend does give them, they are in the answer of the bind, which a client must treat as secret.",
-  "The cases replay one reference; no second implementation has run them."
+  "The cases replay one reference; no second implementation has run them.",
+  "Offers are not federated in the reference: an offer, its withdrawal and its answer are all at the peer that made it. The answer of the Reader API is modelled as a world step (`offer-answered`), not through that contract's requests, its session, CSRF token or Idempotency-Key; its own cases are the Reader API's."
  ],
  "decided": [
   {
@@ -1632,6 +1751,54 @@
    "question": "Is the end of a live log subscription refused while the audit is down?",
    "answer": "No: it ends at once and its entry is written when the audit is back",
    "effect": "Decided by the coder, 2026-12-06, not asked of the owner. Refusing the end would keep a stream open that its owner closed, which is the opposite of what the audit is for; a subscribe and a renewal, which widen access, are refused while it is down (`dm-logtail-audit`, `dm-audit-fail-closed`)."
+  },
+  {
+   "by": "owner",
+   "id": "dd-offer-unassign-first",
+   "date": "2026-12-08",
+   "question": "how should reassigning a device that someone already holds work?",
+   "answer": "Unassign, then offer",
+   "effect": "Decided by the owner, 2026-12-08 05:54:24Z, the recommended option. A device that has an assignee is not offered: an offer of it is `device_assigned`, and the Fleet Owner unassigns the holder first and then offers the device. An offer carries no flag that replaces the holder, and an accept of a device another account holds stays `device_assigned` (`dm-offer-refusals`, `dm-offer-answer`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-lifetime",
+   "date": "2026-12-08",
+   "question": "How long does an offer live, and may the offerer choose?",
+   "answer": "Seven days by default; 300 seconds to seven days",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner. `expires_in_s` is 604800 when absent and between 300 and 604800, computed from the apply on the Backend's clock; anything else is `invalid_value`. Seven days is the job lifetime of the settings and fleet scopes contract, so that nothing an owner starts waits longer than a job may (`dm-offer-lifetime`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-preview-apply",
+   "date": "2026-12-08",
+   "question": "Is making or withdrawing an offer a change with a preview and a confirmation, or a direct write?",
+   "answer": "A change, by a preview and an apply",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner. An accepted offer assigns a device, so the offer is confirmed as an assignment is, with the same preview, token, idempotency, order and stale rules; withdrawing one is the same so that both are audited and replayed alike (`dm-offer`, `dm-offer-withdraw`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-withdraw-who",
+   "date": "2026-12-08",
+   "question": "Who may withdraw a pending offer?",
+   "answer": "Any account that holds device.assign on the device",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner, following the co-owners' equal rights (`dm-co-equal`). The offerer has no right of their own over the offer: a co-owner withdraws it, and an offerer who lost `device.assign` can no longer (`dm-offer-withdraw`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-member-removed",
+   "date": "2026-12-08",
+   "question": "Does an account removed from a fleet keep its pending offers of that fleet's devices until they expire?",
+   "answer": "No: the removal withdraws them, by the system and audited",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner, on a review of this draft. An offer the account can no longer accept must not stay in its list for up to seven days. The removal withdraws each pending offer to the account of a device in that fleet, as `system`, with one `offer_withdrawn` entry each and no job (`dm-offer-member-removed`, `system.offer.withdraw`)."
+  },
+  {
+   "by": "coder",
+   "id": "dd-offer-no-address",
+   "date": "2026-12-08",
+   "question": "May an offer be made to an address that has no account?",
+   "answer": "Not in this version",
+   "effect": "Decided by the coder, 2026-12-08, not asked of the owner. An offer names an account of the fleet. An offer to an address needs the settings and fleet scopes contract's invitation flow, and its answer must never reveal whether an account exists for an address; it is deferred (see Deferred)."
   }
  ],
  "open_choices": [],
@@ -1764,6 +1931,43 @@
    "device.revoke": "credentials_revoked",
    "device.report_lost": "device_reported_lost"
   }
+ },
+ "offers": {
+  "states": [
+   "pending",
+   "accepted",
+   "declined",
+   "withdrawn",
+   "expired"
+  ],
+  "operations": [
+   "device.offer",
+   "device.offer_withdraw"
+  ],
+  "audit_actions": [
+   "offer_made",
+   "offer_withdrawn",
+   "offer_accepted",
+   "offer_declined"
+  ],
+  "closed": {
+   "expired": "offer_expired",
+   "accepted": "offer_answered",
+   "declined": "offer_answered",
+   "withdrawn": "offer_withdrawn"
+  },
+  "accept_refusals": [
+   "not_found",
+   "offer_expired",
+   "offer_answered",
+   "offer_withdrawn",
+   "offer_authority_lost",
+   "device_assigned",
+   "user_not_in_fleet",
+   "assignment_limit",
+   "device_busy",
+   "unavailable"
+  ]
  },
  "configuration": {
   "kinds": [

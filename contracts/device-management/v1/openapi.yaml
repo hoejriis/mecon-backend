@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: MECON Device Management API
-  version: 1.0.0-draft.9
-  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
+  version: 1.0.0-draft.10
+  summary: What a Fleet Owner or a Device User may ask of a device, as jobs - enrolment and first pairing (opened under an Idempotency-Key, read back by its id, with the accounts of a fleet to choose the assignee from, and the steps the device takes before its provisioning as typed requests), assignment, a firmware update, health, diagnostics and log reads, its configuration and a reboot, a console line sent as the firmware's signed cli.run - its lifecycle (a move to another fleet, its removal, the revocation of its credentials and a report that it is lost), the offering half of a device assignment offer (made, withdrawn and read back by a Fleet Owner; answered on the Reader API) and a live tail of its own log, with capability discovery, a per-role allowlist, a preview and a confirmation, and an audit of ids.
   description: |
     Machine-readable form of the contract in `README.md`. Target specification, not a claim that any Backend serves it
     today: no implementation exists in this repository, only a reference model in `contracts/` that replays the
@@ -47,6 +47,15 @@ info:
     page and ended when the page is left, read as a server-sent event stream. The Backend passes only the firmware's named
     fields of a `logs` event, removes any secret it holds from them, and passes no message text and no packet contents.
     Every subscribe, renewal and end is audited. It is not a job.
+
+    A device assignment offer is made and withdrawn here, by a Fleet Owner, and answered on the Reader API by the account it
+    names (`GET /assignment-offers`, its accept and its decline are that contract's), under the same offer id and in the same
+    five states: `pending`, `accepted`, `declined`, `withdrawn` and `expired`, every one but `pending` final. Making an offer
+    (`device.offer`) and withdrawing one (`device.offer_withdraw`) are changes, by a preview and an apply with the confirmation
+    token; neither makes a job nor moves the device's revision. A device has at most one pending offer: a newer one withdraws
+    the older. An offer is refused where an assignment would be: a device that has an assignee is unassigned first and then
+    offered. An accept assigns the device with the effect of the offerer's own `device.assign`. A Fleet Owner reads every offer
+    of a device with `listDeviceAssignmentOffers`. An offer to an address that has no account is not in this version.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -72,6 +81,8 @@ tags:
     description: One console line to a device, as the firmware's signed cli.run, sent at once as a job.
   - name: logtail
     description: A live tail of a device's own log lines, for a Fleet Owner, by a subscription with a lease read as a server-sent event stream.
+  - name: offers
+    description: The offering half of a device assignment offer - made and withdrawn by a preview and an apply, and read back here; answered on the Reader API.
   - name: configuration
     description: A device's settings as the Backend asked for them, as the device confirmed them and as it reported them; their changes and a reboot go through the preview and the apply.
 
@@ -382,6 +393,15 @@ paths:
         On a device whose credentials are revoked, only its removal and a report that it is lost are previewed; anything else
         that would act on it is `device_revoked`.
 
+        An offer (`device.offer`, with `account_id` and an optional `expires_in_s`, 300 to 604800 seconds, 604800 when absent)
+        is refused where an assignment would be: a Repeater is `unsupported`, an account that is not an enabled owner or member
+        of the fleet is `user_not_in_fleet`, a device that has an assignee is `device_assigned` (it is unassigned first, then
+        offered), an account holding five devices is `assignment_limit`, and a lifetime out of bounds is `invalid_value`. The
+        preview names the account, the expiry the offer would have from now (`offer_expires_at`) and the pending offer it would
+        withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
+        this device: one of another device, or none, is `not_found`, and one that is no longer pending is `offer_expired`,
+        `offer_answered` or `offer_withdrawn`. Any owner of the fleet may withdraw an offer, whoever made it.
+
       security:
         - sessionCookie: []
       parameters:
@@ -403,6 +423,7 @@ paths:
                 assign: { externalValue: fixtures/preview-assign.json }
                 config: { externalValue: fixtures/preview-config.json }
                 move: { externalValue: fixtures/preview-move.json }
+                offer: { externalValue: fixtures/preview-offer.json }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -430,7 +451,14 @@ paths:
         assignment, whose `job` is the identity job of that unassignment. A move checks again that the caller owns the
         destination, that an assignee the preview kept is still in it (`user_not_in_fleet` otherwise) and that no job has
         opened since (`device_busy`). A replay of a removal, a revocation or a report of loss is answered with the first answer
-        before the device is looked at, because the act itself ended what would be looked at.
+        before the device is looked at, because the act itself ended what would be looked at. A move, a removal, a revocation and
+        a report of loss withdraw the device's pending offer.
+
+        An offer and its withdrawal make no job (`job` is null) and answer with the offer as it is after the apply; neither moves
+        the device's revision. An offer checks again that the account is still in the fleet and holds fewer than five devices,
+        and that no other offer of the device became pending since its preview (`stale_preview`); its expiry is computed from
+        the apply's time, and it withdraws the device's older pending offer. A withdrawal checks again that the offer is still
+        pending.
       security:
         - sessionCookie: []
       parameters:
@@ -456,6 +484,7 @@ paths:
               examples:
                 accepted: { externalValue: fixtures/apply-result.json }
                 revoked: { externalValue: fixtures/apply-revoke.json }
+                offer: { externalValue: fixtures/apply-offer.json }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -783,6 +812,37 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /devices/{device_id}/assignment-offers:
+    get:
+      tags: [offers]
+      operationId: listDeviceAssignmentOffers
+      summary: Every assignment offer of a device, in every state, for a Fleet Owner of its fleet
+      description: |
+        A direct read of the Backend's records (`offers.list`). A Fleet Owner of the device's fleet reads it; a member of the
+        fleet, its Device User and an Instance Admin who does not own the fleet are `forbidden`, anyone else `not_found`. Every
+        offer of the device, newest first, in every state: `pending`, `accepted`, `declined`, `withdrawn` or `expired` (once the
+        Backend's clock reaches `expires_at` while pending, with nothing run). Each is ids and times only: the account offered
+        the device, the account that offered it, `created_at`, `expires_at`, and `answered_at` or `withdrawn_at` where it has
+        one. No address, no name, no message content, no secret. Not paged: a device has few offers. A device whose credentials
+        are revoked keeps its offers readable.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/DeviceId' }
+      responses:
+        '200':
+          description: 'The offers of the device.'
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceAssignmentOfferList' }
+              examples:
+                offers: { externalValue: fixtures/assignment-offers.json }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /fleets:
     get:
       tags: [fleets]
@@ -981,7 +1041,7 @@ components:
       properties:
         code:
           type: string
-          enum: [bad_request, unauthenticated, forbidden, not_found, preview_not_found, already_enrolled, wrong_fleet, enrolment_state, device_assigned, not_assigned, assignment_limit, device_busy, needs_recovery, not_reachable, not_cancellable, device_revoked, subscription_limit, subscription_ended, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_value, user_not_in_fleet, role_mismatch, proof_invalid, binding_invalid, cable_required, release_not_published, release_incompatible, confirmation_required, unsupported, not_enabled, unavailable]
+          enum: [bad_request, unauthenticated, forbidden, not_found, preview_not_found, already_enrolled, wrong_fleet, enrolment_state, device_assigned, not_assigned, assignment_limit, device_busy, needs_recovery, not_reachable, not_cancellable, device_revoked, subscription_limit, subscription_ended, offer_answered, offer_withdrawn, offer_expired, stale_preview, preview_expired, preview_consumed, confirmation_invalid, idempotency_conflict, invalid_value, user_not_in_fleet, role_mismatch, proof_invalid, binding_invalid, cable_required, release_not_published, release_incompatible, confirmation_required, unsupported, not_enabled, unavailable]
         message: { type: string }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
         retryable: { type: boolean }
@@ -995,7 +1055,7 @@ components:
       enum: [assigned_user, enrolee, fleet_owner, instance_admin]
     Operation:
       type: string
-      enum: [enrolment.create, enrolment.complete, enrolment.read, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, fleet.accounts, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe]
+      enum: [enrolment.create, enrolment.complete, enrolment.read, device.read, releases.list, audit.read, health.read, diagnostics.read, logs.read, firmware.update, device.assign, device.unassign, fleets.list, fleet.inventory, fleet.accounts, config.read, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost, console.run, logtail.subscribe, device.offer, device.offer_withdraw, offers.list]
     JobOperation:
       type: string
       enum: [device.enrol, device.assign, device.unassign, firmware.update, health.read, diagnostics.read, logs.read, config.apply, region.set, power.saving, device.reboot, console.run]
@@ -1449,6 +1509,19 @@ components:
           additionalProperties: false
           properties:
             operation: { type: string, enum: [device.remove, device.revoke, device.report_lost] }
+        - type: object
+          required: [operation, account_id]
+          additionalProperties: false
+          properties:
+            operation: { const: device.offer }
+            account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device: an enabled owner or member of its fleet.' }
+            expires_in_s: { type: integer, minimum: 300, maximum: 604800, default: 604800, description: 'How long the offer is pending, in seconds from the apply.' }
+        - type: object
+          required: [operation, offer_id]
+          additionalProperties: false
+          properties:
+            operation: { const: device.offer_withdraw }
+            offer_id: { $ref: '#/components/schemas/Id', description: 'A pending offer of this device.' }
 
     Preview:
       type: object
@@ -1457,7 +1530,7 @@ components:
       properties:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         device_id: { $ref: '#/components/schemas/Id' }
-        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.move, device.remove, device.revoke, device.report_lost] }
+        operation: { type: string, enum: [firmware.update, device.assign, device.unassign, config.apply, region.set, power.saving, device.reboot, device.offer, device.offer_withdraw, device.move, device.remove, device.revoke, device.report_lost] }
         device_rev: { type: integer, minimum: 0 }
         expires_at: { type: integer, minimum: 0 }
         requires_confirmation: { const: true }
@@ -1483,6 +1556,10 @@ components:
             fleet_after: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'A move: the fleet it joins. A removal: null, it is in no fleet afterwards.' }
             lifecycle_before: { type: string, enum: [active, revoked, lost] }
             lifecycle_after: { type: string, enum: [active, revoked, lost], description: 'A removal, a revocation or a report of loss: the state of its credentials afterwards; never `active`.' }
+            offer_account_id: { $ref: '#/components/schemas/Id', description: 'An offer or its withdrawal: the account offered the device.' }
+            offer_expires_at: { type: integer, minimum: 0, description: 'An offer: when it would expire if applied now. The offer''s own expiry is computed from the apply''s time.' }
+            withdraws_offer_id: { type: [string, 'null'], pattern: '^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$', description: 'An offer: the pending offer of the device it withdraws, or null when there is none.' }
+            offer_id: { $ref: '#/components/schemas/Id', description: 'A withdrawal: the offer it withdraws.' }
 
     ApplyRequest:
       type: object
@@ -1498,7 +1575,8 @@ components:
         preview_id: { type: string, pattern: '^prv-[0-9]+$' }
         device_rev: { type: integer, minimum: 0 }
         audit_id: { type: string, pattern: '^aud-[0-9]+$' }
-        job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }], description: 'The job the apply made; null for a move, a removal, a revocation and a report of loss, which are done at the apply, except a move that ends an assignment, which makes the identity job of that unassignment.' }
+        job: { oneOf: [{ $ref: '#/components/schemas/Job' }, { type: 'null' }], description: 'The job the apply made; null for a move, a removal, a revocation, a report of loss, an offer and a withdrawal of one, which are done at the apply, except a move that ends an assignment, which makes the identity job of that unassignment.' }
+        offer: { $ref: '#/components/schemas/DeviceAssignmentOffer', description: 'An offer or its withdrawal: the offer as it is after the apply.' }
 
     StartReadRequest:
       type: object
@@ -1527,7 +1605,7 @@ components:
         id: { type: string, pattern: '^aud-[0-9]+$' }
         at: { type: integer, minimum: 0 }
         actor_id: { $ref: '#/components/schemas/Id' }
-        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost, console_requested, logtail_started, logtail_renewed, logtail_ended, logtail_expired] }
+        action: { type: string, enum: [enrolment_created, enrolment_bound, enrolment_completed, enrolment_failed, enrolment_refused, device_assigned, device_unassigned, update_started, update_finished, job_requested, job_cancelled, job_expired, job_refused, recovery_flagged, recovery_cleared, config_requested, reboot_requested, device_moved, device_removed, credentials_revoked, device_reported_lost, console_requested, logtail_started, logtail_renewed, logtail_ended, logtail_expired, offer_made, offer_withdrawn, offer_accepted, offer_declined] }
         fleet_id: { $ref: '#/components/schemas/Id' }
         device_id: { $ref: '#/components/schemas/Id' }
         job_id: { type: string, pattern: '^job-[0-9]+$' }
@@ -1540,7 +1618,43 @@ components:
         config_keys: { type: array, minItems: 1, maxItems: 16, uniqueItems: true, items: { $ref: '#/components/schemas/ConfigKey' }, description: 'The keys a configuration request writes, by name: never a value. Present on `config_requested` and on no other entry.' }
         line_bytes: { type: integer, minimum: 1, maximum: 159, description: 'The length in bytes of a console line: never its text. Present on `console_requested` and on no other entry.' }
         subscription_id: { type: string, pattern: '^tail-[0-9]+$', description: 'The live log subscription of a `logtail_` entry, and of no other.' }
+        offer_id: { $ref: '#/components/schemas/Id', description: 'The assignment offer of an `offer_` entry, and of no other. Its account is `target_user_id`, by id: never an address.' }
+        replaced_by_offer_id: { $ref: '#/components/schemas/Id', description: 'On an `offer_withdrawn` entry only: the newer offer of the device that withdrew this one.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
+
+    AssignmentOfferState:
+      type: string
+      enum: [pending, accepted, declined, withdrawn, expired]
+      description: |
+        The states of an offer, the Reader API's. `pending` until it is answered or ends; `accepted` and `declined` by the
+        account it was made to; `withdrawn` by an owner of the fleet, by a newer offer for the same device, or by a move, a
+        removal, a revocation or a report of loss; `expired` once the Backend's clock reaches `expires_at` while `pending`.
+        Every state but `pending` is final.
+
+    DeviceAssignmentOffer:
+      type: object
+      required: [id, device_id, account_id, offered_by, state, created_at, expires_at]
+      additionalProperties: false
+      description: 'An offer as the offering side reads it: ids and times only, never an address or a name.'
+      properties:
+        id: { $ref: '#/components/schemas/Id', description: 'The offer''s id, the one the Reader API shows the account it was made to.' }
+        device_id: { $ref: '#/components/schemas/Id' }
+        account_id: { $ref: '#/components/schemas/Id', description: 'The account offered the device.' }
+        offered_by: { $ref: '#/components/schemas/Id', description: 'The account that made the offer.' }
+        state: { $ref: '#/components/schemas/AssignmentOfferState' }
+        created_at: { type: integer, minimum: 0 }
+        expires_at: { type: integer, minimum: 0 }
+        answered_at: { type: integer, minimum: 0, description: 'When it was accepted or declined; on those two states only.' }
+        withdrawn_at: { type: integer, minimum: 0, description: 'When it was withdrawn; on that state only.' }
+
+    DeviceAssignmentOfferList:
+      type: object
+      required: [device_id, items]
+      additionalProperties: false
+      description: 'Every offer of one device, newest first. Not paged.'
+      properties:
+        device_id: { $ref: '#/components/schemas/Id' }
+        items: { type: array, items: { $ref: '#/components/schemas/DeviceAssignmentOffer' } }
 
     AuditPage:
       type: object

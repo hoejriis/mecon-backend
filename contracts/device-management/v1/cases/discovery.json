@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.9",
+ "contract": "mecon-device-management/1.0.0-draft.10",
  "synthetic": true,
  "group": "discovery",
  "cases": [
@@ -27,7 +27,7 @@
        "dev-8"
       ],
       "body": {
-       "contract": "mecon-device-management/1.0.0-draft.9",
+       "contract": "mecon-device-management/1.0.0-draft.10",
        "caller": {
         "user_id": "u-owner-a",
         "is_admin": false,
@@ -157,6 +157,21 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device does not list stream.logs: it has no live log to tail."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }
@@ -365,6 +380,23 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device does not list stream.logs: it has no live log to tail."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "unsupported",
+          "reason": "This operation does not apply to a device of this role."
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }
@@ -486,6 +518,21 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device does not list stream.logs: it has no live log to tail."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }
@@ -766,6 +813,21 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device does not list stream.logs: it has no live log to tail."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }

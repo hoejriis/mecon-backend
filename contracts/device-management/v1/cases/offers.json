@@ -1,0 +1,4178 @@
+{
+ "contract": "mecon-device-management/1.0.0-draft.10",
+ "synthetic": true,
+ "group": "offers",
+ "cases": [
+  {
+   "id": "off-01",
+   "title": "Offering a device is a preview that writes nothing and an apply that makes a pending offer, with no job and no change of the device; the offer is read back and audited",
+   "rules": [
+    "dm-offer",
+    "dm-preview",
+    "dm-offer-read",
+    "dm-offer-audit"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "fixture": "preview-offer",
+      "body": {
+       "device_id": "dev-3",
+       "operation": "device.offer",
+       "device_rev": 0,
+       "requires_confirmation": true,
+       "change": {
+        "offer_account_id": "u-user-1",
+        "offer_expires_at": 1604800,
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-3",
+       "items": []
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "fixture": "apply-offer",
+      "body": {
+       "preview_id": "prv-1",
+       "device_rev": 0,
+       "job": null,
+       "offer": {
+        "id": "aoff-1",
+        "device_id": "dev-3",
+        "account_id": "u-user-1",
+        "offered_by": "u-owner-a",
+        "state": "pending",
+        "created_at": 1000000,
+        "expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "identity_sync": "none",
+       "device_rev": 0
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-3",
+       "items": [
+        {
+         "id": "aoff-1",
+         "account_id": "u-user-1",
+         "offered_by": "u-owner-a",
+         "state": "pending",
+         "created_at": 1000000,
+         "expires_at": 1604800
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "actor_id": "u-owner-a",
+         "device_id": "dev-3",
+         "fleet_id": "fl-a",
+         "offer_id": "aoff-1",
+         "target_user_id": "u-user-1",
+         "preview_id": "prv-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-02",
+   "title": "An offer is refused where an assignment would be: a Repeater, a device that has an assignee, an account outside the fleet, disabled or unknown, one that holds five devices and a bad id; and asked only by a Fleet Owner of the fleet",
+   "rules": [
+    "dm-offer-refusals",
+    "dm-hide",
+    "dm-allowlist",
+    "dm-no-widen"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l5": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0005",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_assigned"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-3"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-gone"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-nobody"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": null,
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-03",
+   "title": "An offer lives seven days unless asked for less, never under 300 seconds or over seven days, counted from its apply; it is expired once the clock reaches its expiry, with nothing run and nothing audited",
+   "rules": [
+    "dm-offer-lifetime",
+    "dm-offer-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 299
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 604801
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 600.5
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": "600"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 604800
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_expires_at": 1604800
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 300
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_expires_at": 1000300
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 100
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "offer": {
+        "id": "aoff-1",
+        "created_at": 1000100,
+        "expires_at": 1000400,
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "expired",
+         "expires_at": 1000400
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_expires_at": 1605200,
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "action": "offer_made"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-04",
+   "title": "A device has one pending offer: a newer offer names the older in its preview and withdraws it at its apply, and the audit says which offer replaced it",
+   "rules": [
+    "dm-offer-one-pending",
+    "dm-offer-audit",
+    "dm-offer-read"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "offer_account_id": "u-user-2",
+        "withdraws_offer_id": "aoff-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "id": "aoff-2",
+        "account_id": "u-user-2",
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "state": "pending"
+        },
+        {
+         "id": "aoff-1",
+         "state": "withdrawn",
+         "withdrawn_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-1",
+         "target_user_id": "u-user-1",
+         "preview_id": "prv-1"
+        },
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-2",
+         "target_user_id": "u-user-2",
+         "preview_id": "prv-2"
+        },
+        {
+         "action": "offer_withdrawn",
+         "actor_id": "u-owner-a",
+         "offer_id": "aoff-1",
+         "replaced_by_offer_id": "aoff-2",
+         "target_user_id": "u-user-1",
+         "preview_id": "prv-2"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-05",
+   "title": "An offer made by a co-owner after another owner's preview of one makes that preview stale; a new preview names the offer it withdraws",
+   "rules": [
+    "dm-offer-one-pending",
+    "dm-stale",
+    "dm-co-equal"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "withdraws_offer_id": "aoff-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o3",
+     "idem": "k-o3",
+     "confirm": "$o3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "offer": {
+        "id": "aoff-2",
+        "offered_by": "u-owner-a"
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a2",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "offered_by": "u-owner-a",
+         "state": "pending"
+        },
+        {
+         "id": "aoff-1",
+         "offered_by": "u-owner-a2",
+         "state": "withdrawn"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-06",
+   "title": "Any owner of the fleet withdraws a pending offer by a preview and an apply, whoever made it; a withdrawn offer, one of another device, one that does not exist and a bad id are refused",
+   "rules": [
+    "dm-offer-withdraw",
+    "dm-co-equal",
+    "dm-offer-audit"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "as": "w1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.offer_withdraw",
+       "change": {
+        "offer_id": "aoff-1",
+        "offer_account_id": "u-user-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$w1",
+     "idem": "k-w1",
+     "confirm": "$w1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "device_rev": 0,
+       "offer": {
+        "id": "aoff-1",
+        "state": "withdrawn",
+        "withdrawn_at": 1000000
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-9"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": ""
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "actor_id": "u-owner-a"
+        },
+        {
+         "action": "offer_withdrawn",
+         "actor_id": "u-owner-a2",
+         "offer_id": "aoff-1",
+         "target_user_id": "u-user-1",
+         "preview_id": "prv-2"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-07",
+   "title": "Only a pending offer is withdrawn: a declined one is offer_answered and an expired one offer_expired, at the preview and again at the apply",
+   "rules": [
+    "dm-offer-withdraw",
+    "dm-order",
+    "dm-offer-states"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": true,
+      "state": "declined"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "offer_answered"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2",
+      "expires_in_s": 300
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-2"
+     },
+     "as": "w2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 300
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "offer_expired"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o3",
+     "idem": "k-o3",
+     "confirm": "$o3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-3"
+     },
+     "as": "w3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-3",
+     "user": "u-user-4",
+     "answer": "decline",
+     "expect": {
+      "answered": true,
+      "state": "declined"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$w3",
+     "idem": "k-w3",
+     "confirm": "$w3",
+     "expect": {
+      "status": 409,
+      "code": "offer_answered"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2",
+      "expires_in_s": 300
+     },
+     "as": "o4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o4",
+     "idem": "k-o4",
+     "confirm": "$o4",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-4"
+     },
+     "as": "w4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-4"
+     },
+     "as": "w5",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$w5",
+     "idem": "k-w5",
+     "confirm": "$w5",
+     "expect": {
+      "status": 409,
+      "code": "offer_expired"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 6,
+      "items": [
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "offer_declined"
+       },
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "offer_declined"
+       },
+       {
+        "action": "offer_made"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-08",
+   "title": "An accept assigns the device with the effect of the offerer's own assignment: in force at once, one federated put, the identity job, and the offer accepted; nothing more is done with it",
+   "rules": [
+    "dm-offer-answer",
+    "dm-assign-immediate",
+    "dm-offer-audit",
+    "dm-offer-read"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted",
+      "job_id": "job-1"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-1",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-1",
+       "identity_sync": "pending",
+       "device_rev": 1
+      }
+     }
+    },
+    {
+     "do": "job",
+     "actor": "u-owner-a",
+     "job": "job-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.assign",
+       "caller_id": "u-owner-a",
+       "state": "accepted",
+       "args": {
+        "user_id": "u-user-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1,
+      "items": [
+       {
+        "kind": "assignment",
+        "entity": "dev-3",
+        "data": {
+         "device_id": "dev-3",
+         "fleet_id": "fl-a",
+         "user_id": "u-user-1"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "do": "deliver",
+     "peer": "peer-a",
+     "job": "job-1",
+     "expect": {
+      "delivered": true
+     }
+    },
+    {
+     "do": "event",
+     "job": "job-1",
+     "ev": {
+      "kind": "result",
+      "data": {
+       "kind": "identity"
+      }
+     },
+     "expect": {
+      "applied": true,
+      "state": "succeeded"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "identity_sync": "done"
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "fixture": "assignment-offers",
+      "body": {
+       "device_id": "dev-3",
+       "items": [
+        {
+         "id": "aoff-2",
+         "state": "accepted",
+         "answered_at": 1000000
+        },
+        {
+         "id": "aoff-1",
+         "state": "withdrawn",
+         "withdrawn_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "offer_answered"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_assigned"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "offer_answered"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-1"
+        },
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-2"
+        },
+        {
+         "action": "offer_withdrawn",
+         "offer_id": "aoff-1",
+         "replaced_by_offer_id": "aoff-2"
+        },
+        {
+         "action": "offer_accepted",
+         "actor_id": "u-user-1",
+         "device_id": "dev-3",
+         "fleet_id": "fl-a",
+         "offer_id": "aoff-2",
+         "job_id": "job-1",
+         "target_user_id": "u-user-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-09",
+   "title": "A decline assigns nothing and makes the offer declined, which no later answer changes; the device can be offered again",
+   "rules": [
+    "dm-offer-answer",
+    "dm-offer-states",
+    "dm-offer-audit"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": true,
+      "state": "declined"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null,
+       "device_rev": 0
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_answered"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "offer_answered"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "declined",
+         "answered_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "change": {
+        "withdraws_offer_id": null
+       }
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made"
+        },
+        {
+         "action": "offer_declined",
+         "actor_id": "u-user-1",
+         "offer_id": "aoff-1",
+         "target_user_id": "u-user-1"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-10",
+   "title": "An accept of a device that got another assignee since is device_assigned and the offer stays pending; once the device is unassigned the same offer is accepted",
+   "rules": [
+    "dm-offer-answer"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-2"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "device_assigned"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted",
+      "job_id": "job-3"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-1"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-11",
+   "title": "An accept after the offerer lost device.assign (demoted, or disabled) is offer_authority_lost and the offer stays pending; a decline needs no authority of the offerer",
+   "rules": [
+    "dm-offer-answer",
+    "dm-revoke-now"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a2",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a2",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "owners": [
+       "u-owner-a2"
+      ],
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4",
+       "u-owner-a"
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_authority_lost"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a2",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": true,
+      "state": "declined"
+     }
+    },
+    {
+     "do": "world",
+     "op": "user",
+     "user": "u-owner-a2",
+     "set": {
+      "disabled": true
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-2",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_authority_lost"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-user-2",
+     "device": "dev-2",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": "u-user-2"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-12",
+   "title": "An offer is expired once the clock reaches its expiry, whether or not anything ran: an accept and a decline are then offer_expired",
+   "rules": [
+    "dm-offer-lifetime",
+    "dm-offer-answer"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1",
+      "expires_in_s": 300
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 299
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "tick",
+     "seconds": 1
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_expired"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "offer_expired"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "expired"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-13",
+   "title": "An accept is the offered account's alone, and is checked again against the rules of an assignment: an account that left the fleet, or that reached five devices, is refused and the offer stays pending",
+   "rules": [
+    "dm-offer-answer",
+    "dm-enrol-limit"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-9",
+     "user": "u-user-4",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "not_found"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-4",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-user-4",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "assignment_limit"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o3",
+     "idem": "k-o3",
+     "confirm": "$o3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-3",
+     "user": "u-user-2",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "expect": {
+      "status": 200,
+      "body": {
+       "assigned_user_id": null
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-user-4",
+     "expect": {
+      "status": 200,
+      "device_ids": [
+       "dev-l1",
+       "dev-l2",
+       "dev-l3",
+       "dev-l4",
+       "dev-3"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-14",
+   "title": "An accept waits for an open update, and every answer waits for the audit: both are refused and leave the offer pending",
+   "rules": [
+    "dm-offer-answer",
+    "dm-audit-fail-closed",
+    "dm-update-single"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "device_busy"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "decline",
+     "expect": {
+      "answered": false,
+      "refused": "unavailable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "update_started"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-15",
+   "title": "An accept by the account that already holds the device is accepted and assigns nothing again: no put, no job, and the limit of five is not counted twice",
+   "rules": [
+    "dm-offer-answer"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-4",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "events",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 1
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "accepted"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-16",
+   "title": "A revocation, a removal and a move withdraw the device's pending offer in the same apply; a revoked device is offered nothing and its offers stay readable",
+   "rules": [
+    "dm-offer-one-pending",
+    "dm-revoked",
+    "dm-offer-audit"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-e": {
+      "name": "West fleet (synthetic)",
+      "owners": [
+       "u-owner-a"
+      ],
+      "members": [
+       "u-user-1"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "withdrawn",
+         "withdrawn_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer_withdraw",
+      "offer_id": "aoff-1"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.move",
+      "fleet_id": "fl-e"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "state": "withdrawn"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o3",
+     "idem": "k-o3",
+     "confirm": "$o3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.remove"
+     },
+     "as": "p3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p3",
+     "idem": "k-3",
+     "confirm": "$p3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-3",
+     "user": "u-user-2",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made"
+        },
+        {
+         "action": "credentials_revoked",
+         "preview_id": "prv-2"
+        },
+        {
+         "action": "offer_withdrawn",
+         "actor_id": "u-owner-a",
+         "offer_id": "aoff-1",
+         "preview_id": "prv-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {},
+        {},
+        {},
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-2"
+        },
+        {
+         "action": "device_moved"
+        },
+        {
+         "action": "offer_withdrawn",
+         "offer_id": "aoff-2",
+         "fleet_id": "fl-a"
+        },
+        {
+         "action": "offer_made",
+         "offer_id": "aoff-3"
+        },
+        {
+         "action": "device_removed"
+        },
+        {
+         "action": "offer_withdrawn",
+         "offer_id": "aoff-3"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-17",
+   "title": "The offers of a device are a Fleet Owner's read: a member, its Device User and an Instance Admin are forbidden, anyone else not found",
+   "rules": [
+    "dm-offer-read",
+    "dm-hide",
+    "dm-no-widen"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-user-2",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-admin",
+     "device": "dev-3",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-b",
+     "device": "dev-3",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-99",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": null,
+     "device": "dev-3",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1",
+       "items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-18",
+   "title": "The apply of an offer checks again, in order: the account's place and count, a newer offer or a change of the device, the confirmation, the audit; and a replay is the first answer",
+   "rules": [
+    "dm-offer-refusals",
+    "dm-order",
+    "dm-confirm",
+    "dm-idempotent",
+    "dm-stale",
+    "dm-audit-fail-closed"
+   ],
+   "setup": {
+    "devices": {
+     "dev-l1": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0001",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l2": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0002",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l3": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0003",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     },
+     "dev-l4": {
+      "fleet": "fl-a",
+      "role": "companion",
+      "hardware": "hw-a",
+      "assigned": "u-user-4",
+      "fingerprint": "fp-l-0004",
+      "firmware": "0.3.20",
+      "capabilities": [],
+      "online": true,
+      "connection_peer": "peer-a",
+      "hold": null,
+      "needs_recovery": false,
+      "identity_sync": "none",
+      "update": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "world",
+     "op": "fleet",
+     "fleet": "fl-a",
+     "set": {
+      "members": [
+       "u-user-1",
+       "u-user-2",
+       "u-user-4"
+      ]
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "expect": {
+      "status": 400,
+      "code": "bad_request"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-2",
+     "expect": {
+      "status": 428,
+      "code": "confirmation_required"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-2",
+     "confirm": "ct_00000000000000000000000000000000",
+     "expect": {
+      "status": 409,
+      "code": "confirmation_invalid"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "offer": {
+        "id": "aoff-1"
+       }
+      }
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 200,
+      "same_body_as": 12
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-3",
+     "confirm": "$o2",
+     "expect": {
+      "status": 409,
+      "code": "preview_consumed"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-4"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "as": "p4",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p4",
+     "idem": "k-4",
+     "confirm": "$p4",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o3",
+     "idem": "k-5",
+     "confirm": "$o3",
+     "expect": {
+      "status": 409,
+      "code": "assignment_limit"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "as": "p6",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p6",
+     "idem": "k-6",
+     "confirm": "$p6",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o7",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "firmware": "0.3.21"
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o7",
+     "idem": "k-7",
+     "confirm": "$o7",
+     "expect": {
+      "status": 409,
+      "code": "stale_preview"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3,
+      "items": [
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "device_assigned"
+       },
+       {
+        "action": "device_unassigned"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-19",
+   "title": "Removing an account from a fleet withdraws its pending offers of that fleet's devices by the system, audited and with no preview; its offer in another fleet and another account's offer stay pending, and the system withdrawal is no operation",
+   "rules": [
+    "dm-offer-member-removed",
+    "dm-offer-audit",
+    "dm-offer-states",
+    "dm-allowlist"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-b": {
+      "members": [
+       "u-user-3",
+       "u-user-1"
+      ]
+     }
+    },
+    "devices": {
+     "dev-5": {
+      "assigned": null
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-2"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o3",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-b",
+     "preview": "$o3",
+     "idem": "k-o3",
+     "confirm": "$o3",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "member-removed",
+     "user": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "withdrawn": [
+       "aoff-1"
+      ],
+      "deferred": []
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "account_id": "u-user-1",
+         "state": "withdrawn",
+         "withdrawn_at": 1000000
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "account_id": "u-user-2",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-3",
+         "account_id": "u-user-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {
+        "action": "offer_made",
+        "offer_id": "aoff-1"
+       },
+       {
+        "action": "offer_made",
+        "offer_id": "aoff-2"
+       },
+       {
+        "action": "offer_made",
+        "offer_id": "aoff-3"
+       },
+       {
+        "action": "offer_withdrawn",
+        "actor_id": "system",
+        "device_id": "dev-3",
+        "fleet_id": "fl-a",
+        "offer_id": "aoff-1",
+        "target_user_id": "u-user-1"
+       }
+      ]
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "offer_made",
+         "actor_id": "u-owner-a"
+        },
+        {
+         "action": "offer_withdrawn",
+         "actor_id": "system",
+         "offer_id": "aoff-1",
+         "target_user_id": "u-user-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "member-removed",
+     "user": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "withdrawn": [],
+      "deferred": []
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-8",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "expect": {
+      "status": 422,
+      "code": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "system.offer.withdraw",
+      "offer_id": "aoff-2"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-admin",
+     "device": "dev-7",
+     "body": {
+      "operation": "system.offer.withdraw"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-3",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": true,
+      "state": "accepted"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 5,
+      "items": [
+       {},
+       {},
+       {},
+       {},
+       {
+        "action": "offer_accepted",
+        "fleet_id": "fl-b",
+        "offer_id": "aoff-3",
+        "job_id": "job-1"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "off-20",
+   "title": "A removal with the audit down withdraws nothing and the offers stay pending; reported again with the audit back it withdraws them, a co-owner's as a member's",
+   "rules": [
+    "dm-offer-member-removed",
+    "dm-audit-fail-closed",
+    "dm-co-equal"
+   ],
+   "setup": {
+    "fleets": {
+     "fl-a": {
+      "owners": [
+       "u-owner-a",
+       "u-owner-a2"
+      ]
+     }
+    }
+   },
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-user-1"
+     },
+     "as": "o1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o1",
+     "idem": "k-o1",
+     "confirm": "$o1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "device.offer",
+      "account_id": "u-owner-a2"
+     },
+     "as": "o2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$o2",
+     "idem": "k-o2",
+     "confirm": "$o2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null,
+       "offer": {
+        "state": "pending"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": true
+    },
+    {
+     "do": "world",
+     "op": "member-removed",
+     "user": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "withdrawn": [],
+      "deferred": [
+       "aoff-1"
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "audit",
+     "down": false
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-1",
+     "user": "u-user-1",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "user_not_in_fleet"
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-1",
+         "state": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2,
+      "items": [
+       {
+        "action": "offer_made"
+       },
+       {
+        "action": "offer_made"
+       }
+      ]
+     }
+    },
+    {
+     "do": "world",
+     "op": "member-removed",
+     "user": "u-user-1",
+     "fleet": "fl-a",
+     "expect": {
+      "withdrawn": [
+       "aoff-1"
+      ],
+      "deferred": []
+     }
+    },
+    {
+     "do": "world",
+     "op": "member-removed",
+     "user": "u-owner-a2",
+     "fleet": "fl-a",
+     "expect": {
+      "withdrawn": [
+       "aoff-2"
+      ],
+      "deferred": []
+     }
+    },
+    {
+     "do": "offers",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "id": "aoff-2",
+         "account_id": "u-owner-a2",
+         "state": "withdrawn"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "offer-answered",
+     "offer": "aoff-2",
+     "user": "u-owner-a2",
+     "answer": "accept",
+     "expect": {
+      "answered": false,
+      "refused": "offer_withdrawn"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 4,
+      "items": [
+       {},
+       {},
+       {
+        "action": "offer_withdrawn",
+        "actor_id": "system",
+        "offer_id": "aoff-1"
+       },
+       {
+        "action": "offer_withdrawn",
+        "actor_id": "system",
+        "offer_id": "aoff-2",
+        "target_user_id": "u-owner-a2"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

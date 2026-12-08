@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.9",
+ "contract": "mecon-device-management/1.0.0-draft.10",
  "synthetic": true,
  "group": "update",
  "cases": [
@@ -2267,6 +2267,21 @@
           "allowed": true,
           "availability": "unsupported",
           "reason": "The device does not list stream.logs: it has no live log to tail."
+         },
+         {
+          "operation": "device.offer",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "device.offer_withdraw",
+          "allowed": true,
+          "availability": "available"
+         },
+         {
+          "operation": "offers.list",
+          "allowed": true,
+          "availability": "available"
          }
         ]
        }

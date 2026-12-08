@@ -1,0 +1,26 @@
+# First block: processing. Mounted read-only at /etc/mecon/processing.toml (the feed reads it too, to check source names).
+
+[archive]
+path = "/var/lib/mecon-capture/archive.sqlite3"        # opened read-only, never written
+
+[store]
+path = "/var/lib/mecon-processing/processing.sqlite3"
+
+[processor]
+batch_max = 500
+interval_s = 3.0
+
+[retention]
+days = 90
+interval_s = 3600
+
+[health]
+enabled = true
+bind = "127.0.0.1"   # inside the container; not published
+port = 9471
+
+[log]
+level = "info"
+
+[sources.meshat]
+adapter = "observer_envelope"

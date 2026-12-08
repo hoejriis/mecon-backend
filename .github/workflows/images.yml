@@ -1,0 +1,115 @@
+name: images
+# Builds the first block's three container images (capture, processing, public map feed), smoke-runs each, and on a
+# release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
+# Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md).
+on:
+  pull_request:
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', '.github/workflows/images.yml']
+  push:
+    branches: [main]
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', '.github/workflows/images.yml']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {dir: capture, image: mecon-capture}
+          - {dir: processing, image: mecon-processing}
+          - {dir: reader-backend, image: mecon-public-map}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the runtime image
+        run: docker build -f ${{ matrix.dir }}/Dockerfile --target runtime --build-arg VERSION=ci --build-arg REVISION=${{ github.sha }} -t ${{ matrix.image }}:ci .
+      - name: Unprivileged, and no secret or config baked in
+        run: |
+          test "$(docker run --rm --entrypoint id ${{ matrix.image }}:ci -u)" != "0"
+          if docker run --rm --entrypoint sh ${{ matrix.image }}:ci -c 'env | grep -E "MESHAT|PASSWORD|TOKEN"'; then exit 1; fi
+      - name: capture and processing validate the deploy configuration inside the image
+        if: matrix.dir != 'reader-backend'
+        run: |
+          cfg=deploy/first-block/${{ matrix.dir }}.toml
+          out=$(docker run --rm --read-only --cap-drop ALL -e MESHAT_USERNAME=ci -e MESHAT_PASSWORD=ci \
+            -v "$PWD/$cfg:/etc/mecon/${{ matrix.dir }}.toml:ro" ${{ matrix.image }}:ci \
+            --check-config --config /etc/mecon/${{ matrix.dir }}.toml)
+          echo "$out"
+          test "$out" = "config ok"
+      - name: public map feed is off by default and answers 404 (read-only root, no capabilities)
+        if: matrix.dir == 'reader-backend'
+        run: |
+          docker run --rm ${{ matrix.image }}:ci --help | grep -q -- --eligibility-file
+          docker run -d --rm --name feed --read-only --cap-drop ALL --tmpfs /tmp -p 127.0.0.1:18788:8788 \
+            -e MECON_PUBLIC_MAP_STORE=/var/lib/none/processing.sqlite3 \
+            -e MECON_PUBLIC_MAP_ELIGIBILITY_FILE=/etc/mecon/eligibility.toml \
+            -e MECON_PUBLIC_MAP_PROCESSING_CONFIG=/etc/mecon/processing.toml \
+            -v "$PWD/deploy/first-block/eligibility.toml:/etc/mecon/eligibility.toml:ro" \
+            -v "$PWD/deploy/first-block/processing.toml:/etc/mecon/processing.toml:ro" ${{ matrix.image }}:ci
+          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18788/api/public/v1/nodes && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/nodes)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/events)" = 404
+          docker stop feed
+      - name: Save the image for publishing
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save ${{ matrix.image }}:ci | gzip > ${{ matrix.image }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: image-${{ matrix.image }}
+          path: ${{ matrix.image }}.tar.gz
+          retention-days: 1
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: compose.yml is valid (secrets file stubbed, nothing started)
+        working-directory: deploy/first-block
+        run: |
+          printf 'MESHAT_USERNAME=ci\nMESHAT_PASSWORD=ci\n' > "$RUNNER_TEMP/meshat.env"
+          sed "s#/opt/mecon-backend/secrets/meshat.env#$RUNNER_TEMP/meshat.env#" compose.yml > compose.ci.yml
+          MECON_VERSION=0.0.0 docker compose -f compose.ci.yml config > /dev/null
+      - name: The feed is bound to loopback and off by default; no fleet lookup, no other-fleet entries
+        working-directory: deploy/first-block
+        run: |
+          grep -q '127.0.0.1:8788:8788' compose.yml
+          grep -q 'PUBLIC_MAP_ENABLED:-false' compose.yml
+          if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility.toml; then exit 1; fi
+          if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility.toml; then exit 1; fi
+          if grep -rqE '^MESHAT_(USERNAME|PASSWORD)=.+' --exclude=compose.ci.yml .; then exit 1; fi
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [mecon-capture, mecon-processing, mecon-public-map]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-${{ matrix.image }}
+      - name: Push ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.ref_name }} without the v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          target="ghcr.io/$owner/${{ matrix.image }}"
+          gunzip -c ${{ matrix.image }}.tar.gz | docker load
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag ${{ matrix.image }}:ci "$target:$version"
+          docker push "$target:$version"
+          docker inspect --format '{{index .RepoDigests 0}}' "$target:$version" | tee -a "$GITHUB_STEP_SUMMARY"

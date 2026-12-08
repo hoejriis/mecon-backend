@@ -1,0 +1,41 @@
+# First block: capture, subscribed to the public Meshat feed. Mounted read-only at /etc/mecon/capture.toml.
+# Derived from capture/config.meshat.example.toml. The credential is NOT here: the two variable names below are read
+# from the environment, which compose fills from /opt/mecon-backend/secrets/meshat.env (root-only, operator-provisioned).
+# Client id on the broker: mecon-capture-meshat-a  (client_id_prefix, profile name, instance_tag).
+
+[archive]
+path = "/var/lib/mecon-capture/archive.sqlite3"
+max_payload_bytes = 65536
+
+[ingester]
+instance_tag = "a"
+client_id_prefix = "mecon-capture"
+buffer_max = 5000
+max_receive_bytes = 65536
+batch_max = 500
+flush_interval_s = 1.0
+
+[retention]
+days = 90
+interval_s = 3600
+# The processor's store, mounted read-only: only captures it has already committed are ever deleted.
+processor_store = "/var/lib/mecon-processing/processing.sqlite3"
+
+[health]
+enabled = true
+bind = "127.0.0.1"   # inside the container; the image's health check runs there. Not published.
+port = 9470
+
+[log]
+level = "info"
+
+[[profile]]
+name = "meshat"
+host = "meshcore-mqtt.meshat.se"
+port = 443
+transport = "websockets"
+ws_path = "/mqtt"
+topics = ["meshcore/+/+/packets"]
+adapter = "observer_envelope"
+tls = { enabled = true, verify = true }
+credential = { username_ref = "MESHAT_USERNAME", password_ref = "MESHAT_PASSWORD" }  # variable NAMES, never values

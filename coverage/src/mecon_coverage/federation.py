@@ -38,13 +38,13 @@ def serve(store: Store, after: str | None, limit: int) -> dict:
     """One page after the cursor ``after`` (None for the start). Raises ``CatchUpError`` for a cursor that is not one
     (400) or one from a rebuilt or shorter log (410), and ``StorageUnavailable`` when the store cannot be read."""
     with store.snapshot():
-        epoch, length = store.epoch(), store.log_length()
+        epoch = store.epoch()
         start = 0
         if after is not None:
             m = CURSOR.fullmatch(after) if len(after) <= CURSOR_MAX_LEN else None
             if not m:
                 raise CatchUpError(400, "bad_cursor")
-            if int(m[1]) != epoch or int(m[2]) > length:
+            if not store.position_valid(int(m[1]), int(m[2])):
                 raise CatchUpError(410, "cursor_expired")
             start = int(m[2])
         events, last, more = store.read_events(start, limit)

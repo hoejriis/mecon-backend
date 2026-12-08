@@ -27,7 +27,7 @@ def rec(i, lat=11.1):
 
 @pytest.fixture
 def store(tmp_path):
-    s = Store(str(tmp_path / "c.sqlite3"), clock=lambda: NOW)
+    s = Store(str(tmp_path / "store"), clock=lambda: NOW)
     yield s
     s.close()
 

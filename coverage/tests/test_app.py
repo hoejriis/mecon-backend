@@ -18,7 +18,7 @@ def item(i=1):
 
 @pytest.fixture
 def env(tmp_path):
-    store = Store(str(tmp_path / "c.sqlite3"), clock=lambda: NOW)
+    store = Store(str(tmp_path / "store"), clock=lambda: NOW)
     auth = MemoryAuthority("dep", {"tok": {"kind": "native", "source_id": "src_1", "deployment_id": "dep"},
                                    "key": {"kind": "adapter", "source_id": "src_1", "deployment_id": "dep"},
                                    "nodep": {"kind": "native", "source_id": "src_1"},
@@ -53,14 +53,16 @@ def test_a_failed_commit_is_503_and_stores_nothing(env):
 def test_the_ack_comes_after_the_commit(env, monkeypatch):
     store, _, client = env
     seen = []
-    real = store._db.execute
+    real = store._open_day(store.today())
 
-    def execute(sql, *a):
-        seen.append(sql.split()[0])
-        return real(sql, *a)
+    class Spy:
+        def execute(self, sql, *a):
+            seen.append(sql.split()[0])
+            return real.execute(sql, *a)
 
-    monkeypatch.setattr(store, "_db", type("DB", (), {"execute": staticmethod(execute)})())
+    monkeypatch.setitem(store._days, store.today(), Spy())
     r = post(client, {"observations": [item(1)]})
+    # today's file: BEGIN first, COMMIT last; nothing after it is in the request's answer
     assert r.status_code == 200 and seen[0] == "BEGIN" and seen[-1] == "COMMIT"
 
 

@@ -1,0 +1,157 @@
+openapi: 3.1.0
+info:
+  title: MECON Fleet Receivers (public map feed to core)
+  version: 1.0.0-draft.1
+  summary: Which receivers are in the instance owner's fleets and which are in any fleet, for the public map feed.
+  description: |
+    Target specification, not a claim that any core serves it today. This document is a draft and may change by
+    pull request until a core implements it.
+
+    The anonymous public map (`public-map/v1`) lists a node only if it was heard through a source the instance's
+    owner operates or approved and, for a receiver that belongs to a fleet, only through a receiver of a fleet the
+    owner owns. A receiver that belongs to no fleet counts. The **feed** asks the **core**, which holds fleet
+    membership, one question at every catalogue refresh: which receivers are in the owner's fleets, and which are in
+    any fleet.
+
+    **Transport.** Plain HTTP on the deployment's private network between the feed and core containers. This
+    operation is never routed through the public reverse proxy and is never reachable from a browser. The feed
+    authenticates with `Authorization: Bearer <service token>`, read from a mode-600 file mounted read-only. The
+    token is this operation's own: a core accepts it for `GET /fleet-receivers` and for nothing else, and accepts
+    no other credential here. Without the header, or with a wrong token, the core answers 401
+    `service_unauthorized` and looks nothing up.
+
+    **Keys only.** A receiver is named by its public key: 64 hexadecimal digits, either case (the feed compares
+    them without case). No fleet, owner, device name, position or source is carried. The core knows devices, not
+    the processor's source names, and a receiver's key is the same receiver on whichever source heard it. Whether
+    the source is one the owner operates or approved is the feed's own configuration.
+
+    **Both sets, whole, every time.** `own` lists every receiver in a fleet the instance's owner owns; `fleeted`
+    lists every receiver in any fleet, the owner's included, so `own` is a subset of `fleeted`. Neither is ever a
+    page, a delta or a truncation. A receiver that joins, leaves or changes fleet is in the next answer's sets as it
+    now stands.
+
+    **Versions.** `version` is an opaque string that changes whenever either set changes, and is also sent as the
+    `ETag` (quoted). A request with `If-None-Match` naming the current version is answered 304 with no body.
+
+    **Bounds.** At most 10,000 keys in each set and 2 MiB per answer (two full sets are about 1.4 MB). A core that would exceed either answers 503
+    `too_many`, never a shortened list.
+
+    ## What the feed does with each answer
+
+    | Answer | Feed |
+    | --- | --- |
+    | 200 with a valid body | uses both sets until the next refresh |
+    | 304 to its own `If-None-Match` | uses the answer it holds for that version |
+    | 304 with no answer held | publishes nothing |
+    | 401, 503, any other status, a timeout, a body that is not as documented, a set or answer over its bound, an `own` key missing from `fleeted` | publishes nothing and drops the answer it held |
+
+    "Publishes nothing" means the feed lists no node and revokes every node it listed, as when its own
+    configuration cannot be read. Nothing older than the current refresh's answer is ever used.
+
+    ## Eligibility, given the answer
+
+    A hearing through receiver `k` on source `s` counts when `s` is a source the owner operates or approved, and
+    either `k` is in `own` or `k` is not in `fleeted`.
+servers:
+  - url: http://core.invalid
+    description: The core on the deployment's private network (illustrative).
+security:
+  - serviceToken: []
+paths:
+  /fleet-receivers:
+    get:
+      operationId: getFleetReceivers
+      summary: The receivers in the owner's fleets and the receivers in any fleet.
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: The quoted `version` of the answer the feed holds.
+          schema:
+            type: string
+            maxLength: 130
+      responses:
+        '200':
+          description: Both sets, whole.
+          headers:
+            ETag:
+              description: The answer's `version`, quoted.
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FleetReceivers'
+              examples:
+                answer:
+                  externalValue: fixtures/answer.json
+                empty:
+                  externalValue: fixtures/answer-empty.json
+        '304':
+          description: The version named in `If-None-Match` is current. No body.
+        '401':
+          description: No service token, or a wrong one. Nothing was looked up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unauthorized:
+                  externalValue: fixtures/error-401.json
+        '503':
+          description: The core cannot answer now, or the sets are over their bound.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unavailable:
+                  externalValue: fixtures/error-503.json
+                too_many:
+                  externalValue: fixtures/error-503-too-many.json
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: This operation's own per-deployment service token.
+  schemas:
+    Key:
+      type: string
+      pattern: '^[0-9A-Fa-f]{64}$'
+    FleetReceivers:
+      type: object
+      additionalProperties: false
+      required: [version, own, fleeted]
+      properties:
+        version:
+          type: string
+          minLength: 1
+          maxLength: 128
+        own:
+          description: Every receiver in a fleet the instance's owner owns.
+          type: array
+          maxItems: 10000
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Key'
+        fleeted:
+          description: Every receiver in any fleet, the owner's included.
+          type: array
+          maxItems: 10000
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Key'
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [service_unauthorized, core_unavailable, too_many]

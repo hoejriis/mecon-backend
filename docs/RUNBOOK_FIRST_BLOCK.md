@@ -118,7 +118,7 @@ Run with the proxy block not yet routed to the feed, against `http://127.0.0.1:8
 4. **Removing the source empties its nodes at the next refresh.** Run these in order:
    1. With `/nodes` listing nodes, read `/api/public/v1/events` once and keep its `cursor`. A request without `since` returns only the live transmissions, never `node_revoked`. A cursor is accepted for 60 s.
    2. Set `sources = []` in `eligibility/eligibility.toml`, or move the file aside within its folder. The folder is mounted, not the file, so either is seen.
-   3. Poll `/api/public/v1/events?since=<cursor>` every 5 to 10 s, each time with the `cursor` of the previous answer. The feed re-reads eligibility at the next catalogue refresh, at most 15 s later. One answer then carries one `node_revoked` per node it had listed, and `/nodes` lists none.
+   3. Poll `/api/public/v1/events?since=<cursor>` every 5 to 10 s, each time with the `cursor` of the previous answer. The feed re-reads eligibility at the next catalogue refresh, at most 15 s later. The answers then carry one `node_revoked` per node it had listed, at most 200 events per answer: with more nodes they span several consecutive answers, so keep polling with each new `cursor` until the count matches. `/nodes` lists none.
    4. The log has one line for the change: `public map eligibility read: 0 sources, …`, or `eligibility file refused … missing` if the file was moved aside.
    5. Restore the file and check that the nodes return and the log reports the sources again.
 

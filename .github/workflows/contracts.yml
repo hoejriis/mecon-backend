@@ -47,6 +47,9 @@ jobs:
   # single job they took over four hours; each is independent of the others.
   mutation:
     runs-on: ubuntu-latest
+    # A full set's slowest shard takes about an hour; a shard still running at two hours is stuck, and without a
+    # limit it held main's concurrency group (and a hosted slot) for GitHub's default six hours.
+    timeout-minutes: 120
     permissions:
       contents: read
       pull-requests: read

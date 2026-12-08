@@ -121,6 +121,7 @@ class EligibilityFile:
         self._lock = threading.Lock()
         self._cached: tuple[tuple, Eligibility] | None = None
         self._last_state: str | None = None  # the last outcome logged, so a steady state is logged once
+        self._last_logged: Eligibility | None = None  # the valid content last logged
 
     def __call__(self) -> Eligibility:
         with self._lock:
@@ -138,10 +139,12 @@ class EligibilityFile:
                     log.error("public map eligibility file refused, publishing nothing: error (%s)", type(e).__name__)
                     self._last_state = "error"
                 return Eligibility()
-            if self._last_state != "ok":
+            # One line when the file becomes valid, and one each time its valid content changes (counts only).
+            if self._last_state != "ok" or elig != self._last_logged:
                 log.info("public map eligibility read: %d sources, %d other-fleet receivers",
                          len(elig.sources), len(elig.other_fleet_receivers))
-                self._last_state = "ok"
+            self._last_logged = elig
+            self._last_state = "ok"
             return elig
 
     def _read(self) -> Eligibility:

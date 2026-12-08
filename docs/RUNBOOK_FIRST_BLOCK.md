@@ -33,9 +33,9 @@ Set `MECON_VERSION` in `.env` to the release, for example `0.4.7`. To pin harder
    ```sh
    install -d -m 750 -o 10001 -g 10001 /var/lib/mecon-capture /var/lib/mecon-processing
    ```
-6. This directory's files copied to the host (`compose.yml`, `capture.toml`, `processing.toml`, `eligibility.toml`, `disk-guard.sh`), and `env.example` copied to `.env` with `MECON_VERSION` set. Edit `capture.toml` or `processing.toml` only for a reason you can state; `retention.days` is 90 in both.
+6. This directory's files copied to the host (`compose.yml`, `capture.toml`, `processing.toml`, the `eligibility/` folder with `eligibility.toml`, `disk-guard.sh`), and `env.example` copied to `.env` with `MECON_VERSION`, `PROXY_NETWORK` and `PUBLIC_MAP_TRUSTED_PROXY` set. Edit `capture.toml` or `processing.toml` only for a reason you can state; `retention.days` is 90 in both.
 
-The compose project uses the fixed network `172.30.41.0/24` (gateway `172.30.41.1`). If that range is in use on the host, change the subnet, the gateway and `PUBLIC_MAP_TRUSTED_PROXY` together.
+The compose project uses the fixed network `172.30.41.0/24` (gateway `172.30.41.1`). If that range is in use on the host, change the subnet and the gateway together. The feed also joins the reverse proxy's own container network, named in `PROXY_NETWORK` (see the proxy section).
 
 ## First start
 
@@ -87,7 +87,7 @@ Containers keep five 10 MB log files each (json-file). Memory limits are 512 MB 
 
 ## The reverse proxy block
 
-Use the commented block in [`deploy/Caddyfile`](../deploy/Caddyfile), uncommented and with `PUBLIC_MAP_URL=http://127.0.0.1:8788`:
+The reverse proxy runs as a container on its own network, created by its own compose project. The feed joins that network (`PROXY_NETWORK` in `.env`), and the proxy reaches it by service name. Use the commented block in [`deploy/Caddyfile`](../deploy/Caddyfile), uncommented and with `PUBLIC_MAP_URL=http://public-map:8788`:
 
 ```
 handle /api/public/v1/* {
@@ -99,7 +99,14 @@ handle /api/public/v1/* {
 }
 ```
 
-It must sit ahead of any `/api/*` block. The feed's per-address request limit counts the address in `X-Forwarded-For` only when the connection comes from `--trusted-proxy`. Caddy replaces that header with the client's address, and a connection to the published `127.0.0.1:8788` reaches the container from the bridge gateway, `172.30.41.1`, which is the compose default. Confirm it rather than assume it: with the feed on, make 121 requests from one client address inside a minute and expect 429 only for that client (live check 3 below). If every client shares one count, the proxy is not the trusted address; read the peer address the feed sees and correct `PUBLIC_MAP_TRUSTED_PROXY`. Whatever the address, the feed is published on loopback only: nothing but the host's own processes can reach it. Caddy changes are batched into one reload.
+It must sit ahead of any `/api/*` block.
+
+**The trusted proxy.** The feed's per-address request limit counts the address in `X-Forwarded-For` only when the connection comes from `--trusted-proxy`. Caddy replaces that header with the client's address.
+- Pin the proxy container's address on the proxy network in the proxy's own compose file, and set `PUBLIC_MAP_TRUSTED_PROXY` to it. No other container on that network may be trusted.
+- Confirm it rather than assume it: live check 3 below. If every client shares one count, the proxy is not the trusted address.
+- The loopback port `127.0.0.1:8788` stays for checks from the host. A request there comes from the bridge gateway, which is not trusted, so its own address is counted.
+
+Caddy changes are batched into one reload.
 
 ## Live checks for the feed
 
@@ -108,7 +115,14 @@ Run with the proxy block not yet routed to the feed, against `http://127.0.0.1:8
 1. **404 while off, an answer once on.** With `PUBLIC_MAP_ENABLED=false`: `/api/public/v1/nodes` and `/api/public/v1/events` both print 404. Set it `true`, `docker compose --env-file .env up -d public-map`, wait for the log line saying the feed is on: `/nodes` prints 200 (an empty `nodes` list is correct until adverts have been processed) with `Cache-Control: public, max-age=30`.
 2. **No cookie or authorization reaches the feed, and none comes back.** Through the proxy block (a test route on a separate port or path is fine), send `curl -si -H 'Cookie: a=b' -H 'Authorization: Bearer x' .../api/public/v1/nodes`; the response has no `Set-Cookie`. To prove the request headers are stripped, run the feed's container with a one-off debug listener or read the proxy's upstream request log in a throwaway run; do not add logging of headers to the production feed. The feed itself reads neither header, so the answer is byte-identical with and without them.
 3. **Two client addresses rate-limited separately.** The limit is 120 requests per 60 s window per address, both operations together. From address A make 121 requests inside a minute: the 121st is 429 `throttled` with `Retry-After`. From address B, in the same minute, the first request is 200. If A's limit also stops B, see the proxy section above.
-4. **Removing the source empties its nodes at the next refresh.** With `/nodes` listing nodes, move `eligibility.toml` aside (or set `sources = []`); within about a second of the next request the feed fails closed or empties: `/nodes` lists none, and `/events` announces `node_revoked` for each node it had listed. Restore the file and check the nodes return. Do not leave the host with the file missing.
+4. **Removing the source empties its nodes at the next refresh.** Run these in order:
+   1. With `/nodes` listing nodes, read `/api/public/v1/events` once and keep its `cursor`. A request without `since` returns only the live transmissions, never `node_revoked`. A cursor is accepted for 60 s.
+   2. Set `sources = []` in `eligibility/eligibility.toml`, or move the file aside within its folder. The folder is mounted, not the file, so either is seen.
+   3. Poll `/api/public/v1/events?since=<cursor>` every 5 to 10 s, each time with the `cursor` of the previous answer. The feed re-reads eligibility at the next catalogue refresh, at most 15 s later. One answer then carries one `node_revoked` per node it had listed, and `/nodes` lists none.
+   4. The log has one line for the change: `public map eligibility read: 0 sources, …`, or `eligibility file refused … missing` if the file was moved aside.
+   5. Restore the file and check that the nodes return and the log reports the sources again.
+
+   Do not leave the host with the file missing.
 5. Switch the `/api/public/v1/*` route to this feed in one reverse-proxy reload, remove the old feed's route (the old feed stays runnable for a rollback), and check at reload plus 30 minutes that long-lived connections held up.
 
 ### Observer keys that are not 64 hex digits

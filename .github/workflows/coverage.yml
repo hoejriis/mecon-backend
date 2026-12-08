@@ -1,0 +1,38 @@
+name: coverage
+on:
+  pull_request:
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', '.github/workflows/coverage.yml']
+  push:
+    branches: [main, 'coverage/**']
+    paths: ['coverage/**', 'contracts/coverage-ingestion/**', 'contracts/coverage-ingestion-reference.mjs', '.github/workflows/coverage.yml']
+permissions:
+  contents: read
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: coverage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: coverage/requirements-dev.lock
+      - name: Install dependencies (hash-pinned)
+        run: pip install --require-hashes --no-deps -r requirements-dev.lock
+      - name: Contract replay, unit and route tests
+        run: python -m pytest -q -ra --junitxml=pytest.xml
+      - name: Mutation check (dedup, durable acks, consent, bounds)
+        run: python scripts/mutation.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-pytest
+          path: coverage/pytest.xml
+          if-no-files-found: ignore

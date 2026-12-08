@@ -99,7 +99,11 @@ export function OfflineSync() {
         clearTimeout(warn);
         queued.current = false;
       }
-      if (cacheRef.current !== cache) return; // the cache changed (signed out or switched user) meanwhile
+      // Issue 340: write to the newest cache, not the one this run was queued for. A cache that changed while
+      // this run waited had its own effect return early (this run was queued), so returning here too would
+      // leave the new cache without the current drafts and attempts until something else changed.
+      const cache = cacheRef.current;
+      if (!cache) return; // signed out or locked meanwhile
       const m = mRef.current;
       const targets = targetsRef.current;
       if (restored.current !== cache.userId) {

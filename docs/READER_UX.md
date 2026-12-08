@@ -2,11 +2,11 @@
 
 > **Normative baseline (17 November 2026):** [MVP1 implementation design](MVP1_IMPLEMENTATION_DESIGN.md) governs milestone order, navigation, privacy, map, restricted deployment and acceptance. Real hardware and Backend API conformance still require verification.
 
-**Status:** Design specification, not a completed UI.
+**Status:** design specification. Parts are implemented in the Reader and contained in release v0.9.20 (see [what the Reader implements](#what-the-reader-source-implements-release-v0920)); none of it is accepted on real hardware, and the screens that need Backend routes no Backend serves yet (Fleet, User Admin, System Settings) have run against a mock Backend only.
 
 ## Navigation
 
-> **Revised 29 November 2026** ([decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)). This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings navigation and the separate management GUI. It is target UX: the deployed Reader still shows the five-tab shell.
+> **Revised 29 November 2026** ([decision](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026)). This supersedes the earlier five-tab Chats / Nodes / Map / Tools / Settings navigation and the separate management GUI. The five-tab shell (Chats / Nodes / Map / Tools / Settings) is history: it shipped in the first restricted deployment and is not the current shell.
 
 **Web Reader:** [MeshCore One](https://github.com/Avi0n/MeshCoreOne) stays the primary GUI inspiration. The Reader uses original React/TypeScript components and official MECON branding under Apache-2.0, and copies no GPLv3 application source or protected assets.
 
@@ -37,10 +37,26 @@ The tabs:
 - **Settings:** a role-aware left menu, each section at its own route (`/settings/user`, `/settings/app`, `/settings/devices`, `/settings/fleet`, `/settings/users`, `/settings/system`). Beside the menu on a wide screen, and a drill-down with a Back link on a phone. `/settings` shows the menu with User Settings open. An unknown section, or one the session's role does not show, goes back to `/settings`.
   - User Settings: who is signed in, Sign out, the session's capabilities (useful for support) and the build.
   - App Settings for this browser: offline access, Notifications, and the Bluetooth and USB diagnostics.
-  - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked and Device Management detail on the same entry where that API is served.
+  - Device Settings: one list of the user's own devices, with the connected USB or BLE device marked (target, not yet built) and Device Management detail on the same entry where that API is served.
   - Fleet Settings, shown only when the session's fleet capability is available: a link into the Fleet workspace, with no controls of its own.
   - User Admin and System Settings, shown only when the session's admin capability is available. Both say plainly that this Backend does not offer them yet; they have no controls. (An Instance Admin and a Fleet Owner will have distinct rights in User Admin.)
   - An ordinary Device User sees only the first three.
 
 Tools is removed without a replacement. Server-side authorization stays authoritative: a tab or a section that shows is never a grant, and private-message isolation from Fleet Owners and Instance Admins is unchanged.
 
+## What the Reader source implements (release v0.9.20)
+
+As of 2026-12-08, from `reader/src/` at the v0.9.20 tag (the release the restricted Reader serves). "Implemented" means code and automated tests, not a live or hardware check; the evidence status of each row is in the [acceptance matrix](MVP1_ACCEPTANCE.md) (UX-20 to UX-30).
+
+| Target | In the source |
+|---|---|
+| Bottom bar Chats / Map / Fleet / Settings | Implemented (`tabs.ts`). Nodes and Tools are gone: `/nodes` goes to Settings (the account's devices), `/tools` to Chats. |
+| Fleet only for Fleet Owners and Instance Admins | Implemented: the tab shows only when the session's `fleet` or `admin` capability is `available`, so an ordinary user has none and a Backend that sends neither shows it to nobody. Advisory only; the Backend authorizes every request. |
+| Connectivity header | Implemented: the brand lockup with the Backend's state and the carried device's USB or BLE state, each shown as unavailable, unsupported browser or not connected where that is the case. It changes no send path. The header does not show a signed-in identity; that is in User Settings. |
+| Dense split panes, independent scroll | Implemented for Chats (list and conversation scroll on their own, the thread opens at the newest message) and for the Fleet workspace; on a phone the same pattern is a list-to-detail drill-down. Compact single-line rows in the conversation list and Settings lists. |
+| Composer | Implemented: a compact composer with a UTF-8 byte budget (over-budget text is refused, never cut), the sender and the actual send path shown, the sender's own connected device preferred over the Backend path, and location sharing shown as not available. |
+| Settings, role-aware | Implemented: User, App and Device Settings for every account; Fleet Settings, User Admin and System Settings by role. User Admin and System Settings say they are not offered yet. |
+| Fleet workspace | Implemented against the draft device management and Admin API contracts and a mock Backend (see [Fleet Owner](FLEET_OWNER_EXPERIENCE.md) and [Admin](ADMIN_EXPERIENCE.md)); not run against a real Backend. |
+| Map | Real observer locations only, no inferred transmitter position or route. |
+
+Not implemented or not verified: the Device Settings list does not yet mark the device that is connected over USB or Bluetooth (target); a real-phone keyboard check, real-device contrast and the stock-user familiarity review are not run. The native app is a separate design in [mecon-app](https://github.com/hoejriis/mecon-app) and is not claimed to look or behave identically.

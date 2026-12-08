@@ -6,7 +6,7 @@ A small headless service that reads the captures a [capture archive](../capture/
 capture archive (SQLite, read-only)  --pending captures, capture_id order, batches <= 500-->  processor  --one transaction per batch-->  store (SQLite, WAL)
 ```
 
-It is the public implementation of [`contracts/observation-processing/v1`](../contracts/observation-processing/v1/README.md) (version `1.0.0-draft.1`).
+It is the public implementation of [`contracts/observation-processing/v1`](../contracts/observation-processing/v1/README.md) (this service implements `1.0.0-draft.1`; the published contract is draft.2).
 
 **Status.** It replays all five published fixtures (A to E) in its own CI job (`.github/workflows/processing.yml`), with unit tests and a mutation check. It has not been deployed, run against a live feed, or measured under load; the private reference replay of its contract is merged. Observer records, decryption and contact records from adverts are outside the contract and not here.
 

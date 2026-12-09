@@ -1,0 +1,141 @@
+"""Online backup and restore check (core/README.md, "Backup").
+
+``backup`` copies every database file with SQLite's online backup API, which reads one consistent snapshot while the
+service keeps running. Each copy is turned into a single rollback-journal file, checked with ``integrity_check`` and
+``foreign_key_check``, synced, and given a ``<name>.sha256`` file in ``sha256sum`` format. The set is written into a
+``.partial`` directory that is renamed only when every copy has passed, so a directory without that suffix is whole.
+
+``restore_check`` checks a copy without touching it: the sha256 file (when present) must match; a scratch copy must
+pass the full integrity check; and its migration state must be one this code accepts.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import sqlite3
+import tempfile
+import time
+from collections.abc import Callable, Iterable, Mapping
+
+from . import migrations as M
+from .db import connect
+from .integrity import full_check
+
+
+class BackupFailed(Exception):
+    pass
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _fsync(path: str) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def copy_file(src_path: str, dest_path: str, *, busy_timeout_ms: int) -> None:
+    """One online copy, checked and synced. Raises ``BackupFailed`` (and leaves no copy) if the copy fails its check."""
+    src = connect(src_path, busy_timeout_ms=busy_timeout_ms, read_only=True)
+    try:
+        dest = sqlite3.connect(dest_path, isolation_level=None)
+        try:
+            src.backup(dest)
+            dest.execute("PRAGMA journal_mode=DELETE")  # a single file, with no -wal beside it
+            problems = full_check(dest)
+        finally:
+            dest.close()
+    finally:
+        src.close()
+    if problems:
+        os.unlink(dest_path)
+        raise BackupFailed(f"the copy of {os.path.basename(src_path)} failed its check: {'; '.join(problems[:5])}")
+    _fsync(dest_path)
+
+
+def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
+           clock: Callable[[], float] = time.time, label: str = "mecon-core") -> str:
+    """Copy every existing file of ``files`` (``name -> path``) into a new directory under ``out_dir``; return it."""
+    os.makedirs(out_dir, mode=0o700, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock()))
+    base = os.path.join(out_dir, f"{label}-{stamp}")
+    final, n = base, 1
+    while os.path.exists(final) or os.path.exists(final + ".partial"):
+        n += 1
+        final = f"{base}-{n}"
+    partial = final + ".partial"
+    os.mkdir(partial, 0o700)
+    try:
+        for name, path in sorted(files.items()):
+            if not os.path.exists(path):
+                continue  # a module file that was never created has nothing to keep
+            copy = os.path.join(partial, f"{name}.sqlite3")
+            copy_file(path, copy, busy_timeout_ms=busy_timeout_ms)
+            sidecar = copy + ".sha256"
+            with open(sidecar, "w", encoding="utf-8") as f:
+                f.write(f"{sha256_file(copy)}  {name}.sqlite3\n")
+                f.flush()
+                os.fsync(f.fileno())
+        _fsync(partial)
+        os.rename(partial, final)
+        _fsync(out_dir)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    return final
+
+
+def restore_check(path: str, specs: Iterable[M.ModuleSpec]) -> dict:
+    """Check a backup copy. Returns a report; raises ``CheckFailed`` with the reason when it does not pass."""
+    if not os.path.isfile(path):
+        raise CheckFailed(f"{path}: no such file")
+    name = os.path.basename(path)
+    file = name[: -len(".sqlite3")] if name.endswith(".sqlite3") else name
+    report: dict = {"file": name}
+    sidecar = path + ".sha256"
+    digest = sha256_file(path)
+    if os.path.exists(sidecar):
+        with open(sidecar, encoding="utf-8") as f:
+            recorded = f.read().split()[:1]
+        if recorded != [digest]:
+            raise CheckFailed(f"{name}: sha256 does not match {os.path.basename(sidecar)}")
+        report["sha256"] = "matches"
+    else:
+        report["sha256"] = "no sha256 file"
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = os.path.join(tmp, name)
+        shutil.copyfile(path, scratch)
+        try:
+            conn = connect(scratch)
+        except sqlite3.DatabaseError as e:
+            raise CheckFailed(f"{name}: not a database this code can open: {e}") from None
+        try:
+            try:
+                problems = full_check(conn)
+            except sqlite3.DatabaseError as e:
+                problems = [str(e)]
+            if problems:
+                raise CheckFailed(f"{name}: {'; '.join(problems[:5])}")
+            file_specs = [s for s in specs if s.file == file]
+            try:
+                M.verify(conn, file_specs, file)
+            except M.MigrationRefused as e:
+                raise CheckFailed(str(e)) from None
+            report["integrity"] = "ok"
+            report["schema"] = {s.name: M.current(conn, s.name) for s in file_specs}
+        finally:
+            conn.close()
+    return report

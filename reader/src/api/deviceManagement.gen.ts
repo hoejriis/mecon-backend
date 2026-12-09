@@ -169,10 +169,11 @@ export interface paths {
          *     key over `MECON-DEVID-v1`, 0x00, the device id (16 bytes), the node key (32 bytes) and the nonce's ASCII bytes. A
          *     signature that does not verify, or a nonce that is not this enrolment's, is `binding_invalid`. The nonce is 128 bits
          *     that the Backend draws from a CSPRNG for this enrolment alone, so a signed `hello` cannot be obtained ahead of an
-         *     enrolment. A device is known by its node key, the one thing it proves by signing: the same node key again is
-         *     `already_enrolled`, which says nothing about where the device is. The device id is a signed label, not a key: any key
-         *     pair can sign any device id, so a different node key that presents a known device id is a different device, is not
-         *     refused because of the id, and is told nothing about the other. The hardware, role, firmware version and capabilities
+         *     enrolment. One device id is bound to one enrolled node key (the firmware's authority contract, section 3.5, rule 1):
+         *     the same node key again, and a different node key that presents a device id already bound to another, are each
+         *     `already_enrolled`, which says nothing about where the device is or whose it is, and the enrolment stays open. The
+         *     claim on the id that is already bound is marked contested in the audit of the fleet that holds it (`device_id_contested`),
+         *     and nothing of the claimant is in that entry. The hardware, role, firmware version and capabilities
          *     of the `hello` are outside the signature: the Backend stores them as reported and marks them so (`reported`), and
          *     authorizes nothing on them. The connection is not an
          *     authorization: only the enrolment is, and an account it does not name is told `not_found`. A device with no Deployment
@@ -957,6 +958,8 @@ export interface components {
             /** @description The exact text the signature covers. */
             authority_set: string;
             authority_set_sig: string;
+            /** @description Optional. The device's local unlock secret (the firmware's authority contract, sections 6.1 and 10): 32 random bytes as 64 lowercase hex characters, which is how the firmware reads it. It appears in the answer of the bind, and in a repeat of that answer, and in no other answer of this API: no read returns it, and no audit entry carries it. The device accepts it over the USB cable only. */
+            unlock_secret?: string;
             broker_roles: {
                 profile: number;
                 /** @enum {string} */
@@ -978,7 +981,7 @@ export interface components {
         ConfirmRequest: {
             /** @constant */
             outcome: "provisioned";
-            /** @description The device's signed result, exactly as received: the read-back of `deployment.provision`, or the `deployment.get` that followed an unsigned one. */
+            /** @description The device's signed result, exactly as received: the read-back of `deployment.provision`, or the `deployment.get` that followed an unsigned one. It is the firmware's result envelope, `{"v":1,"id":...,"status":"ok","result":{...},"op":...,"usig_boot":...,"usig_seq":...,"usig":...}`, signed as a whole; only an envelope whose `status` is `ok` and whose `result` says `provisioned` for this enrolment proves anything. */
             read_back: string;
         } | {
             /** @constant */
@@ -1113,7 +1116,7 @@ export interface components {
             at: number;
             actor_id: components["schemas"]["Id"];
             /** @enum {string} */
-            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined";
+            action: "enrolment_created" | "enrolment_bound" | "enrolment_completed" | "enrolment_failed" | "enrolment_refused" | "device_assigned" | "device_unassigned" | "update_started" | "update_finished" | "job_requested" | "job_cancelled" | "job_expired" | "job_refused" | "recovery_flagged" | "recovery_cleared" | "config_requested" | "reboot_requested" | "device_moved" | "device_removed" | "credentials_revoked" | "device_reported_lost" | "console_requested" | "logtail_started" | "logtail_renewed" | "logtail_ended" | "logtail_expired" | "offer_made" | "offer_withdrawn" | "offer_accepted" | "offer_declined" | "device_id_contested";
             fleet_id?: components["schemas"]["Id"];
             device_id?: components["schemas"]["Id"];
             job_id?: string;

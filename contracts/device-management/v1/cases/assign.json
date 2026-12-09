@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.11",
+ "contract": "mecon-device-management/1.0.0-draft.12",
  "synthetic": true,
  "group": "assign",
  "cases": [
@@ -1301,7 +1301,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
-     "idem": "k-e47",
+     "idem": "k-e51",
      "expect": {
       "status": 201
      }
@@ -1340,7 +1340,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"501406ae51370f034d53e048d8fbf943\",\"node_key\":\"1f2b60ba1a44dfdabbe77453914ef965834f3cbc257636405cecc448b6525406\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"n8il+JbuK0EfYUlxyDO20q/1XUWVKtCHSftX2fVpaBSNc9io0KyGvOeb8Hz5UgwWe3l5HYXIF/t2alVf+KLdAg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"501406ae51370f034d53e048d8fbf943\",\"node_key\":\"1f2b60ba1a44dfdabbe77453914ef965834f3cbc257636405cecc448b6525406\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"guZtJYDReoRRkGCUTLp50KtD/9UXrJ0obEz1BBoYtLKDGjI2EHvllmqwSUsqSU3of3ntN2UEl8y9MO4um5yuAw==\"}"
      },
      "expect": {
       "status": 200,
@@ -2316,7 +2316,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e48",
+     "idem": "k-e52",
      "expect": {
       "status": 401,
       "code": "unauthenticated"
@@ -2360,7 +2360,7 @@
       "role": "companion",
       "assign_to": "system"
      },
-     "idem": "k-e49",
+     "idem": "k-e53",
      "expect": {
       "status": 422,
       "code": "user_not_in_fleet"

@@ -1,7 +1,8 @@
 // Generates cases/*.json and cases/world.json: the replayable cases of the Device Management API contract. Run by gen-device-management.mjs.
 import { emit } from './common.mjs';
 import { WORLD } from './world.mjs';
-import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, nonceFor, syntheticCa } from '../../device-management-reference.mjs';
+import { CONTRACT_VERSION, CONFIG_KEYS, mergeWorld, syntheticKey, syntheticUid, signDeviceId, signResult, signEnvelope, nonceFor, syntheticCa, unlockSecretFor } from '../../device-management-reference.mjs';
+import { UPLINK_RESULT } from './firmware-vectors.mjs';
 
 const DEP = 'dep-sample-1';
 const file = (group, cases) => ({ contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, group, cases });
@@ -80,10 +81,10 @@ const readBackOf = (label, o = {}) => ({
   deployment_id: DEP, deployment_name: 'Sample deployment', authority_epoch: 1, authority_revision: 1, provision_revision: 1, fallback: false, marks_fallback: false,
   authority_set_len: 300, members: [{ instance_id: 'mgr-1', admitted_revision: 1, mark: 0 }], broker_roles: [{ profile: 1, role: 'primary' }], ...o,
 });
-/** The confirmation of the device `label`: its read-back of `deployment.provision`, signed by its node key (or by `signer`'s). */
-const confirmBody = (label, o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signResult(syntheticKey(signer), op, readBackOf(label, o)) });
+/** The confirmation of the device `label`: its read-back of `deployment.provision` as the firmware's result envelope (`status`, `result`, `op`), signed by its node key (or by `signer`'s). */
+const confirmBody = (label, o = {}, op = 'deployment.provision', signer = label) => ({ outcome: 'provisioned', read_back: signEnvelope(syntheticKey(signer), op, readBackOf(label, o)) });
 /** The signed `deployment.get` that follows a read-back that came unsigned: the same members without the device id and the node key. */
-const getBody = (label, o = {}) => { const { device_id: _u, node_key: _k, ...rest } = readBackOf(label, o); return { outcome: 'provisioned', read_back: signResult(syntheticKey(label), 'deployment.get', rest, 1, 2) }; };
+const getBody = (label, o = {}) => { const { device_id: _u, node_key: _k, ...rest } = readBackOf(label, o); return { outcome: 'provisioned', read_back: signEnvelope(syntheticKey(label), 'deployment.get', rest, { boot: 1, seq: 2 }) }; };
 const refused = (code) => ({ outcome: 'refused', code });
 const BAD_TOKEN = 'ct_00000000000000000000000000000000';
 /** Two setup patches as one, merged as a case's setup is. */
@@ -270,7 +271,7 @@ const enrolment = file('enrol', [
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { deployment_id: 'dep-other' }), e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { device_id: syntheticUid('new-0006') }), e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', { state: 'none' }, 'deployment.get'), e(422, 'proof_invalid')),
-    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: JSON.stringify({ op: 'deployment.provision', ...readBackOf('new-0005'), unsigned: 'epoch_unsaved' }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: JSON.stringify({ v: 1, id: 'r-1', status: 'ok', result: readBackOf('new-0005'), op: 'deployment.provision', unsigned: 'epoch_unsaved' }) }, e(422, 'proof_invalid')),
     confirm('u-owner-a', 'enr-1', confirmBody('new-0005', {}, 'deployment.reset'), e(422, 'proof_invalid')),
     device('u-owner-a', 'dev-101', e(404, 'not_found')),
     job('u-owner-a', 'job-1', e(200, null, { body: { state: 'dispatched' } })),
@@ -420,14 +421,26 @@ const enrolment = file('enrol', [
     confirm('u-owner-a', 'enr-1', getBody('new-0046'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
     device('u-owner-a', 'dev-101', e(200, null, { body: { assigned_user_id: 'u-owner-a' } })),
   ]),
-  c('enr-21', 'A device is keyed on its node key and its device id is a signed label: a new node key that presents the device id of a device in another fleet is another device, bound and enrolled with no word about the first, and its hello\'s unsigned claims are marked as reported; the same node key presented again is already_enrolled', ['dm-enrol-refusals', 'dm-enrol-binding'], [
+  c('enr-21', 'One device id, one enrolled key: a bind whose device id another node key already holds, on a device of any fleet or on a bound enrolment, is already_enrolled and the enrolment stays open, with no word of whose id it is; the holder\'s own audit records that its id is contested, the same node key again is already_enrolled, and an id nobody holds is bound', ['dm-enrol-refusals', 'dm-enrol-binding', 'dm-enrol-contested'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
-    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047', {}, 'usb', { uidOf: 'dev-5' }), e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
-    confirm('u-owner-a', 'enr-1', confirmBody('new-0047', { device_id: syntheticUid('dev-5') }), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
-    device('u-owner-a', 'dev-101', e(200, null, { body: { fleet_id: 'fl-a', hardware: 'hw-a', firmware_version: '0.3.18', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047', {}, 'usb', { uidOf: 'dev-5' }), e(409, 'already_enrolled')),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'open', device_id: null } })),
+    audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested', actor_id: 'system', fleet_id: 'fl-b', device_id: 'dev-5' }] } })),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ id: 'aud-1', action: 'enrolment_created' }] } })),
+    peek('audit', { count: 2 }),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0047'), e(200, null, { body: { state: 'bound', device_id: 'dev-101', device_refusal: null } })),
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(409, 'already_enrolled')),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [
+      { id: 'aud-1', action: 'enrolment_created' }, { id: 'aud-3', action: 'enrolment_bound', enrolment_id: 'enr-1' }, { id: 'aud-4', action: 'enrolment_created' },
+      { id: 'aud-5', action: 'device_id_contested', actor_id: 'system', fleet_id: 'fl-a', enrolment_id: 'enr-1' },
+    ] } })),
     bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0047'), e(409, 'already_enrolled')),
-    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(200, null, { body: { state: 'bound' } })),
+    peek('audit', { count: 5 }),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0047'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    device('u-owner-a', 'dev-101', e(200, null, { body: { fleet_id: 'fl-a', hardware: 'hw-a', firmware_version: '0.3.18', reported: ['hardware', 'firmware_version', 'capabilities'] } })),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048', {}, 'usb', { uidOf: 'new-0047' }), e(409, 'already_enrolled')),
+    bind('u-owner-a', 'enr-2', bindBody('fl-a', 'new-0048'), e(200, null, { body: { state: 'bound' } })),
   ]),
   c('enr-22', 'The opening of an enrolment needs an Idempotency-Key: the same key and request answer 200 with the first enrolment, its nonce and nothing opened or audited again; another request under the key is idempotency_conflict, and no key is 400', ['dm-enrol-replay', 'dm-idempotent'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201, null, { body: { enrolment_id: 'enr-1', state: 'open', binding_nonce: nonceFor('peer-a', 'enr-1'), job: { id: 'job-1' }, audit_id: 'aud-1' } }), 'k-open'),
@@ -532,6 +545,46 @@ const enrolment = file('enrol', [
     enrol('u-owner-b', 'fl-b', { role: 'repeater' }, e(200, null, { body: { enrolment_id: 'enr-1', fleet_id: 'fl-b' } }), 'k-fleet'),
     peek('jobs', { count: 1 }),
   ]),
+  c('enr-30', 'The read-back is the firmware\'s result envelope: it proves the provisioning only when its status is ok and its result says provisioned, so a validly signed envelope of another status, one with no result, one of another version, one whose result is not an object and the flat form of an earlier draft each change nothing, and the right envelope enrols the device', ['dm-enrol-proof'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0049'), e(200)),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { status: 'failed', extra: { error: 'storage' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { status: 'busy', extra: { error: 'no-memory' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', null, { status: 'refused', withResult: false, extra: { error: 'unauthenticated' } }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', null) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', [readBackOf('new-0049')]) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049'), { v: 2 }) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signResult(syntheticKey('new-0049'), 'deployment.provision', readBackOf('new-0049')) }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: signEnvelope(syntheticKey('new-0049'), 'deployment.provision', { state: 'none' }) }, e(422, 'proof_invalid')),
+    device('u-owner-a', 'dev-101', e(404, 'not_found')),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0049'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+  ]),
+  c('enr-31', 'The firmware\'s vector device_id_binding_foreign: a key that is not the device\'s signs the device\'s id, and the Backend, which bound that id to the device\'s own key, refuses the bind as already_enrolled, leaves the enrolment open and marks the id contested on the device that holds it', ['dm-enrol-refusals', 'dm-enrol-contested'], [
+    world('device', { device: 'dev-3', set: { uid: syntheticUid('fw-device-node'), node_key: syntheticKey('fw-device-node').public_hex } }),
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-instance-a', {}, 'usb', { uidOf: 'fw-device-node' }), e(409, 'already_enrolled')),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'open' } })),
+    audit('u-owner-a', { device: 'dev-3' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested', actor_id: 'system', fleet_id: 'fl-a', device_id: 'dev-3' }] } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-device-node'), e(409, 'already_enrolled')),
+    peek('audit', { count: 2 }),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-instance-a'), e(200, null, { body: { state: 'bound' } })),
+  ]),
+  c('enr-32', 'The firmware\'s vector uplink_result: a result the device node really signed, of another operation, is verified but proves no provisioning and changes nothing, and the device\'s own read-back, signed by the same key, enrols it', ['dm-enrol-proof'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'fw-device-node'), e(200)),
+    confirm('u-owner-a', 'enr-1', { outcome: 'provisioned', read_back: UPLINK_RESULT.wire }, e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', confirmBody('fw-device-node', {}, 'deployment.provision', 'fw-instance-a'), e(422, 'proof_invalid')),
+    confirm('u-owner-a', 'enr-1', confirmBody('fw-device-node'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+  ]),
+  c('enr-33', 'The local unlock secret is part of the provisioning only: a Deployment that issues one hands it to the device in the bind answer (32 bytes as 64 lowercase hex characters, in the deployment object), and no read of the enrolment, no confirmation and no audit entry carries it', ['dm-enrol-provisioning', 'dm-enrol-unlock-secret'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0050'), e(200, null, { body: { state: 'bound', provisioning: { deployment: { unlock_secret: unlockSecretFor(DEP, 'enr-1') } } } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'bound' } })),
+    bind('u-owner-a', 'enr-1', bindBody('fl-a', 'new-0050'), e(200, null, { body: { state: 'bound', provisioning: { deployment: { unlock_secret: unlockSecretFor(DEP, 'enr-1') } } } })),
+    confirm('u-owner-a', 'enr-1', confirmBody('new-0050'), e(200, null, { body: { state: 'completed', device_id: 'dev-101' } })),
+    getEnrol('u-owner-a', 'enr-1', e(200, null, { body: { state: 'completed' } })),
+    audit('u-owner-a', { fleet: 'fl-a' }, e(200, null, { body: { entries: [{ action: 'enrolment_created' }, { action: 'enrolment_bound' }, { action: 'enrolment_completed' }] } })),
+  ], { unlock_secret: true }),
 ]);
 
 const assign = file('assign', [

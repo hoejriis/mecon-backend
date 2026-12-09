@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.11",
+ "contract": "mecon-device-management/1.0.0-draft.12",
  "synthetic": true,
  "group": "lifecycle",
  "cases": [
@@ -1215,7 +1215,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e57",
+     "idem": "k-e61",
      "expect": {
       "status": 201,
       "body": {
@@ -1284,7 +1284,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e58",
+     "idem": "k-e62",
      "expect": {
       "status": 201,
       "body": {

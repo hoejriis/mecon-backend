@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.11';
+export const CONTRACT_VERSION = '1.0.0-draft.12';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -55,7 +55,7 @@ export const CANCELLABLE_PHASES = ['queued', 'offered', 'fetching', 'ready'];
 export const ENROLMENT_STATES = ['open', 'bound', 'completed', 'failed', 'cancelled', 'expired'];
 export const FEATURE_STATES = ['available', 'not_enabled', 'unsupported'];
 export const FEATURES = ['enrolment', 'assignment', 'firmware_update', 'health_read', 'diagnostics_read', 'log_read', 'downgrade'];
-export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined'];
+export const AUDIT_ACTIONS = ['enrolment_created', 'enrolment_bound', 'enrolment_completed', 'enrolment_failed', 'enrolment_refused', 'device_assigned', 'device_unassigned', 'update_started', 'update_finished', 'job_requested', 'job_cancelled', 'job_expired', 'job_refused', 'recovery_flagged', 'recovery_cleared', 'config_requested', 'reboot_requested', 'device_moved', 'device_removed', 'credentials_revoked', 'device_reported_lost', 'console_requested', 'logtail_started', 'logtail_renewed', 'logtail_ended', 'logtail_expired', 'offer_made', 'offer_withdrawn', 'offer_accepted', 'offer_declined', 'device_id_contested'];
 export const ERRORS = {
   bad_request: 400, unauthenticated: 401, forbidden: 403, not_found: 404, preview_not_found: 404,
   already_enrolled: 409, wrong_fleet: 409, enrolment_state: 409, device_assigned: 409, not_assigned: 409, assignment_limit: 409,
@@ -306,15 +306,25 @@ export const PROVISION_MAX_BYTES = 4096;
 export const READ_BACK_MAX_BYTES = 4096;
 const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+/**
+ * The test keys and the device id of the firmware's public vectors (its authority contract, sections 3.4 and 3.5), under the labels
+ * `fw-device-node` and `fw-instance-a`. The firmware publishes these seeds as test keys, "never valid anywhere"; a case that uses
+ * them runs the vectors' identities through this reference. Every other label is derived and synthetic.
+ */
+export const FIRMWARE_VECTOR_SEEDS = {
+  'fw-device-node': 'dfcf5dd8bea5eb69a6c9f3b6aec86e0b28cb8b7af326d7384808cc32f9d30c58',
+  'fw-instance-a': '6c6d7282822217ba84348f7f2bfb32c03d51049ec02746c6fe5408a9b0c0e435',
+};
+const FIRMWARE_VECTOR_UID = '00112233445566778899aabbccddeeff';
 /** A synthetic Ed25519 key, derived from a label. Never a real device's key. */
 export function syntheticKey(label) {
-  const seed = createHash('sha256').update(`synthetic-ed25519|${label}`).digest();
+  const seed = FIRMWARE_VECTOR_SEEDS[label] ? Buffer.from(FIRMWARE_VECTOR_SEEDS[label], 'hex') : createHash('sha256').update(`synthetic-ed25519|${label}`).digest();
   const priv = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: 'der', type: 'pkcs8' });
   const pub = createPublicKey(priv).export({ format: 'der', type: 'spki' }).subarray(-32);
   return { priv, public_hex: pub.toString('hex') };
 }
 /** A synthetic 16-byte device id, hex, derived from a label. */
-export const syntheticUid = (label) => sha(`synthetic-uid|${label}`).slice(0, 32);
+export const syntheticUid = (label) => (label === 'fw-device-node' ? FIRMWARE_VECTOR_UID : sha(`synthetic-uid|${label}`).slice(0, 32));
 function edVerifyHex(nodeKey, message, sigB64) {
   try {
     const pub = createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(nodeKey, 'hex')]), format: 'der', type: 'spki' });
@@ -338,6 +348,16 @@ export function signResult(key, op, members, boot = 1, seq = 1) {
   const sig = edSign(null, resultMessage(text), key.priv).toString('base64');
   return `${text.slice(0, -1)},"usig":"${sig}"}`;
 }
+/**
+ * A (synthetic) device's signed result as the firmware sends it (its device interface, section 3, and the authority contract, section 3.4):
+ * the envelope `{"v":1,"id":...,"status":...,"result":{...}}`, then `op`, then `usig_boot` and `usig_seq`, and the signature as the very last
+ * member. A status other than `ok` may carry no `result`; `extra` adds members such as `error` before `op`, and `after` adds members such as `job_id` after it.
+ */
+export function signEnvelope(key, op, result, { v = 1, status = 'ok', id = 'r-1', boot = 1, seq = 1, extra = {}, after = {}, withResult = true } = {}) {
+  const text = JSON.stringify({ v, id, status, ...(withResult ? { result } : {}), ...extra, op, ...after, usig_boot: boot, usig_seq: seq });
+  const sig = edSign(null, resultMessage(text), key.priv).toString('base64');
+  return `${text.slice(0, -1)},"usig":"${sig}"}`;
+}
 /** The signed result's object if `raw` is one the node key signed, else null. Exactly the trailing `usig` member is stripped and the bytes are verified as received: no canonicalisation. */
 export function openSignedResult(raw, nodeKey) {
   const m = USIG_TAIL.exec(raw);
@@ -358,6 +378,12 @@ export function openSignedResult(raw, nodeKey) {
  * nonce lets someone with brief cable access get a signed `hello` for a future enrolment and bind later without the device.
  */
 export const nonceFor = (instance, enrolmentId) => sha(`binding-nonce|${instance}|${enrolmentId}`).slice(0, 32);
+/**
+ * The local unlock secret an enrolment's bind answer carries when the Deployment issues them: 32 bytes as 64 lowercase hex characters, which is how
+ * the firmware reads it. Synthetic: derived here so that cases are reproducible. A real Backend draws 32 bytes from a CSPRNG for each device, hands
+ * them over in the bind answer once and stores them as a secret.
+ */
+export const unlockSecretFor = (deployment, enrolmentId) => sha(`unlock-secret|${deployment}|${enrolmentId}`);
 /** The display fingerprint of a device identity: a hash of its node key. */
 export const fingerprintOf = (nodeKey) => `fp-${sha(`node-key|${nodeKey}`).slice(0, 16)}`;
 
@@ -479,6 +505,8 @@ export class Backend {
     /** Each accept that assigned a device: the offer, the account, and whether its offerer held `device.assign` then. */
     this.accepts = [];
     this.auditDown = false;
+    /** Whether this Deployment hands each device it provisions a local unlock secret (the firmware's authority contract, sections 6.1 and 10). */
+    this.unlockSecrets = setup.unlock_secret === true;
     /** Whether the release catalogue cannot be read: the releases of a device are not listed and the release of an update is not resolved, each `unavailable`. */
     this.catalogueDown = false;
     /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
@@ -1241,6 +1269,7 @@ export class Backend {
   privateLiterals() {
     const out = [];
     for (const u of Object.values(this.users)) if (typeof u.email === 'string') out.push(u.email);
+    for (const en of this.enrolments.values()) if (this.unlockSecrets) out.push(unlockSecretFor(this.id, en.id));
     for (const d of Object.values(this.devices)) {
       for (const k of [d.node_key, d.secret, d.message?.text, d.packet?.raw]) if (typeof k === 'string' && k.length >= 8) out.push(k);
       if (d.location) for (const x of [d.location.latitude, d.location.longitude]) out.push(String(x));
@@ -1378,7 +1407,7 @@ export class Backend {
   /** What the Reader writes, in this order, over the same USB connection: the broker profile and its CA anchor, as typed steps, then `deployment.provision` with `deployment_text`, the exact bytes of `deployment`. The person's own Wi-Fi comes before all of it and is not the Backend's. */
   provisioningFor(en) {
     const r = this.deploymentRecord();
-    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }] };
+    const deployment = { contract_version: 1, deployment_id: this.id, deployment_name: r.deployment_name, node_public_key: en.node_key, provision_revision: en.revision, dak: r.dak, authority_epoch: r.authority_epoch, authority_set: r.authority_set, authority_set_sig: r.authority_set_sig, broker_roles: [{ profile: r.broker.profile, role: r.broker.role }], ...(this.unlockSecrets ? { unlock_secret: unlockSecretFor(this.id, en.id) } : {}) };
     return {
       expires_at: en.provisioning_expires_at,
       before: [{ step: 1, kind: 'broker_profile', profile: r.broker.profile, keys: { ...r.broker.keys } }, { step: 2, kind: 'ca_anchor', profile: r.broker.profile, ca: r.broker.ca }],
@@ -1476,6 +1505,17 @@ export class Backend {
       || [...this.enrolments.values()].some((x) => x.state === 'bound' && x.node_key === nodeKey);
   }
   /**
+   * The Backend binds one device id to one enrolled key (the firmware's authority contract, section 3.5, rule 1). The holder of a device
+   * id, if another node key already has it: the device that carries it (in any fleet, whatever its lifecycle), or else the enrolment that
+   * is bound to it and not yet confirmed. Null when the id is free, or held by this very key.
+   */
+  holderOfDeviceId(uid, nodeKey) {
+    const dev = Object.entries(this.devices).find(([, x]) => x.uid === uid && x.node_key !== nodeKey);
+    if (dev) return { fleet: dev[1].fleet, device_id: dev[0] };
+    const en = [...this.enrolments.values()].find((x) => x.state === 'bound' && x.uid === uid && x.node_key !== nodeKey);
+    return en ? { fleet: en.fleet, enrolment_id: en.id } : null;
+  }
+  /**
    * The Reader presents the device it holds over a direct connection and what the device said in its `hello`, signed for this
    * enrolment's nonce. The connection proves nothing about who may enrol: the enrolment does. The signature proves the node key is
    * held now and binds it to the device id. A first provisioning is accepted over the USB cable only, so a BLE bind is refused.
@@ -1500,6 +1540,13 @@ export class Backend {
     if (body.fleet_id !== en.fleet) return this.fail('wrong_fleet');
     if (body.binding_nonce !== en.nonce || !verifyDeviceId(d.device_uid, d.node_key, en.nonce, d.device_id_sig_nonce)) return this.fail('binding_invalid');
     if (d.deployment_state === 'provisioned' || this.knownIdentity(d.node_key)) return this.fail('already_enrolled');
+    // a device id that another node key already holds is refused, and the claim it makes is contested: the holder's own audit says so, and
+    // the answer is the one of a known device, which names no fleet. It changes nothing else, so the audit being down does not change it, and a removed device, which is in no fleet, has no audit to tell
+    const holder = this.holderOfDeviceId(d.device_uid, d.node_key);
+    if (holder) {
+      if (!this.auditDown && holder.fleet) this.writeAudit(SYSTEM, 'device_id_contested', { fleet_id: holder.fleet, device_id: holder.device_id, enrolment_id: holder.enrolment_id });
+      return this.fail('already_enrolled');
+    }
     if (d.deployment_state === 'corrupt') return this.fail('invalid_value');
     if (body.connection.transport !== 'usb') return this.fail('cable_required');
     if (d.role !== en.role) return this.fail('role_mismatch');
@@ -1546,10 +1593,12 @@ export class Backend {
     const job = this.jobs.find((j) => j.id === en.job_id);
     let rb = null;
     if (outcome === 'provisioned') {
-      rb = openSignedResult(body.read_back, en.node_key);
-      const fresh = rb && Number.isInteger(rb.usig_boot) && rb.usig_boot >= 0 && Number.isInteger(rb.usig_seq) && rb.usig_seq >= 0;
+      // the firmware's envelope: signed as a whole, it must say `ok`, and what it proves is its `result`
+      const env = openSignedResult(body.read_back, en.node_key);
+      const fresh = env && Number.isInteger(env.usig_boot) && env.usig_boot >= 0 && Number.isInteger(env.usig_seq) && env.usig_seq >= 0;
+      rb = env && env.v === 1 && env.status === 'ok' && env.result && typeof env.result === 'object' ? { ...env.result, op: env.op, usig_boot: env.usig_boot, usig_seq: env.usig_seq } : null;
       const names = rb && (rb.op === 'deployment.get' || (rb.op === 'deployment.provision' && rb.device_id === en.uid && rb.node_key === en.node_key));
-      if (!fresh || !names || rb.state !== 'provisioned' || rb.deployment_id !== this.id || rb.provision_revision !== en.revision) return this.fail('proof_invalid');
+      if (!fresh || !rb || !names || rb.state !== 'provisioned' || rb.deployment_id !== this.id || rb.provision_revision !== en.revision) return this.fail('proof_invalid');
       // the limit is checked once more: another device may have been assigned to the account since the bind
       if (en.role === 'companion' && this.assignedCount(en.enrolee) >= MAX_DEVICES_PER_USER) return this.fail('assignment_limit');
     }
@@ -2260,7 +2309,7 @@ export class Backend {
     if (new Set(keys).size !== keys.length) bad.push('two devices share a node key');
     for (const en of this.enrolments.values()) if (en.state === 'completed' && this.devices[en.device_id]?.node_key !== en.node_key) bad.push(`the device of ${en.id} is not the node key that signed its bind`);
     for (const u of Object.keys(this.users)) if (this.assignedCount(u) > MAX_DEVICES_PER_USER) bad.push(`${u} has more than ${MAX_DEVICES_PER_USER} devices`);
-    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested', 'offer_withdrawn'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment, the request of its job or the withdrawal of an offer, or names a revocation without being its unassignment`);
+    for (const e of this.audit) if ((e.revocation_id !== undefined) !== (e.actor_id === SYSTEM && e.action === 'device_unassigned') || (e.actor_id === SYSTEM && !['device_unassigned', 'job_requested', 'offer_withdrawn', 'device_id_contested'].includes(e.action))) bad.push(`audit entry ${e.id} is the system's without being its unassignment, the request of its job or the withdrawal of an offer, or names a revocation without being its unassignment`);
     for (const e of this.audit) if (e.actor_id === SYSTEM && e.action === 'offer_withdrawn' && (e.preview_id !== undefined || e.replaced_by_offer_id !== undefined || e.job_id !== undefined)) bad.push(`audit entry ${e.id} is the system's withdrawal of an offer and names a preview, a newer offer or a job`);
     for (const j of this.jobs) {
       if (j.caller === SYSTEM && (!['device.assign', 'device.unassign'].includes(j.operation) || j.assignment_stamp === undefined || j.enrolment_id !== undefined)) bad.push(`job ${j.id} is the system's and is not the identity job of an assignment put`);

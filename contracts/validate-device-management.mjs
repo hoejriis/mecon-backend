@@ -241,7 +241,7 @@ export function replayCase(c, ctx) {
       // No configuration answer carries a secret or a Companion's position, a key of another role or one twice.
       if (op === 'getConfiguration' && r.status === 200) for (const m of d.configurationProblems(st.device, r.body)) errors.push(`${where}: ${m}`);
       // No job, apply, console answer or live log carries a secret, a key, a message text, a packet or a position the Backend holds.
-      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail', 'listDeviceAssignmentOffers'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
+      if (['getJob', 'listJobs', 'applyPreview', 'previewOperation', 'sendConsoleLine', 'subscribeLogTail', 'renewLogTail', 'endLogTail', 'readLogTail', 'listDeviceAssignmentOffers', 'getEnrolment', 'confirmEnrolment'].includes(op) && r.body) for (const m of d.answerProblems(op, r.body)) errors.push(`${where}: ${m}`);
       if ((op === 'readAudit' || r.error) && planted.some((s) => JSON.stringify(r).includes(s))) errors.push(`${where}: something a device reported is in an audit page or an error`);
       // The request body is checked against the schema of the operation.
       const bodyOf = { enrol: st.body, bind: st.body, confirm: st.body, preview: st.body, read: st.body, console: st.body, apply: st.confirm ? { confirm_token: token(st.confirm) } : {} }[st.do];

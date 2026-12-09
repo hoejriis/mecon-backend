@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.11",
+ "contract": "mecon-device-management/1.0.0-draft.12",
  "synthetic": true,
  "group": "enrol",
  "cases": [
@@ -131,7 +131,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"305916073152b1f75c209f9cc06836d5\",\"node_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"2glQiWfJHVqhftYuAsL30fOQv8RJWRAykNUJ1q1/IybMe+0vuaV4gDa6eF/komReO3Z3jD6OGihNRJXTDgCbDg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"305916073152b1f75c209f9cc06836d5\",\"node_key\":\"f940ab9b68ce723548948f70cdc02df97712d7eaed4c2e1cca128c97acd66d17\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"sY52dBAt0dYvHbZoYUxwsyUi4vGjNoCmlFiNE9YNOFoljLjvACgkaycLsC4cDDCYmVwvhSyVTPMa7RczEFtZCw==\"}"
      },
      "expect": {
       "status": 200,
@@ -304,7 +304,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"5a5da795bd62eeb660a321f10062c11b\",\"node_key\":\"5b2b9e0b014931c1ba1cd26fab23ff940021a1e1cab7d1f779f22fe62240ce91\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"Yt2MU+nw4loOk9BVeVjsLVp6zY/j6Fl5FBdUFnOVKmTvnkJiPPpua/s2A9dn7GHKqkjEQhFZIOhSGTnRBbH/BA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"5a5da795bd62eeb660a321f10062c11b\",\"node_key\":\"5b2b9e0b014931c1ba1cd26fab23ff940021a1e1cab7d1f779f22fe62240ce91\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"yuDx6tqVuUNILPf9bshpCfG70q9M+YHL0GRXbkiYY+FtliqF6x49ellOMYa8Ozb6JblctKxmUtH6KlGaSMGgCQ==\"}"
      },
      "expect": {
       "status": 200,
@@ -588,7 +588,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"93afd4227319447b4c47823edf2021d6\",\"node_key\":\"b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"r5fmQfNtI6mjEkXRAx0UhZkN18AT7ajCPr34duvTGC4T473BjyqP1VougWOfs2UuJV2lN+Qoin7TCPnJkv/hBw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"93afd4227319447b4c47823edf2021d6\",\"node_key\":\"b202f6859c070ef651fe76a6921a4b72becb51ec59548764858bfe858147e0dd\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"jWfOMjjZY8W+SlL/HuUdu+jcHt2jDJ8lqULtd5ilvvGMkE8jrUOspMdJgFOdlXGArY/OReoRZUiwXGX50slwDQ==\"}"
      },
      "expect": {
       "status": 404,
@@ -1127,7 +1127,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/va/dU6dBe3/Ge6EhwDgy8OQyn7VcfaaVxLim9+GGbYS+lMwdckDewEva6smZtLqbJRU4saBn+lbj8pVK2KuAw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/Zkdvvn6vLPBX1eGMOo3Mdcfds7CAXCjajDwranbjB/iYJbkrSa4BBZLUvyqSFLVmpa2J9jUC6XXFHP5XPJVBw==\"}"
      },
      "expect": {
       "status": 422,
@@ -1140,7 +1140,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":true,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"NKQ4YJ/PMWF9R1WZDf8VTNcuKd51bSaw3z2Br8mJCmx16INLQqHGFm+hZNSq2MHJvpdSIesTB6RfqPQKxLAYAQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":true,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"SE3oUFSYYmtJY7/Oy+jDUmx+lvrf+2yFSF3e+Dj4YrqkuSb4zd2B8NjzgVIWOtlxu0LGcskJYd6FOZIyRkalBA==\"}"
      },
      "expect": {
       "status": 422,
@@ -1153,7 +1153,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"+YxKHJFyNyHLow4z55oIjq71Siz9PUYvd22Q62ScYgXxjn8T0AmQmAHE2vFf0Onc+Me3DLpt//ygcdgYOsIlDA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"NxWc3gZyiD3fHz6a65vA0BkgZGw26W1BEyuHVqDcZ/Xoy3keTSOw+ocxuGdd2HdgOy0Lez5joROR4cZ0Je7CCQ==\"}"
      },
      "expect": {
       "status": 422,
@@ -1166,7 +1166,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-other\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"WXENT3CcNJFtv7nIgR080BwdUlfe0vWPfh1T+0B1OAMHiZMJwa31M8o/u7d3kafwrqg6zsgQ94QnBeBKeVILAA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-other\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"wIhcQTlGCFr09QQ6djt1xxveSWeBqN2D56KmwSHpQrhE0RFmuLl6wNgQ3apXGQYxDPwB/ZiPgSXmkJnrQUTMBQ==\"}"
      },
      "expect": {
       "status": 422,
@@ -1179,7 +1179,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"523ff5de074190480d98d5718f6142ee\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"uu1/gWjimUAFvORoUdK4bfUyTH72UJ6BEYLVfC+F4PggDkdDCLvPOQjRzAdZMMAm5Q9YdjWwz6ujETE4iznOBA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"523ff5de074190480d98d5718f6142ee\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"t/xetfq8+4vApftyynbb0TbVhT6SaPDwHLVKxMfqINRa/TkhIg8tzGDeuwP1npgrbkllFv3+XLAZXHzLjwkwAw==\"}"
      },
      "expect": {
       "status": 422,
@@ -1192,7 +1192,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.get\",\"state\":\"none\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"A74KonTeDTc/VVit8bOCNQdb2ddg0dW4hWdmL7KKKs6Oq7QjI8s2SLcXqZgCZEdRAosEI21nIahzvnJ4ivPBCA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"none\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.get\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"Hz6weKuBIERNxcp6Z412hSwG+1Agpz70tfB8TLOKPQ44OQlUs3OJ4l63umOd5h6RnFgc2l399hz4hvmGojhnBA==\"}"
      },
      "expect": {
       "status": 422,
@@ -1205,7 +1205,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"unsigned\":\"epoch_unsaved\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"unsigned\":\"epoch_unsaved\"}"
      },
      "expect": {
       "status": 422,
@@ -1218,7 +1218,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.reset\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"yeuR4Xny5a5Yazs7nPnv4rrHSGSxbBQqH+b//yleCmYpURh3w0/r5JoJFbbYRpF0llsACznLmU+tMKMQRG8mCQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.reset\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"zd1HdiiprrsEpMWzm5CSaZYv1cf1aWO8++Jxd4AyrmcRJDjaKOXx+M19hdxAxHMOLoVE1jUKoUCjH/CKWyg5BQ==\"}"
      },
      "expect": {
       "status": 422,
@@ -1258,7 +1258,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"NKQ4YJ/PMWF9R1WZDf8VTNcuKd51bSaw3z2Br8mJCmx16INLQqHGFm+hZNSq2MHJvpdSIesTB6RfqPQKxLAYAQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"2402fbf4fa05bfbaee411c4b58c5a37c\",\"node_key\":\"b46c6fcd2e9ddca7683efb9d5d893f7d81d2df05312c0cb8334a6d95f8ce57f5\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"SE3oUFSYYmtJY7/Oy+jDUmx+lvrf+2yFSF3e+Dj4YrqkuSb4zd2B8NjzgVIWOtlxu0LGcskJYd6FOZIyRkalBA==\"}"
      },
      "expect": {
       "status": 200,
@@ -1362,7 +1362,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"bd15c0476cc3fb972f689684c4fc9c95\",\"node_key\":\"47ae54d449c411f0cd0e9c7874a82150b3beaa439d3acb8abc24ad9835e1ca1d\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"kH4JhtjvE1Jcs3esrVYa5gqI9pt7SgrkYADYCys9NdDH+rHDENZ/xdCdUxd8R/2qqrxzDy45gddOsYL9KZagDQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"bd15c0476cc3fb972f689684c4fc9c95\",\"node_key\":\"47ae54d449c411f0cd0e9c7874a82150b3beaa439d3acb8abc24ad9835e1ca1d\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"js/bxF1CaAPvoI6KuCSkrvoAv5Z8jVsGE9OyWAYeNR6JCDJPibKZchCpew7v0SAgxGXBEaualmSZnI5hTjAxCg==\"}"
      },
      "expect": {
       "status": 409,
@@ -1875,7 +1875,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"41308ab34f05abc93eaec9d6d2fc8522\",\"node_key\":\"5ce8e5f64b5e631801fb347c6e1082e63ab25385f515536c272de51efef978e7\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"IuX7g0OwiCZJxhaa8bgwyl8LKg/6kPLgL5zSZYlvb+mAO0Gp72oafgx9H8EDlPIKbANGvbPVVHgLyWVJBb+DBw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"41308ab34f05abc93eaec9d6d2fc8522\",\"node_key\":\"5ce8e5f64b5e631801fb347c6e1082e63ab25385f515536c272de51efef978e7\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"M9dctynQFW8BDFucn2ehAozQ8NrImtrg8XN16sEgrIlL/fi7oppgz++IlHWT+yIVzoeeJrjo4Hdo7b4dVuOXCA==\"}"
      },
      "expect": {
       "status": 200,
@@ -2013,7 +2013,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a6d194dd7f4fef6ee489cee607bd85c5\",\"node_key\":\"f4abc1843f983e3d0c4158f8b74b278bc041952f53b0c718214115d55d4da748\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"40rmMuv1J6szUqZ+3rx+jJA8ZTulo9a/NdxguRdYQ81sDnVvjL5xAG/IaLNNHg9KqCXMqSWmh4yfP5qYBUtIBA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"a6d194dd7f4fef6ee489cee607bd85c5\",\"node_key\":\"f4abc1843f983e3d0c4158f8b74b278bc041952f53b0c718214115d55d4da748\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"+S/45MppQtjN4SUn6sm3wmWx52+F+Uj5lDH5w2Y58+14/LvREI6EUWYIjVOCMVGBI2xcaKWu2+BoAfKCFrToAA==\"}"
      },
      "expect": {
       "status": 409,
@@ -2196,7 +2196,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"0ec485a41367ddae981803f5791a3352\",\"node_key\":\"5adccab27d0da9f02f460e918c50026432dcbcedcd5bd473fbc4febeed3d8858\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"MxzlOslRoZb/0OYIHnWIW41MupYKaNJ2Rjuda34QtVykJ+EBB1tfIxGg+1BhSQFwVANxLVPFLMuQuDcwMk3rDw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"0ec485a41367ddae981803f5791a3352\",\"node_key\":\"5adccab27d0da9f02f460e918c50026432dcbcedcd5bd473fbc4febeed3d8858\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"WH+MmdEiahPXzQE4bplm0fUwuJq6BiU4hoO7jdp1kkeiVh5LO7K4GoeiJllCbboRqoaYS10d81Y4nkqbd0zXCA==\"}"
      },
      "expect": {
       "status": 200,
@@ -2211,7 +2211,7 @@
      "enrolment": "enr-2",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"c3a3db808f94959d4903ee9eaf4c8113\",\"node_key\":\"c594a42e96bae8d7f21858b1030607de81d36b8f68bbbbd7b8269889224c9526\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"TuhTeB8C/sOgsGKXQa0CNYcYKKqad4ezKtFbllkk/lcCg/bgigfOZ+RlTicEe6cQQVr5oyMJncTfD8dfNJwACQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"c3a3db808f94959d4903ee9eaf4c8113\",\"node_key\":\"c594a42e96bae8d7f21858b1030607de81d36b8f68bbbbd7b8269889224c9526\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"zRoRj4SYTsqBlmQCPHoWY3SRHRcp5hwu9ggycugrvPg6STh+uxghvT3iMYf9HZQl9fk3u4ruet4czUmMRs6NCA==\"}"
      },
      "expect": {
       "status": 409,
@@ -2358,7 +2358,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"123f278e9b5836c5173bba1116a70e2b\",\"node_key\":\"60a2d29ff8cf1b93f286c90e7520e2505afc147fa384e8a7e54bd08bf372cb78\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"5eIwjGdNWxAC33Ppg7AGMq0KaUXsru5rOhGNA3Lgarl+kI9p19CODOySoGfl6Ynjj4p6fadEKGbKSh5gjhzFCw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"123f278e9b5836c5173bba1116a70e2b\",\"node_key\":\"60a2d29ff8cf1b93f286c90e7520e2505afc147fa384e8a7e54bd08bf372cb78\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"iewqhKkFgBE9Qyft1jRuPbJWMgajkYqbm6QJbTymCgtZCchis2wR+P2ym2nrLIH8TJQqViWQB4eq7mSnsbLQAg==\"}"
      },
      "expect": {
       "status": 409,
@@ -2516,7 +2516,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"850c2dad1bf7f7c82e8d65f8f934cc39\",\"node_key\":\"e203bfb69a102d4025085038b7dc7521e71fc54e5a7130771a38c33ca3e51f7f\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/PVwGYCZ2kLWh0JTTZWdrOAXXmsjEP2AWkop3mGMUfB36nau5oeheSDmAHg+gDnBkzIdsIIQJRyl1IV+aXBQCw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"850c2dad1bf7f7c82e8d65f8f934cc39\",\"node_key\":\"e203bfb69a102d4025085038b7dc7521e71fc54e5a7130771a38c33ca3e51f7f\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"YE081DBBekrkAOxZArJPyq0ybWyyN8SUyCSfMbJYLsqaQniX61WqZeGazMBpEDBSCh54bgCvibVqvNPNjm8QBw==\"}"
      },
      "expect": {
       "status": 403,
@@ -3105,7 +3105,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"T/BfHYutvTLK9DBPiDyyp0N0L1I9vDE1wX1fKzCmkDZ3sHXYPyWlJW3RMWE70yoroar1+AdGQuBze89ioBAnAQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"vH6KsTbjwrQjrZUBmOuLD1k3lOhaYAD1AKxikqFtlv4RpA8epE1BDysaJjGFUGB9M8uWyzgT5YkXTlZRR385DQ==\"}"
      },
      "expect": {
       "status": 200,
@@ -3249,7 +3249,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"0afd60e3520a56761f890fac4f4ee9fa\",\"node_key\":\"041929db111bf029fe75a300c033c784e26f0a33336e87adfb448f004883352a\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"07iAOMkjP5EyX0Mn1Cipef+GliQKwIhlY/Bw2Z1GdiLgTEC7RMO5syXNBjm1wTXY4DUXMqe5KaSSHgyRhaT2Bw==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"0afd60e3520a56761f890fac4f4ee9fa\",\"node_key\":\"041929db111bf029fe75a300c033c784e26f0a33336e87adfb448f004883352a\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"LKASN3W3Qxhxjby+6ojTeVzmJmYDMkz1qJXdypdgGkDFecHR5iH0DFa7r1X71ptDbu+5FOwva/UYS/zy1bBRDw==\"}"
      },
      "expect": {
       "status": 200,
@@ -3420,7 +3420,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.get\",\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"IPewD/iuQP0wtp8oYb+jEP5fcWtnz+kiXWJpZAdnnDnHskcXnkjMMcRKDqFhPXhrhoNP/VMWkIbOYpbEsXTqAg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":2,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.get\",\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"0f2eWZp8m/w219OxhxEblXeHHdGI/TVE7woFhJIo5dbO7Ixwj61kUEj/GVrXdfpw3D0Prv5q8gM5gC9HHdeGCA==\"}"
      },
      "expect": {
       "status": 422,
@@ -3433,7 +3433,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.get\",\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"cYdIxTh86HEwAlW3NXVjZvSnldyBYCTfN2DMK1f+ebDLUj1LWl3rGyvQkXeR8vfoo3ODX810BDq5jVLqvPHiDA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.get\",\"usig_boot\":1,\"usig_seq\":2,\"usig\":\"hm3FISdffVe0+UptpjWEx86Z9lHz6OM9OntQmAPnYTLuvIsXVCVTSkVUbfAiP2MUhl96W7s5qU8AsBQjealqBQ==\"}"
      },
      "expect": {
       "status": 200,
@@ -3458,10 +3458,11 @@
   },
   {
    "id": "enr-21",
-   "title": "A device is keyed on its node key and its device id is a signed label: a new node key that presents the device id of a device in another fleet is another device, bound and enrolled with no word about the first, and its hello's unsigned claims are marked as reported; the same node key presented again is already_enrolled",
+   "title": "One device id, one enrolled key: a bind whose device id another node key already holds, on a device of any fleet or on a bound enrolment, is already_enrolled and the enrolment stays open, with no word of whose id it is; the holder's own audit records that its id is contested, the same node key again is already_enrolled, and an id nobody holds is bound",
    "rules": [
     "dm-enrol-refusals",
-    "dm-enrol-binding"
+    "dm-enrol-binding",
+    "dm-enrol-contested"
    ],
    "steps": [
     {
@@ -3501,45 +3502,94 @@
       }
      },
      "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open",
+       "device_id": null
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-2",
+         "action": "device_id_contested",
+         "actor_id": "system",
+         "fleet_id": "fl-b",
+         "device_id": "dev-5"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "enrolment_created"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "avijNVSB9XSuWxvw4yIQ0JkGUMzAnVahJeVaWZ1jF/MWcn7XooFtL7LQg+mPmdyr1Hoj1HAFFFDcZ2K9O67MCw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
       "status": 200,
       "body": {
        "state": "bound",
        "device_id": "dev-101",
        "device_refusal": null
-      }
-     }
-    },
-    {
-     "do": "confirm",
-     "actor": "u-owner-a",
-     "enrolment": "enr-1",
-     "body": {
-      "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"72aa253a7e977a9cce3f0df723e26ec0\",\"node_key\":\"52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"si2mVKekHX7qyPOxSFcirPG4yJbsyo9tg6ziGwy4QxkCdQ0+crz0fae4I0CQlR+V9pK+3SzZPMv7RVrZ5EqtAA==\"}"
-     },
-     "expect": {
-      "status": 200,
-      "body": {
-       "state": "completed",
-       "device_id": "dev-101"
-      }
-     }
-    },
-    {
-     "do": "device",
-     "actor": "u-owner-a",
-     "device": "dev-101",
-     "expect": {
-      "status": 200,
-      "body": {
-       "fleet_id": "fl-a",
-       "hardware": "hw-a",
-       "firmware_version": "0.3.18",
-       "reported": [
-        "hardware",
-        "firmware_version",
-        "capabilities"
-       ]
       }
      }
     },
@@ -3553,6 +3603,67 @@
      "idem": "k-e40",
      "expect": {
       "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
+       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
+       "device_id_sig_nonce": "ZAI0U2Sfa6tN39JaaM23Cq9rBiTby7Y946HlIQy05AGJaNuUdKzIhaKvbrJ+Bl4RdFGz5s91CFishT/oD9VeCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-1",
+         "action": "enrolment_created"
+        },
+        {
+         "id": "aud-3",
+         "action": "enrolment_bound",
+         "enrolment_id": "enr-1"
+        },
+        {
+         "id": "aud-4",
+         "action": "enrolment_created"
+        },
+        {
+         "id": "aud-5",
+         "action": "device_id_contested",
+         "actor_id": "system",
+         "fleet_id": "fl-a",
+         "enrolment_id": "enr-1"
+        }
+       ]
+      }
      }
     },
     {
@@ -3585,6 +3696,47 @@
      }
     },
     {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 5
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"1ecaa5f1c0ed3a32e51a9341c30ebc80\",\"node_key\":\"52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"MoeuqkIz2Y3risH49Nby1PL29FRIGc6JguUjGVtE0EjlaCxDOgCIcXcwYjWtfDRVnL0kyOKc7aYbw8juL8TABg==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 200,
+      "body": {
+       "fleet_id": "fl-a",
+       "hardware": "hw-a",
+       "firmware_version": "0.3.18",
+       "reported": [
+        "hardware",
+        "firmware_version",
+        "capabilities"
+       ]
+      }
+     }
+    },
+    {
      "do": "bind",
      "actor": "u-owner-a",
      "enrolment": "enr-2",
@@ -3598,6 +3750,35 @@
        "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
        "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
        "device_id_sig_nonce": "ZAI0U2Sfa6tN39JaaM23Cq9rBiTby7Y946HlIQy05AGJaNuUdKzIhaKvbrJ+Bl4RdFGz5s91CFishT/oD9VeCg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-2",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "1f0078ceadd9253737761a0934d1f128",
+       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
+       "device_id_sig_nonce": "/WVNCFWFTlHiQQhR/IJGqgCOgnrSVWqN9zVDWZP7Sy4pr7OGiSqir2T9GLrCGRVz7ULUM1IkWjJNoLpeMfv+CA==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -3977,7 +4158,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"dabdbff563b8eb7bd794aaeb96760202\",\"node_key\":\"c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"hGFVk4oGybWdR5xLRiu4pS/ttvcFaUsCaqnjDMcTYNQSwz/9gPoX+exPgYlonShNsOkWX6XqcEOihDS8A/y8AA==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"dabdbff563b8eb7bd794aaeb96760202\",\"node_key\":\"c2cceb863891aeff5fcc7286381da91fab1e3ca3dd7eb81323af03d539319c38\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"JGLdo+dP4g5/aNOuWUrI9TnML79pYgvIXZuGdEHlVtAuNT7/ra+EpTlXWSWCHljzaxU7xnJwRSYimAmaNjpSBA==\"}"
      },
      "expect": {
       "status": 200,
@@ -4651,7 +4832,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"542ada37c36aca22b0da88889d1ce55e\",\"node_key\":\"fe6b0b9d55c2e044a31c6208388ee815f842bbe1badc938756ebb03888b906d0\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"mXUliW1gmrUEfb+z+BTG7A74XHfP88hz6AgM9WjXuSMHGaYb6YXOgpWUpUx1yVH++sFpe9//9IhdkQsuFEzOCg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"542ada37c36aca22b0da88889d1ce55e\",\"node_key\":\"fe6b0b9d55c2e044a31c6208388ee815f842bbe1badc938756ebb03888b906d0\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"BXrzPJwtWGrDqvTwHWC+8WTr90je8WLNl5V9ezrx7ewq41syoUSpjLry7cVnk2gq6kYWVQLCAznXCp3okSV9Bw==\"}"
      },
      "expect": {
       "status": 200,
@@ -4898,7 +5079,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"T/BfHYutvTLK9DBPiDyyp0N0L1I9vDE1wX1fKzCmkDZ3sHXYPyWlJW3RMWE70yoroar1+AdGQuBze89ioBAnAQ==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"a79570692980aa8d8417c9357a97a90e\",\"node_key\":\"3da7de07dc316b22e7f4f4d1c0a7ebe910d34b83ac488d9cb1fa366a5237efdb\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"vH6KsTbjwrQjrZUBmOuLD1k3lOhaYAD1AKxikqFtlv4RpA8epE1BDysaJjGFUGB9M8uWyzgT5YkXTlZRR385DQ==\"}"
      },
      "expect": {
       "status": 200,
@@ -4967,6 +5148,588 @@
      "what": "jobs",
      "expect": {
       "count": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-30",
+   "title": "The read-back is the firmware's result envelope: it proves the provisioning only when its status is ok and its result says provisioned, so a validly signed envelope of another status, one with no result, one of another version, one whose result is not an object and the flat form of an earlier draft each change nothing, and the right envelope enrols the device",
+   "rules": [
+    "dm-enrol-proof"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e47",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "275f2afd0ccede6993ecf0a93b86a44e",
+       "node_key": "b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934",
+       "device_id_sig_nonce": "oQ7vUsaoFXLTKatCFIuRrdy2Ps2IT/Rsq69bupMpO3icrFKiUAo5kXIoAbQMyCYBqB0musizUDrjl4eg2yg7AA==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"failed\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"error\":\"storage\",\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"AQe7BxQ8vtbQmlrTJ0rONPIj2lvkKRtlZJ5qWcKh07A/JiasJL298ZoVRJygNwuMSAtAF/EOMboy85oXuyi7Aw==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"busy\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"error\":\"no-memory\",\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"/5nTa5Bcv2PRVuRXXpppL3AeQ61f2XRHKp77V+dx2kdgWampETY9W3tH2RAhFvaaPq4HnLstmypIMvd3Rg7rAQ==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"refused\",\"error\":\"unauthenticated\",\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"rGV2SsbvS7LUGU6ewuOdUlpYliHiJ5n8Cx9zPXw/Y5wzP6pleYkS2K5tr1L3RggnABuPW+0FNdCLZ9HMKfK0Dg==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":null,\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"BWLe/eTSXzUFf0qwcB8RTtT6UDgvrPFMoZO3yvWKnR0/YtEq8yK0AFD008Rzsen6ZFrVDG4u561aJrw+jVkhDg==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":[{\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]}],\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"0MAu89iA8gfudbzOS4WD664PDvWSSa0bGW2pWAC11l0M76RbfGTxZPyEfkB9maZOVcE7G4mf+uJw6AfAupl7Dg==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":2,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"13bwNwkQH/Ukic0Xrkvp92kVolupVw6Z3w1kDVYlWto8xEWb09CwPq8bzNwTjM+TqG7ZKW21vxmBfi3tSLkpBA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"KpGsCZRdLqULWAWVVKd85ROaMc96504Ytto34Ua0N5fbGqvDw+zYHiV+D+JyG6pc3a08Eb4YiKP6mYDL3VVsDg==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"none\"},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"bytLPD/LqY6Xyx8/lMvUXZiYVT2QYK4lyYtdGYayUJKfqqg1WJBgTewmiX74aM65cNBslc9LVIKXcdhJKr8aBA==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-101",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"275f2afd0ccede6993ecf0a93b86a44e\",\"node_key\":\"b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"VKv7XJIEC4oEvM7P4qhswr84ZjhDl1KrSgrYJT0k1vf7X1UfG2H6G3008VLNyNjlS7cXQBoicycRM0Uredf9CQ==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-31",
+   "title": "The firmware's vector device_id_binding_foreign: a key that is not the device's signs the device's id, and the Backend, which bound that id to the device's own key, refuses the bind as already_enrolled, leaves the enrolment open and marks the id contested on the device that holds it",
+   "rules": [
+    "dm-enrol-refusals",
+    "dm-enrol-contested"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-3",
+     "set": {
+      "uid": "00112233445566778899aabbccddeeff",
+      "node_key": "c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe"
+     }
+    },
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e48",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "00112233445566778899aabbccddeeff",
+       "node_key": "0a4fd2193efbe65b1de067cfe0f653f1c7172d897dd9741de055779963397ea6",
+       "device_id_sig_nonce": "kKZuxfwKOR86ZKTMZCRgYPe90Kyv5yclkJY8gFI4YPrti0hDCG4M6g+UUBX9Mn5dWrM64RW0rFuk/RmuiYC7BA==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "open"
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "id": "aud-2",
+         "action": "device_id_contested",
+         "actor_id": "system",
+         "fleet_id": "fl-a",
+         "device_id": "dev-3"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "00112233445566778899aabbccddeeff",
+       "node_key": "c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe",
+       "device_id_sig_nonce": "YbtpyowEkr3l6qKG6I5KvgS59X37vNZg6BHfYOBoYASHEAr1Qe9R8UY/Q7oJl92wgCPdiwSswYCU9tSJz9A/AQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 2
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "a14ce00d98dd257c78435cb56a82a954",
+       "node_key": "0a4fd2193efbe65b1de067cfe0f653f1c7172d897dd9741de055779963397ea6",
+       "device_id_sig_nonce": "x/odsmWlU4KfRy47Gnahps8n5wHwYFTnjD67rAUpF/09yTd0FN0BRYNusStf8p89uo5tN9rmjUpJk98717NbAg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-32",
+   "title": "The firmware's vector uplink_result: a result the device node really signed, of another operation, is verified but proves no provisioning and changes nothing, and the device's own read-back, signed by the same key, enrols it",
+   "rules": [
+    "dm-enrol-proof"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e49",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "00112233445566778899aabbccddeeff",
+       "node_key": "c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe",
+       "device_id_sig_nonce": "YbtpyowEkr3l6qKG6I5KvgS59X37vNZg6BHfYOBoYASHEAr1Qe9R8UY/Q7oJl92wgCPdiwSswYCU9tSJz9A/AQ==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"complete\":true},\"op\":\"config.apply\",\"job_id\":1,\"usig_boot\":7,\"usig_seq\":13,\"usig\":\"YnT/xY4gijYtrOwvQ8U6olAdOelH7g6b8mtwOsjJ6cpunuMQ9Vx6+N/IlcPn73CJhmKvyQj7oUbFuSSjtF+eCw==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"00112233445566778899aabbccddeeff\",\"node_key\":\"c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"Hb8tcre6QVoGmTka5YXGmPkJvn8XwgSr7h1m5XXoEvxLADH0tBcOjRffBM3AVEZSICzEaBJzReYA2oK74kc2AQ==\"}"
+     },
+     "expect": {
+      "status": 422,
+      "code": "proof_invalid"
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"00112233445566778899aabbccddeeff\",\"node_key\":\"c78ad1f42ff649e780aaa83b3c9eb160e670f133c93109594335b9069f5b46fe\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"SKf6/IT1QU2BPuZQkejLZgOuwI9ZlHxgrUdLd4aGotL2eo1plctlGx64LujQEswxwsGh/60NwYvhz+BVdKpIDQ==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "enr-33",
+   "title": "The local unlock secret is part of the provisioning only: a Deployment that issues one hands it to the device in the bind answer (32 bytes as 64 lowercase hex characters, in the deployment object), and no read of the enrolment, no confirmation and no audit entry carries it",
+   "rules": [
+    "dm-enrol-provisioning",
+    "dm-enrol-unlock-secret"
+   ],
+   "setup": {
+    "unlock_secret": true
+   },
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e50",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "f6b50a35eaa2e978280bd6e392cd84eb",
+       "node_key": "8739abf3f933cd7207ce584a2ec7a4b3630a2dc4b34c8fb4332fa835ef7c245d",
+       "device_id_sig_nonce": "XvvTYeMneWY3L9+IctycyLaNYd8KYVVfxP1UgnUY32Kzto3GskhbC2eAY+PM9eSsf5APMlHwYc7QfjYFXUsBDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "provisioning": {
+        "deployment": {
+         "unlock_secret": "dc30ebcbfce8687dc8c52ae47429298ed9de73a8bf1d80a8faa7a5c4fecd6093"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "f6b50a35eaa2e978280bd6e392cd84eb",
+       "node_key": "8739abf3f933cd7207ce584a2ec7a4b3630a2dc4b34c8fb4332fa835ef7c245d",
+       "device_id_sig_nonce": "XvvTYeMneWY3L9+IctycyLaNYd8KYVVfxP1UgnUY32Kzto3GskhbC2eAY+PM9eSsf5APMlHwYc7QfjYFXUsBDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "bound",
+       "provisioning": {
+        "deployment": {
+         "unlock_secret": "dc30ebcbfce8687dc8c52ae47429298ed9de73a8bf1d80a8faa7a5c4fecd6093"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "confirm",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "outcome": "provisioned",
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"f6b50a35eaa2e978280bd6e392cd84eb\",\"node_key\":\"8739abf3f933cd7207ce584a2ec7a4b3630a2dc4b34c8fb4332fa835ef7c245d\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"L9KR+Afb3GYDGg+3xn5vSRKr41/p9TwyiZF9FywdSZSxETBeql/U51SFK3P7e62ReE0Aht3s9U0pvjY5gdBKAg==\"}"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed",
+       "device_id": "dev-101"
+      }
+     }
+    },
+    {
+     "do": "enrolment",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "state": "completed"
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "enrolment_created"
+        },
+        {
+         "action": "enrolment_bound"
+        },
+        {
+         "action": "enrolment_completed"
+        }
+       ]
+      }
      }
     }
    ]

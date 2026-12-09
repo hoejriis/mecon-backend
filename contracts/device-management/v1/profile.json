@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.11",
+ "version": "1.0.0-draft.12",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -407,7 +407,8 @@
   "offer_made",
   "offer_withdrawn",
   "offer_accepted",
-  "offer_declined"
+  "offer_declined",
+  "device_id_contested"
  ],
  "errors": {
   "bad_request": 400,
@@ -513,7 +514,11 @@
   },
   {
    "id": "dm-enrol-refusals",
-   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record or its node key is already known to the Backend, on a device or on a bound enrolment (`already_enrolled`, whichever fleet it is in and without saying which), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`). These are checked after the binding (`dm-enrol-binding`), so that only a device that proved its node key learns whether that node key is known. A device is keyed on its node key and not on its device id, which is a signed label: a different node key that presents a known device id is a different device, is not refused because of the id, and gets no answer that reveals the other."
+   "text": "A bind is refused, and the enrolment stays open, when the device already has a Deployment record, when its node key is already known to the Backend, or when its device id is already bound to another node key, in each case on a device or on a bound enrolment (`already_enrolled`, whichever fleet it is in and without saying which; `dm-enrol-contested`), when the fleet the person was shown is not the enrolment's (`wrong_fleet`), when the device is not of the role the enrolment is for (`role_mismatch`), and when its record is unusable (`invalid_value`). These are checked after the binding (`dm-enrol-binding`), so that only a device that proved its node key learns whether that node key is known. One device id is bound to one enrolled node key (the firmware's authority contract, section 3.5, rule 1): the Backend never binds an id a second time and never resolves two claims first-come, whoever presents it, and the answer is the one of a known device, which reveals nothing of the other."
+  },
+  {
+   "id": "dm-enrol-contested",
+   "text": "A bind whose node key is new but whose device id is already bound to another node key (on a device of any fleet and whatever its lifecycle, or on a bound enrolment that is not yet confirmed) is refused `already_enrolled` and leaves its enrolment open, as `dm-enrol-refusals` says. The claim of the id that is already bound is marked contested: the Backend writes one audit entry `device_id_contested`, made by `system`, in the audit of the fleet that holds the id, naming that fleet, the device (or the bound enrolment) that holds it and nothing of the claimant: no id, no fleet, no account and no key of the refused bind, so that the entry tells the fleet its own id was claimed and tells the claimant's fleet nothing. The device that holds the id keeps its enrolment and its assignment; nothing about it changes but the entry. The audit being down does not change the answer, because the refusal changes nothing; it writes no entry then, and none is written for a removed device either, which is in no fleet (the id stays held, and the refusal is the same). The contract has no alert of its own for an Instance Admin: the audit entry is the whole of the marking, and an alert, if a Backend wants one, is its own concern (an Instance Admin who does not own the fleet reads none of its audit, `dm-no-widen`)."
   },
   {
    "id": "dm-enrol-binding",
@@ -528,12 +533,16 @@
    "text": "The bind answer carries the provisioning itself; there is no reference to exchange. It holds what the Reader writes, in order, over the same USB connection: the steps of `before`, each a typed request (the broker profile, then its CA anchor; `dm-enrol-steps`), then `deployment.provision` with `deployment_text`. The person's own Wi-Fi comes before all of them and is not the Backend's. `deployment` is the firmware's object; its `node_public_key` is the node key the device presented, and `deployment_text` is its exact bytes, which parse to it and fit the firmware's 4,096-byte message. A repeated bind by the same device gets the same bytes, so that writing them again is byte-identical and the device returns its stored read-back. `expires_at` closes the confirmation window."
   },
   {
+   "id": "dm-enrol-unlock-secret",
+   "text": "A Deployment that issues local unlock secrets (the firmware's authority contract, sections 6.1 and 10; a Hardened device needs one) puts one in `deployment.unlock_secret`: 32 random bytes from a CSPRNG, one per device, written as 64 lowercase hex characters, which is how the firmware reads it. It is part of the provisioning and nothing else: it is in the bind answer, and so in a repeat of the same bind, and in no other answer. No read of the enrolment, no confirmation, no device, no job, no event and no preview returns it, and no audit entry carries it, not even by its length. The Backend keeps it as a secret, since a device's own unlock is an HMAC over it. A Deployment that issues none leaves the member out; a device with no unlock secret cannot enter Hardened until an authority sets one."
+  },
+  {
    "id": "dm-enrol-refusal",
    "text": "A device that refuses the provisioning is reported by the confirmation with its code. `wrong_device` (the provisioning names another node key) ends the job `failed`, with the code as the device status. Any other code, such as `bad_broker_roles` when the broker profile was not written first, or `unsupported`, is recorded on the enrolment (`device_refusal`) with an `enrolment_refused` audit entry, and the enrolment stays `bound`, so that the Reader may write again within the window."
   },
   {
    "id": "dm-enrol-proof",
-   "text": "A device is enrolled only when its own signed result proves the provisioning: the read-back of `deployment.provision`, or the `deployment.get` the Reader asks for when that came unsigned, exactly as received. The Backend strips exactly the trailing `usig` member, verifies the Ed25519 signature by the node key bound at the bind over `MECON-UPLINK-v1`, 0x00, `result`, 0x00 and the remaining bytes, with no canonicalisation, and checks that the result is of one of those two operations, says `provisioned`, names this Deployment and the revision the bind sent and, for the read-back, this device's id and node key. Anything else (another key, a byte altered, another revision, Deployment or device, no record, no signature) is `proof_invalid` and changes nothing. The boot and sequence of the result are kept with the device, for the freshness of what it signs next. A device that says it has no usable record (`not_provisioned`) ends the job `failed` with no device and no assignment."
+   "text": "A device is enrolled only when its own signed result proves the provisioning: the read-back of `deployment.provision`, or the `deployment.get` the Reader asks for when that came unsigned, exactly as received. The read-back is the firmware's result envelope, `{\"v\":1,\"id\":...,\"status\":\"ok\",\"result\":{...},\"op\":...,\"usig_boot\":...,\"usig_seq\":...,\"usig\":...}` (its device interface, section 3). The Backend strips exactly the trailing `usig` member, verifies the Ed25519 signature by the node key bound at the bind over `MECON-UPLINK-v1`, 0x00, `result`, 0x00 and the remaining bytes (the whole object, `v` and `status` included), with no canonicalisation, and checks that the envelope is version 1 and its `status` is `ok` (any other status, signed or not, proves nothing), that its `op` is one of those two operations, and that its `result` is an object that says `provisioned`, names this Deployment and the revision the bind sent and, for the read-back, this device's id and node key. The members it reads are those of `result`; none outside it counts. A result is read as a result and no other signed message can pass for it. Anything else (another key, a byte altered, another revision, Deployment or device, no record, no signature, a status other than `ok`, a result that is not an object, or the flat form of an earlier draft) is `proof_invalid` and changes nothing. The boot and sequence of the result are kept with the device, for the freshness of what it signs next. A device that says it has no usable record (`not_provisioned`) ends the job `failed` with no device and no assignment."
   },
   {
    "id": "dm-enrol-bound-to",
@@ -948,10 +957,11 @@
   {
    "id": "dc-device-keyed-on-node-key",
    "by": "decided by the lead coder, on review",
-   "decision": "A device is keyed on its node key, the one thing it proves by signing, and its own device id is a signed label, not a unique key. Any key pair can sign any device id: were the id unique across the Deployment, a squatter could claim a real device's id first, block its enrolment, and learn from the refusal that the id exists. The hello's other claims are stored as reported and authorize nothing.",
+   "decision": "One device id is bound to one enrolled node key, as the firmware's authority contract says (section 3.5, rule 1): the Backend refuses a re-bind, never resolves a conflict first-come, and treats two claims for one id as a contest, so that the id the firmware also uses as the root of the device's broker topics (`mecon/<device_id>/...`) names one device. This replaces an earlier decision that keyed a device on its node key alone and enrolled a second key that presented a known id. That decision feared a squatter who claims a real device's id first, blocks its enrolment and learns from the refusal that the id exists. The firmware's own bound answers it: pre-emption by a signature over an id gives a visible denial of service, never a takeover, because the id is disclosed to no caller the device has not authenticated (rule 2) and the contest is recorded in the audit of the fleet that holds the id. The refusal is the one of a known device, so that the claimant learns nothing of the holder. The hello's other claims are stored as reported and authorize nothing.",
    "rules": [
     "dm-enrol-refusals",
-    "dm-enrol-binding"
+    "dm-enrol-binding",
+    "dm-enrol-contested"
    ]
   },
   {

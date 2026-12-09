@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.11",
+ "contract": "mecon-device-management/1.0.0-draft.12",
  "synthetic": true,
  "group": "jobs",
  "cases": [
@@ -722,7 +722,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e50",
+     "idem": "k-e54",
      "expect": {
       "status": 201
      }
@@ -762,7 +762,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e51",
+     "idem": "k-e55",
      "expect": {
       "status": 201
      }
@@ -805,7 +805,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e52",
+     "idem": "k-e56",
      "expect": {
       "status": 503,
       "code": "unavailable"
@@ -846,7 +846,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"RZYctO5fpO6BZAaV/ViR1Nwp9Kgtq9vMk+bOKG9n5kdGqeNGuJ9yqgMoPEns2e/NQMIYkq9DFJog8BkrR3guCg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"FvV3ntCod7U1pRU8Y891ZaU+DZRTR27+Km9xLp7yVYXHj8HDqjXlpZyfF2EOKH2q0nkfGPHLzCSh1PKpR1Z9Aw==\"}"
      },
      "expect": {
       "status": 503,
@@ -932,7 +932,7 @@
      "enrolment": "enr-1",
      "body": {
       "outcome": "provisioned",
-      "read_back": "{\"op\":\"deployment.provision\",\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}],\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"RZYctO5fpO6BZAaV/ViR1Nwp9Kgtq9vMk+bOKG9n5kdGqeNGuJ9yqgMoPEns2e/NQMIYkq9DFJog8BkrR3guCg==\"}"
+      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"513c4cce601c34b7ef784db9e5e92ddb\",\"node_key\":\"42de513019f18c4ef3b1e91381e6eed9bf5cb087c33c7851f5b6e403962fde2b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"FvV3ntCod7U1pRU8Y891ZaU+DZRTR27+Km9xLp7yVYXHj8HDqjXlpZyfF2EOKH2q0nkfGPHLzCSh1PKpR1Z9Aw==\"}"
      },
      "expect": {
       "status": 200,
@@ -958,7 +958,7 @@
       "role": "companion",
       "ttl_s": 901
      },
-     "idem": "k-e53",
+     "idem": "k-e57",
      "expect": {
       "status": 422,
       "code": "invalid_value"
@@ -973,7 +973,7 @@
       "role": "companion",
       "ttl_s": 900
      },
-     "idem": "k-e54",
+     "idem": "k-e58",
      "expect": {
       "status": 201,
       "body": {

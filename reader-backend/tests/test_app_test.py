@@ -97,6 +97,24 @@ def test_only_one_account_reads_the_private_message():
     run(go())
 
 
+def test_carol_gets_send_options_to_erin_with_a_default_and_a_wider_scope():
+    """The world serves the chat send extensions: two region scopes, one each fleet's default, the other wider."""
+    async def go():
+        ep = make()
+        w = ep.world
+        assert w.extensions
+        s = w.mint_session("carol")
+        caller = await ep.lookup.resolve(s.credential, "read")
+        ident = w.ids[("identities", "carol_id")]
+        erin = w.ids[("contacts", "erin")]
+        opts = await ep.core.get_send_options(caller, ident, {"kind": "contact", "id": erin}, None)
+        text = json.dumps(opts)
+        assert "Local (synthetic)" in text and "Regional (synthetic)" in text
+        assert "wider_than_default" in text
+        assert opts["paths"]["direct"]["state"] != "not_permitted"
+    run(go())
+
+
 @pytest.mark.parametrize("mutate, message", [
     (lambda d: d.pop("sign_in"), "no sign_in"),
     (lambda d: d["sign_in"].update(auto_approve=["nobody"]), "auto_approve"),

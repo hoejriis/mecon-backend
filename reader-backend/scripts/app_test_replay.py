@@ -58,6 +58,15 @@ def wait_for(fn: Callable[[], Any], what: str, timeout_s: float, every_s: float 
         time.sleep(every_s)
 
 
+def capability_of(c: Any, name: str) -> str | None:
+    """`name`'s state on `GET /session`, or None while the answer is not a 200 that lists it (a lookup
+    retried during a switch, for one): the wait goes on instead of failing on the first such answer."""
+    r = c.session()
+    if r.status_code != 200:
+        return None
+    return (r.json().get("capabilities") or {}).get(name)
+
+
 def cookie_attributes(header: str) -> tuple[str, str, dict[str, str]]:
     """(name, value, attributes with lower-case names) of one Set-Cookie header."""
     parts = [p.strip() for p in header.split(";")]
@@ -368,11 +377,11 @@ class Replay:
             for name in ("messaging", "send"):
                 self.ctl("capability", name, "unavailable")
                 try:
-                    wait_for(lambda: c.session().json()["capabilities"][name] == "unavailable",
+                    wait_for(lambda: capability_of(c, name) == "unavailable",
                              f"/session reports {name} unavailable", a.cache_wait_s)
                 finally:
                     self.ctl("capability", name, "available")
-                wait_for(lambda: c.session().json()["capabilities"][name] == "available",
+                wait_for(lambda: capability_of(c, name) == "available",
                          f"/session reports {name} available again", a.cache_wait_s)
 
         def core():

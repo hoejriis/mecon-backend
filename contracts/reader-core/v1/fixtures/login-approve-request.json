@@ -1,0 +1,6 @@
+{
+  "token": "synthetic_link_token_alpha",
+  "origin": "https://reader.example.test",
+  "sec_fetch_site": "same-origin",
+  "client_address": "198.51.100.7"
+}

@@ -16,7 +16,7 @@ export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListM
   'ChannelWrite', 'ChannelCatalogueEntry', 'ChannelCatalogue', 'ChannelInviteRequest', 'ChannelInvite',
   'PushKey', 'PushSubscriptionCreate', 'PushSubscription', 'PushSubscriptionList', 'PushTestResult', 'PushPreferences', 'PushPreferencesUpdate'];
 // Pre-session operations: no caller reference.
-const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin']);
+const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin', 'approveLogin']);
 
 export function validateReaderCore(dir = 'reader-core/v1', apiDir = 'reader-api/v1') {
   let checked = 0;

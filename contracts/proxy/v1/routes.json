@@ -21,6 +21,22 @@
    "body": "rest"
   },
   {
+   "id": "reader-api.openLoginLink",
+   "contract": "reader-api/v1",
+   "method": "GET",
+   "path_template": "/api/reader/v1/login/link",
+   "kind": "rest",
+   "body": "none"
+  },
+  {
+   "id": "reader-api.confirmLoginLink",
+   "contract": "reader-api/v1",
+   "method": "POST",
+   "path_template": "/api/reader/v1/login/link",
+   "kind": "rest",
+   "body": "rest"
+  },
+  {
    "id": "reader-api.pollLogin",
    "contract": "reader-api/v1",
    "method": "GET",
@@ -395,6 +411,12 @@
    "contract": "reader-core/v1",
    "method": "POST",
    "path_template": "/reader/login/poll"
+  },
+  {
+   "id": "reader-core.approveLogin",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/login/approve"
   },
   {
    "id": "reader-core.logout",

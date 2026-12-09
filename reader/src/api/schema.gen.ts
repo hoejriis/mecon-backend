@@ -71,6 +71,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/login/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M9 draft) The confirmation page a sign-in link opens
+         * @description The link in a login mail, an invitation or an operator's sign-in
+         *     link. The page asks its reader to confirm and holds a form that
+         *     posts the token to `POST /login/link`. Opening it approves nothing,
+         *     reaches no core and signs no one in, so a mail scanner or link
+         *     preview that fetches the link changes nothing. A token outside the
+         *     schema answers the 404 page. The page carries no script and no inline
+         *     style, and is never cached or sent on as a referrer.
+         */
+        get: operations["openLoginLink"];
+        put?: never;
+        /**
+         * (M9 draft) Confirm a sign-in link
+         * @description The form post from `GET /login/link`. Pre-session, so no CSRF token:
+         *     protected by the Origin rule of `POST /login` and a per-source limit.
+         *     The token is used whatever it confirms.
+         *
+         *     - A **login link** (from `POST /login`): 200 with a page that says the
+         *       login is approved. This browser is **not** signed in; the Reader
+         *       that asked receives the session cookie on its next poll of
+         *       `GET /login/{request_id}`.
+         *     - A **sign-in link** (an invitation, or an operator's link for a first
+         *       administrator or a recovery): 303 to the Reader with `Set-Cookie`;
+         *       this browser is signed in. An invitation activates its account.
+         *
+         *     An unknown, used or expired token, and one whose account cannot sign
+         *     in, answer the same 404 page. 403 is the Origin rule; 429 is over the
+         *     per-source limit; 503 is a Backend that cannot answer now.
+         */
+        post: operations["confirmLoginLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -1288,6 +1332,12 @@ export interface components {
             /** Format: email */
             email: string;
         };
+        /** @description (M9 draft) The form `GET /login/link` posts. */
+        LoginLinkForm: {
+            token: string;
+        };
+        /** @description (M9 draft) A page for a person, in plain HTML with no script and no inline style. Its words are not part of the contract. */
+        HtmlPage: string;
         LoginStarted: {
             request_id: string;
             poll_after_ms: number;
@@ -2502,6 +2552,7 @@ export interface components {
     requestBodies: never;
     headers: {
         NoStore: "no-store";
+        NoReferrer: "no-referrer";
     };
     pathItems: never;
 }
@@ -2583,6 +2634,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoginState"];
+                };
+            };
+        };
+    };
+    openLoginLink: {
+        parameters: {
+            query: {
+                /** @description The link's single-use approve token. The facade never logs, stores or echoes it outside the page's form. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The confirmation page */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Referrer-Policy": components["headers"]["NoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+            /** @description The token is not one a link carries */
+            404: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+        };
+    };
+    confirmLoginLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["LoginLinkForm"];
+            };
+        };
+        responses: {
+            /** @description A login link is approved; the Reader that asked signs in on its next poll */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    "Referrer-Policy": components["headers"]["NoReferrer"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+            /** @description A sign-in link signed this browser in; on to the Reader */
+            303: {
+                headers: {
+                    /** @description The session cookie, as on the `approved` poll. */
+                    "Set-Cookie"?: string;
+                    /** @description The Reader, at this origin. */
+                    Location?: string;
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Origin rule refused the confirmation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+            /** @description The token approves nothing (unknown, used, expired, or its account cannot sign in) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+            /** @description Over the per-source limit */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
+                };
+            };
+            /** @description The Backend cannot confirm links now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["HtmlPage"];
                 };
             };
         };

@@ -56,10 +56,18 @@ class Step:
 
 @dataclass(frozen=True)
 class ModuleSpec:
-    """A module's migrations and the file they live in (``<data_dir>/<file>.sqlite3``)."""
+    """A module's migrations and the file they live in (``<data_dir>/<file>.sqlite3``).
+
+    ``depends_on`` names the modules whose tables this module's steps use (a foreign key, a trigger on their table, a
+    view over it). A module goes up only once each of them is above step 0, and each of them goes down to step 0
+    only once this module is at step 0. ``check`` is an optional consistency check that ``mecon-core check`` runs on
+    the module's file once the module is above step 0; it returns a list of problems.
+    """
     name: str
     steps: tuple[Step, ...] = ()
     file: str = DEFAULT_FILE
+    depends_on: tuple[str, ...] = ()
+    check: Callable[[sqlite3.Connection], list[str]] | None = field(default=None, compare=False)
     _by_version: dict[int, Step] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -124,6 +132,17 @@ def verify(conn: sqlite3.Connection, specs: Iterable[ModuleSpec], file: str = DE
         versions = [v for v, _ in rows]
         if versions != list(range(1, len(versions) + 1)):
             raise MigrationRefused(f"{file}: module {module} has a gap in its applied steps: {versions}")
+
+
+def dependencies_missing(conn: sqlite3.Connection, spec: ModuleSpec) -> list[str]:
+    """The modules ``spec`` depends on that are at step 0 in this file: ``spec`` cannot go up past 0 before them."""
+    return [d for d in spec.depends_on if current(conn, d) == 0]
+
+
+def dependents_above_zero(conn: sqlite3.Connection, specs: Iterable[ModuleSpec], name: str) -> list[str]:
+    """The modules that depend on ``name`` and are above step 0: ``name`` cannot go down to 0 under them (their
+    triggers, keys and views sit on its tables)."""
+    return [s.name for s in specs if name in s.depends_on and current(conn, s.name) > 0]
 
 
 def pending(conn: sqlite3.Connection, spec: ModuleSpec) -> int:

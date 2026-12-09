@@ -138,7 +138,7 @@ def test_a_pending_step_is_applied_after_a_backup(tmp_path):
 def test_without_migrate_on_start_the_core_starts_behind_its_head(tmp_path):
     core = Core(make_cfg(tmp_path, migrate_on_start=False)).open()
     try:
-        assert core.at_head_missing() == ["identity", "operations"] and core.instance is None
+        assert core.at_head_missing() == ["messaging", "identity", "devices", "operations"] and core.instance is None
     finally:
         core.close()
 

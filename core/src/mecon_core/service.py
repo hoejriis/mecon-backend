@@ -195,6 +195,12 @@ class Core:
         done: dict[str, list[int]] = {}
         if not todo:
             return done
+        for spec in todo:
+            with self.read(spec.file) as conn:
+                missing = [d for d in M.dependencies_missing(conn, spec) if not any(t.name == d for t in todo)]
+            if missing:
+                raise M.MigrationRefused(f"{spec.name} depends on {', '.join(missing)}, which is at step 0; "
+                                         f"migrate it up first")
         self._backup_first()
         for spec in todo:
             conn = self._connect(spec.file)
@@ -213,6 +219,12 @@ class Core:
             if target > cur:
                 raise ValueError(f"{module} is at {cur}; down cannot go to {target}")
             return {}
+        if target == 0:
+            with self.read(spec.file) as conn:
+                above = M.dependents_above_zero(conn, self.modules, spec.name)
+            if above:
+                raise M.MigrationRefused(f"{', '.join(above)} depends on {module} and is above step 0; migrate it "
+                                         f"down to 0 first")
         self._backup_first()
         conn = self._connect(spec.file)
         try:
@@ -270,6 +282,10 @@ class Core:
                         M.verify(conn, specs, file)
                     except M.MigrationRefused as e:
                         problems = [str(e)]
+                if not problems:
+                    for spec in specs:
+                        if spec.check is not None and M.current(conn, spec.name) > 0:
+                            problems += [f"{spec.name}: {p}" for p in spec.check(conn)]
             out[file] = problems
         return out
 

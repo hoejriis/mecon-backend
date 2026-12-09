@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: core
@@ -55,9 +55,9 @@ jobs:
           cache-dependency-path: core/requirements-dev.lock
       - name: Install dependencies (hash-pinned)
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
-      - name: Mutation check, shard ${{ matrix.shard }} of 4 (data guards, identity and sign-in guards)
+      - name: Mutation check, shard ${{ matrix.shard }} of 6 (data guards, identity and sign-in guards, devices rules)
         env:
-          MUTATION_SHARD: ${{ matrix.shard }}/4
+          MUTATION_SHARD: ${{ matrix.shard }}/6
         run: python scripts/mutation.py
 
   image:

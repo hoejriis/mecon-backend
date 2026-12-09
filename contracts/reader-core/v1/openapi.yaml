@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.8
+  version: 1.0.0-draft.9
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -155,6 +155,45 @@ info:
     checks above: it comes after the `not_found`, `sending_disabled`, identity
     and `scope_not_available` answers and before the `client_attempt_id` is
     recorded, so a refused attempt leaves nothing behind.
+
+    ## Chat send extensions
+
+    `getSendOptions` and `reportLocalSend` carry the Reader API's chat send extensions (`GET /send-options` and
+    `POST /local-send-reports`). A core that serves them says so in the session lookup
+    (`capabilities.send_extensions`, session lookup draft 5); the facade serves the two routes only for a session
+    whose lookup says `available`, and a core that does not serve them need implement neither operation. The
+    optional members of `Identity` (`primary`, `send_authorization`, `paths`), `SendAttempt` (`scope_id`, the relay
+    members) and `Message` (`packet_hash`, `heard`, `relay_origin`) are the Reader API's own, copied below, and the
+    facade relays them unchanged. A core that does not serve the extensions sends none of them.
+
+    **Send options.** `getSendOptions` reads state and sends nothing. It takes the sending `identity_id`, the
+    `target` and optionally a `scope_id`, and answers the Reader API's `SendOptions` for them. An identity that is
+    not the caller's, an identity that does not exist and a target the caller cannot address are the same 404
+    `not_found`. An identity that is the caller's but is not `authorized` still answers 200: its `send_authorization`
+    says why, `budget` is null, `scopes` is empty and both paths are refused. For an authorized identity, a
+    `scope_id` that is not one of the scopes listed for this identity and target is refused **422
+    `scope_not_available`** (`retryable: false`), never answered with another scope's budget. Checks: the session,
+    then `not_found`, then `scope_not_available`.
+
+    **Local send reports.** `reportLocalSend` records a send the caller's own device made directly over Bluetooth or
+    USB. A report is a record, never a send: the core transmits nothing because of it
+    (`backend_transmissions` is 0). The key of a report is the caller and `client_attempt_id`, as for a send. One key is
+    one attempt on one path: a report for a key that already holds a Backend attempt, and a `createSendAttempt`
+    for a key that already holds a report, answer **409 `path_conflict`** (`retryable: false`) and change nothing.
+    The same key with the same report answers **200** with the existing record, the same key with another report is
+    **409 `conflict`**, and a new key answers **201** with the new record. The facade checks `Idempotency-Key`
+    against `client_attempt_id` before it calls, as for `createSendAttempt`. Checks, after the session: (a) 404
+    `not_found` for an identity that is not the caller's or does not exist and for a target the caller cannot
+    address; (b) the key already held: 200, or 409 `conflict` or `path_conflict`; (c) 403
+    `identity_receive_only` or `identity_device_absent` for the caller's own identity that cannot have sent (nothing
+    is recorded); then the record is made. Sending being switched off does not refuse a report, which transmits
+    nothing. A `report` that breaks `LocalSendReport` (a packet hash that is not 16 hex digits, a status or path
+    outside the enums, an empty text) answers 422 `invalid`, the code the Reader API answers for the same refusal;
+    a broken envelope is 422 `malformed_request`. A report is not refused for its length.
+    Only a send that went out (`transmitted` or `acked`) enters the history, as an outbound message with
+    `attempt_id` the record's `id` and `source_path` `ble` for a Bluetooth report and `unknown` for a USB one; a
+    report of `failed`, `timed_out` or `unknown` is recorded and adds no message (`message_id` is null). How a
+    report is linked to a transmission the core observed itself is the Reader API's rule and the core's.
 
     **Conversations.** The core lists a channel or contact conversation once
     it holds a message in it. A send attempt alone does not guarantee that:
@@ -596,12 +635,13 @@ paths:
                 identityReceiveOnly: { externalValue: fixtures/refusal-identity-receive-only.json }
                 identityDeviceAbsent: { externalValue: fixtures/refusal-identity-device-absent.json }
         '409':
-          description: This client_attempt_id was used with a different request (code `conflict`)
+          description: This client_attempt_id was used with a different request (code `conflict`), or the key already holds a local send report (code `path_conflict`, chat send extensions)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Refusal' }
               examples:
                 conflict: { externalValue: fixtures/refusal-conflict.json }
+                pathConflict: { externalValue: fixtures/refusal-path-conflict.json }
         '404': { $ref: '#/components/responses/NotFound' }
         '422':
           description: '`malformed_request` for a broken envelope; `invalid` for content or a target kind the core refuses; `scope_not_available` for a `scope_id` this send cannot use; `over_budget` for a text that does not fit the budget (with `budget` and `used_bytes`)'
@@ -641,6 +681,107 @@ paths:
         '403': { $ref: '#/components/responses/SessionEnded' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/send-options/get:
+    post:
+      tags: [messaging]
+      operationId: getSendOptions
+      summary: What a send as one identity to one target can carry, before it is sent (chat send extensions)
+      description: |
+        See "Chat send extensions" above. Reads state and sends nothing. 403 is `session_ended`. 404 `not_found` is
+        one answer for an identity that is not the caller's or does not exist and for a target the caller cannot
+        address. 422 is `malformed_request` for a broken envelope, or `scope_not_available` for a `scope_id` that
+        is not listed for this identity and target.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendOptionsRequest' }
+            examples:
+              options: { externalValue: fixtures/send-options-request.json }
+      responses:
+        '200':
+          description: The options for this identity and target
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SendOptions' }
+              examples:
+                authorized: { externalValue: fixtures/send-options.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: '`malformed_request` for a broken envelope; `scope_not_available` for a `scope_id` this identity and target do not list'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OptionsInvalid' }
+              examples:
+                scopeNotAvailable: { externalValue: fixtures/refusal-scope-not-available.json }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/local-send-reports/create:
+    post:
+      tags: [messaging]
+      operationId: reportLocalSend
+      summary: Record a send the caller's own device made directly over Bluetooth or USB, idempotent by client_attempt_id
+      description: |
+        See "Chat send extensions" above. A record, never a send. 403 is `session_ended`, `identity_receive_only` or
+        `identity_device_absent` (the caller's own identity cannot have sent). 404 `not_found` is one answer for an
+        identity that is not the caller's or does not exist and for a target the caller cannot address. 409 is
+        `conflict` (this key was reported with another report) or `path_conflict` (this key holds a Backend
+        attempt). 422 is `malformed_request` for a broken envelope, or `invalid` for a `report` that breaks
+        `LocalSendReport`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportLocalSendRequest' }
+            examples:
+              report: { externalValue: fixtures/local-send-report-request.json }
+      responses:
+        '201':
+          description: A new record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LocalSendRecord' }
+              examples:
+                recorded: { externalValue: fixtures/local-send-record.json }
+        '200':
+          description: The existing record for this key and the same report
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LocalSendRecord' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended`, `identity_receive_only` or `identity_device_absent`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                identityReceiveOnly: { externalValue: fixtures/refusal-identity-receive-only.json }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: This key was reported with another report (`conflict`), or holds a Backend attempt (`path_conflict`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                pathConflict: { externalValue: fixtures/refusal-path-conflict.json }
+        '422':
+          description: '`malformed_request` for a broken envelope; `invalid` for a `report` that breaks `LocalSendReport`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportInvalid' }
+              examples:
+                invalidReport: { externalValue: fixtures/refusal-invalid-content.json }
+        '429':
+          description: Rate limited (code `throttled`, with `retry_after_s`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                throttled: { externalValue: fixtures/refusal-throttled.json }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/events/read:
@@ -889,6 +1030,27 @@ components:
         caller: { $ref: '#/components/schemas/CallerRef' }
         attempt_id: { $ref: '#/components/schemas/OpaqueId' }
 
+    SendOptionsRequest:
+      type: object
+      required: [caller, identity_id, target]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        target: { $ref: '#/components/schemas/Target' }
+        scope_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: 'The scope to state the budget of. Absent: the default scope.'
+
+    ReportLocalSendRequest:
+      type: object
+      required: [caller, report]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        report: { $ref: '#/components/schemas/LocalSendReport' }
+
     EventsRequest:
       type: object
       required: [caller, cursor, wait_s]
@@ -985,7 +1147,8 @@ components:
           type: string
           enum: [malformed_request, core_unavailable, session_ended, not_found, origin_rejected, sending_disabled,
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
-                 lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available]
+                 lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available,
+                 path_conflict]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
@@ -1048,6 +1211,20 @@ components:
               properties: { code: { const: over_budget }, retryable: { const: false } }
             - properties: { code: { enum: [malformed_request, invalid, scope_not_available] } }
               not: { anyOf: [{ required: [budget] }, { required: [used_bytes] }] }
+
+    OptionsInvalid:
+      description: getSendOptions' 422. `scope_not_available` is the Reader API's code for the same refusal; it carries no `budget`.
+      allOf:
+        - $ref: '#/components/schemas/Refusal'
+        - properties: { code: { enum: [malformed_request, scope_not_available] } }
+          not: { anyOf: [{ required: [budget] }, { required: [used_bytes] }] }
+
+    ReportInvalid:
+      description: reportLocalSend's 422. `invalid` is the Reader API's code for a report that breaks `LocalSendReport`.
+      allOf:
+        - $ref: '#/components/schemas/Refusal'
+        - properties: { code: { enum: [malformed_request, invalid] } }
+          not: { anyOf: [{ required: [budget] }, { required: [used_bytes] }] }
 
     MarkReadInvalid:
       description: markConversationRead's 422. `validation_failed` is for `up_to` only.
@@ -1711,3 +1888,170 @@ components:
           type: array
           items: { $ref: '#/components/schemas/LeaseKey' }
         as_of: { $ref: '#/components/schemas/Timestamp' }
+
+    RegionScope:
+      description: |
+        A region scope a send may use. `breadth` orders the scopes offered for
+        one identity and target from narrowest (0) to widest; ids are opaque
+        and clients never compare them. Exactly one is the default: the
+        fleet's configured default scope for that kind of target when the
+        fleet has one and it is offered for this target, and otherwise the
+        narrowest scope offered (decided by the owner, 2026-12-03). The
+        default may therefore be wider than the narrowest scope.
+        `wider_than_default` is true for every scope broader than the
+        default, so that a Reader can ask for confirmation before the user
+        names one.
+      type: object
+      required: [id, label, breadth, default, wider_than_default]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        label: { type: string }
+        breadth: { type: integer, minimum: 0 }
+        default: { type: boolean }
+        wider_than_default: { type: boolean }
+
+    SendOptions:
+      type: object
+      required: [identity_id, target, send_authorization, scope_id, scopes, budget, paths, as_of]
+      additionalProperties: false
+      properties:
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        target: { $ref: '#/components/schemas/Target' }
+        send_authorization:
+          type: string
+          enum: [authorized, receive_only, device_absent]
+          description: As `Identity.send_authorization`.
+        scope_id:
+          description: 'The scope `budget` is for: the one asked for, else the default. `null` when there is no scope to name.'
+          oneOf:
+            - $ref: '#/components/schemas/OpaqueId'
+            - type: 'null'
+        scopes:
+          type: array
+          description: The scopes this identity may use for this target. Empty when the identity is not `authorized` or the target takes no scope.
+          items: { $ref: '#/components/schemas/RegionScope' }
+        budget:
+          description: The budget in `scope_id`; `null` when the identity is not `authorized`.
+          oneOf:
+            - $ref: '#/components/schemas/SendBudget'
+            - type: 'null'
+        paths:
+          type: object
+          required: [backend, direct]
+          additionalProperties: false
+          description: |
+            `backend`: whether `POST /send-attempts` as this identity is offered
+            now, and if not why. `direct`: whether the Backend authorizes a
+            Bluetooth or USB send through `device_id`, and if not why. Neither
+            says a device is connected. `relay`: see below.
+          properties:
+            backend:
+              type: object
+              required: [state, reason]
+              additionalProperties: false
+              description: |
+                `unavailable` with `no_eligible_relay` when the identity's own
+                Companion cannot send and no repeater of the caller's own fleet
+                can carry the message: a send then ends `failed` with that
+                reason (`status_evidence.detail`). Otherwise a Backend-path
+                send is carried by the own Companion, or, when it cannot, by a
+                relay (`relay`), with no change in `state`.
+              properties:
+                state: { type: string, enum: [available, unavailable] }
+                reason: { type: [string, 'null'], enum: [sending_disabled, identity_receive_only, identity_device_absent, contact_not_held, no_eligible_relay, null] }
+            relay:
+              type: object
+              required: [state, reason]
+              additionalProperties: false
+              description: |
+                Chat extensions, on a Backend that serves the relay path (absent
+                otherwise: a client then assumes `unavailable`). Whether a send
+                as this identity to this target would be carried through a
+                repeater of the caller's own fleet. It is never a choice the
+                client makes: the Backend uses the relay by itself when
+                `available` and the identity's own Companion cannot send.
+                `available` when the own Companion is offline and an eligible
+                repeater (a repeater that the caller's own fleet owns, never one
+                it only sees through a share or a pairing, and that is online)
+                exists, with reason `duty_cycle_hold` when the Backend knows the
+                repeater it would use has no duty-cycle time left (the send
+                would be held, not failed), and no reason otherwise. `unavailable` otherwise, with `own_companion_available`
+                (the own Companion sends; no relay is needed),
+                `no_eligible_relay` (the own Companion cannot send and no
+                repeater of the caller's own fleet is online), or the reason
+                the send itself is refused (`sending_disabled`,
+                `identity_receive_only`, `identity_device_absent`,
+                `contact_not_held`). It never says which repeater: the
+                attempt's `status_evidence.relay_origin` does.
+              properties:
+                state: { type: string, enum: [available, unavailable] }
+                reason: { type: [string, 'null'], enum: [sending_disabled, identity_receive_only, identity_device_absent, contact_not_held, own_companion_available, no_eligible_relay, duty_cycle_hold, null] }
+            direct:
+              type: object
+              required: [state, device_id, reason]
+              additionalProperties: false
+              properties:
+                state: { type: string, enum: [permitted, not_permitted] }
+                device_id: { type: [string, 'null'] }
+                reason: { type: [string, 'null'], enum: [identity_receive_only, identity_device_absent, contact_not_held, null] }
+        as_of: { $ref: '#/components/schemas/Timestamp' }
+
+    LocalSendReport:
+      description: |
+        A send the Reader's own connected device made, as the device itself
+        reported it. The identity is the one the device sent as.
+      type: object
+      required: [client_draft_id, client_attempt_id, identity_id, target, content, local_path, status, sent_at]
+      additionalProperties: false
+      properties:
+        client_draft_id: { $ref: '#/components/schemas/OpaqueId' }
+        client_attempt_id: { $ref: '#/components/schemas/OpaqueId' }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        target: { $ref: '#/components/schemas/Target' }
+        content:
+          type: object
+          required: [kind, text]
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [text] }
+            text: { type: string, minLength: 1 }
+        scope_id: { $ref: '#/components/schemas/OpaqueId' }
+        packet_hash:
+          description: |
+            The hash of the native packet the device transmitted, in either case of hex digits (the Backend
+            normalises it to uppercase). It is the evidence that links the report to a transmission the Backend
+            observed.
+          type: string
+          pattern: '^[0-9A-Fa-f]{16}$'
+        local_path: { type: string, enum: [ble, usb] }
+        status:
+          type: string
+          enum: [transmitted, acked, timed_out, failed, unknown]
+          description: What the device itself reported, with `SendStatus` semantics. `unknown` is never shown as failed.
+        sent_at: { $ref: '#/components/schemas/Timestamp' }
+
+    LocalSendRecord:
+      type: object
+      required: [id, client_attempt_id, path, identity_id, status, matched, message_id, backend_transmissions, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        client_attempt_id: { $ref: '#/components/schemas/OpaqueId' }
+        path: { type: string, enum: [ble, usb] }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        status: { $ref: '#/components/schemas/SendStatus' }
+        matched:
+          type: boolean
+          description: "`true` when the Backend already held its own observation of this transmission and linked the record to that message."
+        message_id:
+          description: The one history message this record is, or `null` while it is not yet in history.
+          oneOf:
+            - $ref: '#/components/schemas/OpaqueId'
+            - type: 'null'
+        backend_transmissions:
+          type: integer
+          const: 0
+          description: Always 0. A report is a record; the Backend transmits nothing because of it.
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }

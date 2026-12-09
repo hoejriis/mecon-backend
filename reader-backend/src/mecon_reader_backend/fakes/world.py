@@ -82,6 +82,8 @@ class Message:
     read: bool
     source_path: str = "unknown"
     attempt_id: str | None = None
+    packet_hash: str | None = None  # 16 uppercase hex digits, the merge key of the chat send extensions
+    heard: dict | None = None  # {"count", "first_heard_at"} with a packet hash
 
 
 @dataclass
@@ -130,6 +132,8 @@ class World:
     attempt_index: dict[tuple, str] = field(default_factory=dict)  # (user, client_attempt_id) -> attempt id
     attempt_requests: dict[str, dict] = field(default_factory=dict)
     attempt_owner: dict[str, str] = field(default_factory=dict)
+    reports: dict[tuple, dict] = field(default_factory=dict)  # (user, client_attempt_id) -> local send record
+    report_requests: dict[tuple, dict] = field(default_factory=dict)  # the report each record answers
     events: list[Event] = field(default_factory=list)
     event_seq: int = 0
     retention_floor: int = 0
@@ -145,6 +149,7 @@ class World:
     radio: dict[str, Any] | None = None  # the world's radio profile; None: no payload budget is enforced
     scopes: dict[str, dict] = field(default_factory=dict)  # region scopes, each with its own overhead
     fleet_default_scopes: dict[str, dict] = field(default_factory=dict)  # fleet -> target kind -> scope
+    extensions: bool = False  # the world has region scopes: the core serves the chat send extensions
     reports_roles: bool = False  # whether the world says who owns a fleet or administers; then the session reports both roles
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
@@ -183,6 +188,9 @@ class World:
             w.add_reception(r["observer"], r["packet"], r["rssi"], r.get("snr", 0), ago_s=r["ago_s"])
         w.radio = dict(desc["radio"]) if "radio" in desc else None
         w.scopes = dict(desc.get("scopes", {}))
+        w.extensions = bool(w.scopes)
+        for name in w.scopes:
+            w.ids[("scopes", name)] = "scp_" + secrets.token_hex(8)
         w.fleet_default_scopes = dict(desc.get("fleet_default_scopes", {}))
         w.switches.update(desc.get("switches", {}))
         w.switches.update({"sending": "on", "lease_signing": "on"})  # every case starts with both on
@@ -217,10 +225,17 @@ class World:
     def visible_channels(self, user: User) -> list[str]:
         return [n for n, c in self.channels.items() if user.fleet in c.get("fleets", [])]
 
+    def holders(self, contact: str) -> list[str]:
+        """The Companions that hold a contact: `held_by` and `also_held_by`. One whose contact inventory has not been
+        read yet (`inventory_read: false`) holds none. The same list decides who sees the contact and who can send."""
+        c = self.contacts[contact]
+        return [d for d in [c.get("held_by"), *c.get("also_held_by", [])]
+                if d and self.devices.get(d, {}).get("inventory_read", True)]
+
     def visible_contacts(self, user: User) -> list[str]:
         out = []
         for n, c in self.contacts.items():
-            if c.get("public") or self.device_fleet(c.get("held_by", "")) == user.fleet:
+            if c.get("public") or any(self.device_fleet(d) == user.fleet for d in self.holders(n)):
                 out.append(n)
         for key in self.conversations:
             if key[0] == "contact" and key[1] in user.identities and key[2] not in out:

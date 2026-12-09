@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.8",
+ "contract": "mecon-reader-core/1.0.0-draft.9",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -256,6 +256,240 @@
     "scope_bytes": 2,
     "label_separator_bytes": 2,
     "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - scope_bytes - sender_label_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message. A core maps the profile onto its own limits for the replay."
+   }
+  },
+  "chat-send": {
+   "service_token": "a per-deployment secret the runner holds; `valid` sends it, `wrong` sends a different string, `absent` sends no Authorization header",
+   "origin_allow_list": [
+    "https://reader.example.test"
+   ],
+   "description": "The two-fleets world with the chat send extensions: alice, in the north fleet, has two Companions. The first carries her sendable identity `alice_id` and a delegated identity `alice_rx` that only receives, the second carries a second sendable identity `alice_alt`, and one more assigned identity, `alice_nodev`, is carried by no Companion. The primary identity is the lowest-id sendable identity of the user, the first listed (`alice_id`). Carol, in the south fleet, has one Companion and one identity. A synthetic radio profile fixes the numbers the cases rely on: a native payload of 100 bytes, 4 bytes of framing on every send, a sender label (the identity's `sender_label` and a 2-byte separator) on channel sends, and three region scopes with their own overhead: `local` (2 bytes, direct messages only), `regional` (4 bytes, both) and `wide` (0 bytes, channels only). The default scope is the fleet's configured default for the target kind when it is offered for it (the north fleet's is `wide` for channels) and the narrowest scope offered otherwise. A direct message is sent only through a Companion that holds the contact (`held_by`, and `also_held_by` where a second Companion holds it too): bob is held by both of alice's Companions, cara by the first only. A core maps the profile onto its own limits for the replay; an implementation's real numbers are its own. Every name, key prefix and address is made up. Each case starts from a fresh copy with both switches on.",
+   "fleets": [
+    "north",
+    "south"
+   ],
+   "users": {
+    "alice": {
+     "email": "alice@example.test",
+     "display_name": "Alice (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "alice_companion",
+      "alice_companion_2"
+     ],
+     "identities": [
+      "alice_id",
+      "alice_alt",
+      "alice_rx",
+      "alice_nodev"
+     ]
+    },
+    "carol": {
+     "email": "carol@example.test",
+     "display_name": "Carol (synthetic)",
+     "fleet": "south",
+     "devices": [
+      "carol_companion"
+     ],
+     "identities": [
+      "carol_id"
+     ]
+    }
+   },
+   "devices": {
+    "alice_companion": {
+     "role": "companion",
+     "label": "Alice companion (synthetic)",
+     "reachable": true
+    },
+    "carol_companion": {
+     "role": "companion",
+     "label": "Carol companion (synthetic)",
+     "reachable": true
+    },
+    "alice_companion_2": {
+     "role": "companion",
+     "label": "Alice second companion (synthetic)",
+     "reachable": true
+    }
+   },
+   "identities": {
+    "alice_id": {
+     "display_name": "Alice (synthetic)",
+     "public_key_prefix": "a1a1a1a1",
+     "device": "alice_companion",
+     "can_send": true,
+     "send_authorization": "authorized",
+     "sender_label": "alice"
+    },
+    "carol_id": {
+     "display_name": "Carol (synthetic)",
+     "public_key_prefix": "c3c3c3c3",
+     "device": "carol_companion",
+     "can_send": true,
+     "send_authorization": "authorized",
+     "sender_label": "carol"
+    },
+    "alice_alt": {
+     "display_name": "Alice alt (synthetic)",
+     "public_key_prefix": "a2a2a2a2",
+     "device": "alice_companion_2",
+     "can_send": true,
+     "send_authorization": "authorized",
+     "sender_label": "alice-alt"
+    },
+    "alice_rx": {
+     "display_name": "Alice delegate (synthetic)",
+     "public_key_prefix": "a3a3a3a3",
+     "device": "alice_companion",
+     "can_send": false,
+     "send_authorization": "receive_only",
+     "sender_label": "alice-rx"
+    },
+    "alice_nodev": {
+     "display_name": "Alice spare (synthetic)",
+     "public_key_prefix": "a4a4a4a4",
+     "device": null,
+     "can_send": false,
+     "send_authorization": "device_absent",
+     "sender_label": "alice-spare"
+    }
+   },
+   "contacts": {
+    "bob": {
+     "display_name": "Bob (synthetic)",
+     "public_key_prefix": "b0b0b0b0",
+     "kind": "companion",
+     "held_by": "alice_companion",
+     "also_held_by": [
+      "alice_companion_2"
+     ]
+    },
+    "erin": {
+     "display_name": "Erin (synthetic)",
+     "public_key_prefix": "e5e5e5e5",
+     "kind": "companion",
+     "held_by": "carol_companion"
+    },
+    "cara": {
+     "display_name": "Cara (synthetic)",
+     "public_key_prefix": "c4c4c4c4",
+     "kind": "companion",
+     "held_by": "alice_companion"
+    }
+   },
+   "channels": {
+    "public": {
+     "name": "Public (synthetic)",
+     "visibility": "public",
+     "fleets": [
+      "north",
+      "south"
+     ]
+    },
+    "north_ops": {
+     "name": "Ops (synthetic)",
+     "visibility": "private",
+     "fleets": [
+      "north"
+     ]
+    },
+    "south_ops": {
+     "name": "Ops (synthetic)",
+     "visibility": "private",
+     "fleets": [
+      "south"
+     ]
+    }
+   },
+   "messages": [
+    {
+     "identity": "alice_id",
+     "peer": "bob",
+     "direction": "outbound",
+     "text": "hi bob (synthetic)",
+     "read": true
+    },
+    {
+     "identity": "alice_id",
+     "peer": "bob",
+     "direction": "inbound",
+     "text": "hello alice (synthetic)",
+     "read": false
+    },
+    {
+     "identity": "alice_id",
+     "channel": "north_ops",
+     "direction": "inbound",
+     "sender_label": "Bob (synthetic)",
+     "text": "ops note (synthetic)",
+     "read": true
+    },
+    {
+     "identity": "carol_id",
+     "peer": "erin",
+     "direction": "inbound",
+     "text": "hello carol (synthetic)",
+     "read": false
+    },
+    {
+     "identity": "carol_id",
+     "channel": "south_ops",
+     "direction": "inbound",
+     "sender_label": "Erin (synthetic)",
+     "text": "south note (synthetic)",
+     "read": true
+    },
+    {
+     "identity": "alice_alt",
+     "peer": "bob",
+     "direction": "inbound",
+     "text": "hello alt (synthetic)",
+     "read": false
+    }
+   ],
+   "switches": {
+    "sending": "on",
+    "lease_signing": "on"
+   },
+   "radio": {
+    "native_payload_bytes": 100,
+    "framing_bytes": 4,
+    "label_separator_bytes": 2,
+    "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - sender_label_bytes - scope_bytes, counted in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the identity's sender_label in UTF-8 bytes plus label_separator_bytes for a channel message."
+   },
+   "scopes": {
+    "local": {
+     "label": "Local (synthetic)",
+     "breadth": 0,
+     "scope_bytes": 2,
+     "targets": [
+      "contact"
+     ]
+    },
+    "regional": {
+     "label": "Regional (synthetic)",
+     "breadth": 1,
+     "scope_bytes": 4,
+     "targets": [
+      "contact",
+      "channel"
+     ]
+    },
+    "wide": {
+     "label": "Wide (synthetic)",
+     "breadth": 2,
+     "scope_bytes": 0,
+     "targets": [
+      "channel"
+     ]
+    }
+   },
+   "default_scope_rule": "The fleet's configured default scope for the target kind (`fleet_default_scopes`) when it is offered for the target; the narrowest scope offered when the fleet has none. The north fleet's default for channels is the wide scope; the south fleet has none.",
+   "fleet_default_scopes": {
+    "north": {
+     "channel": "wide"
+    }
    }
   }
  }

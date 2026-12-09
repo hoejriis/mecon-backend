@@ -45,11 +45,15 @@ REF = {"user_id": C.user_id, "session_ref": C.session_ref}
 SEND = {"client_draft_id": "drf_1", "client_attempt_id": "cat_1", "identity_id": "idn_1",
         "target": {"kind": "contact", "id": "con_1"}, "content": {"kind": "text", "text": "hello"}}
 PAGE = {"items": [], "next_cursor": None, "as_of": "2030-01-01T00:00:00Z"}
+TARGET = {"kind": "channel", "id": "chn_synthetic_ops"}
 BATCH = {"events": [], "cursor": "evc_synthetic_0001"}
 
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text())
+
+
+REPORT = fixture("local-send-report-request.json")["report"]
 
 
 def run(coro, bound=20):
@@ -143,7 +147,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.8"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.9"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -230,6 +234,11 @@ INVOCATIONS = [
     ("list_channels", (C,), {}, "listChannels", {"caller": REF}),
     ("create_send_attempt", (C, SEND), {}, "createSendAttempt", {"caller": REF, "request": SEND}),
     ("get_send_attempt", (C, "att_1"), {}, "getSendAttempt", {"caller": REF, "attempt_id": "att_1"}),
+    ("get_send_options", (C, "idn_1", TARGET, None), {}, "getSendOptions",
+     {"caller": REF, "identity_id": "idn_1", "target": TARGET}),
+    ("get_send_options", (C, "idn_1", TARGET, "scp_1"), {}, "getSendOptions",
+     {"caller": REF, "identity_id": "idn_1", "target": TARGET, "scope_id": "scp_1"}),
+    ("report_local_send", (C, REPORT), {}, "reportLocalSend", {"caller": REF, "report": REPORT}),
     ("read_events", (C, None, 0.0), {}, "readEvents", {"caller": REF, "cursor": None, "wait_s": 0.0}),
     ("read_events", (C, "evc_1", 40), {}, "readEvents", {"caller": REF, "cursor": "evc_1", "wait_s": 25.0}),
     ("create_lease", (C,), {}, "createLease", {"caller": REF}),
@@ -387,6 +396,19 @@ BAD_2XX = {
                                    dict(BATCH, events=[dict(fixture("event-batch.json")["events"][0],
                                                             kind="session_revoked")])),
     "attempt that is empty": ("create_send_attempt", (C, SEND), 201, {}),
+    "options that are empty": ("get_send_options", (C, "idn_1", TARGET, None), 200, {}),
+    "options with an extra member": ("get_send_options", (C, "idn_1", TARGET, None), 200,
+                                     dict(fixture("send-options.json"), hint="x")),
+    "options with an authorization outside the enum": ("get_send_options", (C, "idn_1", TARGET, None), 200,
+                                                       dict(fixture("send-options.json"), send_authorization="maybe")),
+    "options without their paths": ("get_send_options", (C, "idn_1", TARGET, None), 200,
+                                    {k: v for k, v in fixture("send-options.json").items() if k != "paths"}),
+    "a record that says the core transmitted": ("report_local_send", (C, REPORT), 201,
+                                                dict(fixture("local-send-record.json"), backend_transmissions=1)),
+    "a record on a path outside the enum": ("report_local_send", (C, REPORT), 201,
+                                            dict(fixture("local-send-record.json"), path="nfc")),
+    "a record without matched": ("report_local_send", (C, REPORT), 200,
+                                 {k: v for k, v in fixture("local-send-record.json").items() if k != "matched"}),
     "login started without request_id": ("start_login", ("a@example.test",), 202,
                                          {"poll_after_ms": 2000, "expires_at": "2030-01-01T00:00:00Z"}),
     "not JSON": ("list_identities", (C,), 200, b"not json"),
@@ -411,6 +433,14 @@ UNDECLARED = {
     "200 on startLogin (declares 202)": ("start_login", ("a@example.test",), 200, fixture("login-started.json")),
     "202 on getHealth": ("health", (), 202, fixture("health.json")),
     "403 on logout": ("logout", (C,), 403, {"code": "session_ended", "retryable": False}),
+    "201 on getSendOptions (declares 200)": ("get_send_options", (C, "idn_1", TARGET, None), 201,
+                                             fixture("send-options.json")),
+    "409 on getSendOptions (undeclared)": ("get_send_options", (C, "idn_1", TARGET, None), 409,
+                                                     {"code": "path_conflict", "retryable": False}),
+    "429 on getSendOptions": ("get_send_options", (C, "idn_1", TARGET, None), 429,
+                              {"code": "throttled", "retryable": True, "retry_after_s": 3}),
+    "202 on reportLocalSend": ("report_local_send", (C, REPORT), 202, fixture("local-send-record.json")),
+    "410 on reportLocalSend": ("report_local_send", (C, REPORT), 410, {"code": "cursor_expired", "retryable": False}),
     "410 on listMessages": ("list_messages", (C, "cnv_1", None, 50), 410, {"code": "cursor_expired",
                                                                           "retryable": False}),
 }
@@ -477,6 +507,34 @@ REFUSALS = {
     "422 scope_not_available": ("create_send_attempt", (C, SEND), 422, r("scope_not_available"),
                                 ("invalid", "scope_not_available", False, None)),
     "422 over_budget": ("create_send_attempt", (C, SEND), 422, OVER_BUDGET, ("invalid", "over_budget", False, None)),
+    "409 path_conflict on a send": ("create_send_attempt", (C, SEND), 409, r("path_conflict"),
+                                    ("conflict", "path_conflict", False, None)),
+    "403 session_ended on options": ("get_send_options", (C, "idn_1", TARGET, None), 403, r("session_ended"),
+                                     ("forbidden", "session_ended", False, None)),
+    "404 not_found on options": ("get_send_options", (C, "idn_1", TARGET, None), 404, r("not_found"),
+                                 ("not_found", "not_found", False, None)),
+    "422 scope_not_available on options": ("get_send_options", (C, "idn_1", TARGET, "scp_1"), 422,
+                                           r("scope_not_available"), ("invalid", "scope_not_available", False, None)),
+    "503 core_unavailable on options": ("get_send_options", (C, "idn_1", TARGET, None), 503,
+                                        r("core_unavailable", True), UNAVAILABLE),
+    "403 session_ended on a report": ("report_local_send", (C, REPORT), 403, r("session_ended"),
+                                      ("forbidden", "session_ended", False, None)),
+    "403 identity_receive_only on a report": ("report_local_send", (C, REPORT), 403, r("identity_receive_only"),
+                                              ("forbidden", "identity_receive_only", False, None)),
+    "403 identity_device_absent on a report": ("report_local_send", (C, REPORT), 403, r("identity_device_absent"),
+                                               ("forbidden", "identity_device_absent", False, None)),
+    "404 not_found on a report": ("report_local_send", (C, REPORT), 404, r("not_found"),
+                                  ("not_found", "not_found", False, None)),
+    "409 conflict on a report": ("report_local_send", (C, REPORT), 409, r("conflict"),
+                                 ("conflict", "conflict", False, None)),
+    "409 path_conflict on a report": ("report_local_send", (C, REPORT), 409, r("path_conflict"),
+                                      ("conflict", "path_conflict", False, None)),
+    "422 invalid on a report": ("report_local_send", (C, REPORT), 422, r("invalid"),
+                                ("invalid", "invalid", False, None)),
+    "429 throttled on a report": ("report_local_send", (C, REPORT), 429, r("throttled", True, retry_after_s=4),
+                                  ("throttled", "throttled", True, 4)),
+    "503 core_unavailable on a report": ("report_local_send", (C, REPORT), 503, r("core_unavailable", True),
+                                         UNAVAILABLE),
     "429 rate_limited on start": ("start_login", ("a@example.test",), 429, r("rate_limited", True, retry_after_s=60),
                                   ("throttled", "rate_limited", True, 60)),
     "429 rate_limited on poll": ("poll_login", ("r" * 20,), 429, r("rate_limited", True, retry_after_s=7),
@@ -515,6 +573,21 @@ REFUSALS = {
     "422 over_budget marked retryable": ("create_send_attempt", (C, SEND), 422, dict(OVER_BUDGET, retryable=True),
                                          UNAVAILABLE),
     "422 invalid carrying a budget": ("create_send_attempt", (C, SEND), 422, r("invalid", used_bytes=95), UNAVAILABLE),
+    "403 sending_disabled on options": ("get_send_options", (C, "idn_1", TARGET, None), 403, r("sending_disabled"),
+                                        UNAVAILABLE),
+    "403 identity_receive_only on options": ("get_send_options", (C, "idn_1", TARGET, None), 403,
+                                             r("identity_receive_only"), UNAVAILABLE),
+    "422 invalid on options": ("get_send_options", (C, "idn_1", TARGET, None), 422, r("invalid"), UNAVAILABLE),
+    "422 malformed_request on options": ("get_send_options", (C, "idn_1", TARGET, None), 422,
+                                         r("malformed_request"), UNAVAILABLE),
+    "422 over_budget on options": ("get_send_options", (C, "idn_1", TARGET, None), 422, OVER_BUDGET, UNAVAILABLE),
+    "409 conflict on options": ("get_send_options", (C, "idn_1", TARGET, None), 409, r("conflict"), UNAVAILABLE),
+    "403 sending_disabled on a report": ("report_local_send", (C, REPORT), 403, r("sending_disabled"), UNAVAILABLE),
+    "422 scope_not_available on a report": ("report_local_send", (C, REPORT), 422, r("scope_not_available"),
+                                            UNAVAILABLE),
+    "422 over_budget on a report": ("report_local_send", (C, REPORT), 422, OVER_BUDGET, UNAVAILABLE),
+    "422 malformed_request on a report": ("report_local_send", (C, REPORT), 422, r("malformed_request"), UNAVAILABLE),
+    "409 invalid on a report": ("report_local_send", (C, REPORT), 409, r("invalid"), UNAVAILABLE),
     "409 carrying invalid": ("create_send_attempt", (C, SEND), 409, r("invalid"), UNAVAILABLE),
     "422 validation_failed on a page": ("list_devices", (C, None, 50), 422, r("validation_failed"), UNAVAILABLE),
     "429 throttled on login": ("start_login", ("a@example.test",), 429, r("throttled", True, retry_after_s=60),
@@ -869,6 +942,7 @@ PATTERNED = {
     "^[0-9A-F]{16}$": ("0F3A9B7C2D4E6F81", 2),
     "^[A-Za-z0-9_-]{43}$": ("A" * 20 + "3" + "b_-" + "c" * 19, 20),
     "^1\\.[0-9]+$": ("1.3", 2),
+    "^[0-9A-Fa-f]{16}$": ("0123456789abcdef", 3),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),
 }
 ARABIC_INDIC_THREE = "\u0663"
@@ -888,7 +962,7 @@ def _patterned(schema, where, out):
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 7, [w for w, _ in found]
+    assert len(found) == 8, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where
@@ -911,3 +985,136 @@ def test_pattern_classes_are_ascii_and_dollar_is_the_end_of_input():
     assert not compiled(r"^ab$").search("ab\n") and compiled(r"^ab$").search("ab")
     assert compiled(r"^a\$b$").search("a$b") and compiled(r"^[$]$").search("$")  # escaped and in a class: literal
     assert not compiled(r"^(a$|b)c").search("a\nc")
+
+
+# ---- the chat send extensions, through the adapter ----
+
+def test_the_adapter_returns_the_options_and_the_record_as_the_core_sent_them(tmp_path):
+    options, record = fixture("send-options.json"), fixture("local-send-record.json")
+    got, seen = run(calls(tmp_path, [answer(200, options), answer(201, record), answer(200, record)],
+                          [("get_send_options", (C, "idn_1", TARGET, "scp_1"), {}),
+                           ("report_local_send", (C, REPORT), {}), ("report_local_send", (C, REPORT), {})]))
+    assert got[0] == options  # every member, the extension members included, unchanged
+    assert [(g.record, g.created) for g in got[1:]] == [(record, True), (record, False)]
+    assert [q["path"] for q in seen] == ["/reader/send-options/get", "/reader/local-send-reports/create",
+                                         "/reader/local-send-reports/create"]
+    assert seen[0]["body"]["scope_id"] == "scp_1"
+
+
+def test_a_send_attempt_keeps_the_extension_members_the_core_sent(tmp_path):
+    attempt = dict(fixture("send-attempt-queued.json"), scope_id="scp_synthetic_regional")
+    got, _ = run(calls(tmp_path, [answer(201, attempt)], [("create_send_attempt", (C, SEND), {})]))
+    assert got[0].attempt == attempt and got[0].created is True
+
+
+def _chat_send_facade(tmp_path, user, capabilities, scenario):
+    """The facade, the HTTP adapter and the stub core over the chat-send world, as `user`. `scenario(client, origin,
+    stub)` drives it and its answer is returned."""
+    desc = CORE.worlds["worlds"]["chat-send"]
+    world = world_from_core_description(desc)
+    stub = StubReaderCore(world)
+    s = world.mint_session(user)
+    caller = Caller(session_ref=world.session_ref(s), user_id=world.users[user].id, display_name=user, role="user",
+                    break_glass=False, capabilities=capabilities, expires_at=C.expires_at, csrf_token="c" * 32)
+    origin = desc["origin_allow_list"][0]
+
+    async def go():
+        async with serve(stub) as base:
+            core = HttpReaderCore(base, token_file(tmp_path, stub.token), timeout_s=2.0)
+            app = create_app(FixedLookup(caller), core, FacadeConfig(reader_origins=(origin,)))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=origin) as client:
+                client.cookies.set(COOKIE, "synthetic-cookie-value", domain=httpx.URL(origin).host, path="/")
+                out = await scenario(client, origin, stub)
+            await core.aclose()
+            return out
+    return run(go(), bound=30)
+
+
+WITH_EXTENSIONS = {**C.capabilities, "send_extensions": "available"}
+
+
+async def _ids(client):
+    idns = {i["display_name"]: i for i in (await client.get(PREFIX + "/identities")).json()["items"]}
+    contacts = {c["display_name"]: c["id"] for c in (await client.get(PREFIX + "/contacts")).json()["items"]}
+    channels = {c["name"]: c["id"] for c in (await client.get(PREFIX + "/channels")).json()["items"]}
+    return idns, contacts, channels
+
+
+def test_the_facade_serves_the_send_options_and_the_extension_members_through_the_core(tmp_path):
+    async def scenario(client, origin, stub):
+        idns, contacts, channels = await _ids(client)
+        me = idns["Alice (synthetic)"]["id"]
+        q = {"identity_id": me, "target_kind": "channel", "target_id": channels["Ops (synthetic)"]}
+        options = await client.get(PREFIX + "/send-options", params=q)
+        rx = await client.get(PREFIX + "/send-options", params=dict(q, identity_id=idns["Alice delegate (synthetic)"]["id"]))
+        bad = await client.get(PREFIX + "/send-options", params=dict(q, scope_id="scp_never_offered_synthetic"))
+        missing = await client.get(PREFIX + "/send-options", params={"identity_id": me})
+        session = await client.get(PREFIX + "/session")
+        return idns, options, rx, bad, missing, session
+    idns, options, rx, bad, missing, session = _chat_send_facade(tmp_path, "alice", WITH_EXTENSIONS, scenario)
+    assert options.status_code == 200 and options.headers["cache-control"] == "no-store"
+    body = options.json()
+    assert body["budget"]["max_bytes"] == 89 and body["send_authorization"] == "authorized"
+    assert [s["label"] for s in body["scopes"] if s["default"]] == ["Wide (synthetic)"]
+    assert rx.status_code == 200 and rx.json()["budget"] is None and rx.json()["scopes"] == []
+    assert (bad.status_code, bad.json()["code"]) == (422, "scope_not_available")
+    assert (missing.status_code, missing.json()["code"]) == (422, "invalid")
+    assert session.json()["capabilities"]["send_extensions"] == "available"
+    # the identity members the core sends reach the browser untouched
+    me = idns["Alice (synthetic)"]
+    assert me["primary"] is True and me["send_authorization"] == "authorized"
+    assert me["paths"] == {"backend": "available", "direct": "permitted"}
+    assert idns["Alice delegate (synthetic)"]["primary"] is False
+
+
+def test_the_facade_records_a_local_send_report_and_relays_the_core_refusals_unchanged(tmp_path):
+    async def scenario(client, origin, stub):
+        idns, contacts, channels = await _ids(client)
+        me, bob = idns["Alice (synthetic)"]["id"], contacts["Bob (synthetic)"]
+        report = dict(REPORT, identity_id=me, target={"kind": "contact", "id": bob}, client_attempt_id="cat_e2e",
+                      client_draft_id="drf_e2e")
+
+        async def post(body, key=None):
+            return await client.post(PREFIX + "/local-send-reports", json=body,
+                                     headers={"Idempotency-Key": key or body["client_attempt_id"], "Origin": origin})
+        first, again = await post(report), await post(report)
+        changed = await post(dict(report, content={"kind": "text", "text": "another"}))
+        rx = await post(dict(report, identity_id=idns["Alice delegate (synthetic)"]["id"], client_attempt_id="cat_rx"))
+        sent = dict(SEND, identity_id=me, target={"kind": "contact", "id": bob}, client_attempt_id="cat_sent")
+        await client.post(PREFIX + "/send-attempts", json=sent, headers={"Idempotency-Key": "cat_sent", "Origin": origin})
+        conflict = await post(dict(report, client_attempt_id="cat_sent"))
+        send_conflict = await client.post(PREFIX + "/send-attempts", json=dict(sent, client_attempt_id="cat_e2e"),
+                                          headers={"Idempotency-Key": "cat_e2e", "Origin": origin})
+        mismatch = await post(report, key="cat_other")
+        return first, again, changed, rx, conflict, send_conflict, mismatch, stub.requests
+    first, again, changed, rx, conflict, send_conflict, mismatch, requests = _chat_send_facade(
+        tmp_path, "alice", WITH_EXTENSIONS, scenario)
+    assert first.status_code == 201 and again.status_code == 200 and first.json() == again.json()
+    assert first.json()["backend_transmissions"] == 0 and first.json()["path"] == "ble"
+    assert (changed.status_code, changed.json()["code"]) == (409, "conflict")
+    assert (rx.status_code, rx.json()["code"], rx.json()["retryable"]) == (403, "identity_receive_only", False)
+    assert (conflict.status_code, conflict.json()["code"]) == (409, "path_conflict")
+    assert (send_conflict.status_code, send_conflict.json()["code"]) == (409, "path_conflict")
+    assert (mismatch.status_code, mismatch.json()["code"]) == (422, "invalid")
+    # the mismatched key never reached the core
+    assert [r["operation"] for r in requests if r["operation"] == "reportLocalSend"] == ["reportLocalSend"] * 5
+
+
+def test_without_the_capability_both_routes_answer_404_after_the_session_and_the_core_is_never_asked(tmp_path):
+    async def scenario(client, origin, stub):
+        idns, contacts, channels = await _ids(client)
+        me = idns["Alice (synthetic)"]["id"]
+        before = len(stub.requests)
+        options = await client.get(PREFIX + "/send-options", params={
+            "identity_id": me, "target_kind": "contact", "target_id": contacts["Bob (synthetic)"]})
+        report = await client.post(PREFIX + "/local-send-reports", json=dict(
+            REPORT, identity_id=me, target={"kind": "contact", "id": contacts["Bob (synthetic)"]}),
+            headers={"Idempotency-Key": REPORT["client_attempt_id"], "Origin": origin})
+        session = await client.get(PREFIX + "/session")
+        return options, report, session, stub.requests[before:]
+    for caps in (C.capabilities, {**C.capabilities, "send_extensions": "unavailable"},
+                 {**C.capabilities, "send_extensions": "forbidden"}):
+        options, report, session, asked = _chat_send_facade(tmp_path, "alice", caps, scenario)
+        assert (options.status_code, options.json()["code"]) == (404, "not_found")
+        assert (report.status_code, report.json()["code"]) == (404, "not_found")
+        assert asked == [] and session.json()["capabilities"] == dict(caps)

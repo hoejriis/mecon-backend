@@ -122,6 +122,14 @@ class LoginPoll:
 
 
 @dataclass(frozen=True)
+class LoginApproval:
+    """What confirming a sign-in link did (reader-core draft 12)."""
+    outcome: Literal["approved", "signed_in"]  # approved: a login link; the Reader that asked signs in on its poll
+    credential: str | None = None  # only with "signed_in": the confirming browser's new session cookie value
+    expires_at: datetime | None = None  # the new session's expiry, with the credential
+
+
+@dataclass(frozen=True)
 class Page:
     items: list[dict[str, Any]]
     next_cursor: str | None
@@ -172,6 +180,13 @@ class ReaderCore(Protocol):
 
     async def poll_login(self, request_id: str, *, client_address: str) -> LoginPoll:
         """Poll a login request; over the limit for `client_address`, CoreError("throttled", "rate_limited")."""
+        ...
+
+    async def approve_link(self, token: str, *, origin: str | None, sec_fetch_site: str | None,
+                           client_address: str) -> LoginApproval:
+        """Confirm a sign-in link (reader-core draft 12). The token is used whatever it confirms. Refusals:
+        CoreError("throttled", "rate_limited") over the per-source limit, ("forbidden", "origin_rejected") by the
+        login Origin rule, ("not_found", "not_found") for a token that approves nothing."""
         ...
 
     async def logout(self, caller: Caller) -> None: ...

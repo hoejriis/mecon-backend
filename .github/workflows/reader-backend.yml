@@ -1,10 +1,10 @@
 name: reader-backend
 on:
   pull_request:
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', '.github/workflows/reader-backend.yml']
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', '.github/workflows/reader-backend.yml']
   push:
     branches: [main, 'reader-backend/**']
-    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', '.github/workflows/reader-backend.yml']
+    paths: ['reader-backend/**', 'contracts/reader-api/**', 'contracts/observations/**', 'contracts/session-lookup/**', 'contracts/reader-core/**', 'contracts/public-map/**', 'contracts/fleet-receivers/**', 'processing/src/mecon_processing/store.py', 'deploy/app-test/**', 'core/src/**', 'core/tests/interop_driver.py', 'core/tests/identity_helpers.py', 'core/tests/helpers.py', '.github/workflows/reader-backend.yml']
 permissions:
   contents: read
 concurrency:
@@ -27,7 +27,7 @@ jobs:
         run: pip install --require-hashes --no-deps -r requirements-dev.lock
       - name: Reader API, observation, session-lookup, reader-core and public map cases, facade, adapter and feed rules, guards
         run: python -m pytest -q -ra -m "not interop" --junitxml=pytest.xml
-      - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters)
+      - name: Facade interop harness against the stub cores (every case over HTTP and SSE, both HTTP adapters) and the public core (session cases)
         run: python -m pytest -q -ra -m interop
       - uses: actions/upload-artifact@v4
         if: always()

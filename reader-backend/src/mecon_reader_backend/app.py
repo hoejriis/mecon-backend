@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import ipaddress
 import json
 import logging
@@ -11,9 +12,11 @@ import weakref
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
+from urllib.parse import parse_qsl
+
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from . import validation as v
@@ -31,12 +34,16 @@ CONTRACT_VERSION = "1.0"
 KIND_STATUS = {"not_found": 404, "forbidden": 403, "conflict": 409, "unavailable": 503, "invalid": 422,
                "gone": 410, "throttled": 429}
 
+PAGE_OPERATIONS = frozenset({"openLoginLink", "confirmLoginLink"})  # these answer HTML for a person
+
 # The statuses each operation declares in openapi.yaml (tests/test_guards.py checks this table
 # against the document). A core answer whose status an operation does not declare is not passed on.
 DECLARED: dict[str, frozenset[int]] = {
     "getHealth": frozenset({200}),
     "startLogin": frozenset({202, 403, 422}),
     "pollLogin": frozenset({200}),
+    "openLoginLink": frozenset({200, 404}),
+    "confirmLoginLink": frozenset({200, 303, 403, 404, 429, 503}),
     "getSession": frozenset({200, 401, 503}),
     "logout": frozenset({204, 401, 403, 503}),
     "listDevices": frozenset({200, 401, 422, 503}),
@@ -93,6 +100,7 @@ class FacadeConfig:
     # address for the core's per-client login limits. Empty: the connection's peer address is the client's.
     trusted_proxies: tuple[str, ...] = ()
     login_decoy_lifetime_s: int = 900  # the expires_at of the 202 answered when the core says rate_limited
+    reader_home: str = "/"  # where a sign-in link's confirmation sends a browser it signed in (same origin)
     max_streams_per_user: int = 5  # concurrent GET /events streams per user; one more ends that user's oldest
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -130,6 +138,45 @@ def _set_cookie(resp: Response, credential: str, expires_at: datetime | None, se
         max_age = max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds()))
     # Host-only: no Domain attribute. __Host- requires Secure and Path=/.
     resp.set_cookie(COOKIE, credential, max_age=max_age, path="/", secure=secure, httponly=True, samesite="strict")
+
+
+# ---- the sign-in link pages (Reader API draft 18) ----
+# Plain HTML for a person: no script, no inline style, nothing fetched. The token appears only in the form's hidden
+# field, is never logged, and the pages are never cached or sent on as a referrer.
+
+LINK_FORM_MAX_BYTES = 4096
+PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; "
+                                           "base-uri 'none'"}
+PAGE_TEXT = {
+    200: ("Confirm sign-in", "Confirm that you want to sign in to the MECON Reader."),
+    404: ("Link not valid", "This sign-in link is not valid. It may have been used already or have expired. "
+                            "Ask for a new one from the Reader."),
+    403: ("Not confirmed", "This confirmation did not come from the Reader's own page, so nothing was approved."),
+    429: ("Too many attempts", "Too many sign-in confirmations came from here. Wait a while and open the link again."),
+    503: ("Try again later", "Sign-in cannot be confirmed right now. Open the link again in a few minutes."),
+}
+APPROVED_TEXT = ("Login approved", "The login is approved. Go back to the Reader that asked: it signs in by itself. "
+                                   "This browser is not signed in.")
+
+
+def html_page(status: int, title: str, text: str, form_token: str | None = None,
+              headers: dict[str, str] | None = None) -> HTMLResponse:
+    form = ""
+    if form_token is not None:
+        form = (f'<form method="post" action="{PREFIX}/login/link">'
+                f'<input type="hidden" name="token" value="{html.escape(form_token, quote=True)}">'
+                '<button type="submit">Confirm sign-in</button></form>')
+    body = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="referrer" content="no-referrer">'
+            f'<title>{html.escape(title)}</title></head><body><main><h1>{html.escape(title)}</h1>'
+            f'<p>{html.escape(text)}</p>{form}</main></body></html>')
+    return HTMLResponse(body, status_code=status, headers=PAGE_HEADERS | (headers or {}))
+
+
+def status_page(status: int, headers: dict[str, str] | None = None) -> HTMLResponse:
+    return html_page(status, *PAGE_TEXT[status], headers=headers)
 
 
 def _clear_cookie(resp: Response) -> None:
@@ -258,6 +305,17 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         handler.__name__ = op
         return handler
 
+    def page_endpoint(op: str, fn: Callable[[Request], Awaitable[Response]]):
+        """An operation that answers HTML pages: never a JSON error, never the token in a log line."""
+        async def handler(request: Request) -> Response:
+            try:
+                return await fn(request)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("unhandled error in %s: %s", op, type(exc).__name__)
+                return status_page(503)
+        handler.__name__ = op
+        return handler
+
     def address_of(request: Request) -> str:
         return client_address(request.client.host if request.client else None,
                               request.headers.get("x-forwarded-for"), trusted)
@@ -349,6 +407,63 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                 raise Refusal(503, "unavailable", "login could not complete", retryable=True)
             _set_cookie(resp, poll.credential, poll.expires_at, cfg.cookie_secure)
         return resp
+
+    async def open_login_link(request: Request) -> Response:
+        # Approves nothing and reaches no core: a mail scanner or a link preview that fetches the link changes nothing.
+        token = request.query_params.get("token")
+        if not v.link_token(token) or len(request.query_params.getlist("token")) != 1:
+            return status_page(404)
+        return html_page(200, *PAGE_TEXT[200], form_token=token)
+
+    async def link_form_token(request: Request) -> str | None:
+        """The one `token` of a urlencoded form within LINK_FORM_MAX_BYTES; None for anything else."""
+        media = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media != "application/x-www-form-urlencoded":
+            return None
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > LINK_FORM_MAX_BYTES:
+                return None
+        try:
+            pairs = parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=True,
+                              max_num_fields=4)
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if len(pairs) != 1 or pairs[0][0] != "token" or not v.link_token(pairs[0][1]):
+            return None
+        return pairs[0][1]
+
+    async def confirm_login_link(request: Request) -> Response:
+        origin, site = request.headers.get("origin"), request.headers.get("sec-fetch-site")
+        if cfg.login_origin_precheck and not login_origin_allowed(origin, site, cfg.reader_origins):
+            return status_page(403)
+        token = await link_form_token(request)
+        if token is None:
+            return status_page(404)
+        try:
+            approval = await asyncio.wait_for(
+                core.approve_link(token, origin=origin, sec_fetch_site=site, client_address=address_of(request)),
+                cfg.core_timeout_s)
+        except CoreError as e:
+            if e.kind == "not_found":
+                return status_page(404)
+            if e.kind == "forbidden" and e.code == "origin_rejected":
+                return status_page(403)
+            if e.kind == "throttled":
+                return status_page(429, {"Retry-After": str(e.retry_after_s or 60)})
+            return status_page(503)
+        except (asyncio.TimeoutError, ConnectionError, OSError):
+            return status_page(503)
+        if approval.outcome == "approved" and approval.credential is None:
+            return html_page(200, *APPROVED_TEXT)
+        if approval.outcome == "signed_in" and approval.credential:
+            resp = Response(status_code=303, headers={"Location": cfg.reader_home, "Cache-Control": "no-store",
+                                                      "Referrer-Policy": "no-referrer"})
+            _set_cookie(resp, approval.credential, approval.expires_at, cfg.cookie_secure)
+            return resp
+        log.warning("core answered a link approval the facade cannot use")
+        return status_page(503)
 
     async def get_session(request: Request) -> Response:
         c = await authenticate(request, "session")
@@ -619,6 +734,9 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
     table = [
         ("/health", "GET", "getHealth", get_health),
         ("/login", "POST", "startLogin", start_login),
+        # The link routes come first: "link" would match {request_id}.
+        ("/login/link", "GET", "openLoginLink", open_login_link),
+        ("/login/link", "POST", "confirmLoginLink", confirm_login_link),
         ("/login/{request_id}", "GET", "pollLogin", poll_login),
         ("/session", "GET", "getSession", get_session),
         ("/logout", "POST", "logout", logout),
@@ -656,7 +774,8 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/leases", "POST", "createLease", create_lease),
         ("/leases/keys", "GET", "listLeaseKeys", list_lease_keys),
     ]
-    routes = [Route(PREFIX + path, endpoint(op, fn), methods=[method], name=op) for path, method, op, fn in table]
+    routes = [Route(PREFIX + path, page_endpoint(op, fn) if op in PAGE_OPERATIONS else endpoint(op, fn),
+                    methods=[method], name=op) for path, method, op, fn in table]
     operations = {op: (method, PREFIX + path) for path, method, op, _ in table}
     if (observation_scope is None) != (reception_store is None):
         raise ValueError("observations need both ports: an ObservationScope and a ReceptionStore")

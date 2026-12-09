@@ -24,7 +24,7 @@ from typing import Any
 import uvicorn
 
 from ..core_schema import valid
-from ..ports import Caller, CoreError, Denied, EventBatch, LoginPoll, Page, Revocation, Subscribed
+from ..ports import Caller, CoreError, Denied, EventBatch, LoginApproval, LoginPoll, Page, Revocation, Subscribed
 from ..reader_core_schemas import OPERATIONS
 from .core import FakeReaderCore
 from .lookup import FakeSessionLookup
@@ -251,6 +251,14 @@ def poll_wire(p: LoginPoll) -> dict[str, Any]:
     return body
 
 
+def approval_wire(a: LoginApproval) -> dict[str, Any]:
+    body: dict[str, Any] = {"outcome": a.outcome}
+    if a.outcome == "signed_in":
+        body["credential"] = a.credential
+        body["expires_at"] = iso(a.expires_at)
+    return body
+
+
 def error_wire(e: CoreError) -> tuple[int, dict[str, Any]]:
     body: dict[str, Any] = {"code": e.code, "retryable": e.retryable}
     if e.kind == "throttled" and e.retry_after_s:
@@ -271,6 +279,10 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
                                                client_address=b["client_address"])
         if op == "pollLogin":
             return 200, poll_wire(await core.poll_login(b["request_id"], client_address=b["client_address"]))
+        if op == "approveLogin":
+            return 200, approval_wire(await core.approve_link(b["token"], origin=b["origin"],
+                                                              sec_fetch_site=b["sec_fetch_site"],
+                                                              client_address=b["client_address"]))
         if op == "logout":
             await core.logout(c)
             return 204, None

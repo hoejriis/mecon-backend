@@ -111,6 +111,10 @@ class CoreReplay:
             self.session(args["session_ref"]).expires_at = now() - timedelta(seconds=1)
         elif name == "approve-login":
             self.core.approve_login(args["request_id"])
+        elif name == "login-link":
+            captured = self.core.login_link(args["request_id"])
+        elif name == "sign-in-link":
+            captured = self.core.sign_in_link(args["user"])
         elif name == "exhaust-login-limit":
             self.core.exhaust_login_limit(args["client_address"])
         elif name == "set-switch":

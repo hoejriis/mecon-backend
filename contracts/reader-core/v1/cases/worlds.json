@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.6",
+ "contract": "mecon-reader-core/1.0.0-draft.7",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -64,7 +64,7 @@
    "origin_allow_list": [
     "https://reader.example.test"
    ],
-   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), and dora, in alice's fleet, with no device and no identity. Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing, 2 bytes of region scope, and for a channel message the sending identity's `sender_label` and a 2-byte separator (so a direct message may be 94 bytes of text).",
+   "description": "Two users in two fleets that share nothing private (alice and carol: a device and an identity each, private direct messages each, one channel shared by both fleets and one private channel per fleet), bram, in alice's fleet, with a Companion and three identities (one that sends, a delegate that only receives, and a spare that no Companion carries; the send cases for the identity refusals use him, so that alice's lease keeps one kind of identity), and dora, in alice's fleet, with no device and no identity. Every name, key prefix, origin and address is made up. Each case starts from a fresh copy with both switches on. Ids (users, sessions, devices, conversations, attempts) are the core's own: a case captures every id it uses and assumes none. A synthetic radio profile fixes the numbers the budget cases rely on: a native payload of 100 bytes, 4 bytes of framing, 2 bytes of region scope, and for a channel message the sending identity's `sender_label` and a 2-byte separator (so a direct message may be 94 bytes of text).",
    "fleets": [
     "north",
     "south"
@@ -98,6 +98,19 @@
      "fleet": "north",
      "devices": [],
      "identities": []
+    },
+    "bram": {
+     "email": "bram@example.test",
+     "display_name": "Bram (synthetic)",
+     "fleet": "north",
+     "devices": [
+      "bram_companion"
+     ],
+     "identities": [
+      "bram_id",
+      "bram_rx",
+      "bram_nodev"
+     ]
     }
    },
    "devices": {
@@ -109,6 +122,11 @@
     "carol_companion": {
      "role": "companion",
      "label": "Carol companion (synthetic)",
+     "reachable": true
+    },
+    "bram_companion": {
+     "role": "companion",
+     "label": "Bram companion (synthetic)",
      "reachable": true
     }
    },
@@ -126,6 +144,29 @@
      "device": "carol_companion",
      "can_send": true,
      "sender_label": "carol"
+    },
+    "bram_id": {
+     "display_name": "Bram (synthetic)",
+     "public_key_prefix": "b2b2b2b2",
+     "device": "bram_companion",
+     "can_send": true,
+     "sender_label": "bram"
+    },
+    "bram_rx": {
+     "display_name": "Bram delegate (synthetic)",
+     "public_key_prefix": "b3b3b3b3",
+     "device": "bram_companion",
+     "can_send": false,
+     "send_authorization": "receive_only",
+     "sender_label": "bram-rx"
+    },
+    "bram_nodev": {
+     "display_name": "Bram spare (synthetic)",
+     "public_key_prefix": "b4b4b4b4",
+     "device": null,
+     "can_send": false,
+     "send_authorization": "device_absent",
+     "sender_label": "bram-spare"
     }
    },
    "contacts": {

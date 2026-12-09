@@ -143,7 +143,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.6"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.7"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -470,6 +470,12 @@ REFUSALS = {
     "422 validation_failed": ("mark_read", (C, "cnv_1", "msg_9"), 422, r("validation_failed"),
                               ("invalid", "validation_failed", False, None)),
     "422 invalid content": ("create_send_attempt", (C, SEND), 422, r("invalid"), ("invalid", "invalid", False, None)),
+    "403 identity_receive_only": ("create_send_attempt", (C, SEND), 403, r("identity_receive_only"),
+                                  ("forbidden", "identity_receive_only", False, None)),
+    "403 identity_device_absent": ("create_send_attempt", (C, SEND), 403, r("identity_device_absent"),
+                                   ("forbidden", "identity_device_absent", False, None)),
+    "422 scope_not_available": ("create_send_attempt", (C, SEND), 422, r("scope_not_available"),
+                                ("invalid", "scope_not_available", False, None)),
     "422 over_budget": ("create_send_attempt", (C, SEND), 422, OVER_BUDGET, ("invalid", "over_budget", False, None)),
     "429 rate_limited on start": ("start_login", ("a@example.test",), 429, r("rate_limited", True, retry_after_s=60),
                                   ("throttled", "rate_limited", True, 60)),
@@ -494,7 +500,14 @@ REFUSALS = {
     "403 carrying not_found": ("get_conversation", (C, "cnv_1"), 403, r("not_found"), UNAVAILABLE),
     "403 origin_rejected on a read": ("list_devices", (C, None, 50), 403, r("origin_rejected"), UNAVAILABLE),
     "422 over_budget on a read": ("list_devices", (C, None, 50), 422, OVER_BUDGET, UNAVAILABLE),
-    "422 scope_not_available on a send": ("create_send_attempt", (C, SEND), 422, r("scope_not_available"), UNAVAILABLE),
+    "403 identity_receive_only on a read": ("list_devices", (C, None, 50), 403, r("identity_receive_only"), UNAVAILABLE),
+    "403 identity_device_absent on a mark read": ("mark_read", (C, "cnv_1", "msg_9"), 403, r("identity_device_absent"),
+                                                  UNAVAILABLE),
+    "404 carrying identity_receive_only": ("create_send_attempt", (C, SEND), 404, r("identity_receive_only"), UNAVAILABLE),
+    "422 scope_not_available on a read": ("list_devices", (C, None, 50), 422, r("scope_not_available"), UNAVAILABLE),
+    "422 scope_not_available carrying a budget": ("create_send_attempt", (C, SEND), 422,
+                                                  r("scope_not_available", budget=OVER_BUDGET["budget"]), UNAVAILABLE),
+    "422 made-up code on a send": ("create_send_attempt", (C, SEND), 422, r("scope_unknown"), UNAVAILABLE),
     "422 over_budget without the budget": ("create_send_attempt", (C, SEND), 422, r("over_budget", used_bytes=95),
                                            UNAVAILABLE),
     "422 over_budget without used_bytes": ("create_send_attempt", (C, SEND), 422,
@@ -689,6 +702,83 @@ def test_the_facade_relays_the_cores_over_budget_with_its_budget_and_bytes(tmp_p
     assert body["used_bytes"] == 95 and body["budget"]["max_bytes"] == 94 and body["budget"]["unit"] == "bytes"
     assert sorted(body) == ["budget", "code", "message", "request_id", "retryable", "used_bytes"]
     assert fits.status_code == 201  # the refused attempt id was not recorded: the same id is a new attempt
+
+
+def _bram_facade_send(tmp_path, identity_name, text="hello (synthetic)", scope_id=None, target="Bob (synthetic)"):
+    """Sends through the facade, the HTTP adapter and the stub core as bram (alice's fleet: a Companion, a sending
+    identity, a receive-only delegate and a spare no Companion carries) and answers the facade's response."""
+    desc = CORE.worlds["worlds"]["two-fleets"]
+    world = world_from_core_description(desc)
+    stub = StubReaderCore(world)
+    s = world.mint_session("bram")
+    bram = Caller(session_ref=world.session_ref(s), user_id=world.users["bram"].id, display_name="Bram", role="user",
+                  break_glass=False, capabilities=dict(C.capabilities), expires_at=C.expires_at)
+    origin = desc["origin_allow_list"][0]
+
+    async def go():
+        async with serve(stub) as base:
+            core = HttpReaderCore(base, token_file(tmp_path, stub.token), timeout_s=2.0)
+            app = create_app(FixedLookup(bram), core, FacadeConfig(reader_origins=(origin,)))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=origin) as client:
+                client.cookies.set(COOKIE, "synthetic-cookie-value", domain=httpx.URL(origin).host, path="/")
+                idns = {i["display_name"]: i["id"] for i in (await client.get(PREFIX + "/identities")).json()["items"]}
+                contacts = (await client.get(PREFIX + "/contacts")).json()["items"]
+                peer = next(c["id"] for c in contacts if c["display_name"] == target)
+                body = dict(SEND, identity_id=idns[identity_name], target={"kind": "contact", "id": peer},
+                            content={"kind": "text", "text": text})
+                if scope_id is not None:
+                    body["scope_id"] = scope_id
+                resp = await client.post(PREFIX + "/send-attempts", json=body,
+                                         headers={"Idempotency-Key": body["client_attempt_id"], "Origin": origin})
+            await core.aclose()
+            return resp
+    return run(go(), bound=30)
+
+
+def test_the_facade_relays_the_identity_refusals_of_the_core_unchanged(tmp_path):
+    rx = _bram_facade_send(tmp_path, "Bram delegate (synthetic)")
+    nodev = _bram_facade_send(tmp_path, "Bram spare (synthetic)")
+    ok = _bram_facade_send(tmp_path, "Bram (synthetic)")
+    assert rx.status_code == 403 and rx.json()["code"] == "identity_receive_only" and rx.json()["retryable"] is False
+    assert nodev.status_code == 403 and nodev.json()["code"] == "identity_device_absent" \
+        and nodev.json()["retryable"] is False
+    assert sorted(rx.json()) == sorted(nodev.json()) == ["code", "message", "request_id", "retryable"]
+    assert ok.status_code == 201
+
+
+def test_the_facade_relays_the_cores_scope_not_available_unchanged(tmp_path):
+    resp = _bram_facade_send(tmp_path, "Bram (synthetic)", scope_id="scp_unknown_synthetic")
+    body = resp.json()
+    assert resp.status_code == 422 and body["code"] == "scope_not_available" and body["retryable"] is False
+    assert sorted(body) == ["code", "message", "request_id", "retryable"]
+    assert _bram_facade_send(tmp_path, "Bram (synthetic)").status_code == 201  # nothing was recorded
+
+
+def test_the_facade_checks_run_in_the_contracts_order_through_the_adapter(tmp_path):
+    long = "b" + "x" * 94
+    over = _bram_facade_send(tmp_path, "Bram (synthetic)", text=long, scope_id="scp_unknown_synthetic")
+    assert (over.status_code, over.json()["code"]) == (422, "scope_not_available")  # the scope before the budget
+    rx = _bram_facade_send(tmp_path, "Bram delegate (synthetic)", text=long, scope_id="scp_unknown_synthetic")
+    assert (rx.status_code, rx.json()["code"]) == (403, "identity_receive_only")  # the identity before the scope
+
+
+def test_a_refusal_code_the_facade_does_not_know_stays_unavailable(tmp_path):
+    async def go():
+        async def handler(req, receive, send):
+            await answer(403, r("identity_unknown_synthetic"))(req, receive, send)
+        async with serve(Scripted(handler)) as base:
+            core = HttpReaderCore(base, token_file(tmp_path), timeout_s=2.0)
+            app = create_app(FixedLookup(C), core, FacadeConfig(reader_origins=("https://reader.example.test",)))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                         base_url="https://reader.example.test") as client:
+                client.cookies.set(COOKIE, "synthetic-cookie-value", domain="reader.example.test", path="/")
+                resp = await client.post(PREFIX + "/send-attempts", json=SEND,
+                                         headers={"Idempotency-Key": SEND["client_attempt_id"],
+                                                  "Origin": "https://reader.example.test"})
+            await core.aclose()
+            return resp
+    resp = run(go(), bound=30)
+    assert resp.status_code == 503 and resp.json()["code"] == "unavailable" and resp.json()["retryable"] is True
 
 
 # ---- the entry point ----

@@ -19,9 +19,7 @@ NO_ROUTE = "GET /send-options is not served: the facade answers 404 where the ex
 NO_REPORT = "POST /local-send-reports is not served: the facade answers 404 where the extension records the report"
 NO_MEMBERS = "no chat send extension member is served (primary, send_authorization, paths) and no send_extensions capability is advertised"
 NO_HISTORY = "the fake core does not enter an accepted send in the conversation's history, so the one message the case counts is absent"
-NO_AUTH = "a send as an identity that may not send is answered 404 where the extension answers 403 identity_receive_only or identity_device_absent"
 NO_LISTED = "the fake core does not list a transmitted send in the history, so the message the case counts (with its packet hash and heard evidence) is absent"
-NO_SCOPE = "no region scope is known: a named scope is refused as an invalid member (422 invalid) where the extension answers scope_not_available"
 
 NO_WRITES = "the contact and channel writes are not served: the facade answers 404 where the extension answers 201, 200 or its own refusal"
 NO_WRITES_CAPABILITY = "the session does not advertise capabilities.contact_channel_writes, which the extension adds"
@@ -41,9 +39,6 @@ EXPECTED_FAILURES = {
     "identities-12": "the fake core lists only the contacts a fleet device holds by its first holder, and a send through a Companion that does not hold the contact is not failed",
     "identities-13": NO_ROUTE,
     "identities-14": NO_ROUTE,
-    "identities-04": NO_AUTH,
-    "identities-05": NO_AUTH,
-    "identities-08": NO_AUTH,
     "budget-01": NO_ROUTE,
     "budget-02": NO_ROUTE,
     "budget-04": NO_HISTORY,
@@ -53,7 +48,6 @@ EXPECTED_FAILURES = {
     "scope-02": NO_ROUTE,
     "scope-03": NO_ROUTE,
     "scope-04": NO_ROUTE,
-    "scope-05": NO_SCOPE,
     "scope-06": NO_ROUTE,
     "scope-07": NO_ROUTE,
     "scope-08": NO_ROUTE,
@@ -74,7 +68,6 @@ EXPECTED_FAILURES = {
     "history-06": NO_LISTED,
     "history-07": NO_LISTED,
     "history-08": NO_LISTED,
-    "identities-09": "with sending switched off the facade answers 403 sending_disabled before it asks the core, so a foreign identity is not a 404 as the extension requires",
     "history-09": NO_LISTED,
     "paths-10": NO_REPORT,
     "paths-12": NO_REPORT,

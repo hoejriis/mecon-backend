@@ -65,7 +65,9 @@ By public path and method, never by excluding a prefix. Each entry below is chec
 | `POST /api/reader/v1/login` | reader-api/v1 | rest |
 | `GET /api/reader/v1/login/link` | reader-api/v1 | rest |
 | `POST /api/reader/v1/login/link` | reader-api/v1 | rest |
+| `GET /api/reader/v1/login/link/script.js` | reader-api/v1 | rest |
 | `GET /api/reader/v1/login/{request_id}` | reader-api/v1 | rest |
+| `POST /api/reader/v1/login/{request_id}/confirm` | reader-api/v1 | rest |
 | `GET /api/reader/v1/session` | reader-api/v1 | rest |
 | `POST /api/reader/v1/logout` | reader-api/v1 | rest |
 | `GET /api/reader/v1/devices` | reader-api/v1 | rest |

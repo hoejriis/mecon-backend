@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.18`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.19`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -21,9 +21,11 @@ This public contract defines the interface between the MECON Reader and an autho
 |---|---|
 | `GET /health` | Unauthenticated liveness and the deployed commit |
 | `POST /login` | Request a magic-link login for an existing account; the same 202 whether or not the account exists |
-| `GET /login/{request_id}` | Poll the request; the session cookie is set on the single `approved` answer |
-| `GET /login/link?token=` | (M9 draft) The page a sign-in link opens; approves nothing |
-| `POST /login/link` | (M9 draft) Confirm a sign-in link from that page (a form post) |
+| `GET /login/{request_id}` | Poll the request; `approved` means: ask the user for the confirmation code (no cookie since draft 19) |
+| `POST /login/{request_id}/confirm` | (M9 draft) Send the confirmation code; the correct code sets the session cookie, once |
+| `GET /login/link` | (M9 draft) The page a link opens (token in the URL fragment); approves nothing |
+| `GET /login/link/script.js` | (M9 draft) The page's script, which moves the token from the fragment into its form |
+| `POST /login/link` | (M9 draft) Confirm a link from that page (a form post) |
 | `POST /logout` | Revoke the current session server-side |
 | `GET /session` | Current user, authorized scopes, API capabilities and contract version |
 | `GET /devices` | Assigned Companion IDs, role, capability evidence, battery, reachability and freshness |
@@ -477,16 +479,16 @@ The two are independent: an Instance Admin who owns no fleet has `admin` and not
 
 ## Sign-in links (M9 draft)
 
-**Draft, additive.** Version `1.0.0-draft.18` adds the two operations a sign-in link needs, with reader-core `1.0.0-draft.12` adding `approveLogin` behind them. The M1 login operations are unchanged.
+**Draft.** Version `1.0.0-draft.18` added the link page and its confirmation; `1.0.0-draft.19` binds the approval to the client that asked, with a typed confirmation code, and **changes M1's login**: no poll sets the cookie any more. Reader-core `1.0.0-draft.12` and `1.0.0-draft.13` carry the same steps (`approveLogin`, `confirmLogin`).
 
-- **Opening approves nothing.** A link in a login mail, an invitation or an operator's sign-in link opens `GET /login/link?token=...`: a plain HTML page whose form posts the token to `POST /login/link`. Opening it reaches no core and signs no one in, so a mail scanner or link preview that fetches the link changes nothing.
-- **The confirmation.** `POST /login/link` takes the form (`application/x-www-form-urlencoded`, one `token`). It is pre-session, so it carries no CSRF token; the Origin rule of `POST /login` protects it, with a per-source limit. The token is single use whatever it confirms:
-  - a **login link** (from `POST /login`) answers a page saying the login is approved; the browser that confirms is not signed in, and the Reader that asked receives the session cookie on its next poll;
-  - a **sign-in link** (an invitation, or an operator's link for a first administrator or a recovery) answers 303 to the Reader with `Set-Cookie`: the confirming browser is signed in, and an invitation activates its account.
-- **Refusals** are pages too: 404 for a token that approves nothing (unknown, used, expired, or its account cannot sign in), one answer for all of them; 403 for the Origin rule; 429 over the limit; 503 when the Backend cannot answer.
-- **Pages.** No script and no inline style; `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, so the token is neither cached nor sent on. A page's words are not part of the contract.
-- **The token in a query string.** The transport rule above keeps credentials out of query strings. A link token is the one exception the link itself forces: it is single use, lives 15 minutes (an invitation 7 days), approves nothing on a GET, and the page is never cached or sent as a referrer. A session credential never appears in a URL.
-- **Executed.** Five cases, `session-19` to `session-23`, with the actions `login-link` and `sign-in-link`, which capture a link's token by the implementation's own test means. The public facade passes them against its fake core, and against the public core in `core/` over HTTP.
+- **Why a code.** Without it, whoever holds a `request_id` receives the session once the mail's recipient approves: an attacker could start a login for someone else's address, keep polling, and wait for the victim to press the button in a genuine mail. Now the approval only shows a code; the session goes to the client the code is typed into.
+- **The flow.** `POST /login` starts a request (its `request_id` holds 128 or more random bits) and mails a link; the mail never carries the code. The link opens `GET /login/link#token=...`: the token is in the URL fragment, which no server or log sees; the page's script (`GET /login/link/script.js`, same origin, no inline script) moves it into the page's form. Opening the page approves nothing, so a mail scanner or link preview changes nothing; the page says "if you did not ask for this, close the page". `POST /login/link` confirms it; the page that answers shows the **confirmation code** and when the login was started. The Reader that asked sees `approved` on its poll, asks its user for the code, and sends it to `POST /login/{request_id}/confirm`; the correct code answers 204 with the session cookie, once, and later polls read `delivered`.
+- **The code** is 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0, O, 1, I or L), about 40 bits. A request takes at most **5** codes: each wrong one is 422 `code_rejected` with `attempts_left`, and the fifth ends the request (the right code is then 404 and the poll reads `expired`). A code sent before the link is confirmed is 409 `not_approved` and counts no attempt. The confirm step is pre-session (no CSRF token) and follows the Origin rule of `POST /login` and per-source limits.
+- **Link kinds.** A **login link** shows the code and signs no browser in. A mailed **invitation** activates its account after the POST and signs no browser in; the person then signs in by `POST /login`. A **bearer link**, printed by an operator for a first administrator, a recovery or an invitation where the Backend sends no mail, signs the confirming browser in (303 with `Set-Cookie`): it is a separate, named flow, never mailed, single use, and short-lived, and an instance without mail is operator-mediated for sign-in.
+- **Refusals** on the link POST are pages: 404 for a token that approves nothing (unknown, used, expired, or its account cannot use it), one answer for all of them; 403 for the Origin rule; 429 over the limit; 503 when the Backend cannot answer.
+- **Pages.** No inline script or style; `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A page's words are not part of the contract.
+- **Session lifetime.** A session lives 30 days from sign-in, absolute: there is no idle expiry and no renewal. Renewal waits for its own contract.
+- **Executed.** The cases `session-06`, `-07` and `session-19` to `session-27`, with the actions `approve-login` (which captures the code the page shows), `login-link`, `sign-in-link` and `invite-link`.
 
 ## Device assignment offers (M8 draft)
 
@@ -565,7 +567,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.18`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.19`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

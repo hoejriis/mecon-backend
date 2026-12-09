@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.12
+  version: 1.0.0-draft.13
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -248,32 +248,46 @@ info:
     API answers the same 202 on login start and `pending` on a poll, so a
     limit reveals nothing about which addresses have accounts.
 
-    ## Sign-in links (draft 12)
+    ## Sign-in links and the confirmation code (draft 13)
 
-    `approveLogin` is a draft. It carries the Reader API's draft link
-    confirmation (`POST /login/link`): the step a mailed or handed-over link
-    takes once its recipient confirms it. The token travels from the link to
-    the core in the request body only. Opening the link is the facade's
-    confirmation page, which calls nothing here, so a mail scanner that
-    fetches links approves nothing.
+    `approveLogin` (draft 12) carries the Reader API's link confirmation
+    (`POST /login/link`): the step a mailed or handed-over link takes once
+    its recipient confirms it. The token travels from the link to the core
+    in the request body only. Opening the link is the facade's page, which
+    calls nothing here, so a mail scanner that fetches links approves
+    nothing.
 
     The core stores each approve token only as a hash and accepts it once.
-    An unknown, used or expired token, and one whose account cannot sign in,
-    all answer the same **404 `not_found`**. A token is one of two kinds:
+    An unknown, used or expired token, and one whose account cannot use it,
+    all answer the same **404 `not_found`**. A token is one of three kinds:
 
-    - A **login link** (from `startLogin`): the answer is `approved` and
-      carries no session. The browser that confirms is not signed in; the
-      Reader that started the login gets the session on its next
-      `pollLogin` (`approved` once, then `delivered`).
-    - A **sign-in link** (an invitation, or a link an operator made for a
-      first administrator or a recovery): the answer is `signed_in` with the
-      new session's `credential` and `expires_at`, and the facade sets the
-      cookie on the browser that confirmed. An invitation activates its
-      account first.
+    - A **login link** (from `startLogin`): the answer is `approved` with a
+      short **confirmation code** and the time the login was started, and
+      no session. The page shows the code; its reader types it into the
+      Reader that asked, which sends it with `confirmLogin`. The mail never
+      carries the code, so whoever holds only a `request_id` (an attacker
+      who started a login for someone else's address) cannot finish it,
+      and the recipient's approval goes only to the client the code is
+      typed into.
+    - A mailed **invitation**: the answer is `activated` and carries no
+      session. The account can now sign in by a login link.
+    - A **bearer link**, printed by an operator for a first administrator,
+      a recovery, or an invitation on an instance with no mail: the answer
+      is `signed_in` with the new session's `credential` and `expires_at`,
+      and the facade sets the cookie on the browser that confirmed. Whoever
+      holds such a link holds the account until it is used or expires, so
+      it is never mailed and lives 15 minutes.
+
+    Draft 13 changes the login flow this way: `pollLogin` answers
+    `approved` once the link is confirmed but **never carries a session**;
+    the session is released by `confirmLogin` on the correct code, once.
+    The code is 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (about
+    40 bits). Each request takes at most **5** codes; the fifth wrong one
+    ends the request (it then reads `expired`). A `request_id` holds 128 or
+    more random bits, independent of the approve token.
 
     The core keys a limit on `client_address` (429 `rate_limited`), checked
-    first, then the Origin rule of `startLogin` (403 `origin_rejected`). The
-    M1 operations are unchanged.
+    first, then the Origin rule of `startLogin` (403 `origin_rejected`).
 
     ## Errors
 
@@ -476,10 +490,10 @@ paths:
       operationId: pollLogin
       summary: Poll a login request by its id
       description: |
-        `approved` is answered exactly once and carries the new session's
-        cookie value (`credential`) and `expires_at`; the facade sets the
-        cookie and never stores the value. Later polls answer `delivered`. An
-        unknown id reads as the Reader API's `GET /login/{request_id}`
+        `approved` means the link was confirmed and the Reader should ask its
+        user for the confirmation code (draft 13); it carries no session.
+        After `confirmLogin` has released the session the request reads
+        `delivered`. An unknown id reads as the Reader API's `GET /login/{request_id}`
         describes; an expired one reads `expired`. Over the limit for
         `client_address` it is 429 `rate_limited`, which the facade answers as
         `pending`. Pre-session, so no caller.
@@ -516,9 +530,11 @@ paths:
         answers: 429 `rate_limited` over the limit for `client_address`, 403
         `origin_rejected` by the Origin rule of `startLogin`, 404 `not_found`
         for a token that approves nothing (unknown, used, expired, or its
-        account cannot sign in; one answer for all). A login link answers
-        `approved` with no session; a sign-in link answers `signed_in` with
-        the session for the confirming browser. Either way the token is used.
+        account cannot use it; one answer for all). A login link answers
+        `approved` with the confirmation code and no session; a mailed
+        invitation answers `activated`; a printed bearer link answers
+        `signed_in` with the session for the confirming browser. Either way
+        the token is used.
       requestBody:
         required: true
         content:
@@ -534,6 +550,7 @@ paths:
               schema: { $ref: '#/components/schemas/LoginApproval' }
               examples:
                 approved: { externalValue: fixtures/login-approval-approved.json }
+                activated: { externalValue: fixtures/login-approval-activated.json }
                 signedIn: { externalValue: fixtures/login-approval-signed-in.json }
         '401': { $ref: '#/components/responses/ServiceUnauthorized' }
         '403':
@@ -552,6 +569,57 @@ paths:
               schema: { $ref: '#/components/schemas/RateLimited' }
               examples:
                 rateLimited: { externalValue: fixtures/refusal-rate-limited.json }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/login/confirm:
+    post:
+      tags: [session]
+      operationId: confirmLogin
+      summary: Release a login's session on its confirmation code (draft 13)
+      description: |
+        Draft 13. Pre-session, so no caller. Checks, after the transport
+        answers: 429 `rate_limited` over the limit for `client_address`; 404
+        `not_found` for a request that is unknown, expired, ended by too many
+        codes, or already delivered; 409 `not_approved` while its link is
+        not yet confirmed (the code is not checked and no attempt is
+        counted); 422 `code_rejected` for a wrong code, with
+        `attempts_left` (0 means the request has ended). On the correct
+        code the answer carries the new session, once; the request then
+        reads `delivered`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginConfirmRequest' }
+            examples:
+              confirm: { externalValue: fixtures/login-confirm-request.json }
+      responses:
+        '200':
+          description: The session, for the client that typed the code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginConfirmed' }
+              examples:
+                confirmed: { externalValue: fixtures/login-confirmed.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The link is not confirmed yet (code `not_approved`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '422':
+          description: A wrong code (`code_rejected`, with `attempts_left`), or a malformed body (`malformed_request`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                codeRejected: { externalValue: fixtures/refusal-code-rejected.json }
+        '429':
+          description: Over the confirmation limit for `client_address` (code `rate_limited`, with `retry_after_s`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RateLimited' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/logout:
@@ -1948,12 +2016,14 @@ components:
       type: object
       required: [outcome]
       additionalProperties: false
-      description: 'Draft 12. `credential` and `expires_at` come with `signed_in` and only with it.'
+      description: 'Draft 13. `code` and `requested_at` come with `approved` only; `credential` and `expires_at` with `signed_in` only.'
       properties:
         outcome:
           type: string
-          enum: [approved, signed_in]
-          description: '`approved`: a login link; the Reader that asked gets the session on its next poll. `signed_in`: a sign-in link; the session is for the confirming browser.'
+          enum: [approved, activated, signed_in]
+          description: '`approved`: a login link; the page shows `code`, which the user types into the Reader that asked. `activated`: a mailed invitation; no session. `signed_in`: a printed bearer link; the session is for the confirming browser.'
+        code: { $ref: '#/components/schemas/LoginCode' }
+        requested_at: { $ref: '#/components/schemas/Timestamp', description: 'When the login was started.' }
         credential:
           type: string
           minLength: 1
@@ -1963,28 +2033,62 @@ components:
       oneOf:
         - properties: { outcome: { const: signed_in } }
           required: [credential, expires_at]
+          not: { anyOf: [{ required: [code] }, { required: [requested_at] }] }
         - properties: { outcome: { const: approved } }
+          required: [code, requested_at]
           not: { anyOf: [{ required: [credential] }, { required: [expires_at] }] }
+        - properties: { outcome: { const: activated } }
+          not: { anyOf: [{ required: [credential] }, { required: [expires_at] }, { required: [code] },
+                         { required: [requested_at] }] }
 
-    LoginPoll:
+    LoginCode:
+      type: string
+      pattern: '^[2-9A-HJ-KMNP-Z]{8}$'
+      description: 'Draft 13. A confirmation code: 8 characters from 23456789ABCDEFGHJKMNPQRSTUVWXYZ. Secret until typed; never logged.'
+
+    LoginConfirmRequest:
       type: object
-      required: [state]
+      required: [request_id, code, client_address]
       additionalProperties: false
-      description: '`credential` and `expires_at` come with `approved` and only with it.'
+      description: Draft 13.
       properties:
-        state: { type: string, enum: [pending, approved, delivered, expired] }
-        poll_after_ms: { type: integer, minimum: 500 }
+        request_id: { type: string, minLength: 16, maxLength: 128 }
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: As the user typed it; the core compares it, after upper-casing, in constant time.
+        client_address:
+          type: string
+          minLength: 1
+          maxLength: 64
+          anyOf: [{ format: ipv4 }, { format: ipv6 }]
+          description: The browser's IP address, an IP literal, as the facade derives it behind its trusted proxies.
+
+    LoginConfirmed:
+      type: object
+      required: [credential, expires_at]
+      additionalProperties: false
+      description: Draft 13. The new session, released once.
+      properties:
         credential:
           type: string
           minLength: 1
           maxLength: 4096
           description: The new session's cookie value. The facade sets it as the cookie and never stores or logs it.
         expires_at: { $ref: '#/components/schemas/Timestamp' }
-      oneOf:
-        - properties: { state: { const: approved } }
-          required: [credential, expires_at]
-        - properties: { state: { enum: [pending, delivered, expired] } }
-          not: { anyOf: [{ required: [credential] }, { required: [expires_at] }] }
+
+    LoginPoll:
+      type: object
+      required: [state]
+      additionalProperties: false
+      description: 'Draft 13: no state carries a session; `confirmLogin` releases it.'
+      properties:
+        state:
+          type: string
+          enum: [pending, approved, delivered, expired]
+          description: '`approved`: the link is confirmed; ask the user for the code.'
+        poll_after_ms: { type: integer, minimum: 500 }
 
     Refusal:
       type: object
@@ -1998,11 +2102,12 @@ components:
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
                  lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available,
                  path_conflict, invalid_link, already_held, not_held, already_member, not_member, revision_conflict,
-                 public_channel_fixed, channel_not_shareable, push_endpoint_rejected]
+                 public_channel_fixed, channel_not_shareable, push_endpoint_rejected, code_rejected, not_approved]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
         used_bytes: { type: integer, minimum: 0, description: 'Only on a 422 over_budget: the UTF-8 bytes of the text.' }
+        attempts_left: { type: integer, minimum: 0, maximum: 4, description: 'Only on a 422 code_rejected.' }
 
     SendBudget:
       description: |
@@ -2124,7 +2229,7 @@ components:
       type: object
       required: [request_id, poll_after_ms, expires_at]
       properties:
-        request_id: { type: string }
+        request_id: { type: string, description: 'Holds 128 or more random bits, independent of the approve token (draft 13).' }
         poll_after_ms: { type: integer, minimum: 500 }
         expires_at: { $ref: '#/components/schemas/Timestamp' }
 

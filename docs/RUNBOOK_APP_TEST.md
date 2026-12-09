@@ -1,0 +1,118 @@
+# Runbook: the app test endpoint
+
+A hosted Reader API for testing the native app's sign-in and reads from a real phone, before any public core serves users. It is the Reader API facade (`reader-backend/`) in front of the in-repo stub session lookup and stub reader core, over a synthetic world, in one container. Files: [`reader-backend/Dockerfile.app-test`](../reader-backend/Dockerfile.app-test), [`deploy/app-test/`](../deploy/app-test/), code in [`reader-backend/src/mecon_reader_backend/app_test/`](../reader-backend/src/mecon_reader_backend/app_test/).
+
+It holds no real users, devices or keys, and no real core sits behind it: every name, address, key prefix and message comes from the world file [`app_test/world.json`](../reader-backend/src/mecon_reader_backend/app_test/world.json). It keeps everything in memory, so a restart starts a fresh world: every session ends (the app gets 401) and read marks reset.
+
+## What it serves
+
+- The Reader API v1 under `/api/reader/v1/`, as the facade serves it on main. The contract version is the Reader API document on main when the image was built (`1.0.0-draft.17` now). `GET /session` states it as `contract_version: "1.0"`, the form its schema allows (major and minor only); `GET /health` gives the image's commit in `commit`.
+- Sign-in is the real flow: `POST /login`, then poll `GET /login/{request_id}`, then the `__Host-mecon_session` cookie on the one `approved` poll. There is no mailbox; the endpoint approves by itself (below).
+- `GET /events` runs live: `POST /conversations/{id}/read` produces a `conversation` event; an operator session end closes an open stream after one `session_revoked` envelope, and the next request answers 401 with the cookie cleared.
+- The facade's own rules hold as in production: the login and write Origin check, the CSRF token on writes, `Cache-Control: no-store`, and the cookie set `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, host-only. The cookie is `Secure`, so the endpoint must be reached over https.
+
+**What the app sends:** `Origin: <APP_TEST_ORIGIN>` on `POST /login` and on every write (a request with no Origin and no `Sec-Fetch-Site: same-origin` is refused 403 `origin_rejected`), and `X-CSRF-Token` with the token from `GET /session` on every write.
+
+## The world
+
+The Reader API cases' two-fleets world with example.org addresses and more synthetic messages.
+
+| Address | Fleet | Devices | Sign-in |
+| --- | --- | --- | --- |
+| `alice@example.org` | north | 1 Companion | approved automatically after `APP_TEST_APPROVE_AFTER_S` (3 s) |
+| `carol@example.org` | south | 1 Companion | approved automatically after 3 s |
+| `dora@example.org` | north | none (her identity is carried by no Companion: she reads, cannot send) | approved automatically after 3 s |
+
+Each account has an unread conversation, a channel conversation and a direct conversation. The message "only Alice may read this (synthetic)" is in Alice's direct conversation with Bob and no other account can read it. The two fleets share only the `Public (synthetic)` channel; each has its own `Ops (synthetic)` channel.
+
+Reserved addresses (no accounts):
+
+| Address | What happens |
+| --- | --- |
+| `expire@example.org` | 202, then `pending` until its request expires after `APP_TEST_EXPIRE_AFTER_S` (30 s), then `expired`. Never approved, not even by the operator. |
+| `delivered@example.org` | approved at once and signed in as Alice: the first poll reads `approved` (with the cookie), every later poll `delivered`, the case of an approval already delivered elsewhere. |
+
+Any other address is unknown and behaves as the contract says: 202 with the same body as for an account, `pending`, then `expired` once the login lifetime (`APP_TEST_LOGIN_LIFETIME_S`, 900 s) is over.
+
+Anyone who can reach the endpoint can sign in as any world account: that is its purpose, and why it holds synthetic data only.
+
+## Deploy
+
+Prerequisites: Docker Engine with the compose plugin, a DNS name for the test (the "test name") pointing at the host, and a reverse proxy on the host that terminates TLS for it with a publicly trusted certificate.
+
+1. Build the image from a checkout of the commit to deploy (the repository root):
+   ```sh
+   docker build -f reader-backend/Dockerfile.app-test --build-arg REVISION="$(git rev-parse HEAD)" -t mecon-app-test:local .
+   ```
+   To build elsewhere, move it with `docker save mecon-app-test:local | gzip > app-test.tar.gz` and `docker load < app-test.tar.gz`.
+2. Copy `deploy/app-test/compose.yml` and `deploy/app-test/env.example` to a directory on the host, `env.example` as `.env`, and set `APP_TEST_ORIGIN=https://<test name>` (no trailing slash). The other values have working defaults:
+
+   | Variable | Default | Meaning |
+   | --- | --- | --- |
+   | `APP_TEST_IMAGE` | `mecon-app-test:local` | the image |
+   | `APP_TEST_ORIGIN` | none (required) | the https origin the app sends; the facade's allowed origin |
+   | `APP_TEST_BIND` | `127.0.0.1` | the host address the port is published on |
+   | `APP_TEST_PORT` | `8787` | the host port |
+   | `APP_TEST_TRUSTED_PROXY` | none | an address or CIDR whose `X-Forwarded-For` is believed (optional: the endpoint applies no login limit, so it only changes the client address the stub core is told) |
+   | `APP_TEST_APPROVE_AFTER_S` | `3` | seconds before a world account's login is approved |
+   | `APP_TEST_EXPIRE_AFTER_S` | `30` | the lifetime of `expire@example.org`'s request |
+   | `APP_TEST_LOGIN_LIFETIME_S` | `900` | the lifetime of every other login request |
+
+3. Start it and check it answers:
+   ```sh
+   docker compose --env-file .env config > /dev/null && echo compose ok
+   docker compose --env-file .env up -d
+   curl -s http://127.0.0.1:8787/api/reader/v1/health      # {"status":"ok","commit":"<the commit>",...}
+   ```
+   The container runs as uid 10001 with a read-only root, no capabilities and `no-new-privileges`; it writes only to its `/tmp` tmpfs. It needs no secret: the service token between the facade and the stub cores is made at random on each start, kept in a mode-600 file under `/tmp`, never printed and removed at exit.
+4. Point the reverse proxy at it. Only the Reader API path is needed. The proxy terminates TLS, forwards the `Origin` header unchanged and does not buffer `text/event-stream` answers. With Caddy (which does all three by default and gets a publicly trusted certificate itself):
+   ```
+   <test name> {
+       handle /api/reader/v1/* {
+           reverse_proxy 127.0.0.1:8787
+       }
+       respond 404
+   }
+   ```
+5. Check from outside, over https:
+   ```sh
+   curl -s https://<test name>/api/reader/v1/health
+   curl -s -X POST -H 'Origin: https://<test name>' -H 'Content-Type: application/json' \
+        -d '{"email":"nobody@example.org"}' https://<test name>/api/reader/v1/login     # 202
+   ```
+
+## Operator commands
+
+The control channel is a unix socket inside the container (`/tmp/mecon-app-test/control.sock`, mode 600, in a mode-700 directory). No port is published for it, so only a command run inside the container reaches it:
+
+```sh
+docker compose exec app-test python -m mecon_reader_backend.app_test ctl <command> [args]
+```
+
+| Command | Effect |
+| --- | --- |
+| `status` | the accounts, the reserved addresses, the number of pending logins and live sessions per account, the switches. Never a request id, credential or session reference. |
+| `approve <address>` | approve every pending login request of that account (for an account left out of `sign_in.auto_approve` in the world file, or before the delay is over) |
+| `approve <request-id>` | approve one pending request by its id; a request for no account cannot be approved |
+| `end-sessions <address>` | end every live session of that account. The facade hears it on the revocation feed: an open `GET /events` sends `session_revoked` and closes, and the next request answers 401 with the cookie cleared. |
+| `capability <name> unavailable` / `available` | mark a capability unavailable or back. `send` is the sending switch: the core then refuses sends and identities read `can_send: false`. The others (`devices`, `messaging`, `events`, `observations`) change only what `GET /session` reports. |
+| `core down` / `core up` | the core cannot answer: every request that reaches it answers 503 `unavailable` (retryable, the cookie kept) and `GET /health` reads `degraded`; `up` restores it |
+
+The exit status is 0 when the command was applied, 1 when it was refused (the answer says why) and 2 when the socket cannot be reached. Each applied command is logged (`docker compose logs app-test`) without any request id.
+
+A capability switch reaches `GET /session` within about 5 s: the facade caches a session answer that long. For the same reason `GET /session` may still answer 200 for up to 5 s after `core down`, while every call to the core answers 503 at once. A session end reaches the facade over its revocation feed and takes effect at once.
+
+## Lifetime and removal
+
+The endpoint is up for a test window and torn down after it. Nothing persists: there is no volume.
+
+```sh
+docker compose --env-file .env down
+docker image rm mecon-app-test:local
+```
+
+Then remove the reverse proxy's block for the test name and reload the proxy, remove the DNS name, and delete the copied `compose.yml` and `.env`.
+
+## CI
+
+The `app-test-endpoint` job of [`.github/workflows/reader-backend.yml`](../.github/workflows/reader-backend.yml) builds the image, checks it runs unprivileged with no secret in its environment and refuses to start without an origin, checks the compose example publishes only the facade's port on loopback unless told otherwise, runs the container as above (read-only root, no capabilities, loopback only, short expiry times), and replays the endpoint's guarantees against it over HTTP with [`scripts/app_test_replay.py`](../reader-backend/scripts/app_test_replay.py), the operator commands through `docker exec`: sign-in with each world account, the expired and delivered addresses, an unknown address, the contract version in `GET /session`, the world each account reads (the message only Alice may read included), a `conversation` event on `/events` after mark-read, an operator session end as a revoked session, and the capability and core switches. CI reaches the container over plain HTTP on loopback; the replay keeps the `Secure` cookie itself and checks every attribute it was set with, so nothing in the endpoint is relaxed for the test.

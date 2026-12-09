@@ -152,7 +152,7 @@ An option wins over its variable. A malformed value (an unknown switch spelling,
 
 ## Fake adapters
 
-[`fakes/`](src/mecon_reader_backend/fakes/) builds an in-memory world from a `worlds.json` description and implements both ports over it: users, fleets, devices, identities, contacts, channels, messages, read marks, the two switches, send attempts, events and their retention, and Ed25519 lease keys that can be rotated and revoked. A lease is signed as `LeaseToken` describes. The fakes exist for the tests and for poking at the API locally. They are not an implementation of the core.
+[`fakes/`](src/mecon_reader_backend/fakes/) builds an in-memory world from a `worlds.json` description and implements both ports over it: users, fleets, devices, identities, contacts, channels, messages, read marks, the two switches, send attempts, events and their retention, and Ed25519 lease keys that can be rotated and revoked. A lease is signed as `LeaseToken` describes. The fakes exist for the tests, for poking at the API locally and for the [app test endpoint](#app-test-endpoint). They are not an implementation of the core.
 
 ## Run
 
@@ -188,6 +188,10 @@ PYTHONPATH=src python -m mecon_reader_backend --core-url http://core.internal:80
 `--world` wins over `MECON_READER_CORE_URL` when both are set.
 
 The facade's own bounds on a lookup and a core call are set just above the adapters', so an adapter's timeout answers first.
+
+## App test endpoint
+
+[`app_test/`](src/mecon_reader_backend/app_test/) runs the facade as a hosted test endpoint for the native app: `python -m mecon_reader_backend.app_test --origin https://<test name>` starts the stub session lookup and the stub reader core ([`fakes/stubs.py`](src/mecon_reader_backend/fakes/stubs.py), the same stubs the tests run) on one loopback port over a synthetic world ([`app_test/world.json`](src/mecon_reader_backend/app_test/world.json)), and the facade in front of them with both HTTP adapters, on `--host` and `--port` (127.0.0.1:8787). The service token between them is made at random on each start, written to a mode-600 file in a private temporary directory, never printed and removed at exit. Sign-in approves itself: a world account's request after `--approve-after-s` (3), a reserved address's request expires after `--expire-after-s` (30) or is approved at once and read `delivered` on the next poll, and any other address reads `pending`, then `expired` after `--login-lifetime-s` (900). `python -m mecon_reader_backend.app_test ctl <command>` sends an operator command (approve, end an account's sessions, a capability switch, the core switch, status) over a unix socket (`--control-socket`, mode 600). Every option also reads a `MECON_APP_TEST_...` variable (`--help`). The image, the compose example, the world's addresses, the operator commands and removal are in [docs/RUNBOOK_APP_TEST.md](../docs/RUNBOOK_APP_TEST.md). [`tests/test_app_test.py`](tests/test_app_test.py) covers the sign-in rules, the world, the operator commands and socket, and runs [`scripts/app_test_replay.py`](scripts/app_test_replay.py) against the endpoint in process; CI runs the same replay against the built image.
 
 ## Facade interop harness
 
@@ -233,16 +237,17 @@ The `reader-backend` workflow replays every published case from `contracts/reade
 - a cross-check of the hand-written validators against the OpenAPI schemas;
 - a self-test showing that the runner fails a case whose expectation is not met;
 - the facade interop harness against the stub cores, as its own step (above), and the observation interop harness against the facade;
+- the app test endpoint's image, run read-only with no capabilities, and the replay of its guarantees over HTTP (`app-test-endpoint`);
 - the mutation check.
 
 It also replays every session lookup case from `contracts/session-lookup/v1/cases`, read in place, on two targets. One pytest item runs per case and target. A case that does not apply is skipped with its reason, never counted as passed, and a guard fails if a case is skipped without being listed or listed and then run.
 
-- **`http`**: a stub core ([`tests/stub_core.py`](tests/stub_core.py)) on a loopback socket, which serves the contract over the fake world. Each request is sent raw, as the case writes it, and the answer is checked against the case. Each lookup is then sent through `HttpSessionLookup`, which must send exactly the case's body with the service token and map the answer to the same meaning. With an absent or wrong token, the adapter must answer `core_unavailable` and its feed must end with no item. All 20 cases run here.
+- **`http`**: a stub core ([`fakes/stubs.py`](src/mecon_reader_backend/fakes/stubs.py), `StubCore`) on a loopback socket, which serves the contract over the fake world. Each request is sent raw, as the case writes it, and the answer is checked against the case. Each lookup is then sent through `HttpSessionLookup`, which must send exactly the case's body with the service token and map the answer to the same meaning. With an absent or wrong token, the adapter must answer `core_unavailable` and its feed must end with no item. All 20 cases run here.
 - **`fake`**: `FakeSessionLookup` called directly, so the fake the facade's own tests use is known to follow the contract. The three service token cases are not applicable, because the fake has no HTTP surface.
 
 It replays every reader-core case from `contracts/reader-core/v1/cases` the same way, on two targets, in [`tests/test_core_cases.py`](tests/test_core_cases.py):
 
-- **`http`**: a stub core ([`tests/stub_reader_core.py`](tests/stub_reader_core.py)) on a loopback socket, which serves every operation over `FakeReaderCore` in the contract's order of checks (service token, request schema, then the fake's answer). Each request is sent raw, as the case writes it, and the answer is checked against the case. All 57 cases run here.
+- **`http`**: a stub core ([`fakes/stubs.py`](src/mecon_reader_backend/fakes/stubs.py), `StubReaderCore`) on a loopback socket, which serves every operation over `FakeReaderCore` in the contract's order of checks (service token, request schema, then the fake's answer). Each request is sent raw, as the case writes it, and the answer is checked against the case. All 57 cases run here.
 - **`fake`**: `FakeReaderCore` called directly with the case's arguments and its answer turned into the contract's status and body. The cases about the service token (3) and about a body that breaks the request schema (3) are not applicable, because the fake is a Python port; the other 51 run.
 - **`adapter`** ([`tests/test_http_core.py`](tests/test_http_core.py)): the `http` target, and then each request again through `HttpReaderCore` against the same stub, from the world as it was before the raw request. The adapter must send exactly the case's body with the service token, and its answer, turned back into the contract's status and body, must meet the same expectation. With an absent or wrong token it must answer `core_unavailable`, and with an absent one send nothing. A request whose body breaks the request schema is sent raw only, because the port takes typed arguments. All 57 cases run here.
 

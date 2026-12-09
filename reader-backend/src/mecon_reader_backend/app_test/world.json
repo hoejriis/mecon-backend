@@ -1,0 +1,210 @@
+{
+  "description": "The app test endpoint's world: the Reader API cases' two-fleets world (contracts/reader-api/v1/cases/worlds.json), with example.org addresses and a few more synthetic messages. Every name, key prefix, address and message is made up. Alice is in fleet north, Carol in fleet south, and Dora (north) has no devices: her one identity is carried by no Companion, so she reads but cannot send. Each account has an unread conversation, a channel conversation and a direct conversation. The message marked only_reader is readable by Alice alone.",
+  "fleets": [
+    "north",
+    "south"
+  ],
+  "users": {
+    "alice": {
+      "email": "alice@example.org",
+      "display_name": "Alice (synthetic)",
+      "fleet": "north",
+      "devices": [
+        "alice_companion"
+      ],
+      "identities": [
+        "alice_id"
+      ]
+    },
+    "carol": {
+      "email": "carol@example.org",
+      "display_name": "Carol (synthetic)",
+      "fleet": "south",
+      "devices": [
+        "carol_companion"
+      ],
+      "identities": [
+        "carol_id"
+      ]
+    },
+    "dora": {
+      "email": "dora@example.org",
+      "display_name": "Dora (synthetic)",
+      "fleet": "north",
+      "devices": [],
+      "identities": [
+        "dora_id"
+      ]
+    }
+  },
+  "devices": {
+    "alice_companion": {
+      "role": "companion",
+      "label": "Alice companion (synthetic)",
+      "reachable": true
+    },
+    "carol_companion": {
+      "role": "companion",
+      "label": "Carol companion (synthetic)",
+      "reachable": true
+    }
+  },
+  "identities": {
+    "alice_id": {
+      "display_name": "Alice (synthetic)",
+      "public_key_prefix": "a1a1a1a1",
+      "device": "alice_companion",
+      "can_send": true
+    },
+    "carol_id": {
+      "display_name": "Carol (synthetic)",
+      "public_key_prefix": "c3c3c3c3",
+      "device": "carol_companion",
+      "can_send": true
+    },
+    "dora_id": {
+      "display_name": "Dora (synthetic)",
+      "public_key_prefix": "d4d4d4d4",
+      "device": null,
+      "can_send": false
+    }
+  },
+  "contacts": {
+    "bob": {
+      "display_name": "Bob (synthetic)",
+      "public_key_prefix": "b0b0b0b0",
+      "kind": "companion",
+      "held_by": "alice_companion"
+    },
+    "erin": {
+      "display_name": "Erin (synthetic)",
+      "public_key_prefix": "e5e5e5e5",
+      "kind": "companion",
+      "held_by": "carol_companion"
+    },
+    "fay": {
+      "display_name": "Fay (synthetic)",
+      "public_key_prefix": "f6f6f6f6",
+      "kind": "companion"
+    }
+  },
+  "channels": {
+    "public": {
+      "name": "Public (synthetic)",
+      "visibility": "public",
+      "fleets": [
+        "north",
+        "south"
+      ]
+    },
+    "north_ops": {
+      "name": "Ops (synthetic)",
+      "visibility": "private",
+      "fleets": [
+        "north"
+      ]
+    },
+    "south_ops": {
+      "name": "Ops (synthetic)",
+      "visibility": "private",
+      "fleets": [
+        "south"
+      ]
+    }
+  },
+  "messages": [
+    {
+      "identity": "alice_id",
+      "peer": "bob",
+      "direction": "outbound",
+      "text": "hi bob (synthetic)",
+      "read": true
+    },
+    {
+      "identity": "alice_id",
+      "peer": "bob",
+      "direction": "inbound",
+      "text": "hello alice (synthetic)",
+      "read": false
+    },
+    {
+      "identity": "alice_id",
+      "channel": "north_ops",
+      "direction": "inbound",
+      "sender_label": "Bob (synthetic)",
+      "text": "ops note (synthetic)",
+      "read": true
+    },
+    {
+      "identity": "carol_id",
+      "peer": "erin",
+      "direction": "inbound",
+      "text": "hello carol (synthetic)",
+      "read": false
+    },
+    {
+      "identity": "carol_id",
+      "channel": "south_ops",
+      "direction": "inbound",
+      "sender_label": "Erin (synthetic)",
+      "text": "south note (synthetic)",
+      "read": true
+    },
+    {
+      "identity": "alice_id",
+      "peer": "bob",
+      "direction": "inbound",
+      "text": "only Alice may read this (synthetic)",
+      "read": false,
+      "only_reader": "alice"
+    },
+    {
+      "identity": "alice_id",
+      "channel": "public",
+      "direction": "inbound",
+      "sender_label": "Erin (synthetic)",
+      "text": "public hello (synthetic)",
+      "read": false
+    },
+    {
+      "identity": "carol_id",
+      "channel": "public",
+      "direction": "inbound",
+      "sender_label": "Bob (synthetic)",
+      "text": "public hello (synthetic)",
+      "read": false
+    },
+    {
+      "identity": "dora_id",
+      "peer": "fay",
+      "direction": "inbound",
+      "text": "hello dora (synthetic)",
+      "read": false
+    },
+    {
+      "identity": "dora_id",
+      "channel": "north_ops",
+      "direction": "inbound",
+      "sender_label": "Bob (synthetic)",
+      "text": "ops note for dora (synthetic)",
+      "read": false
+    }
+  ],
+  "switches": {
+    "sending": "on",
+    "lease_signing": "on"
+  },
+  "sign_in": {
+    "description": "Who signs in how. An auto_approve account's request is approved a few seconds after POST /login. The expire address is no account: its request is never approved and expires after its own short lifetime. The delivered address is approved at once and signs in as its account, so the first poll reads approved and the next delivered. Any other address is unknown: 202, pending, then expired.",
+    "auto_approve": [
+      "alice",
+      "carol",
+      "dora"
+    ],
+    "expire": "expire@example.org",
+    "delivered": {
+      "address": "delivered@example.org",
+      "account": "alice"
+    }
+  }
+}

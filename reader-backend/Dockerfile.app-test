@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# Build from the repository root:  docker build -f reader-backend/Dockerfile.app-test -t mecon-app-test .
+# The app test endpoint (docs/RUNBOOK_APP_TEST.md): the Reader API facade in front of the stub cores over a synthetic
+# world. Synthetic data only. Hash-pinned dependencies (requirements.lock), no secret in the image (the service token
+# between the facade and the stubs is made at random on each start), unprivileged user 10001, read-only root: it
+# writes only under /tmp (a tmpfs), where the token file and the operator's control socket live.
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+
+FROM ${PYTHON_IMAGE} AS build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /src
+COPY reader-backend/requirements.lock ./
+RUN pip install --require-hashes --no-deps --target /opt/site -r requirements.lock
+COPY reader-backend/pyproject.toml ./
+COPY reader-backend/src ./src
+RUN pip install --no-deps --target /opt/site .
+
+FROM ${PYTHON_IMAGE} AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend" \
+      org.opencontainers.image.title="mecon-app-test" \
+      org.opencontainers.image.description="Reader API facade over a synthetic world, for testing the native app's sign-in" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+COPY --from=build /opt/site /opt/site
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mecon
+USER 10001
+# MECON_APP_TEST_ORIGIN (the https origin the app uses) has no default: the endpoint refuses to start without it.
+# GET /health reports the build's commit.
+ENV MECON_APP_TEST_HOST=0.0.0.0 MECON_APP_TEST_PORT=8787 MECON_APP_TEST_COMMIT=${REVISION} \
+    MECON_APP_TEST_CONTROL_SOCKET=/tmp/mecon-app-test/control.sock
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys\ntry:\n urllib.request.urlopen('http://127.0.0.1:8787/api/reader/v1/health', timeout=2)\nexcept Exception:\n sys.exit(1)"]
+ENTRYPOINT ["python", "-m", "mecon_reader_backend.app_test"]

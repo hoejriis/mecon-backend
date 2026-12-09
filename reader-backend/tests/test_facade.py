@@ -877,3 +877,18 @@ def test_a_closed_stream_frees_its_place_under_the_cap():
 
 def test_the_stream_cap_defaults_to_five():
     assert FacadeConfig().max_streams_per_user == 5
+
+
+def test_identities_can_send_follows_the_send_switch():
+    """can_send is true only while sending is on; the identity stays listed whatever the switch says."""
+    async def go(sending):
+        rig = Rig()
+        rig.world.switches["sending"] = sending
+        async with rig.client("alice") as c:
+            r = await c.get(PREFIX + "/identities")
+            assert r.status_code == 200
+            return [i["can_send"] for i in r.json()["items"]]
+
+    on = run(go("on"))
+    assert on and any(on)
+    assert run(go("off")) == [False] * len(on)

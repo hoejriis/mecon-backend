@@ -11,7 +11,7 @@ What several peers of one Deployment do about the same send attempt (its identit
 - `cases.schema.json`: the shape of a case file.
 - `worlds.json`: the precondition worlds the cases start from (users, fleets, devices, identities, contacts, channels, messages, switches), and the runner actions a case may take.
 - `session.json`, `devices.json`, `messaging.json`, `send.json`, `events.json`, `leases.json`: one file of cases per group, in the `two-fleets` world.
-- `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`, `relay.json`: the chat send extensions (draft 12), 94 cases in the `chat-send` world, 26 of them the relay path; see below.
+- `identities.json`, `budget.json`, `scope.json`, `paths.json`, `history.json`, `compat.json`, `relay.json`: the chat send extensions (draft 12), 95 cases in the `chat-send` world, 26 of them the relay path; see below.
 - `contacts.json`, `channels.json`: the contact and channel writes (draft 13), in the `contact-channel-writes` world.
 - `push.json`: Web Push (draft 14), in the `web-push` world; see below.
 - `offers.json`: device assignment offers (draft 16), in the `assignment-offers` world; see below.

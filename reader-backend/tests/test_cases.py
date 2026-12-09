@@ -78,6 +78,7 @@ EXPECTED_FAILURES = {
     "paths-20": NO_REPORT,
     "paths-21": NO_REPORT,
     "paths-22": NO_REPORT,
+    "paths-23": NO_MEMBERS,
     "scope-09": NO_ROUTE,
     "scope-10": NO_ROUTE,
     "scope-11": NO_ROUTE,

@@ -10,7 +10,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.16';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.17';
 export const PAYLOAD_MAX = 3000; // UTF-8 bytes of the JSON payload
 export const MUTE_MAX = 500;
 export const ENDPOINT_MAX = 2048;

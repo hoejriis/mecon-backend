@@ -138,7 +138,7 @@ class FakeReaderCore:
             items.append({"id": w.id_of("identities", n), "display_name": i["display_name"],
                           "public_key_prefix": i["public_key_prefix"],
                           "device_id": w.id_of("devices", i["device"]) if i.get("device") else None,
-                          "can_send": bool(i.get("can_send"))})
+                          "can_send": bool(i.get("can_send")) and w.switches.get("sending") == "on"})
         return Page(items, None, now())
 
     def _conversation(self, u, c: Conversation) -> dict:

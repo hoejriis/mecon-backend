@@ -10,7 +10,7 @@
 // on the capability still works against either.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.16';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.17';
 export const SEND_AUTHORIZATIONS = ['authorized', 'receive_only', 'device_absent'];
 /** Refusal codes the extensions add, each with the status it is answered with. */
 export const REFUSALS = {
@@ -269,7 +269,7 @@ export class ChatBackend {
   }
 
   identityBody(i, user) {
-    const out = { id: this.idOf(i.name, 'idn'), display_name: i.display_name, public_key_prefix: i.public_key_prefix, device_id: i.device ? this.idOf(i.device, 'dev') : null, can_send: this.authorization(i) === 'authorized' };
+    const out = { id: this.idOf(i.name, 'idn'), display_name: i.display_name, public_key_prefix: i.public_key_prefix, device_id: i.device ? this.idOf(i.device, 'dev') : null, can_send: this.authorization(i) === 'authorized' && this.switches.sending !== 'off' };
     if (this.extensions) {
       out.primary = this.primaryOf(user)?.name === i.name;
       out.send_authorization = this.authorization(i);

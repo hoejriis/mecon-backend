@@ -106,6 +106,12 @@ It must sit ahead of any `/api/*` block.
 - Confirm it rather than assume it: live check 3 below. If every client shares one count, the proxy is not the trusted address.
 - The loopback port `127.0.0.1:8788` stays for checks from the host. A request there comes from the bridge gateway, which is not trusted, so its own address is counted.
 
+**A second proxy in front.** When another site's reverse proxy forwards its public route to this host, that proxy becomes the client this host's proxy sees. Without the steps below, every visitor of that site shares one count.
+- The front proxy keeps Caddy's default `X-Forwarded-For`, which is set to the visitor's address, and strips `Cookie` and `Authorization` going up and `Set-Cookie` coming down.
+- This host's proxy trusts the front proxy's public addresses, IPv4 and IPv6 if it connects over both. Set them with `trusted_proxies static <addresses>` under the global `servers` option, so this proxy appends to the header instead of replacing it. A client that connects here directly stays untrusted, so this proxy drops a forged header from that client.
+- `PUBLIC_MAP_TRUSTED_PROXY` lists this host's proxy address and the front proxy's addresses, comma-separated. Recreate only `public-map`.
+- Then repeat live check 3 through the front route: two client addresses get separate counts. A forged `X-Forwarded-For` sent straight to this host does not change which count is used.
+
 Caddy changes are batched into one reload.
 
 ## Live checks for the feed

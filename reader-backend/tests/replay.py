@@ -83,8 +83,9 @@ class Contract:
             for method, op in item.items():
                 params = op.get("parameters", [])
                 csrf = any(p.get("$ref", "").endswith("/Csrf") or p.get("name") == "X-CSRF-Token" for p in params)
+                media = next(iter(op.get("requestBody", {}).get("content", {})), None)
                 out[op["operationId"]] = {"method": method.upper(), "path": path, "csrf": csrf,
-                                          "statuses": {int(s) for s in op["responses"]}}
+                                          "statuses": {int(s) for s in op["responses"]}, "request_media": media}
         return out
 
     def streams(self) -> set[str]:
@@ -108,7 +109,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
                    "contacts", "channels", "push", "offers"), PREFIX,
-                  ("sign-in", "approve-login", "set-switch", "events-checkpoint", "age-out-events",
+                  ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "unissued-request-id", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
@@ -239,7 +240,22 @@ class Replay:
             c = self.client(args["client"])
             c.cookies.set(COOKIE, s.credential, domain="reader.example.test", path="/")
         elif name == "approve-login":
-            self.core.approve_login(args["request_id"])
+            code = self.core.approve_login(args["request_id"])
+            if "capture" in step:
+                if code is None:
+                    raise CaseFailed(f"approve-login: request {args['request_id']} has no code")
+                self.captures[step["capture"]] = code
+        elif name == "invite-link":
+            self.captures[step["capture"]] = self.core.invite_link(args["email"])
+        elif name == "login-link":
+            token = self.core.login_link(args["request_id"])
+            if token is None:
+                raise CaseFailed(f"login-link: request {args['request_id']} has no link")
+            self.captures[step["capture"]] = token
+        elif name == "sign-in-link":
+            self.captures[step["capture"]] = self.core.sign_in_link(args["user"])
+        elif name == "unissued-request-id":
+            self.captures[step["capture"]] = self.core.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             set_switch(w, args["switch"], args["value"])
         elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
@@ -270,7 +286,8 @@ class Replay:
             self.lookup.unavailable = False
         else:
             raise NotApplicable(f"action {name} is not mapped")
-        if "capture" in step and name != "events-checkpoint":
+        if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
+                                              "invite-link", "unissued-request-id"):
             raise NotApplicable(f"action {name} does not capture")
 
     def push_action(self, name: str, args: dict) -> None:
@@ -352,7 +369,10 @@ class Replay:
                 elif mode == "wrong":
                     headers["X-CSRF-Token"] = ("x" if token[0] != "x" else "y") + token[1:]
             content = None
-            if "body" in req:
+            if "body" in req and op.get("request_media") == "application/x-www-form-urlencoded":
+                content = urlencode({k: str(x) for k, x in self.sub(req["body"]).items()}).encode()
+                headers["Content-Type"] = "application/x-www-form-urlencoded"
+            elif "body" in req:
                 content = json.dumps(self.sub(req["body"])).encode()
                 headers["Content-Type"] = "application/json"
             expect = step["expect"]
@@ -401,6 +421,19 @@ class Replay:
         if expect["schema"] is None:
             if raw:
                 self.fail(i, f"a body where none is declared: {raw[:100]!r}")
+        elif expect["schema"] in ("HtmlPage", "LoginLinkScript"):
+            # A page for a person, or its script: the words are not part of the contract; the type is.
+            want = "text/html" if expect["schema"] == "HtmlPage" else "text/javascript"
+            ctype = (headers or {}).get("content-type", "")
+            if not ctype.startswith(want):
+                self.fail(i, f"content-type {ctype!r}, expected {want}")
+            try:
+                body = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                self.fail(i, "page is not UTF-8")
+            errs = sorted(self.contract.schema_validator(expect["schema"]).iter_errors(body), key=str)
+            if errs:
+                self.fail(i, f"body fails {expect['schema']}: {errs[0].message}")
         else:
             try:
                 body = json.loads(raw)

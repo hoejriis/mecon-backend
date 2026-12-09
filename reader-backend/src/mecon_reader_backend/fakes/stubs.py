@@ -24,7 +24,7 @@ from typing import Any
 import uvicorn
 
 from ..core_schema import valid
-from ..ports import Caller, CoreError, Denied, EventBatch, LoginPoll, Page, Revocation, Subscribed
+from ..ports import Caller, CoreError, Denied, EventBatch, LoginApproval, LoginPoll, Page, Revocation, Subscribed
 from ..reader_core_schemas import OPERATIONS
 from .core import FakeReaderCore
 from .lookup import FakeSessionLookup
@@ -245,9 +245,17 @@ def poll_wire(p: LoginPoll) -> dict[str, Any]:
     body: dict[str, Any] = {"state": p.state}
     if p.poll_after_ms is not None:
         body["poll_after_ms"] = p.poll_after_ms
-    if p.state == "approved":
-        body["credential"] = p.credential
-        body["expires_at"] = iso(p.expires_at)
+    return body  # no state carries a session (reader-core draft 13)
+
+
+def approval_wire(a: LoginApproval) -> dict[str, Any]:
+    body: dict[str, Any] = {"outcome": a.outcome}
+    if a.outcome == "signed_in":
+        body["credential"] = a.credential
+        body["expires_at"] = iso(a.expires_at)
+    if a.outcome == "approved":
+        body["code"] = a.code
+        body["requested_at"] = iso(a.requested_at)
     return body
 
 
@@ -271,6 +279,13 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
                                                client_address=b["client_address"])
         if op == "pollLogin":
             return 200, poll_wire(await core.poll_login(b["request_id"], client_address=b["client_address"]))
+        if op == "approveLogin":
+            return 200, approval_wire(await core.approve_link(b["token"], origin=b["origin"],
+                                                              sec_fetch_site=b["sec_fetch_site"],
+                                                              client_address=b["client_address"]))
+        if op == "confirmLogin":
+            done = await core.confirm_login(b["request_id"], b["code"], client_address=b["client_address"])
+            return 200, {"credential": done.credential, "expires_at": iso(done.expires_at)}
         if op == "logout":
             await core.logout(c)
             return 204, None

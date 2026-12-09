@@ -49,11 +49,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const confirmKey = 'POST /login/' + fx.loginStarted.request_id + '/confirm';
+const pollKey = 'GET /login/' + fx.loginStarted.request_id;
+const codeRejected = (left: number) =>
+  json({ code: 'code_rejected', message: 'Wrong code.', request_id: 'req_synthetic_422', retryable: false, attempts_left: left }, 422);
+const storePending = () =>
+  localStorage.setItem(
+    PENDING_KEY,
+    JSON.stringify({ request_id: fx.loginStarted.request_id, expires_at: fx.loginStarted.expires_at }),
+  );
+
 describe('login', () => {
-  it('walks email -> pending -> approved -> signed in, honoring poll_after_ms', async () => {
+  it('walks email -> pending -> approved -> code -> signed in, honoring poll_after_ms', async () => {
     backend.on('GET /session', json(fx.error401, 401), json(fx.session));
     backend.on('POST /login', json(fx.loginStarted, 202));
-    backend.on('GET /login/' + fx.loginStarted.request_id, json(fx.loginPending), json(fx.loginApproved));
+    backend.on(pollKey, json(fx.loginPending), json(fx.loginApproved));
+    backend.on(confirmKey, empty());
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount();
 
@@ -67,7 +78,6 @@ describe('login', () => {
       request_id: fx.loginStarted.request_id,
       expires_at: fx.loginStarted.expires_at,
     });
-    const pollKey = 'GET /login/' + fx.loginStarted.request_id;
 
     // Real time creeps under shouldAdvanceTime, so assert with margin around 2000 ms.
     await tick(1000);
@@ -79,29 +89,145 @@ describe('login', () => {
     await tick(1500);
     expect(backend.count(pollKey)).toBe(2); // approved
 
+    // Approval signs nothing in: the Reader asks for the code, and stops polling.
+    const field = await screen.findByLabelText('Confirmation code');
+    expect(field).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(field).toHaveAttribute('inputmode', 'text');
+    expect(field).toHaveFocus();
+    expect(probe().status).toBe('signedOut');
+    expect(backend.count('GET /session')).toBe(1);
+    await tick(10_000);
+    expect(backend.count(pollKey)).toBe(2);
+    expect(localStorage.getItem(PENDING_KEY)).not.toBeNull(); // a reload resumes at the code step
+
+    // Lower case, a space and a hyphen are accepted and normalised.
+    await user.type(field, 'abcd-23 45');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText('Alice (synthetic)')).toBeInTheDocument();
+    const confirm = backend.callsTo(confirmKey);
+    expect(confirm).toHaveLength(1);
+    expect(JSON.parse(confirm[0]!.body!)).toEqual({ code: 'ABCD2345' });
+    expect(confirm[0]!.headers.get('X-CSRF-Token')).toBeNull();
     expect(localStorage.getItem(PENDING_KEY)).toBeNull();
     expect(probe().status).toBe('signedIn');
   });
 
-  it('resumes a stored pending request after a reload, without a new POST /login', async () => {
-    localStorage.setItem(
-      PENDING_KEY,
-      JSON.stringify({ request_id: fx.loginStarted.request_id, expires_at: fx.loginStarted.expires_at }),
-    );
+  it('resumes a stored pending request after a reload at the code step, without a new POST /login', async () => {
+    storePending();
     backend.on('GET /session', json(fx.error401, 401), json(fx.session));
-    backend.on('GET /login/' + fx.loginStarted.request_id, json(fx.loginApproved));
+    backend.on(pollKey, json(fx.loginApproved));
+    backend.on(confirmKey, empty());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount();
+    await user.type(await screen.findByLabelText('Confirmation code'), 'ABCD2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText('Alice (synthetic)')).toBeInTheDocument();
     expect(backend.count('POST /login')).toBe(0);
     expect(localStorage.getItem(PENDING_KEY)).toBeNull();
   });
 
-  it('an already signed-in cookie skips login and drops any stale pending request', async () => {
-    localStorage.setItem(
-      PENDING_KEY,
-      JSON.stringify({ request_id: fx.loginStarted.request_id, expires_at: fx.loginStarted.expires_at }),
+  it('a wrong code shows the attempts left and keeps the step; the right one then signs in', async () => {
+    storePending();
+    backend.on('GET /session', json(fx.error401, 401), json(fx.session));
+    backend.on(pollKey, json(fx.loginApproved));
+    backend.on(confirmKey, codeRejected(3), empty());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    const field = await screen.findByLabelText('Confirmation code');
+    await user.type(field, 'WXYZ2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right. 3 attempts left.');
+    expect(probe().codeAttemptsLeft).toBe(3);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(probe().status).toBe('signedOut');
+    expect(localStorage.getItem(PENDING_KEY)).not.toBeNull();
+
+    await user.clear(field);
+    await user.type(field, 'ABCD2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Alice (synthetic)')).toBeInTheDocument();
+    expect(backend.count(confirmKey)).toBe(2);
+  });
+
+  it('a code of the wrong shape is never sent', async () => {
+    storePending();
+    backend.on('GET /session', json(fx.error401, 401));
+    backend.on(pollKey, json(fx.loginApproved));
+    backend.on(confirmKey, empty());
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.type(await screen.findByLabelText('Confirmation code'), 'ABC0-1OI');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/8-character code/);
+    expect(backend.count(confirmKey)).toBe(0);
+  });
+
+  it.each([
+    ['the fifth wrong code (attempts_left 0)', codeRejected(0)],
+    ['a 404 (ended or expired)', json({ code: 'not_found', message: 'x', request_id: 'r', retryable: false }, 404)],
+  ])('%s ends the request: "Start again" returns to the email form', async (_name, answer) => {
+    storePending();
+    backend.on('GET /session', json(fx.error401, 401));
+    backend.on(pollKey, json(fx.loginApproved));
+    backend.on(confirmKey, answer);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.type(await screen.findByLabelText('Confirmation code'), 'WXYZ2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/has ended.*Start again/);
+    expect(probe().loginPhase).toBe('ended');
+    expect(screen.queryByLabelText('Confirmation code')).toBeNull();
+    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+    const polls = backend.count(pollKey);
+    await tick(10_000);
+    expect(backend.count(pollKey)).toBe(polls);
+    await user.click(screen.getByRole('button', { name: 'Start again' }));
+    expect(await screen.findByLabelText('Email address')).toBeInTheDocument();
+    expect(backend.count('GET /session')).toBe(1);
+  });
+
+  it('a 429 shows the wait and holds the button until Retry-After has passed', async () => {
+    storePending();
+    backend.on('GET /session', json(fx.error401, 401), json(fx.session));
+    backend.on(pollKey, json(fx.loginApproved));
+    backend.on(
+      confirmKey,
+      () =>
+        new Response(JSON.stringify({ code: 'throttled', message: 'x', request_id: 'r', retryable: true }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
+        }),
+      empty(),
     );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.type(await screen.findByLabelText('Confirmation code'), 'ABCD2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Wait 30 seconds, then try the code again.');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    await tick(31_000);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Alice (synthetic)')).toBeInTheDocument();
+    expect(backend.count(confirmKey)).toBe(2);
+  });
+
+  it('a 409 not_approved goes back to waiting for the link and polls again', async () => {
+    storePending();
+    backend.on('GET /session', json(fx.error401, 401));
+    backend.on(pollKey, json(fx.loginApproved), json(fx.loginPending));
+    backend.on(confirmKey, json({ code: 'not_approved', message: 'x', request_id: 'r', retryable: true }, 409));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mount();
+    await user.type(await screen.findByLabelText('Confirmation code'), 'ABCD2345');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    await waitFor(() => expect(backend.count(pollKey)).toBe(2));
+    expect(probe().loginPhase).toBe('waiting');
+  });
+
+  it('an already signed-in cookie skips login and drops any stale pending request', async () => {
+    storePending();
     backend.on('GET /session', json(fx.session));
     mount();
     expect(await screen.findByText('Alice (synthetic)')).toBeInTheDocument();
@@ -112,12 +238,9 @@ describe('login', () => {
     ['delivered', fx.loginDelivered],
     ['expired', fx.loginExpired],
   ])('%s is not a sign-in: clears the request and offers a new link', async (_name, body) => {
-    localStorage.setItem(
-      PENDING_KEY,
-      JSON.stringify({ request_id: fx.loginStarted.request_id, expires_at: fx.loginStarted.expires_at }),
-    );
+    storePending();
     backend.on('GET /session', json(fx.error401, 401));
-    backend.on('GET /login/' + fx.loginStarted.request_id, json(body));
+    backend.on(pollKey, json(body));
     mount();
     expect(await screen.findByText(/expired or was already used\. Request a new one/)).toBeInTheDocument();
     expect(probe().status).toBe('signedOut');
@@ -132,7 +255,7 @@ describe('login', () => {
     });
     backend.on('GET /session', json(fx.error401, 401));
     backend.on('POST /login', json(fx.loginStarted, 202));
-    backend.on('GET /login/' + fx.loginStarted.request_id, json(fx.loginPending));
+    backend.on(pollKey, json(fx.loginPending));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mount();
     await user.type(await screen.findByLabelText('Email address'), 'a@example.invalid');
@@ -313,11 +436,12 @@ describe('a login started while a logout is owed', () => {
     expect(owed()).toBe(false);
   });
 
-  it('a logout that still fails lets the login proceed with a warning; approval clears the marker', async () => {
+  it('a logout that still fails lets the login proceed with a warning; the confirmed code clears the marker', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     backend.on('GET /session', json(fx.session));
     backend.on('POST /logout', unavailable);
     backend.on('GET /login/' + fx.loginStarted.request_id, json(fx.loginPending), json(fx.loginApproved));
+    backend.on(confirmKey, empty());
     await startLogin();
     const order = apiOrder();
     expect(order.slice(0, order.indexOf('POST /login'))).toEqual(['GET /session', 'POST /logout', 'GET /session', 'POST /logout']);
@@ -326,6 +450,10 @@ describe('a login started while a logout is owed', () => {
     expect(owed()).toBe(true);
     expect(statuses).not.toContain('signedIn');
     await tick(3000); // poll_after_ms, then approved
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.type(await screen.findByLabelText('Confirmation code'), 'ABCD2345');
+    expect(owed()).toBe(true); // approval alone replaces no cookie
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(probe().status).toBe('signedIn'));
     expect(owed()).toBe(false);
     const logouts = backend.count('POST /logout');

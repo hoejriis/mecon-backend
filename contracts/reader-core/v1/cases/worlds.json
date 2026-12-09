@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.11",
+ "contract": "mecon-reader-core/1.0.0-draft.13",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -30,7 +30,7 @@
    "args": [
     "request_id"
    ],
-   "description": "Open the login link of this pending request, as its recipient would (out of band)."
+   "description": "Confirm the login link of this pending request, as its recipient would (out of band). With `capture`, capture the confirmation code the link's page shows (draft 13). A request for no account has no link: nothing is approved and nothing is captured."
   },
   "exhaust-login-limit": {
    "args": [
@@ -75,6 +75,30 @@
   "rotate-push-key": {
    "args": [],
    "description": "The core replaces its VAPID key pair: `getPushKey` names a new `key_id`."
+  },
+  "login-link": {
+   "args": [
+    "request_id"
+   ],
+   "description": "Capture the approve token of this login request's link, as the mail to the account's address carries it (draft 12), by whatever means the core's tests use. Only a request for an active account has a link; a case uses it for one only."
+  },
+  "sign-in-link": {
+   "args": [
+    "user"
+   ],
+   "description": "Make a single-use sign-in link for `user`, as an invitation or an operator's recovery would (draft 12), and capture its approve token."
+  },
+  "invite-link": {
+   "args": [
+    "email"
+   ],
+   "description": "Invite a new account for `email` by mail, as an operator would where mail is configured, and capture the approve token of the invitation (draft 13)."
+  },
+  "unissued-request-id": {
+   "args": [
+    "age_s"
+   ],
+   "description": "Capture a login request id of the core's own well-formed kind that it never issued (a guess, or a facade's decoy), as if its request had started `age_s` seconds ago (0: now), by whatever means the core's tests use. Never one any request has (draft 13)."
   }
  },
  "worlds": {

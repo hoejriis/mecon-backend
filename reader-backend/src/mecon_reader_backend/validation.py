@@ -16,6 +16,7 @@ _PUBLIC_KEY = re.compile(r"[0-9a-f]{64}\Z")
 _CHANNEL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 _PUSH_P256DH = re.compile(r"[A-Za-z0-9_-]{87}\Z")
 _PUSH_AUTH = re.compile(r"[A-Za-z0-9_-]{22}\Z")
+_LINK_TOKEN = re.compile(r"[A-Za-z0-9_-]{16,128}\Z")
 
 
 class Invalid(Exception):
@@ -292,3 +293,8 @@ def login_request_id(v: str) -> bool:
     """True when the poll id is well formed (16..128 characters)."""
     return 16 <= len(v) <= 128
 
+
+
+def link_token(v: Any) -> bool:
+    """True when `v` is a sign-in link's token as LoginLinkForm bounds it: 16..128 base64url characters."""
+    return isinstance(v, str) and _LINK_TOKEN.match(v) is not None

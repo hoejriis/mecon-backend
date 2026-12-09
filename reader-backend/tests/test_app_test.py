@@ -135,7 +135,13 @@ def test_a_world_account_is_approved_after_the_delay_then_delivered():
         assert "approved" not in seen[:-1]
         approved = ep.world.logins[rid]
         assert approved.user == "carol"
+        assert (await poll(ep, rid)).state == "approved"  # no session until the code is typed in
+        (code,) = ep.codes("carol@example.org")["codes"]
+        assert ep.codes(rid) == {"codes": [code]}
+        done = await ep.core.confirm_login(rid, code.lower(), client_address=CLIENT)
+        assert ep.world.sessions[done.credential].user == "carol"
         assert (await poll(ep, rid)).state == "delivered"
+        assert ep.codes("carol@example.org") == {"codes": []}  # a confirmed request has no code to read
     run(go())
 
 
@@ -144,7 +150,11 @@ def test_auto_approve_with_no_delay_approves_at_once():
         ep = make(approve_after_s=0)
         rid = await start(ep, "dora@example.org")
         p = await poll(ep, rid)
-        assert p.state == "approved" and p.credential and ep.world.sessions[p.credential].user == "dora"
+        assert p.state == "approved" and not p.credential
+        (code,) = ep.codes(rid)["codes"]
+        assert len(code) == 8
+        done = await ep.core.confirm_login(rid, code, client_address=CLIENT)
+        assert ep.world.sessions[done.credential].user == "dora"
     run(go())
 
 
@@ -156,8 +166,11 @@ def test_an_account_left_out_of_auto_approve_waits_for_the_operator():
         rid = await start(ep, "carol@example.org")
         await asyncio.sleep(0.2)
         assert (await poll(ep, rid)).state == "pending"
-        assert ep.approve("carol@example.org") == {"approved": 1}
+        answer = ep.approve("carol@example.org")
+        assert answer == {"approved": 1, "codes": [ep.world.logins[rid].code]} and len(answer["codes"][0]) == 8
         assert (await poll(ep, rid)).state == "approved"
+        done = await ep.core.confirm_login(rid, answer["codes"][0], client_address=CLIENT)
+        assert ep.world.sessions[done.credential].user == "carol"
     run(go())
 
 
@@ -181,11 +194,16 @@ def test_the_delivered_address_is_approved_at_once_as_its_account():
     async def go():
         ep = make(approve_after_s=10)
         rid = await start(ep, "delivered@example.org")
-        first = await poll(ep, rid)
-        assert first.state == "approved"
-        assert ep.world.sessions[first.credential].user == ep.rules.delivered_account
-        assert (await poll(ep, rid)).state == "delivered"
-        assert (await poll(ep, rid)).state == "delivered"
+        assert ep.world.logins[rid].user == ep.rules.delivered_account
+        for _ in range(2):
+            p = await poll(ep, rid)
+            assert p.state == "delivered" and not p.credential  # its code was typed in elsewhere
+        with pytest.raises(CoreError) as e:
+            await ep.core.confirm_login(rid, ep.world.logins[rid].code, client_address=CLIENT)
+        assert e.value.code == "not_found"
+        assert not ep.world.sessions
+        with pytest.raises(ValueError):
+            ep.codes(rid)
     run(go())
 
 
@@ -220,9 +238,12 @@ def test_expired_requests_are_pruned_and_held_requests_are_bounded(monkeypatch):
         assert len(ep.world.logins) == 1
         monkeypatch.setattr(endpoint_mod, "MAX_LOGINS", 3)
         ep2 = make(approve_after_s=10)
-        for _ in range(5):
-            await start(ep2, "nobody@example.org")
+        started = [await start(ep2, "nobody@example.org") for _ in range(5)]
         assert len(ep2.world.logins) == 3
+        dropped = [rid for rid in started if rid not in ep2.world.logins]
+        assert len(dropped) == 2
+        for rid in dropped:  # a dropped request reads expired, never pending again
+            assert (await poll(ep2, rid)).state == "expired"
         ep.core.cancel_timers()
         ep2.core.cancel_timers()
     run(go())
@@ -234,7 +255,12 @@ def test_approve_by_request_id_and_refusals():
     async def go():
         ep = make(approve_after_s=10)
         rid = await start(ep, "alice@example.org")
-        assert control.execute(ep, "approve", [rid]) == {"ok": True, "approved": 1}
+        code = ep.world.logins[rid].code
+        assert control.execute(ep, "approve", [rid]) == {"ok": True, "approved": 1, "codes": [code]}
+        assert control.execute(ep, "code", [rid]) == {"ok": True, "codes": [code]}
+        assert control.execute(ep, "code", ["alice@example.org"]) == {"ok": True, "codes": [code]}
+        assert control.execute(ep, "code", ["carol@example.org"]) == {"ok": True, "codes": []}
+        assert control.execute(ep, "code", ["x" * 24])["ok"] is False
         assert (await poll(ep, rid)).state == "approved"
         assert control.execute(ep, "approve", [rid])["ok"] is False  # no longer pending
         assert control.execute(ep, "approve", ["x" * 24])["ok"] is False
@@ -321,7 +347,10 @@ def test_the_operator_log_never_names_a_request_id(caplog):
         rid = await start(ep, "alice@example.org")
         with caplog.at_level(logging.INFO, logger="mecon_reader_backend.app_test"):
             control.execute(ep, "approve", [rid])
-        assert rid not in caplog.text and "<request>" in caplog.text
+            control.execute(ep, "code", [rid])
+        code = ep.world.logins[rid].code
+        assert rid not in caplog.text and caplog.text.count("<request>") == 2
+        assert code not in caplog.text  # the operator log never carries a confirmation code
         ep.core.cancel_timers()
     run(go())
 
@@ -468,10 +497,13 @@ def test_replay_passes_against_the_running_endpoint_and_nothing_secret_leaks(mon
             assert "12 passed, 0 failed" in out
             creds = [s.credential for s in ep.world.sessions.values()]
             assert len(creds) >= 6
+            codes = [r.code for r in ep.world.logins.values() if r.code]
+            assert codes
         assert not os.path.exists(path) and not os.path.exists(made[0])  # socket and token file removed
     text = out + caplog.text
     assert token not in text
     assert not any(c in text for c in creds)
+    assert not any(c in text for c in codes)  # a confirmation code is read over the socket, never printed
 
 
 def _throwaway_cert(d: str) -> tuple[str, str]:
@@ -521,7 +553,10 @@ def test_with_tls_the_facade_serves_https_and_its_secure_cookie_signs_in():
                     if r.json()["state"] == "approved":
                         break
                     time.sleep(0.05)
-                assert r.json()["state"] == "approved"
+                assert r.json()["state"] == "approved" and "set-cookie" not in r.headers
+                (code,) = ep.codes(rid)["codes"]
+                r = c.post(f"/login/{rid}/confirm", json={"code": code})
+                assert r.status_code == 204
                 cookie = r.headers["set-cookie"]
                 assert cookie.startswith("__Host-") and "Secure" in cookie and "HttpOnly" in cookie
                 assert c.get("/session").status_code == 200  # the client kept the Secure cookie over https

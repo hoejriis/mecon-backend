@@ -16,3 +16,18 @@ data_dir = "/data"
 host = "0.0.0.0"
 port = 8080
 # health_probe_interval_s = 5    # /healthz commits its write probe at most once per interval
+
+# Sign-in (core/README.md, "Identity"). Without this table the core serves no identity route.
+# [identity]
+# origins = ["https://reader.example.org"]
+# public_base_url = "https://reader.example.org/api/reader/v1"   # links are <this>/login/link#token=...
+# token_file = "/run/secrets/core-service-token"   # mode 600, 32 bytes or more
+# hmac_key_file = "/run/secrets/core-identity-key" # mode 600, 32 bytes or more (CSRF tokens and sign-in codes)
+#
+# [identity.smtp]                                   # optional: without it no mail is sent
+# host = "smtp.example.org"
+# port = 587
+# sender = "MECON <signin@example.org>"
+# username = "signin"
+# password_file = "/run/secrets/smtp-password"
+# tls = "starttls"

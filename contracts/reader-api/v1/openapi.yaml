@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.17
+  version: 1.0.0-draft.19
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -54,11 +54,23 @@ info:
       of it keeps working; a client uses none of it unless the session
       advertises it. See the "Device assignment offers" section of
       docs/READER_API_CONTRACT.md.
+    * **M9** (sign-in links) is a draft: `GET /login/link`, the page a
+      mailed or handed-over link opens (its token in the URL fragment),
+      `POST /login/link`, the confirmation from that page, and `POST
+      /login/{request_id}/confirm` (draft 19), where the Reader that asked
+      sends the confirmation code the page showed. Opening the link
+      approves nothing. **Draft 19 changes M1's login:** an `approved` poll
+      no longer sets the cookie; the session comes only from the confirm
+      step with the right code, so approving a link signs in only the
+      client the code is typed into. See the "Sign-in links" section of
+      docs/READER_API_CONTRACT.md.
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
-    host-only, `Secure`, `HttpOnly` session cookie named `__Host-mecon_session`.
-    No bearer tokens, no CORS. State-changing requests carry `X-CSRF-Token`
+    host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` session
+    cookie named `__Host-mecon_session` (no `Domain` attribute). A Backend
+    never sets it without `Secure`: one that is configured to (outside a
+    local test) refuses to start. No bearer tokens, no CORS. State-changing requests carry `X-CSRF-Token`
     (from `GET /session`) and an `Origin` header the Backend allowlists.
 
     **When the session cannot be resolved.** Every operation that takes the
@@ -126,10 +138,12 @@ paths:
       description: |
         Sends a one-time link to the address if, and only if, it belongs to an
         existing account. The response is identical either way (no account
-        oracle). Opening the link approves the request; it does **not** sign in
-        the browser that opened it. The Reader that asked polls
-        `GET /login/{request_id}` and receives the session cookie on the
-        winning poll. Pre-session, so no CSRF token: protected by the Origin
+        oracle). Confirming the link (draft 19) approves the request and shows
+        a confirmation code; it does **not** sign in the browser that
+        confirmed. The Reader that asked polls `GET /login/{request_id}`
+        until `approved`, asks its user for the code, and receives the
+        session cookie from `POST /login/{request_id}/confirm`. The mail never
+        carries the code. Pre-session, so no CSRF token: protected by the Origin
         allowlist and per-source rate limits. Over a limit the answer is the
         same 202 and no mail is sent: throttling is never visible to the
         caller, so it cannot reveal which addresses have accounts.
@@ -160,8 +174,10 @@ paths:
       operationId: pollLogin
       summary: Poll a pending login request
       description: |
-        `approved` is returned exactly once, with `Set-Cookie` for the session;
-        later polls return `delivered`. Over the per-source limit the response
+        `approved` means the link was confirmed: ask the user for the code
+        and send it to `POST /login/{request_id}/confirm` (draft 19; no poll
+        sets the cookie). Once the confirm step has signed the Reader in,
+        polls return `delivered`. Over the per-source limit the response
         reads `pending` (no oracle). An unknown but well-formed `request_id` reads
         `pending` until the request lifetime would have ended, then `expired`,
         so a decoy poll cannot reveal that no mail was sent. Malformed or old
@@ -177,7 +193,7 @@ paths:
           description: Current state of the login request
           headers:
             Set-Cookie:
-              description: Present only on the single `approved` response.
+              description: Never present since draft 19; the confirm step sets the cookie.
               schema: { type: string }
             Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
@@ -188,6 +204,200 @@ paths:
                 approved: { externalValue: fixtures/login-approved.json }
                 delivered: { externalValue: fixtures/login-delivered.json }
                 expired: { externalValue: fixtures/login-expired.json }
+
+  /login/{request_id}/confirm:
+    post:
+      tags: [session]
+      operationId: confirmLogin
+      summary: (M9 draft) Sign in with the confirmation code of an approved login
+      description: |
+        Draft 19. The page that confirmed the link showed a code; the user
+        types it into the Reader that started the login, which sends it
+        here. The correct code signs this client in (204 with `Set-Cookie`),
+        once. Pre-session, so no CSRF token: protected by the Origin rule of
+        `POST /login` and per-source limits. A request takes at most 5
+        codes: a wrong one is 422 `code_rejected` with `attempts_left`, and
+        the fifth wrong one ends the request (later answers are 404). 409
+        `not_approved`: the link is not confirmed yet; the code is not
+        checked and no attempt is counted. 404: unknown, expired, ended or
+        already signed in. Deliberately, a well-formed `request_id` that was
+        never issued answers 409 `not_approved` for as long as a request
+        started at its time would live, like a real request whose link is
+        not confirmed (and like a request for an address with no account):
+        no answer here tells whether an address has an account (no account
+        oracle). Malformed ids, and well-formed ones past that lifetime,
+        answer 404.
+      security: []
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginConfirmRequest' }
+      responses:
+        '204':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The session cookie.
+              schema: { type: string }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '403':
+          description: Origin not on the allowlist (code `origin_rejected`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: No login to confirm (unknown, expired, ended, or already signed in)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The link is not confirmed yet (code `not_approved`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: A wrong code (`code_rejected`, with `attempts_left`) or a body that fails the schema (`invalid`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Over the per-source limit (code `throttled`)
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: The Backend cannot sign in now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /login/link/script.js:
+    get:
+      tags: [session]
+      operationId: getLoginLinkScript
+      summary: (M9 draft) The script of the link page
+      description: |
+        Draft 19. A static script the link page loads from its own origin
+        (no inline script). It moves the token from the URL fragment into
+        the page's form and removes the fragment from the address bar. The
+        token never reaches a server in a URL.
+      security: []
+      responses:
+        '200':
+          description: The script
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            text/javascript:
+              schema: { $ref: '#/components/schemas/LoginLinkScript' }
+
+  /login/link:
+    get:
+      tags: [session]
+      operationId: openLoginLink
+      summary: (M9 draft) The confirmation page a sign-in link opens
+      description: |
+        The link in a login mail, an invitation or an operator's printed
+        link: `/login/link#token=...` (draft 19), so the token is in the
+        fragment and never reaches a server or a log in a URL. The page asks
+        its reader to confirm and holds a form that posts the token to `POST
+        /login/link`; its script (`GET /login/link/script.js`, same origin)
+        fills the form from the fragment. Opening it approves nothing,
+        reaches no core and signs no one in, so a mail scanner or link
+        preview that fetches the link changes nothing. It also says "if you
+        did not ask for this, close the page". No inline script or style; the
+        page is never cached or sent on as a referrer. A `token` query
+        parameter (draft 18) is ignored and approves nothing.
+      security: []
+      responses:
+        '200':
+          description: The confirmation page
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+    post:
+      tags: [session]
+      operationId: confirmLoginLink
+      summary: (M9 draft) Confirm a sign-in link
+      description: |
+        The form post from `GET /login/link`. Pre-session, so no CSRF token:
+        protected by the Origin rule of `POST /login` and a per-source limit.
+        The token is used whatever it confirms.
+
+        - A **login link** (from `POST /login`): 200 with a page that shows
+          the **confirmation code** (draft 19), when the login was started,
+          and "if you did not ask for this, close the page". This browser is
+          **not** signed in; the user types the code into the Reader that
+          asked, which sends it to `POST /login/{request_id}/confirm`.
+        - A mailed **invitation**: 200 with a page that says the account is
+          active; the user then signs in by `POST /login`. No session.
+        - A **bearer link**, printed by an operator (a first administrator, a
+          recovery, or an invitation where the Backend sends no mail): 303 to
+          the Reader with `Set-Cookie`; this browser is signed in.
+
+        An unknown, used or expired token, and one whose account cannot use
+        it, answer the same 404 page. 403 is the Origin rule; 429 is over the
+        per-source limit; 503 is a Backend that cannot answer now.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/LoginLinkForm' }
+      responses:
+        '200':
+          description: A login link is approved (the page shows the code), or an invitation activated its account
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '303':
+          description: A printed bearer link signed this browser in; on to the Reader
+          headers:
+            Set-Cookie:
+              description: The session cookie.
+              schema: { type: string }
+            Location:
+              description: The Reader, at this origin.
+              schema: { type: string }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '403':
+          description: The Origin rule refused the confirmation
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '404':
+          description: The token approves nothing (unknown, used, expired, or its account cannot sign in)
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '429':
+          description: Over the per-source limit
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '503':
+          description: The Backend cannot confirm links now
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
 
   /session:
     get:
@@ -1681,10 +1891,16 @@ components:
       type: apiKey
       in: cookie
       name: __Host-mecon_session
+      description: >-
+        Host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Its
+        value is the session credential; it lives 30 days from sign-in, with
+        no renewal.
 
   headers:
     NoStore:
       schema: { type: string, const: no-store }
+    NoReferrer:
+      schema: { type: string, const: no-referrer }
 
   parameters:
     Csrf:
@@ -1790,6 +2006,7 @@ components:
         message: { type: string }
         request_id: { type: string }
         retryable: { type: boolean }
+        attempts_left: { type: integer, minimum: 0, maximum: 4, description: 'Only on 422 `code_rejected` (draft 19).' }
 
     Health:
       type: object
@@ -1807,11 +2024,35 @@ components:
       properties:
         email: { type: string, format: email, maxLength: 254 }
 
+    LoginConfirmRequest:
+      type: object
+      required: [code]
+      additionalProperties: false
+      description: (M9 draft, draft 19) The confirmation code the link's page showed, as the user typed it.
+      properties:
+        code: { type: string, minLength: 1, maxLength: 32 }
+
+    LoginLinkScript:
+      type: string
+      description: (M9 draft, draft 19) The link page's script. Its text is not part of the contract.
+
+    LoginLinkForm:
+      type: object
+      required: [token]
+      additionalProperties: false
+      description: (M9 draft) The form `GET /login/link` posts.
+      properties:
+        token: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' }
+
+    HtmlPage:
+      type: string
+      description: (M9 draft) A page for a person, in plain HTML with no script and no inline style. Its words are not part of the contract.
+
     LoginStarted:
       type: object
       required: [request_id, poll_after_ms, expires_at]
       properties:
-        request_id: { type: string }
+        request_id: { type: string, description: 'Holds 128 or more random bits, independent of the approve token (draft 13).' }
         poll_after_ms: { type: integer, minimum: 500 }
         expires_at: { $ref: '#/components/schemas/Timestamp' }
 

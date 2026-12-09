@@ -12,7 +12,7 @@
 // offer-held, offer-effect, offer-closed, offer-order, offer-capability.
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.17';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.19';
 /** The operations that change something: they need a valid CSRF token and the Reader's own origin. */
 export const OFFER_WRITE_OPERATIONS = ['acceptAssignmentOffer', 'declineAssignmentOffer'];
 export const OFFER_OPERATIONS = ['listAssignmentOffers', ...OFFER_WRITE_OPERATIONS];

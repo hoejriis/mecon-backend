@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { ChatBackend } from './reader-chat-send-reference.mjs';
 
-export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.17';
+export const CONTRACT_VERSION = 'mecon-reader-api/1.0.0-draft.19';
 /** Refusal codes the writes add (or reuse), each with the status it is answered with. */
 export const REFUSALS = {
   invalid_link: 422,

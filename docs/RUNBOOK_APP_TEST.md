@@ -6,8 +6,8 @@ It holds no real users, devices or keys, and no real core sits behind it: every 
 
 ## What it serves
 
-- The Reader API v1 under `/api/reader/v1/`, as the facade serves it on main. The contract version is the Reader API document on main when the image was built (`1.0.0-draft.17` now). `GET /session` states it as `contract_version: "1.0"`, the form its schema allows (major and minor only); `GET /health` gives the image's commit in `commit`.
-- Sign-in is the real flow: `POST /login`, then poll `GET /login/{request_id}`, then the `__Host-mecon_session` cookie on the one `approved` poll. There is no mailbox; the endpoint approves by itself (below).
+- The Reader API v1 under `/api/reader/v1/`, as the facade serves it on main. The contract version is the Reader API document on main when the image was built (`1.0.0-draft.19` now). `GET /session` states it as `contract_version: "1.0"`, the form its schema allows (major and minor only); `GET /health` gives the image's commit in `commit`.
+- Sign-in is the real flow: `POST /login`, then poll `GET /login/{request_id}` until it reads `approved` (a poll never carries a session), then `POST /login/{request_id}/confirm` with the 8-character confirmation code, which answers 204 with the `__Host-mecon_session` cookie. A wrong code answers 422 `code_rejected` with `attempts_left`; the fifth wrong code ends the request. After the confirmation every poll reads `delivered`. There is no mailbox: the endpoint approves by itself (below), and the code the mailed link's page would show is read with the operator command `code` (or from the answer of `approve`).
 - `GET /events` runs live: `POST /conversations/{id}/read` produces a `conversation` event; an operator session end closes an open stream after one `session_revoked` envelope, and the next request answers 401 with the cookie cleared.
 - The facade's own rules hold as in production: the login and write Origin check, the CSRF token on writes, `Cache-Control: no-store`, and the cookie set `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, host-only. The cookie is `Secure`, so the endpoint must be reached over https.
 
@@ -30,7 +30,7 @@ Reserved addresses (no accounts):
 | Address | What happens |
 | --- | --- |
 | `expire@example.org` | 202, then `pending` until its request expires after `APP_TEST_EXPIRE_AFTER_S` (30 s), then `expired`. Never approved, not even by the operator. |
-| `delivered@example.org` | approved at once and signed in as Alice: the first poll reads `approved` (with the cookie), every later poll `delivered`, the case of an approval already delivered elsewhere. |
+| `delivered@example.org` | approved at once as Alice and confirmed elsewhere: every poll reads `delivered` and never carries a session, and its confirmation answers 404 `not_found`. The case of a sign-in completed on another device. |
 
 Any other address is unknown and behaves as the contract says: 202 with the same body as for an account, `pending`, then `expired` once the login lifetime (`APP_TEST_LOGIN_LIFETIME_S`, 900 s) is over.
 
@@ -92,13 +92,14 @@ docker compose exec app-test python -m mecon_reader_backend.app_test ctl <comman
 | Command | Effect |
 | --- | --- |
 | `status` | the accounts, the reserved addresses, the number of pending logins and live sessions per account, the switches. Never a request id, credential or session reference. |
-| `approve <address>` | approve every pending login request of that account (for an account left out of `sign_in.auto_approve` in the world file, or before the delay is over) |
-| `approve <request-id>` | approve one pending request by its id; a request for no account cannot be approved |
+| `approve <address>` | approve every pending login request of that account (for an account left out of `sign_in.auto_approve` in the world file, or before the delay is over); answers the confirmation code of each, oldest first |
+| `approve <request-id>` | approve one pending request by its id and answer its confirmation code; a request for no account cannot be approved |
+| `code <address>` / `code <request-id>` | the confirmation codes of approved requests not yet confirmed (an automatic approval makes one too): what the account's mailbox would show. A code works only with its request id, which only the app that asked holds. |
 | `end-sessions <address>` | end every live session of that account. The facade hears it on the revocation feed: an open `GET /events` sends `session_revoked` and closes, and the next request answers 401 with the cookie cleared. |
 | `capability <name> unavailable` / `available` | mark a capability unavailable or back. `send` is the sending switch: the core then refuses sends and identities read `can_send: false`. The others (`devices`, `messaging`, `events`, `observations`) change only what `GET /session` reports. |
 | `core down` / `core up` | the core cannot answer: every request that reaches it answers 503 `unavailable` (retryable, the cookie kept) and `GET /health` reads `degraded`; `up` restores it |
 
-The exit status is 0 when the command was applied, 1 when it was refused (the answer says why) and 2 when the socket cannot be reached. Each applied command is logged (`docker compose logs app-test`) without any request id.
+The exit status is 0 when the command was applied, 1 when it was refused (the answer says why) and 2 when the socket cannot be reached. Each applied command is logged (`docker compose logs app-test`) without any request id or code.
 
 A capability switch reaches `GET /session` within about 5 s: the facade caches a session answer that long. For the same reason `GET /session` may still answer 200 for up to 5 s after `core down`, while every call to the core answers 503 at once. A session end reaches the facade over its revocation feed and takes effect at once.
 
@@ -129,4 +130,4 @@ Then remove the reverse proxy's block for the test name and reload the proxy, re
 
 ## CI
 
-The `app-test-endpoint` job of [`.github/workflows/reader-backend.yml`](../.github/workflows/reader-backend.yml) builds the image, checks it runs unprivileged with no secret in its environment and refuses to start without an origin, checks the compose example publishes only the facade's port on loopback unless told otherwise, runs the container as above (read-only root, no capabilities, loopback only, short expiry times), and replays the endpoint's guarantees against it over HTTP with [`scripts/app_test_replay.py`](../reader-backend/scripts/app_test_replay.py), the operator commands through `docker exec`: sign-in with each world account, the expired and delivered addresses, an unknown address, the contract version in `GET /session`, the world each account reads (the message only Alice may read included), a `conversation` event on `/events` after mark-read, an operator session end as a revoked session, and the capability and core switches. CI reaches the container over plain HTTP on loopback; the replay keeps the `Secure` cookie itself and checks every attribute it was set with, so nothing in the endpoint is relaxed for the test.
+The `app-test-endpoint` job of [`.github/workflows/reader-backend.yml`](../.github/workflows/reader-backend.yml) builds the image, checks it runs unprivileged with no secret in its environment and refuses to start without an origin, checks the compose example publishes only the facade's port on loopback unless told otherwise, runs the container as above (read-only root, no capabilities, loopback only, short expiry times), and replays the endpoint's guarantees against it over HTTP with [`scripts/app_test_replay.py`](../reader-backend/scripts/app_test_replay.py), the operator commands through `docker exec`: sign-in with each world account (a wrong code first, then the code read with `code`), the expired and delivered addresses, an unknown address, the contract version in `GET /session`, the world each account reads (the message only Alice may read included), a `conversation` event on `/events` after mark-read, an operator session end as a revoked session, and the capability and core switches. CI reaches the container over plain HTTP on loopback; the replay keeps the `Secure` cookie itself and checks every attribute it was set with, so nothing in the endpoint is relaxed for the test.

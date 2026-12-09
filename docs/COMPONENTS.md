@@ -78,7 +78,7 @@ The public Reader facade (`reader-backend/`, merged and not deployed) serves the
 - [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml): who a session is, and the revocation feed (adapter: `HttpSessionLookup`).
 - [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml): one operation per core-owned capability, such as conversations, send attempts, the event feed and leases (adapter: `HttpReaderCore`).
 
-These are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. No public core implementation exists yet; the facade has run only against fakes and a stub. See [migration status](MIGRATION_STATUS.md).
+These are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. The public core in [`core/`](../core/README.md) serves the session lookup and the reader-core login and logout operations; the facade has run against it for the Reader API session cases, and against fakes and a stub for everything else. See [migration status](MIGRATION_STATUS.md).
 
 ## Backend / broker / device
 
@@ -107,11 +107,11 @@ While the Backend moves in blocks, the existing hosted Backend implements Backen
 
 ## Framework note
 
-The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` exists as a foundation only: one process with six module skeletons, its storage, migrations, integrity checks, backup, config and internal health routes, and no domain behaviour yet (see [`core/README.md`](../core/README.md)).
+The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` is one process with six modules, its storage, migrations, integrity checks, backup, config and internal health routes. Of the domain, only the `identity` module has behaviour: accounts by invitation, magic-link sign-in bound to the asking Reader by a typed confirmation code, sessions and their revocation, and the operator commands with their audit entries (see [`core/README.md`](../core/README.md)). It serves no capability yet, so every capability in a lookup reads `unavailable`.
 
 ## Native app
 
-The native Apple app lives in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app), with an upstream import and a Swift Reader API adapter (`MECONReaderAPI`). Its design is kept there. Two decisions are made and not built: the app is planned to authenticate to the Reader API exactly as the web Reader does (a host-only session cookie, a CSRF token, the web Reader's origin, and a magic-link sign-in completed by polling `GET /login/{request_id}`, with no new credential kind), and the Backend is planned to push to native apps through the platform push service with minimal content only (a conversation id and a count, never message text, sender, identity or keys).
+The native Apple app lives in the separate public repository [mecon-app](https://github.com/hoejriis/mecon-app), with an upstream import and a Swift Reader API adapter (`MECONReaderAPI`). Its design is kept there. Two decisions are made and not built: the app is planned to authenticate to the Reader API exactly as the web Reader does (a host-only session cookie, a CSRF token, the web Reader's origin, and a magic-link sign-in completed by typing the confirmation code the link's page shows into the app, which sends it with `POST /login/{request_id}/confirm`, with no new credential kind), and the Backend is planned to push to native apps through the platform push service with minimal content only (a conversation id and a count, never message text, sender, identity or keys).
 
 ## Reader MVP2 offline continuity and desktop USB (approved target)
 

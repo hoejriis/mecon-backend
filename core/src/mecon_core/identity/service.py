@@ -1,0 +1,292 @@
+"""The identity module's service: what the HTTP routes call. Internal to the module.
+
+It holds the service token and the HMAC key (each read once from its file at start), the Origin allow-list, the
+bounded rate limits and the optional mail queue. Reads use their own ``query_only`` connections; every write is a job of the file's writer.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sqlite3
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+from starlette.concurrency import run_in_threadpool
+
+from ..config import IdentityConfig, read_secret_file
+from ..errors import CoreUnavailable
+from ..migrations import current
+from . import store, tokens
+from .limits import RateLimit, client_key
+from .mailer import MailQueue, SmtpMailer, link_mail
+
+MODULE_NAME = "identity"
+SERVICE_TOKEN_MIN_BYTES = 32
+HMAC_KEY_MIN_BYTES = 32
+log = logging.getLogger("mecon_core.identity")
+POLL_AFTER_MS = 2000
+CAPABILITY_AREAS = ("devices", "messaging", "send", "events", "observations")
+
+
+def iso(ts: int) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def origin_allowed(origin: str | None, sec_fetch_site: str | None, allow: tuple[str, ...]) -> bool:
+    """The core's Origin rule: ``origin`` with one trailing ``/`` removed is on the allow-list, or the request is
+    ``same-origin``."""
+    if origin is not None:
+        o = origin[:-1] if origin.endswith("/") else origin
+        if o in allow:
+            return True
+    return sec_fetch_site == "same-origin"
+
+
+def link_for(base_url: str, token: str) -> str:
+    """A link's URL. The token is in the fragment, which no browser sends to a server, so it is in no access log."""
+    return f"{base_url}/login/link#token={quote(token, safe='')}"
+
+
+@dataclass(frozen=True)
+class Limits:
+    """(count, window in seconds) of each limit. Per client address (an IPv6 one by its /64): login starts, polls,
+    link confirmations, code confirmations and the mails its starts may cause. Per request id: polls. Per account:
+    mails. Instance-wide, persisted across restarts: mails (logged at warning when it trips)."""
+    start: tuple[int, float] = (10, 600.0)
+    poll: tuple[int, float] = (120, 60.0)
+    poll_request: tuple[int, float] = (600, 900.0)
+    approve: tuple[int, float] = (30, 600.0)
+    confirm: tuple[int, float] = (30, 600.0)
+    mail_account: tuple[int, float] = (3, 900.0)
+    mail_client: tuple[int, float] = (10, 3600.0)
+    mail_global: tuple[int, int] = (200, 3600)
+    max_keys: int = 10_000
+
+
+class Identity:
+    def __init__(self, core, cfg: IdentityConfig, *, mailer=None, limits: Limits = Limits(),
+                 clock: Callable[[], float] | None = None, feed_poll_s: float = 0.5, heartbeat_s: float = 15.0,
+                 sweep_s: float = 60.0) -> None:
+        self.core = core
+        self.cfg = cfg
+        self.clock = clock or core.clock
+        self.service_token = read_secret_file(cfg.token_file, what="identity.token_file",
+                                              min_bytes=SERVICE_TOKEN_MIN_BYTES)
+        self.csrf_key, self.code_key = tokens.derive_keys(
+            read_secret_file(cfg.hmac_key_file, what="identity.hmac_key_file", min_bytes=HMAC_KEY_MIN_BYTES))
+        if mailer is None and cfg.smtp is not None:
+            s = cfg.smtp
+            mailer = SmtpMailer(host=s.host, port=s.port, sender=s.sender, username=s.username,
+                                password_file=s.password_file, tls=s.tls)
+        self.mail = MailQueue(mailer) if mailer is not None else None
+        lim = dict(max_keys=limits.max_keys, clock=self.clock)
+        self.limits = limits
+        self.start_limit = RateLimit(*limits.start, **lim)
+        self.poll_limit = RateLimit(*limits.poll, **lim)
+        self.poll_request_limit = RateLimit(*limits.poll_request, **lim)
+        self.approve_limit = RateLimit(*limits.approve, **lim)
+        self.confirm_limit = RateLimit(*limits.confirm, **lim)
+        self.mail_account_limit = RateLimit(*limits.mail_account, **lim)
+        self.mail_client_limit = RateLimit(*limits.mail_client, **lim)
+        self.feed_poll_s, self.heartbeat_s, self.sweep_s = feed_poll_s, heartbeat_s, sweep_s
+        self.mail_global_tripped = 0  # starts whose mail the instance-wide cap held back
+
+    # -- plumbing ------------------------------------------------------------------------------------------------------
+
+    def now(self) -> int:
+        return int(self.clock())
+
+    @property
+    def writer(self):
+        w = self.core.writers.get("core")
+        if w is None:
+            raise CoreUnavailable("the core's writer is not running")
+        return w
+
+    def _read(self, fn: Callable[[sqlite3.Connection], object]):
+        try:
+            with self.core.read() as conn:
+                if current(conn, MODULE_NAME) < 1:
+                    raise CoreUnavailable("the identity schema is behind its head")
+                return fn(conn)
+        except sqlite3.Error as e:
+            raise CoreUnavailable(f"the identity tables cannot be read ({type(e).__name__})") from None
+
+    async def read(self, fn: Callable[[sqlite3.Connection], object]):
+        return await run_in_threadpool(self._read, fn)
+
+    async def write(self, fn: Callable[[sqlite3.Connection], object]):
+        try:
+            return await self.writer.run(fn)
+        except sqlite3.Error as e:
+            raise CoreUnavailable(f"an identity write failed ({type(e).__name__})") from None
+
+    async def available(self) -> None:
+        """Raises ``CoreUnavailable`` when the identity tables cannot be read or are behind their head."""
+        await self.read(lambda c: None)
+
+    @staticmethod
+    def limited(limit: RateLimit, key: str) -> tuple[int, dict] | None:
+        wait = limit.hit(key)
+        if wait:
+            return 429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait}
+        return None
+
+    def service_token_ok(self, authorization: str | None) -> bool:
+        return tokens.service_token_ok(self.service_token, authorization)
+
+    # -- session lookup --------------------------------------------------------------------------------------------------
+
+    async def lookup(self, body: dict) -> tuple[int, dict]:
+        key = self.csrf_key
+        view = await self.read(lambda c: store.lookup(c, body["credential"]))
+        now = self.now()
+        if view is None:
+            return 403, {"reason": "unknown", "retryable": False}
+        if view.ended_at is not None:
+            return 403, {"reason": view.end_reason or "revoked", "retryable": False}
+        if view.account_state != "active":
+            return 403, {"reason": "revoked", "retryable": False}
+        if view.expires_at <= now:
+            return 403, {"reason": "expired", "retryable": False}
+        if body["purpose"] == "write":
+            if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):
+                return 403, {"reason": "origin_rejected", "retryable": False}
+            if not tokens.csrf_ok(key, view.session_id, body.get("csrf_token")):
+                return 403, {"reason": "csrf_failed", "retryable": False}
+        caller = {
+            "user_id": view.account_id,
+            "session_ref": view.session_ref,
+            "role": "instance_admin" if view.instance_admin else "user",
+            "break_glass": False,
+            "display_name": view.display_name,
+            # This core serves no device, messaging, send, event or observation route yet: each reads unavailable.
+            "capabilities": {area: "unavailable" for area in CAPABILITY_AREAS},
+            "expires_at": iso(view.expires_at),
+        }
+        if body["purpose"] == "session":
+            caller["csrf_token"] = tokens.csrf_for(key, view.session_id)
+        return 200, caller
+
+    async def revocations(self, is_disconnected: Callable[[], object]) -> AsyncIterator[bytes]:
+        """The feed: ``subscribed`` first, then one ``revocation`` per session that ends after it, with a heartbeat
+        comment at least every ``heartbeat_s`` while idle."""
+        last = await self.read(store.last_revocation)
+        yield b'data: {"type":"subscribed"}\n\n'
+        quiet = 0.0
+        while True:
+            if await is_disconnected():
+                return
+            rows = await self.read(lambda c: store.revocations_after(c, last))
+            for seq, session_id, reason in rows:
+                last = seq
+                item = {"type": "revocation", "session_ref": session_id, "reason": reason}
+                yield f"data: {json.dumps(item, separators=(',', ':'))}\n\n".encode()
+            if rows:
+                quiet = 0.0
+                continue
+            await asyncio.sleep(self.feed_poll_s)
+            quiet += self.feed_poll_s
+            if quiet >= self.heartbeat_s:
+                quiet = 0.0
+                yield b": heartbeat\n\n"
+
+    # -- login -----------------------------------------------------------------------------------------------------------
+
+    async def start_login(self, body: dict) -> tuple[int, dict]:
+        await self.available()
+        client = client_key(body["client_address"])
+        refused = self.limited(self.start_limit, client)
+        if refused:
+            return refused
+        if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):
+            return 403, {"code": "origin_rejected", "retryable": False}
+        address = store.normalize_address(body["email"])
+        now = self.now()
+        request_id, expires, account, token = await self.write(lambda c: store.start_login(c, address, now))
+        if account is not None and token is not None and self.mail is not None:
+            await self._mail_login(account, token, client, now)
+        return 202, {"request_id": request_id, "poll_after_ms": POLL_AFTER_MS, "expires_at": iso(expires)}
+
+    async def _mail_login(self, account, token: str, client: str, now: int) -> None:
+        """Mail the link unless a cap holds it back: per account, per client address, or instance-wide (persisted).
+        The start answers the same 202 either way."""
+        if self.mail_account_limit.hit(account.account_id) or self.mail_client_limit.hit(client):
+            return
+        limit, window = self.limits.mail_global
+        if not await self.write(lambda c: store.take_counter(c, "mail_global", limit, window, now)):
+            self.mail_global_tripped += 1
+            log.warning("identity: the instance-wide mail cap (%d per %d s) is reached; a sign-in mail was not sent",
+                        limit, window)
+            return
+        self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),  # type: ignore[union-attr]
+                                purpose="login", lifetime="15 minutes"))
+
+    async def poll_login(self, body: dict) -> tuple[int, dict]:
+        await self.available()
+        request_id, now = body["request_id"], self.now()
+        refused = (self.limited(self.poll_limit, client_key(body["client_address"]))
+                   or self.limited(self.poll_request_limit, request_id))
+        if refused:
+            return refused
+        state = await self.read(lambda c: store.peek(c, request_id, now))
+        out = {"state": state}
+        if state == "pending":
+            out["poll_after_ms"] = POLL_AFTER_MS
+        return 200, out
+
+    async def confirm_login(self, body: dict) -> tuple[int, dict]:
+        await self.available()
+        refused = self.limited(self.confirm_limit, client_key(body["client_address"]))
+        if refused:
+            return refused
+        request_id, code, now = body["request_id"], body["code"], self.now()
+        result = await self.write(lambda c: store.confirm(c, request_id, code, self.code_key, now))
+        if result[0] == "ok":
+            return 200, {"credential": result[1].credential, "expires_at": iso(result[1].expires_at)}
+        if result[0] == "rejected":
+            return 422, {"code": "code_rejected", "retryable": False, "attempts_left": result[1]}
+        if result[0] == "not_approved":
+            return 409, {"code": "not_approved", "retryable": False}
+        return 404, {"code": "not_found", "retryable": False}
+
+    async def approve_link(self, body: dict) -> tuple[int, dict]:
+        await self.available()
+        refused = self.limited(self.approve_limit, client_key(body["client_address"]))
+        if refused:
+            return refused
+        if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):
+            return 403, {"code": "origin_rejected", "retryable": False}
+        token, now = body["token"], self.now()
+        result = await self.write(lambda c: store.approve(c, token, self.code_key, now))
+        if result is None:
+            return 404, {"code": "not_found", "retryable": False}
+        if result["outcome"] == "signed_in":
+            return 200, {"outcome": "signed_in", "credential": result["credential"],
+                         "expires_at": iso(result["expires_at"])}
+        if result["outcome"] == "approved":
+            return 200, {"outcome": "approved", "code": result["code"], "requested_at": iso(result["requested_at"])}
+        return 200, {"outcome": "activated"}
+
+    async def logout(self, body: dict) -> int:
+        await self.available()
+        ref, now = body["caller"], self.now()
+        await self.write(lambda c: store.logout(c, ref["user_id"], ref["session_ref"], now))
+        return 204
+
+    async def sweep(self) -> int:
+        now = self.now()
+        await self.read(lambda c: None)
+        return await self.write(lambda c: store.sweep(c, now))
+
+    async def sweeper(self) -> None:
+        """Runs for the life of the app: ends sessions whose time has passed (announced ``expired``) and prunes."""
+        while True:
+            try:
+                await self.sweep()
+            except CoreUnavailable:
+                pass
+            await asyncio.sleep(self.sweep_s)

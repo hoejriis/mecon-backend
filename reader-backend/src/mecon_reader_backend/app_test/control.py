@@ -3,7 +3,8 @@
 The socket is created mode 600 in a directory only its user can enter, and no port is published for it, so only a
 process inside the container (`docker compose exec app-test python -m mecon_reader_backend.app_test ctl ...`) can
 use it. One request is one JSON line, `{"command": ..., "args": [...]}`; the answer is one JSON line, `{"ok": true,
-...}` or `{"ok": false, "error": ...}`. No answer carries a request id, a session credential or the service token.
+...}` or `{"ok": false, "error": ...}`. No answer carries a request id, a session credential or the service token; `approve` and `code` answer
+confirmation codes, which sign no one in without the request id only the asking app holds.
 """
 from __future__ import annotations
 
@@ -20,7 +21,8 @@ log = logging.getLogger("mecon_reader_backend.app_test")
 MAX_LINE = 4096
 COMMANDS = {
     # name: (number of arguments, usage)
-    "approve": (1, "approve <address|request-id>   approve a pending login request"),
+    "approve": (1, "approve <address|request-id>   approve a pending login request; answers its code"),
+    "code": (1, "code <address|request-id>      the confirmation code of an approved, unconfirmed request"),
     "end-sessions": (1, "end-sessions <address>          end every live session of an account (the app sees it revoked)"),
     "capability": (2, "capability <name> available|unavailable   mark a capability unavailable or back"),
     "core": (1, "core up|down                    mark the core unavailable (503) or back"),
@@ -37,6 +39,8 @@ def execute(endpoint, command: str, args: list[str]) -> dict[str, Any]:
     try:
         if command == "approve":
             answer = endpoint.approve(args[0])
+        elif command == "code":
+            answer = endpoint.codes(args[0])
         elif command == "end-sessions":
             answer = endpoint.end_sessions(args[0])
         elif command == "capability":
@@ -47,7 +51,9 @@ def execute(endpoint, command: str, args: list[str]) -> dict[str, Any]:
             answer = endpoint.status()
     except ValueError as e:
         return {"ok": False, "error": str(e)}
-    log.warning("operator: %s %s", command, " ".join(args) if command != "approve" or "@" in args[0] else "<request>")
+    # Never a request id or a code in the log: the answer carries the codes, the log line only the command.
+    log.warning("operator: %s %s", command,
+                " ".join(args) if command not in ("approve", "code") or "@" in args[0] else "<request>")
     return {"ok": True, **answer}
 
 

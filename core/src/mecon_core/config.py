@@ -14,21 +14,39 @@
     port = 8080                   # optional
     health_probe_interval_s = 5   # optional; /healthz commits its write probe at most once per interval
 
+    [identity]                    # optional; without it the identity routes are not served
+    origins = ["https://reader.example.org"]           # the login and write Origin allow-list
+    public_base_url = "https://reader.example.org/api/reader/v1"   # where sign-in links point (the Reader API)
+    token_file = "/run/secrets/core_service_token"     # the facade's service token (mode 600, at least 32 bytes)
+    hmac_key_file = "/run/secrets/core_identity_key"   # the key of the CSRF and code HMACs (mode 600, 32+ bytes)
+
+    [identity.smtp]               # optional; without it no mail is sent and links are printed by the commands
+    host = "smtp.example.org"
+    port = 587
+    sender = "mecon@example.org"
+    username = "mecon@example.org" # optional; the sender by default
+    password_file = "/run/secrets/smtp_password"       # optional
+    tls = "starttls"              # starttls | implicit | none (none only for a relay on the loopback interface)
+
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
-``_file`` (``SECRET_WORDS``). The foundation reads no secret yet; the rule is checked against the schema by a test.
+``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
+it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
+stripped. Its refusals name the config key, never the path or the value.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import tomllib
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 CONFIG_VERSION = 1
 CONFIG_ENV = "MECON_CORE_CONFIG"
 DEFAULT_PATH = "/etc/mecon-core/config.toml"
 SECRET_WORDS = ("secret", "token", "password", "passphrase", "key", "credential")
 
-# table -> key -> (type, required, (min, max) for ints or None)
+# table -> key -> (type, required, (min, max) for ints or None). A dotted table is a sub-table ([identity.smtp]).
 SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "storage": {
         "data_dir": (str, True, None),
@@ -42,11 +60,47 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "port": (int, False, (1, 65535)),
         "health_probe_interval_s": (int, False, (1, 3600)),
     },
+    "identity": {
+        "origins": (list, True, (1, 50)),
+        "public_base_url": (str, True, None),
+        "token_file": (str, True, None),
+        "hmac_key_file": (str, True, None),
+    },
+    "identity.smtp": {
+        "host": (str, True, None),
+        "port": (int, True, (1, 65535)),
+        "sender": (str, True, None),
+        "username": (str, False, None),
+        "password_file": (str, False, None),
+        "tls": (str, False, None),
+    },
 }
+OPTIONAL_TABLES = ("identity", "identity.smtp")  # absent: the feature is off
+SMTP_TLS = ("starttls", "implicit", "none")
+LOOPBACK_NAMES = ("localhost",)
 
 
 class ConfigError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class SmtpConfig:
+    host: str
+    port: int
+    sender: str
+    username: str | None = None
+    password_file: str | None = None
+    tls: str = "starttls"
+
+
+@dataclass(frozen=True)
+class IdentityConfig:
+    origins: tuple[str, ...]
+    public_base_url: str
+    token_file: str
+    smtp: SmtpConfig | None = None
+    hmac_key_file: str = ""  # required in the file; a start without it is refused
 
 
 @dataclass(frozen=True)
@@ -60,6 +114,7 @@ class Config:
     port: int = 8080
     health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
+    identity: IdentityConfig | None = None
 
 
 def config_path(explicit: str | None = None) -> str:
@@ -74,8 +129,71 @@ def _check_value(where: str, value: object, kind: type, bounds: tuple[int, int] 
         raise ConfigError(f"{where} is not a {kind.__name__}")
     if kind is str and not value:
         raise ConfigError(f"{where} is empty")
+    if kind is list:
+        # a list of non-empty strings; the bounds are its length
+        if not all(isinstance(x, str) and x for x in value):  # type: ignore[union-attr]
+            raise ConfigError(f"{where} is not a list of non-empty strings")
+        if bounds is not None and not bounds[0] <= len(value) <= bounds[1]:  # type: ignore[arg-type]
+            raise ConfigError(f"{where} holds {len(value)} entries, not {bounds[0]}..{bounds[1]}")  # type: ignore
+        return
     if bounds is not None and not bounds[0] <= value <= bounds[1]:  # type: ignore[operator]
         raise ConfigError(f"{where} is outside {bounds[0]}..{bounds[1]}")
+
+
+def _section(data: dict, table: str) -> object:
+    node: object = data
+    for part in table.split("."):
+        if not isinstance(node, dict):
+            return {}
+        node = node.get(part, {})
+    return node
+
+
+def _is_loopback(host: str) -> bool:
+    if host.lower() in LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def _origin(where: str, value: str) -> str:
+    u = urlsplit(value)
+    if u.scheme not in ("https", "http") or not u.hostname or u.path not in ("", "/") or u.query or u.fragment \
+            or u.username or u.password:
+        raise ConfigError(f"{where}: {value!r} is not an origin (scheme://host[:port])")
+    if u.scheme == "http" and not _is_loopback(u.hostname):
+        raise ConfigError(f"{where}: {value!r} is plain http; only a loopback origin may be")
+    return value.rstrip("/")
+
+
+def _identity(values: dict[str, dict[str, object]]) -> IdentityConfig | None:
+    ident = values.get("identity")
+    smtp = values.get("identity.smtp")
+    if ident is None:
+        if smtp is not None:
+            raise ConfigError("[identity.smtp] needs [identity]")
+        return None
+    origins = tuple(_origin(f"identity.origins[{i}]", o) for i, o in enumerate(ident["origins"]))  # type: ignore
+    base = str(ident["public_base_url"])
+    u = urlsplit(base)
+    if u.scheme not in ("https", "http") or not u.hostname or u.query or u.fragment or u.username or u.password:
+        raise ConfigError("identity.public_base_url is not an https URL without query or fragment")
+    if u.scheme == "http" and not _is_loopback(u.hostname):
+        raise ConfigError("identity.public_base_url is plain http; only a loopback URL may be")
+    smtp_cfg = None
+    if smtp is not None:
+        tls = str(smtp.get("tls", "starttls"))
+        if tls not in SMTP_TLS:
+            raise ConfigError(f"identity.smtp.tls is {tls!r}, not one of {', '.join(SMTP_TLS)}")
+        if tls == "none" and not _is_loopback(str(smtp["host"])):
+            raise ConfigError("identity.smtp.tls = \"none\" is allowed only for a relay on the loopback interface")
+        smtp_cfg = SmtpConfig(host=str(smtp["host"]), port=int(smtp["port"]), sender=str(smtp["sender"]),  # type: ignore
+                              username=smtp.get("username"), password_file=smtp.get("password_file"),  # type: ignore
+                              tls=tls)
+    return IdentityConfig(origins=origins, public_base_url=base.rstrip("/"), token_file=str(ident["token_file"]),
+                          smtp=smtp_cfg, hmac_key_file=str(ident["hmac_key_file"]))
 
 
 def parse(data: dict) -> Config:
@@ -84,27 +202,48 @@ def parse(data: dict) -> Config:
     v = data["config_version"]
     if isinstance(v, bool) or v != CONFIG_VERSION:
         raise ConfigError(f"config_version {v!r} is not supported (this code reads {CONFIG_VERSION})")
-    unknown = sorted(set(data) - set(SCHEMA) - {"config_version"})
+    top = {t.split(".")[0] for t in SCHEMA}
+    unknown = sorted(set(data) - top - {"config_version"})
     if unknown:
         raise ConfigError(f"unknown config keys: {unknown}")
     values: dict[str, object] = {}
+    tables: dict[str, dict[str, object]] = {}
     for table, keys in SCHEMA.items():
-        section = data.get(table, {})
+        present = _present(data, table)
+        section = _section(data, table)
         if not isinstance(section, dict):
             raise ConfigError(f"[{table}] is not a table")
-        unknown = sorted(set(section) - set(keys))
+        if not present and table in OPTIONAL_TABLES:
+            continue
+        subtables = {t.split(".")[-1] for t in SCHEMA if t.startswith(table + ".")}
+        unknown = sorted(set(section) - set(keys) - subtables)
         if unknown:
             raise ConfigError(f"unknown config keys in [{table}]: {unknown}")
+        got: dict[str, object] = {}
         for key, (kind, required, bounds) in keys.items():
             if key not in section:
                 if required:
                     raise ConfigError(f"{table}.{key} is missing")
                 continue
             _check_value(f"{table}.{key}", section[key], kind, bounds)
-            values[key] = section[key]
+            got[key] = section[key]
+        if table in OPTIONAL_TABLES:
+            tables[table] = got
+        else:
+            values.update(got)
+    identity = _identity(tables)
     data_dir = os.path.abspath(str(values.pop("data_dir")))
     backup_dir = os.path.abspath(str(values.pop("backup_dir", os.path.join(data_dir, "backups"))))
-    return Config(data_dir=data_dir, backup_dir=backup_dir, **values)  # type: ignore[arg-type]
+    return Config(data_dir=data_dir, backup_dir=backup_dir, identity=identity, **values)  # type: ignore[arg-type]
+
+
+def _present(data: dict, table: str) -> bool:
+    node: object = data
+    for part in table.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
 
 
 def load(path: str) -> Config:
@@ -124,3 +263,32 @@ def secret_keys_by_value() -> list[str]:
     """Schema keys that look like secrets but do not end in ``_file``. Must be empty (a test checks)."""
     return [f"{t}.{k}" for t, keys in SCHEMA.items() for k in keys
             if any(w in k for w in SECRET_WORDS) and not k.endswith("_file")]
+
+
+def read_secret_file(path: str, *, what: str, min_bytes: int = 1) -> bytes:
+    """A secret's bytes from its file, one trailing newline (``\\n`` or ``\\r\\n``) removed. Refused
+    (``ConfigError``) when the file is missing, unreadable, not a regular file, has any group or other permission bit
+    (it must be mode 600 or 400), or holds fewer than ``min_bytes`` bytes. The reason names ``what`` (the config key),
+    never the path and never the value."""
+    if not path:
+        raise ConfigError(f"{what} is not set")
+    try:
+        st = os.stat(path)
+        if not os.path.isfile(path):
+            raise ConfigError(f"{what}: not a regular file")
+        if st.st_mode & 0o077:
+            raise ConfigError(f"{what}: the file has group or other permissions (it must be mode 600 or 400)")
+        with open(path, "rb") as f:
+            value = f.read()
+    except FileNotFoundError:
+        raise ConfigError(f"{what}: no such file") from None
+    except PermissionError:
+        raise ConfigError(f"{what}: the file cannot be read") from None
+    if value.endswith(b"\r\n"):
+        value = value[:-2]
+    elif value.endswith(b"\n"):
+        value = value[:-1]
+    if len(value) < min_bytes:
+        raise ConfigError(f"{what}: the file holds fewer than {min_bytes} bytes" if min_bytes > 1
+                          else f"{what}: the file is empty")
+    return value

@@ -10,10 +10,12 @@ One process runs three things in one event loop:
 
 Sign-in has no mailbox. `SignInRules` decides what happens to a `POST /login`:
 
-- an `auto_approve` account's address is approved `approve_after_s` after the request;
+- an `auto_approve` account's address is approved `approve_after_s` after the request, as if its mailed link were
+  confirmed: the request gets its confirmation code, which the operator command `code` (or `approve`) gives, and the
+  app sends it to `POST /login/{request_id}/confirm` (Reader API draft 19);
 - the `expire` address is no account: its request is never approved and expires after `expire_after_s`;
-- the `delivered` address is approved at once and signs in as its account, so the first poll reads `approved` and
-  a second `delivered`;
+- the `delivered` address is approved and confirmed elsewhere at once, as its account, so every poll reads
+  `delivered` and never carries a session, and a confirmation here is 404;
 - any other address is unknown and behaves as the contract says: 202, `pending`, then `expired` once the world's
   login lifetime is over.
 
@@ -146,6 +148,7 @@ class AppTestCore(FakeReaderCore):
             started["expires_at"] = iso(req.expires_at)
         elif rule == "delivered":
             self.approve_login(rid)
+            req.state = "delivered"  # its code was typed in elsewhere: this client gets no session
         elif rule == "auto":
             self._approve_later(rid)
         return started
@@ -204,7 +207,8 @@ class Endpoint:
 
     def approve(self, target: str) -> dict[str, Any]:
         """Approve a pending login request, by its request id or by an account's address (every pending request of
-        that account). A request for no account cannot be approved."""
+        that account), and answer the confirmation codes the approval made, oldest request first. A request for no
+        account cannot be approved."""
         w, t = self.world, now()
         if "@" in target:
             name = self._account(target)
@@ -216,9 +220,23 @@ class Endpoint:
             if r.user is None:
                 raise ValueError("that request is for no account and cannot be approved")
             ids = [target]
-        for rid in ids:
-            self.core.approve_login(rid)
-        return {"approved": len(ids)}
+        codes = [self.core.approve_login(rid) for rid in ids]
+        return {"approved": len(ids), "codes": codes}
+
+    def codes(self, target: str) -> dict[str, Any]:
+        """The confirmation codes of approved requests not yet confirmed, by request id or by an account's address
+        (oldest first): what the account's mailbox would show after its link was confirmed. A code alone signs no
+        one in: it works only with its request id, which only the app that asked holds."""
+        w, t = self.world, now()
+        if "@" in target:
+            name = self._account(target)
+            reqs = [r for r in w.logins.values() if r.user == name and r.state == "approved" and r.expires_at > t]
+        else:
+            r = w.logins.get(target)
+            if r is None or r.user is None or r.state != "approved" or r.expires_at <= t:
+                raise ValueError("no approved request has that id")
+            reqs = [r]
+        return {"codes": [r.code for r in reqs]}
 
     def end_sessions(self, address: str) -> dict[str, Any]:
         """End every live session of an account: the facade hears it on the revocation feed and the app sees the

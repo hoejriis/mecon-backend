@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Mutation check for the core's data guards: the migration guard (a changed step, a newer database), the integrity
-refusal at start, and the full writer queue's 503, the /healthz probe cap, the process umask and the file-mode guard of the data and
-backup directories.
+"""Mutation check for the core's guards: the migration guard (a changed step, a newer database), the integrity refusal
+at start, the full writer queue's 503, the /healthz probe cap, the process umask and the file-mode guard of the data
+and backup directories, and the identity module's authentication guards (sessions, CSRF and Origin, approve tokens and
+invitations used once, `approved` answered once, the bootstrap, no account oracle, the rate limits, hashed credentials
+and the service token).
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -78,6 +80,157 @@ MUTANTS = [
      [("        os.chmod(path, PRIVATE_MODE)\n    except OSError:", "        pass\n    except OSError:")]),
     ("m3", "a directory that stays accessible does not refuse the start", "service.py",
      [("    if mode & 0o077:\n        raise StartRefused(f\"{what}", "    if False:\n        raise StartRefused(f\"{what}")]),
+    # ---- identity: sessions ----
+    ("a1", "an expired session is accepted", "identity/service.py",
+     [("        if view.expires_at <= now:\n", "        if False:\n")]),
+    ("a2", "a revoked session is accepted", "identity/service.py",
+     [("        if view.ended_at is not None:\n", "        if False:\n")]),
+    ("a3", "an unknown credential is accepted as some session", "identity/store.py",
+     [('"WHERE s.credential_hash = ?", (tokens.digest(credential),))',
+       '"WHERE s.credential_hash = ? OR 1", (tokens.digest(credential),))')]),
+    ("a4", "a session of an invited or disabled account is accepted", "identity/service.py",
+     [('        if view.account_state != "active":\n', "        if False:\n")]),
+    ("a5", "a change of an account's admin flag or state ends no session", "identity/migrations.py",
+     [("WHEN OLD.instance_admin IS NOT NEW.instance_admin OR OLD.state IS NOT NEW.state\n", "WHEN 0\n")]),
+    ("a6", "the feed's session_ref is the stored credential hash", "identity/store.py",
+     [("    s = NewSession(tokens.new_id(\"ses\"), tokens.new_id(\"sref\"), credential, now + SESSION_LIFETIME_S)",
+       "    s = NewSession(tokens.new_id(\"ses\"), tokens.digest(credential), credential, now + SESSION_LIFETIME_S)")]),
+    # ---- identity: CSRF and Origin ----
+    ("x1", "the CSRF check on a write is skipped", "identity/service.py",
+     [('            if not tokens.csrf_ok(key, view.session_id, body.get("csrf_token")):\n',
+       "            if False:\n")]),
+    ("x2", "the CSRF token is compared to nothing (any token passes)", "identity/tokens.py",
+     [("    return hmac.compare_digest(csrf_for(key, session_id).encode(\"ascii\"), presented.encode(\"utf-8\", \"replace\"))",
+       "    return True")]),
+    ("o1", "the Origin check on a write lookup is skipped", "identity/service.py",
+     [('        if body["purpose"] == "write":\n            if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):\n',
+       '        if body["purpose"] == "write":\n            if False:\n')]),
+    ("o2", "the Origin check on a login start is skipped", "identity/service.py",
+     [('            return 403, {"code": "origin_rejected", "retryable": False}\n        address = ',
+       '            pass\n        address = ')]),
+    ("o3", "the Origin rule strips every trailing slash", "identity/service.py",
+     [('        o = origin[:-1] if origin.endswith("/") else origin\n', '        o = origin.rstrip("/")\n')]),
+    ("o4", "the approve POST is taken without the Origin check", "identity/service.py",
+     [('            return 403, {"code": "origin_rejected", "retryable": False}\n        token, now = ',
+       '            pass\n        token, now = ')]),
+    # ---- identity: links used once, the code ----
+    ("l1", "an approve token is used twice", "identity/store.py",
+     [("    if now >= expires_at or used_at is not None or dead_at is not None:\n        return None\n",
+       "    if now >= expires_at or dead_at is not None:\n        return None\n")]),
+    ("l2", "a delivered request releases its session again", "identity/store.py",
+     [("    if now >= expires_at or dead_at is not None or delivered_at is not None:\n        return (\"not_found\",)\n",
+       "    if now >= expires_at or dead_at is not None:\n        return (\"not_found\",)\n")]),
+    ("l3", "an expired link (an expired invitation) is accepted", "identity/store.py",
+     [("    if now >= expires_at or used_at is not None or dead_at is not None:\n        return None\n",
+       "    if used_at is not None or dead_at is not None:\n        return None\n")]),
+    ("l4", "a mailed invitation signs its confirmer in", "identity/store.py",
+     [('        _activate(conn, account_id, now)\n        return {"outcome": "activated"}\n',
+       '        _activate(conn, account_id, now)\n        s = create_session(conn, account_id, now)\n'
+       '        return {"outcome": "signed_in", "credential": s.credential, "expires_at": s.expires_at}\n')]),
+    ("l5", "confirming a login link signs the confirming browser in", "identity/store.py",
+     [('        return {"outcome": "approved", "code": code, "requested_at": created_at}\n',
+       '        s = create_session(conn, account_id, now)\n'
+       '        return {"outcome": "signed_in", "credential": s.credential, "expires_at": s.expires_at}\n')]),
+    ("k1", "a wrong code is accepted", "identity/store.py",
+     [("    if not tokens.code_ok(code_key, request_id, code, code_hash):\n", "    if False:\n")]),
+    ("k2", "the code attempt cap is not applied", "identity/store.py",
+     [("(attempts, now if left == 0 else None, request_id))", "(attempts, None, request_id))")]),
+    ("k3", "a code before the link is confirmed counts an attempt", "identity/store.py",
+     [("    if approved_at is None:\n        return (\"not_approved\",)\n", "")]),
+    ("k4", "a code is not bound to its request", "identity/tokens.py",
+     [('b"code\\x00" + request_id.encode("utf-8") + b"\\x00" + typed', 'b"code\\x00" + typed')]),
+    ("k5", "the code is compared as typed (case and spaces count)", "identity/tokens.py",
+     [("    typed = code.strip().upper()\n", "    typed = code\n")]),
+    ("k6", "a poll carries a session", "identity/service.py",
+     [('        out = {"state": state}\n',
+       '        out = {"state": state}\n        if state == "approved":\n'
+       '            out["credential"] = "x"\n')]),
+    ("b1", "the bootstrap is allowed with an account present", "identity/store.py",
+     [("    if account_count(conn) > 0:\n", "    if False:\n")]),
+    ("b2", "the bootstrap's check and insert are not one IMMEDIATE step (the race)", "identity/commands.py",
+     [('    conn.execute("BEGIN IMMEDIATE")\n', '    conn.execute("BEGIN")\n')]),
+    ("b3", "a printed link goes to a pipe", "cli.py",
+     [("    if prints and not to_tty and not link_file:\n", "    if False:\n")]),
+    # ---- identity: operator commands ----
+    ("d1", "recover does not end the account's sessions", "identity/store.py",
+     [("    ended = end_sessions_of(conn, acct.account_id, now)\n    expire_links_of(conn, acct.account_id, now)\n"
+       "    conn.execute(\"UPDATE identity_accounts SET address",
+       "    ended = 0\n    expire_links_of(conn, acct.account_id, now)\n"
+       "    conn.execute(\"UPDATE identity_accounts SET address")]),
+    ("d2", "the last active Instance Admin can be disabled", "identity/store.py",
+     [("        if others == 0:\n", "        if False:\n")]),
+    ("d3", "recover on an Instance Admin needs no --confirm", "identity/store.py",
+     [("    if acct.instance_admin:\n        if confirm_address is None:", "    if False:\n        if confirm_address is None:")]),
+    ("d4", "a local command writes no audit entry", "identity/store.py",
+     [("    conn.execute(\"INSERT INTO identity_audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)\",\n"
+       "                 (now, actor, action, target, detail))\n", "    pass\n")]),
+    # ---- identity: no account oracle ----
+    ("u1", "a mail is sent for an address with no account", "identity/store.py",
+     [('    active = acct if acct is not None and acct.state == "active" else None\n',
+       '    active = acct if acct is not None else None\n')]),
+    ("u2", "an unknown address gets a different expiry", "identity/store.py",
+     [("                                          LOGIN_LIFETIME_S, with_token=active is not None)",
+       "                                          LOGIN_LIFETIME_S if active else LOGIN_LIFETIME_S - 1, with_token=active is not None)")]),
+    ("u3", "an unknown well-formed request id reads expired at once", "identity/store.py",
+     [('        return "expired"\n    return "pending"\n', '        return "expired"\n    return "expired"\n')]),
+    ("u4", "a never-issued young request id's code is not found (an account oracle)", "identity/store.py",
+     [('        return ("not_approved",) if _unknown_state(request_id, now) == "pending" else ("not_found",)\n',
+       '        return ("not_found",)\n')]),
+    # ---- identity: rate limits ----
+    ("r1", "the login start limit is not applied", "identity/service.py",
+     [("        refused = self.limited(self.start_limit, client)\n", "        refused = None\n")]),
+    ("r2", "the poll limit per client address is not applied", "identity/service.py",
+     [("        refused = (self.limited(self.poll_limit, client_key(body[\"client_address\"]))\n                   or ",
+       "        refused = (None\n                   or ")]),
+    ("r3", "the link confirmation limit is not applied", "identity/service.py",
+     [("        refused = self.limited(self.approve_limit, client_key(body[\"client_address\"]))\n",
+       "        refused = None\n")]),
+    ("r4", "the per-account mail limit is not applied", "identity/service.py",
+     [("        if self.mail_account_limit.hit(account.account_id) or ", "        if ")]),
+    ("r5", "a limit never refuses", "identity/limits.py",
+     [("            if entry[1] >= self.limit:\n", "            if False:\n")]),
+    ("r6", "a full limit table evicts a live key (fails open)", "identity/limits.py",
+     [("                if len(self._keys) >= self.max_keys:\n                    self.refused_full += 1\n",
+       "                while len(self._keys) >= self.max_keys:\n                    self._keys.popitem(last=False)\n"
+       "                if len(self._keys) >= self.max_keys:\n                    self.refused_full += 1\n")]),
+    ("r7", "the per-request poll cap is not applied", "identity/service.py",
+     [("                   or self.limited(self.poll_request_limit, request_id))", "                   or None)")]),
+    ("r8", "an IPv6 client is counted per address, not per /64", "identity/limits.py",
+     [("        return str(ipaddress.IPv6Network((a, 64), strict=False))", "        return str(a)")]),
+    ("r9", "the per-client mail limit is not applied", "identity/service.py",
+     [(" or self.mail_client_limit.hit(client):", ":")]),
+    ("r10", "the instance-wide mail cap is not applied", "identity/store.py",
+     [("    if row[1] >= limit:\n        return False\n", "")]),
+    ("r11", "the code confirmation limit is not applied", "identity/service.py",
+     [("        refused = self.limited(self.confirm_limit, client_key(body[\"client_address\"]))\n",
+       "        refused = None\n")]),
+    # ---- identity: stored secrets and secret files ----
+    ("s1", "a session credential is stored in clear", "identity/store.py",
+     [("(s.session_id, s.session_ref, account_id, tokens.digest(credential), now, s.expires_at))",
+       "(s.session_id, s.session_ref, account_id, credential, now, s.expires_at))"),
+      ('"WHERE s.credential_hash = ?", (tokens.digest(credential),))', '"WHERE s.credential_hash = ?", (credential,))')]),
+    ("s2", "an approve token is stored in clear", "identity/store.py",
+     [("(request_id, kind, account_id, tokens.digest(token) if token else None, now, expires))",
+       "(request_id, kind, account_id, token, now, expires))"),
+      ('"FROM identity_login_requests WHERE token_hash = ?", (tokens.digest(token),))',
+       '"FROM identity_login_requests WHERE token_hash = ?", (token,))')]),
+    ("s3", "a secret file readable by group or others is accepted", "config.py",
+     [("        if st.st_mode & 0o077:\n", "        if st.st_mode & 0o022:\n")]),
+    ("s4", "a secret file is stripped of all surrounding whitespace", "config.py",
+     [('    if value.endswith(b"\\r\\n"):\n        value = value[:-2]\n    elif value.endswith(b"\\n"):\n        value = value[:-1]\n',
+       "    value = value.strip()\n")]),
+    # ---- identity: the service token ----
+    ("t1", "the service token is compared as a plain string", "identity/tokens.py",
+     [("    return hmac.compare_digest(expected, presented)", "    return expected == presented")]),
+    ("t2", "the service token is not checked on the lookup and reader-core routes", "identity/http.py",
+     [('        async def handler(request: Request) -> Response:\n            if not identity.service_token_ok(request.headers.get("authorization")):\n',
+       '        async def handler(request: Request) -> Response:\n            if False:\n')]),
+    ("t3", "the service token is not checked on the revocation feed", "identity/http.py",
+     [('    async def revocations(request: Request) -> Response:\n        if not identity.service_token_ok(request.headers.get("authorization")):\n',
+       '    async def revocations(request: Request) -> Response:\n        if False:\n')]),
+    ("t4", "any Authorization header passes", "identity/tokens.py",
+     [('    if not authorization or not authorization.startswith("Bearer "):\n        return False\n',
+       '    if not authorization or not authorization.startswith("Bearer "):\n        return True\n')]),
 ]
 
 
@@ -85,7 +238,7 @@ def run_tests():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     try:
         p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
-                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=120)
+                           cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
     except subprocess.TimeoutExpired:
         return 124, "FAILED (timeout: the suite hung under this mutant)"
     return p.returncode, p.stdout + p.stderr
@@ -97,6 +250,17 @@ def main(argv):
     if unknown:
         print(f"unknown mutant ids: {sorted(unknown)}")
         return 2
+    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run every n-th mutant from the i-th (CI splits the run)
+    if shard:
+        try:
+            i, n = (int(x) for x in shard.split("/"))
+            assert 1 <= i <= n
+        except (ValueError, AssertionError):
+            print(f"MUTATION_SHARD must be i/n with 1 <= i <= n, not {shard!r}")
+            return 2
+        in_shard = {m[0] for k, m in enumerate(MUTANTS) if k % n == i - 1}
+        wanted = (wanted & in_shard) if wanted else in_shard
+        print(f"shard {i}/{n}: {len(wanted)} mutants")
     rc, out = run_tests()
     if rc != 0:
         print("control run FAILED; no mutant was tried\n" + out[-3000:])
@@ -111,8 +275,9 @@ def main(argv):
             backups = {}
             try:
                 for f in files:
-                    backups[f] = pathlib.Path(tmp) / f"{mid}-{f}"
-                    shutil.copy2(SRC / f, backups[f])
+                    b = pathlib.Path(tmp) / f"{mid}-{f.replace('/', '_')}"  # a module's file: identity/store.py
+                    shutil.copy2(SRC / f, b)
+                    backups[f] = b
                 for e in edits:
                     old, new = e[0], e[1]
                     f = e[2] if len(e) > 2 else default_file

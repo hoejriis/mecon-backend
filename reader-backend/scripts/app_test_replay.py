@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Replays the app test endpoint's guarantees against a running endpoint, over HTTP.
 
-It signs in with every world account (auto-approve), checks the reserved expiring and delivered addresses and an
+It signs in with every world account (auto-approve, then the confirmation code the operator's `code` command gives,
+a wrong one first), checks the reserved expiring and delivered addresses and an
 unknown one, reads each account's world, checks that /session states the contract version, that mark-read produces
 an event on /events, that an operator session end is a revoked session (the open stream gets `session_revoked` and
 closes, the next request is 401), and the capability and core switches. Operator commands go through `--ctl`, the
@@ -9,7 +10,7 @@ command that runs `python -m mecon_reader_backend.app_test ctl` where the endpoi
 
 The endpoint sets its `__Host-` session cookie `Secure`, as in production. The replay may reach it over plain HTTP
 on a loopback port, so it keeps the cookie itself and sends it back in a `Cookie` header; it checks every attribute
-of the cookie as it was set. It never prints a cookie, a CSRF token or a request id.
+of the cookie as it was set. It never prints a cookie, a CSRF token, a code or a request id.
 
     python scripts/app_test_replay.py --base-url http://127.0.0.1:8787 --origin https://app-test.example.org \\
         --ctl "docker exec app-test python -m mecon_reader_backend.app_test ctl"
@@ -224,9 +225,21 @@ class Replay:
         state = first if first == "approved" else wait_for(
             lambda: (s := self.poll(c, rid)) != "pending" and s, f"{address} is approved", self.args.approve_wait_s)
         expect(state == "approved", f"{address}: the poll after pending reads approved (got {state})")
-        expect(c.cookie is not None, "the approved poll sets the session cookie")
-        expect(self.poll(c, rid) == "delivered", "a poll after approved reads delivered")
+        expect(c.cookie is None, "no poll sets the session cookie (Reader API draft 19)")
+        codes = self.ctl("code", rid)["codes"]  # what the confirmed link's page shows
+        expect(len(codes) == 1 and len(codes[0]) == 8, "the operator gives the request's confirmation code")
+        wrong = self.confirm(c, rid, "22222222" if codes[0] != "22222222" else "33333333")
+        expect(wrong.status_code == 422 and wrong.json().get("code") == "code_rejected"
+               and wrong.json().get("attempts_left") == 4, "a wrong code is 422 code_rejected, 4 attempts left")
+        expect(c.cookie is None, "a wrong code sets no cookie")
+        ok = self.confirm(c, rid, codes[0].lower())
+        expect(ok.status_code == 204 and c.cookie is not None, "the right code answers 204 with the session cookie")
+        expect(self.poll(c, rid) == "delivered", "a poll after the confirmation reads delivered")
+        expect(self.confirm(c, rid, codes[0]).status_code == 404, "the code works once")
         return c
+
+    def confirm(self, c: Client, rid: str, code: str) -> httpx.Response:
+        return c.request("POST", f"/login/{rid}/confirm", json={"code": code})
 
     def sign_in_account(self, address: str, account: dict[str, Any]) -> None:
         c = self.sign_in(address)
@@ -279,9 +292,10 @@ class Replay:
         def delivered():
             c = self.client()
             rid = self.start(c, st["reserved"]["delivered"])["request_id"]
-            expect(self.poll(c, rid) == "approved" and c.cookie, "the first poll reads approved, with the cookie")
-            expect(self.poll(c, rid) == "delivered", "a second poll reads delivered")
-            expect(c.session().json()["user"]["display_name"], "the session is the delivered address's account")
+            expect(self.poll(c, rid) == "delivered", "the first poll reads delivered")
+            expect(self.poll(c, rid) == "delivered" and c.cookie is None, "no poll carries a session")
+            expect(self.confirm(c, rid, "22222222").status_code == 404, "a confirmation here is 404")
+            expect(c.cookie is None and c.session().status_code == 401, "this client is not signed in")
 
         def expired():
             c = self.client()

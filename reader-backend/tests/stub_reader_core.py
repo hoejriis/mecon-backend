@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from mecon_reader_backend.fakes import World
 from mecon_reader_backend.fakes.stubs import (INVALID, KIND_STATUS, MALFORMED, SERVICE_UNAUTHORIZED,  # noqa: F401
-                                              StubReaderCore, caller_from, dispatch, error_wire, page_wire,
-                                              poll_wire)
+                                              StubReaderCore, approval_wire, caller_from, dispatch, error_wire,
+                                              page_wire, poll_wire)
 from replay import Contract, REPO
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                 ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push"), "",
-                ("issue-session", "user-id", "end-session", "expire-session", "approve-login",
+                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
+                 "unissued-request-id",
                  "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))

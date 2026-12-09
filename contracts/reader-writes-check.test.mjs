@@ -82,8 +82,8 @@ test('the Reader API cases and the shared schemas of reader-core validate static
 
 test('every write case file names the document version, ids are unique and carry their group, and every case runs in the writes world', () => {
   assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
-  assert.equal(doc.info.version, '1.0.0-draft.17');
-  assert.equal(core.info.version, '1.0.0-draft.11');
+  assert.equal(doc.info.version, '1.0.0-draft.19');
+  assert.equal(core.info.version, '1.0.0-draft.13');
   const ids = new Set();
   for (const g of GROUPS) {
     const f = caseFile(g);
@@ -680,10 +680,10 @@ test('the existing schemas keep their required members and only gain optional on
   for (const item of Object.values(doc.paths)) for (const op of Object.values(item)) byOp[op.operationId] = Object.keys(op.responses);
   for (const [op, statuses] of Object.entries(older)) for (const st of statuses) assert.ok(byOp[op]?.includes(st), `${op} ${st}`);
   for (const o of NEW_OPERATIONS) assert.ok(byOp[o], o);
-  assert.equal(Object.keys(byOp).length, 38); // 28 through draft 13, the seven Web Push operations of draft 14 and the three offer operations of draft 16
+  assert.equal(Object.keys(byOp).length, 42); // 28 through draft 13, the seven Web Push operations of draft 14, the three offer operations of draft 16, the two sign-in link operations of draft 18 and the confirm step and link script of draft 19
   // the reader-core copies of the shared schemas carry the same additions
   for (const n of ['Contact', 'Channel']) assert.deepEqual(core.components.schemas[n], s[n]);
-  assert.equal(core.info.version, '1.0.0-draft.11');
+  assert.equal(core.info.version, '1.0.0-draft.13');
 });
 
 test('every new write operation takes the CSRF token, an idempotency key where it creates a device write, and declares the refusals it answers', () => {
@@ -841,7 +841,7 @@ test('the validator fails below the minimum number of cases, for a wrong version
   assert.ok(few.messages.some((m) => m.includes('at least')));
   const noStatus = withCopy((rd, wr) => { const f = rd('cases/contacts.json'); delete f.cases[0].steps.at(-1).expect.status; wr('cases/contacts.json', f); });
   assert.ok(noStatus.messages.some((m) => m.includes('expects no status')), noStatus.messages.slice(0, 3).join('|'));
-  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.17', 'version: 1.0.0-draft.18')); });
+  const version = withCopy((rd, wr, dir) => { writeFileSync(join(dir, 'openapi.yaml'), readFileSync(join(dir, 'openapi.yaml'), 'utf8').replace('version: 1.0.0-draft.19', 'version: 1.0.0-draft.20')); });
   assert.ok(version.messages.some((m) => m.includes('the reference models')));
   const tampered = withCopy((rd, wr) => { const f = rd('cases/channels.json'); const s = f.cases.find((c) => c.id === 'channels-04').steps.find((x) => x.expect?.body?.['/device_write/slot']); s.expect.body['/device_write/slot'] = 5; wr('cases/channels.json', f); });
   assert.ok(tampered.messages.some((m) => m.includes('/device_write/slot')), tampered.messages.slice(0, 3).join('|'));

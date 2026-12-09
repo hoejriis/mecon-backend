@@ -1,59 +1,194 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.17",
+  "contract": "mecon-reader-api/1.0.0-draft.19",
   "synthetic": true,
   "group": "session",
   "cases": [
     { "id": "session-01", "title": "Health is public and not cached", "world": "two-fleets", "steps": [
-      { "request": { "operation": "getHealth" }, "expect": { "status": 200, "schema": "Health", "headers": { "Cache-Control": "no-store" } } } ] },
+      { "request": { "operation": "getHealth" }, "expect": { "status": 200, "schema": "Health", "headers": { "Cache-Control": "no-store" } } }
+    ] },
     { "id": "session-02", "title": "A login for an existing account is accepted and polls pending without a cookie", "world": "two-fleets", "steps": [
       { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
-      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } },
-        "expect": { "status": 200, "schema": "LoginState", "headers": { "Cache-Control": "no-store", "Set-Cookie": "absent" }, "body": { "/state": "pending" } } } ] },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Cache-Control": "no-store", "Set-Cookie": "absent" }, "body": { "/state": "pending" } } }
+    ] },
     { "id": "session-03", "title": "A login for no account answers exactly like one for an account", "world": "two-fleets", "steps": [
       { "request": { "operation": "startLogin", "body": { "email": "nobody@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
-      { "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "pending" } } } ] },
+      { "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "pending" } } }
+    ] },
     { "id": "session-04", "title": "A login body that fails validation is 422", "world": "two-fleets", "steps": [
-      { "request": { "operation": "startLogin", "body": { "email": "alice@example.test", "remember": true }, "invalid": true }, "expect": { "status": 422, "schema": "Error", "body": { "/retryable": false } } } ] },
-    { "id": "session-06", "title": "An approved login sets the cookie on exactly one poll, then reads delivered", "world": "two-fleets", "steps": [
+      { "request": { "operation": "startLogin", "body": { "email": "alice@example.test", "remember": true }, "invalid": true }, "expect": { "status": 422, "schema": "Error", "body": { "/retryable": false } } }
+    ] },
+    { "id": "session-06", "title": "An approved login sets no cookie on a poll; its code signs the Reader in once, then it reads delivered", "world": "two-fleets", "steps": [
       { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
-      { "action": "approve-login", "args": { "request_id": "${req}" } },
-      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } },
-        "expect": { "status": 200, "schema": "LoginState", "headers": { "Cache-Control": "no-store", "Set-Cookie": "present" }, "body": { "/state": "approved" } } },
-      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } },
-        "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "delivered" } } },
+      { "action": "approve-login", "args": { "request_id": "${req}" }, "capture": "code" },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "approved" } } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "approved" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" } }, "expect": { "status": 204, "schema": null, "headers": { "Set-Cookie": "present", "Cache-Control": "no-store" } } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "delivered" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" }, "capture": { "uid": "/user/id" } },
-      { "as": "reader", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "body": { "/user/id": "${uid}" } } } ] },
-    { "id": "session-07", "title": "Opening the link does not sign in a different client", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "body": { "/user/id": "${uid}" } } }
+    ] },
+    { "id": "session-07", "title": "Approving the link signs in no other client: one that holds only the request id gets no cookie and cannot guess the code", "world": "two-fleets", "steps": [
       { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
-      { "action": "approve-login", "args": { "request_id": "${req}" } },
-      { "as": "other", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } } ] },
+      { "action": "approve-login", "args": { "request_id": "${req}" }, "capture": "code" },
+      { "as": "other", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "approved" } } },
+      { "as": "other", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } },
+      { "as": "other", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 4 } } }
+    ] },
     { "id": "session-08", "title": "A device user's session reports devices available and is not cached", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
-      { "as": "alice", "request": { "operation": "getSession" },
-        "expect": { "status": 200, "schema": "Session", "headers": { "Cache-Control": "no-store" }, "body": { "/capabilities/devices": "available" } } } ] },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "headers": { "Cache-Control": "no-store" }, "body": { "/capabilities/devices": "available" } } }
+    ] },
     { "id": "session-09", "title": "A user with no devices still has a session", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "dora", "user": "dora" } },
-      { "as": "dora", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } } ] },
+      { "as": "dora", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } }
+    ] },
     { "id": "session-10", "title": "No session is 401", "world": "two-fleets", "steps": [
-      { "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } } ] },
+      { "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } }
+    ] },
     { "id": "session-11", "title": "Logout revokes the session server-side", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "logout" }, "expect": { "status": 204, "schema": null } },
-      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } } ] },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } }
+    ] },
     { "id": "session-12", "title": "Logout without the CSRF token is refused and the session stays", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "logout", "csrf": "absent" }, "expect": { "status": 403, "schema": "Error", "body": { "/code": "csrf_failed" } } },
       { "as": "alice", "request": { "operation": "logout", "csrf": "wrong" }, "expect": { "status": 403, "schema": "Error", "body": { "/code": "csrf_failed" } } },
-      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } } ] },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } }
+    ] },
     { "id": "session-13", "title": "Logout from a foreign Origin is refused", "world": "two-fleets", "steps": [
       { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
       { "as": "alice", "request": { "operation": "logout", "origin": "foreign" }, "expect": { "status": 403, "schema": "Error", "body": { "/code": "origin_rejected" } } },
-      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } } ] },
-    {"id": "session-14", "title": "A login from a foreign Origin is refused", "world": "two-fleets", "steps": [{"request": {"operation": "startLogin", "origin": "foreign", "body": {"email": "alice@example.test"}}, "expect": {"status": 403, "schema": "Error", "body": {"/code": "origin_rejected"}}}]},
-    {"id": "session-15", "title": "A Backend that cannot resolve the session answers 503 retryable on reads, and the session survives the outage", "world": "two-fleets", "steps": [{"action": "sign-in", "args": {"client": "alice", "user": "alice"}}, {"action": "session-authority-down"}, {"as": "alice", "request": {"operation": "getSession"}, "expect": {"status": 503, "schema": "Error", "body": {"/code": "unavailable", "/retryable": true}}}, {"as": "alice", "request": {"operation": "listConversations"}, "expect": {"status": 503, "schema": "Error", "body": {"/code": "unavailable", "/retryable": true}}}, {"as": "alice", "request": {"operation": "streamEvents"}, "expect": {"status": 503, "schema": "Error", "body": {"/code": "unavailable", "/retryable": true}}}, {"action": "session-authority-up"}, {"as": "alice", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session"}}]},
-    {"id": "session-16", "title": "A Backend that cannot resolve the session answers 503 retryable on writes, and the session survives the outage", "world": "two-fleets", "steps": [{"action": "sign-in", "args": {"client": "alice", "user": "alice"}}, {"as": "alice", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session"}}, {"action": "session-authority-down"}, {"as": "alice", "request": {"operation": "logout"}, "expect": {"status": 503, "schema": "Error", "body": {"/code": "unavailable", "/retryable": true}}}, {"as": "alice", "request": {"operation": "createLease"}, "expect": {"status": 503, "schema": "Error", "body": {"/code": "unavailable", "/retryable": true}}}, {"action": "session-authority-up"}, {"as": "alice", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session"}}, {"as": "alice", "request": {"operation": "logout"}, "expect": {"status": 204, "schema": null}}]},
-    {"id": "session-17", "title": "A session that says fleet is available grants nothing: the owner of a fleet is refused, with 404, on a member's conversation in that fleet and on another fleet's", "world": "fleet-roles", "steps": [{"action": "sign-in", "args": {"client": "frank", "user": "frank"}}, {"as": "frank", "request": {"operation": "listConversations"}, "expect": {"status": 200, "schema": "ConversationList"}, "capture": {"member": {"at": "/items", "where": {"/target/kind": "contact"}, "field": "/id"}}}, {"action": "sign-in", "args": {"client": "carol", "user": "carol"}}, {"as": "carol", "request": {"operation": "listConversations"}, "expect": {"status": 200, "schema": "ConversationList"}, "capture": {"theirs": {"at": "/items", "where": {"/target/kind": "contact"}, "field": "/id"}}}, {"as": "carol", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session", "body": {"/capabilities/fleet": "unavailable", "/capabilities/admin": "unavailable"}}}, {"action": "sign-in", "args": {"client": "alice", "user": "alice"}}, {"as": "alice", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session", "headers": {"Cache-Control": "no-store"}, "body": {"/capabilities/fleet": "available", "/capabilities/admin": "unavailable"}}}, {"as": "alice", "request": {"operation": "getConversation", "path": {"conversation_id": "${theirs}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "alice", "request": {"operation": "listMessages", "path": {"conversation_id": "${theirs}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "alice", "request": {"operation": "getConversation", "path": {"conversation_id": "${member}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "alice", "request": {"operation": "listMessages", "path": {"conversation_id": "${member}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}]},
-    {"id": "session-18", "title": "An Instance Admin who owns no fleet has admin and not fleet, and the role reads no member's conversation, in the admin's own fleet or another, and lists no member's device", "world": "fleet-roles", "steps": [{"action": "sign-in", "args": {"client": "frank", "user": "frank"}}, {"as": "frank", "request": {"operation": "listConversations"}, "expect": {"status": 200, "schema": "ConversationList"}, "capture": {"member": {"at": "/items", "where": {"/target/kind": "contact"}, "field": "/id"}}}, {"action": "sign-in", "args": {"client": "carol", "user": "carol"}}, {"as": "carol", "request": {"operation": "listConversations"}, "expect": {"status": 200, "schema": "ConversationList"}, "capture": {"theirs": {"at": "/items", "where": {"/target/kind": "contact"}, "field": "/id"}}}, {"action": "sign-in", "args": {"client": "dora", "user": "dora"}}, {"as": "dora", "request": {"operation": "getSession"}, "expect": {"status": 200, "schema": "Session", "body": {"/capabilities/admin": "available", "/capabilities/fleet": "unavailable"}}}, {"as": "dora", "request": {"operation": "listDevices"}, "expect": {"status": 200, "schema": "DeviceList", "body": {"/items": []}}}, {"as": "dora", "request": {"operation": "getConversation", "path": {"conversation_id": "${theirs}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "dora", "request": {"operation": "listMessages", "path": {"conversation_id": "${theirs}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "dora", "request": {"operation": "getConversation", "path": {"conversation_id": "${member}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}, {"as": "dora", "request": {"operation": "listMessages", "path": {"conversation_id": "${member}"}}, "expect": {"status": 404, "schema": "Error", "body": {"/code": "not_found"}}}]}
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } }
+    ] },
+    { "id": "session-14", "title": "A login from a foreign Origin is refused", "world": "two-fleets", "steps": [
+      { "request": { "operation": "startLogin", "origin": "foreign", "body": { "email": "alice@example.test" } }, "expect": { "status": 403, "schema": "Error", "body": { "/code": "origin_rejected" } } }
+    ] },
+    { "id": "session-15", "title": "A Backend that cannot resolve the session answers 503 retryable on reads, and the session survives the outage", "world": "two-fleets", "steps": [
+      { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
+      { "action": "session-authority-down" },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 503, "schema": "Error", "body": { "/code": "unavailable", "/retryable": true } } },
+      { "as": "alice", "request": { "operation": "listConversations" }, "expect": { "status": 503, "schema": "Error", "body": { "/code": "unavailable", "/retryable": true } } },
+      { "as": "alice", "request": { "operation": "streamEvents" }, "expect": { "status": 503, "schema": "Error", "body": { "/code": "unavailable", "/retryable": true } } },
+      { "action": "session-authority-up" },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } }
+    ] },
+    { "id": "session-16", "title": "A Backend that cannot resolve the session answers 503 retryable on writes, and the session survives the outage", "world": "two-fleets", "steps": [
+      { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } },
+      { "action": "session-authority-down" },
+      { "as": "alice", "request": { "operation": "logout" }, "expect": { "status": 503, "schema": "Error", "body": { "/code": "unavailable", "/retryable": true } } },
+      { "as": "alice", "request": { "operation": "createLease" }, "expect": { "status": 503, "schema": "Error", "body": { "/code": "unavailable", "/retryable": true } } },
+      { "action": "session-authority-up" },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } },
+      { "as": "alice", "request": { "operation": "logout" }, "expect": { "status": 204, "schema": null } }
+    ] },
+    { "id": "session-17", "title": "A session that says fleet is available grants nothing: the owner of a fleet is refused, with 404, on a member's conversation in that fleet and on another fleet's", "world": "fleet-roles", "steps": [
+      { "action": "sign-in", "args": { "client": "frank", "user": "frank" } },
+      { "as": "frank", "request": { "operation": "listConversations" }, "expect": { "status": 200, "schema": "ConversationList" }, "capture": { "member": { "at": "/items", "where": { "/target/kind": "contact" }, "field": "/id" } } },
+      { "action": "sign-in", "args": { "client": "carol", "user": "carol" } },
+      { "as": "carol", "request": { "operation": "listConversations" }, "expect": { "status": 200, "schema": "ConversationList" }, "capture": { "theirs": { "at": "/items", "where": { "/target/kind": "contact" }, "field": "/id" } } },
+      { "as": "carol", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "body": { "/capabilities/fleet": "unavailable", "/capabilities/admin": "unavailable" } } },
+      { "action": "sign-in", "args": { "client": "alice", "user": "alice" } },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "headers": { "Cache-Control": "no-store" }, "body": { "/capabilities/fleet": "available", "/capabilities/admin": "unavailable" } } },
+      { "as": "alice", "request": { "operation": "getConversation", "path": { "conversation_id": "${theirs}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "alice", "request": { "operation": "listMessages", "path": { "conversation_id": "${theirs}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "alice", "request": { "operation": "getConversation", "path": { "conversation_id": "${member}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "alice", "request": { "operation": "listMessages", "path": { "conversation_id": "${member}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } }
+    ] },
+    { "id": "session-18", "title": "An Instance Admin who owns no fleet has admin and not fleet, and the role reads no member's conversation, in the admin's own fleet or another, and lists no member's device", "world": "fleet-roles", "steps": [
+      { "action": "sign-in", "args": { "client": "frank", "user": "frank" } },
+      { "as": "frank", "request": { "operation": "listConversations" }, "expect": { "status": 200, "schema": "ConversationList" }, "capture": { "member": { "at": "/items", "where": { "/target/kind": "contact" }, "field": "/id" } } },
+      { "action": "sign-in", "args": { "client": "carol", "user": "carol" } },
+      { "as": "carol", "request": { "operation": "listConversations" }, "expect": { "status": 200, "schema": "ConversationList" }, "capture": { "theirs": { "at": "/items", "where": { "/target/kind": "contact" }, "field": "/id" } } },
+      { "action": "sign-in", "args": { "client": "dora", "user": "dora" } },
+      { "as": "dora", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session", "body": { "/capabilities/admin": "available", "/capabilities/fleet": "unavailable" } } },
+      { "as": "dora", "request": { "operation": "listDevices" }, "expect": { "status": 200, "schema": "DeviceList", "body": { "/items": [] } } },
+      { "as": "dora", "request": { "operation": "getConversation", "path": { "conversation_id": "${theirs}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "dora", "request": { "operation": "listMessages", "path": { "conversation_id": "${theirs}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "dora", "request": { "operation": "getConversation", "path": { "conversation_id": "${member}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "dora", "request": { "operation": "listMessages", "path": { "conversation_id": "${member}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } }
+    ] },
+    { "id": "session-19", "title": "(M9) Opening a login link shows a page and its script, and approves nothing", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "action": "login-link", "args": { "request_id": "${req}" }, "capture": "tok" },
+      { "as": "phone", "request": { "operation": "openLoginLink" }, "expect": { "status": 200, "schema": "HtmlPage", "headers": { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Set-Cookie": "absent" } } },
+      { "as": "phone", "request": { "operation": "getLoginLinkScript" }, "expect": { "status": 200, "schema": "LoginLinkScript" } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "pending" } } }
+    ] },
+    { "id": "session-20", "title": "(M9) Confirming a login link approves it once and signs in no one; the poll sets no cookie and waits for the code", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "action": "login-link", "args": { "request_id": "${req}" }, "capture": "tok" },
+      { "as": "phone", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 200, "schema": "HtmlPage", "headers": { "Set-Cookie": "absent" } } },
+      { "as": "phone", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } },
+      { "as": "phone", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 404, "schema": "HtmlPage" } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "approved" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 4 } } }
+    ] },
+    { "id": "session-21", "title": "(M9) A sign-in link signs the confirming browser in, once", "world": "two-fleets", "steps": [
+      { "action": "sign-in-link", "args": { "user": "alice" }, "capture": "tok" },
+      { "as": "alice", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 303, "schema": null, "headers": { "Set-Cookie": "present", "Location": "present", "Cache-Control": "no-store" } } },
+      { "as": "alice", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } },
+      { "as": "other", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 404, "schema": "HtmlPage" } },
+      { "as": "other", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } }
+    ] },
+    { "id": "session-22", "title": "(M9) A confirmation from a foreign Origin is refused and uses nothing", "world": "two-fleets", "steps": [
+      { "action": "sign-in-link", "args": { "user": "alice" }, "capture": "tok" },
+      { "as": "alice", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" }, "origin": "foreign" }, "expect": { "status": 403, "schema": "HtmlPage", "headers": { "Set-Cookie": "absent" } } },
+      { "as": "alice", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 303, "schema": null, "headers": { "Set-Cookie": "present" } } }
+    ] },
+    { "id": "session-23", "title": "(M9) A token no link carries answers the 404 page", "world": "two-fleets", "steps": [
+      { "request": { "operation": "confirmLoginLink", "body": { "token": "synthetic-never-issued-token" } }, "expect": { "status": 404, "schema": "HtmlPage" } }
+    ] },
+    { "id": "session-24", "title": "(M9) Five wrong codes end the login: each answers the attempts left, then the right code is not found and the poll reads expired", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "action": "approve-login", "args": { "request_id": "${req}" }, "capture": "code" },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 4 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 3 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 2 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 1 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 0 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" } }, "expect": { "status": 404, "schema": "Error", "body": { "/code": "not_found" } } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "expired" } } }
+    ] },
+    { "id": "session-25", "title": "(M9) A code before the link is confirmed is not_approved and counts no attempt", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 409, "schema": "Error", "body": { "/code": "not_approved" } } },
+      { "action": "approve-login", "args": { "request_id": "${req}" }, "capture": "code" },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 4 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" } }, "expect": { "status": 204, "schema": null, "headers": { "Set-Cookie": "present", "Cache-Control": "no-store" } } },
+      { "as": "reader", "request": { "operation": "getSession" }, "expect": { "status": 200, "schema": "Session" } }
+    ] },
+    { "id": "session-26", "title": "(M9) A mailed invitation activates its account and signs no browser in, once", "world": "two-fleets", "steps": [
+      { "action": "invite-link", "args": { "email": "newcomer@example.test" }, "capture": "tok" },
+      { "as": "newcomer", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 200, "schema": "HtmlPage", "headers": { "Set-Cookie": "absent" } } },
+      { "as": "newcomer", "request": { "operation": "getSession" }, "expect": { "status": 401, "schema": "Error", "body": { "/code": "unauthenticated" } } },
+      { "as": "newcomer", "request": { "operation": "confirmLoginLink", "body": { "token": "${tok}" } }, "expect": { "status": 404, "schema": "HtmlPage" } }
+    ] },
+    { "id": "session-27", "title": "(M9) A code sent from a foreign Origin is refused and counts no attempt", "world": "two-fleets", "steps": [
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "alice@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "action": "approve-login", "args": { "request_id": "${req}" }, "capture": "code" },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" }, "origin": "foreign" }, "expect": { "status": 403, "schema": "Error", "body": { "/code": "origin_rejected" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 422, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "code_rejected", "/attempts_left": 4 } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "${code}" } }, "expect": { "status": 204, "schema": null, "headers": { "Set-Cookie": "present", "Cache-Control": "no-store" } } }
+    ] },
+    { "id": "session-28", "title": "(M9) A well-formed request id never issued, still young, reads pending and its code is not_approved, as for an address with no account (no account oracle)", "world": "two-fleets", "steps": [
+      { "action": "unissued-request-id", "args": { "age_s": 0 }, "capture": "guess" },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${guess}" } }, "expect": { "status": 200, "schema": "LoginState", "headers": { "Set-Cookie": "absent" }, "body": { "/state": "pending" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${guess}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 409, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "not_approved", "/retryable": false } } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${guess}" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "pending" } } },
+      { "as": "reader", "request": { "operation": "startLogin", "body": { "email": "nobody@example.test" } }, "expect": { "status": 202, "schema": "LoginStarted" }, "capture": { "req": "/request_id" } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${req}" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "pending" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${req}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 409, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "not_approved", "/retryable": false } } }
+    ] },
+    { "id": "session-29", "title": "(M9) A malformed request id, or a well-formed one whose lifetime would be over, reads expired and its code is not_found", "world": "two-fleets", "steps": [
+      { "action": "unissued-request-id", "args": { "age_s": 86400 }, "capture": "old" },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "${old}" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "expired" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "${old}" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 404, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "not_found" } } },
+      { "as": "reader", "request": { "operation": "pollLogin", "path": { "request_id": "synthetic-never-issued-request" } }, "expect": { "status": 200, "schema": "LoginState", "body": { "/state": "expired" } } },
+      { "as": "reader", "request": { "operation": "confirmLogin", "path": { "request_id": "synthetic-never-issued-request" }, "body": { "code": "0000OOOO" } }, "expect": { "status": 404, "schema": "Error", "headers": { "Set-Cookie": "absent" }, "body": { "/code": "not_found" } } }
+    ] }
   ]
 }

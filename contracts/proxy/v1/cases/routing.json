@@ -133,6 +133,58 @@
      "do": "request",
      "public_name": "site-a",
      "method": "GET",
+     "target": "/api/reader/v1/login/link?token=synthetic-link-token-1",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.openLoginLink",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/login/link",
+     "body_bytes": 40,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.confirmLoginLink",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
+     "target": "/api/reader/v1/login/link/script.js",
+     "body_bytes": 0,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.getLoginLinkScript",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/api/reader/v1/login/x1/confirm",
+     "body_bytes": 20,
+     "expect": {
+      "status": 200,
+      "forwarded_to": "A/a-one",
+      "route_id": "reader-api.confirmLogin",
+      "answered_by": "upstream"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "GET",
      "target": "/api/reader/v1/login/x1",
      "body_bytes": 0,
      "expect": {
@@ -341,7 +393,7 @@
      "do": "check",
      "expect": {
       "upstream_received": {
-       "A/a-one": 18
+       "A/a-one": 22
       }
      }
     }
@@ -755,6 +807,32 @@
      "public_name": "site-a",
      "method": "POST",
      "target": "/reader/login/poll",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/login/approve",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/login/confirm",
      "body_bytes": 10,
      "expect": {
       "status": 404,

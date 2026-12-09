@@ -82,13 +82,18 @@ class Driver(Protocol):
 
     `case` opens one case: it seeds the named world (its description from worlds.json is passed for a driver that
     builds it) and yields where the core is. The other methods are the cases' runner actions; `sign_in` returns the
-    session credential the client's cookie carries, `end_session` gets that credential back, and
-    `events_checkpoint` returns the cursor it captures.
+    session credential the client's cookie carries, `end_session` gets that credential back,
+    `events_checkpoint` returns the cursor it captures, and `login_link` and `sign_in_link` return the approve token a
+    link carries (the one mailed for a login request, and a fresh sign-in link for a user).
     """
 
     def case(self, world_name: str, world: dict) -> contextlib.AbstractAsyncContextManager[Endpoint]: ...
     async def sign_in(self, user: str) -> str: ...
-    async def approve_login(self, request_id: str) -> None: ...
+    async def approve_login(self, request_id: str) -> str | None: ...
+    async def invite_link(self, email: str) -> str: ...
+    async def login_link(self, request_id: str) -> str: ...
+    async def sign_in_link(self, user: str) -> str: ...
+    async def unissued_request_id(self, age_s: int) -> str: ...
     async def set_switch(self, switch: str, value: Any) -> None: ...
     async def events_checkpoint(self) -> str: ...
     async def age_out_events(self) -> None: ...
@@ -103,7 +108,9 @@ class Driver(Protocol):
 
 # The driver method behind each runner action; `act_async` maps the arguments.
 DRIVER_METHODS = {
-    "sign-in": "sign_in", "approve-login": "approve_login", "set-switch": "set_switch",
+    "sign-in": "sign_in", "approve-login": "approve_login", "login-link": "login_link",
+    "sign-in-link": "sign_in_link", "invite-link": "invite_link", "unissued-request-id": "unissued_request_id",
+    "set-switch": "set_switch",
     "events-checkpoint": "events_checkpoint", "age-out-events": "age_out_events",
     "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
@@ -134,8 +141,23 @@ class StubDriver:
     async def sign_in(self, user: str) -> str:
         return self.world.mint_session(user).credential
 
-    async def approve_login(self, request_id: str) -> None:
-        self.core_stub.core.approve_login(request_id)
+    async def approve_login(self, request_id: str) -> str | None:
+        return self.core_stub.core.approve_login(request_id)
+
+    async def invite_link(self, email: str) -> str:
+        return self.core_stub.core.invite_link(email)
+
+    async def login_link(self, request_id: str) -> str:
+        token = self.core_stub.core.login_link(request_id)
+        if token is None:
+            raise CaseFailed(f"login-link: request {request_id} has no link")
+        return token
+
+    async def sign_in_link(self, user: str) -> str:
+        return self.core_stub.core.sign_in_link(user)
+
+    async def unissued_request_id(self, age_s: int) -> str:
+        return self.core_stub.core.unissued_request_id(age_s)
 
     async def set_switch(self, switch: str, value: Any) -> None:
         set_switch(self.world, switch, value)
@@ -248,7 +270,8 @@ class InteropReplay(Replay):
         d = self.driver
         if name not in READER.actions:
             raise NotApplicable(f"action {name} is not mapped for reader-api")
-        if "capture" in step and name != "events-checkpoint":
+        if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
+                                              "invite-link", "unissued-request-id"):
             raise NotApplicable(f"action {name} does not capture")
         method = DRIVER_METHODS.get(name)
         if method is not None and not callable(getattr(d, method, None)):
@@ -258,7 +281,19 @@ class InteropReplay(Replay):
             credential = await d.sign_in(args["user"])
             self.client(args["client"]).cookies.set(COOKIE, credential, domain=COOKIE_DOMAIN, path="/")
         elif name == "approve-login":
-            await d.approve_login(args["request_id"])
+            code = await d.approve_login(args["request_id"])
+            if "capture" in step:
+                if code is None:
+                    raise CaseFailed(f"approve-login: request {args['request_id']} has no code")
+                self.captures[step["capture"]] = code
+        elif name == "invite-link":
+            self.captures[step["capture"]] = await d.invite_link(args["email"])
+        elif name == "login-link":
+            self.captures[step["capture"]] = await d.login_link(args["request_id"])
+        elif name == "sign-in-link":
+            self.captures[step["capture"]] = await d.sign_in_link(args["user"])
+        elif name == "unissued-request-id":
+            self.captures[step["capture"]] = await d.unissued_request_id(int(args["age_s"]))
         elif name == "set-switch":
             await d.set_switch(args["switch"], args["value"])
         elif name == "events-checkpoint":

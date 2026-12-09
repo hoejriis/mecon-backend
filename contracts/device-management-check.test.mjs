@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 227 cases', () => {
+test('the Device Management API contract validates, with 230 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 227);
+  assert.equal(r.cases, 230);
   assert.ok(r.cases >= 40);
 });
 
@@ -1276,7 +1276,7 @@ test('the validator refuses a case that is claimed to cover what it does not', (
 
 test('the validator refuses a document that differs from the reference', () => {
   const yaml = (edit) => (read, write, dir) => { const p = join(dir, 'openapi.yaml'); writeFileSync(p, edit(readFileSync(p, 'utf8'))); };
-  refuses(yaml((t) => t.replace('version: 1.0.0-draft.10', 'version: 1.0.0-draft.11')), /version 1\.0\.0-draft\.11 is not the reference's/, 'another version');
+  refuses(yaml((t) => t.replace('version: 1.0.0-draft.11', 'version: 1.0.0-draft.12')), /version 1\.0\.0-draft\.12 is not the reference's/, 'another version');
   refuses(yaml((t) => t.replace('enum: [bad_request, unauthenticated, forbidden, not_found,', 'enum: [bad_request, unauthenticated, not_found,')), /Error codes differ/, 'error codes');
   refuses(yaml((t) => t.replace('enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired, unknown]', 'enum: [accepted, dispatched, running, succeeded, failed, refused, cancelled, expired]')), /job states differ/, 'job states');
   refuses(yaml((t) => t.replace('enum: [assigned_user, enrolee, fleet_owner, instance_admin]', 'enum: [assigned_user, enrolee, fleet_owner]')), /principals differ/, 'principals');
@@ -1444,11 +1444,12 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and twenty-seven cases, in fourteen files', () => {
+test('the case files are what the README says: two hundred and thirty cases, in fourteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 14);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 227);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 230);
   assert.equal(ctx.files['offers.json'].cases.length, 20);
+  assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);
   assert.equal(ctx.files['logtail.json'].cases.length, 13);
   assert.equal(ctx.files['config.json'].cases.length, 32);
@@ -4331,4 +4332,31 @@ test('the replay checks what a removal from a fleet did, and the coverage asks f
   }
   // a case set without the step fails the validator
   refuses((read, write) => { const f = read('cases/offers.json'); for (const c of f.cases) c.steps = c.steps.filter((s) => s.op !== 'member-removed'); write('cases/offers.json', f); }, /no case shows the system operation triggered by member_removed/, 'no removal from a fleet');
+});
+
+// ---- draft.11: a release catalogue that cannot be read
+test('an unreadable release catalogue refuses only the releases, an update preview and its apply, retryably, and changes nothing', () => {
+  const w = world();
+  const pending = w.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' });
+  assert.equal(pending.status, 200);
+  w.catalogueDown = true;
+  for (const r of [
+    w.listReleases('u-owner-a', { device_id: 'dev-1' }),
+    w.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-3' }),
+    w.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update', release_id: 'rel-99' }),
+    w.applyPreview('u-owner-a', pending.body.preview_id, { idempotency_key: 'k-1', confirm_token: pending.body.confirm_token }),
+  ]) assert.deepEqual([r.status, r.error?.code, r.error?.retryable], [503, 'unavailable', true]);
+  assert.equal(w.jobs.length, 0);
+  assert.equal(w.audit.length, 0);
+  assert.equal(w.previews.size, 1);
+  // the checks before it come first, and nothing else reads the catalogue
+  assert.equal(w.listReleases('u-user-1', { device_id: 'dev-1' }).status, 403);
+  assert.equal(w.previewOperation('u-owner-a', 'dev-4', { operation: 'firmware.update', release_id: 'rel-6' }).status, 501);
+  assert.equal(w.previewOperation('u-owner-a', 'dev-1', { operation: 'firmware.update' }).error.code, 'invalid_value');
+  assert.equal(w.getDevice('u-owner-a', 'dev-1').status, 200);
+  assert.equal(w.previewOperation('u-owner-a', 'dev-6', { operation: 'device.reboot' }).status, 200);
+  assert.equal(w.previewOperation('u-owner-a', 'dev-1', { operation: 'device.unassign' }).status, 200);
+  w.catalogueDown = false;
+  assert.equal(w.listReleases('u-owner-a', { device_id: 'dev-1' }).status, 200);
+  assert.equal(w.applyPreview('u-owner-a', pending.body.preview_id, { idempotency_key: 'k-1', confirm_token: pending.body.confirm_token }).status, 202);
 });

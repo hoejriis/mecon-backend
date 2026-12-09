@@ -1,6 +1,6 @@
 {
  "contract": "mecon-device-management",
- "version": "1.0.0-draft.10",
+ "version": "1.0.0-draft.11",
  "status": "Draft, interface only; target, not built. The cases are synthetic and run against a reference model of the authorization, preview, apply and job rules, never a real Backend, device or database.",
  "builds_on": {
   "admin_api": "admin-api/v1",
@@ -597,11 +597,15 @@
   },
   {
    "id": "dm-order",
-   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a withdrawn release, a method the device or the release no longer has, a hold that no longer declares serial DFU), for an assignment that the account is still in the fleet and holds fewer than five devices, for a move that the caller still owns the destination, that an assignee the preview kept is still in it and that no job has opened since, the confirmation, and the audit. A device whose credentials are revoked is `device_revoked` right after the caller's right. A replay of a removal, a revocation or a report of loss, and any key already used, given again for a preview of a removed device, is answered right after the preview is found to be the caller's and before the right is checked again, because the act ended what the later checks look at: the same preview gets the first answer, which holds only the caller's own ids, and another preview is `idempotency_conflict`. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
+   "text": "An apply checks, in this order: the session, the key, that the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a release catalogue that cannot be read, a withdrawn release, a method the device or the release no longer has, a hold that no longer declares serial DFU), for an assignment that the account is still in the fleet and holds fewer than five devices, for a move that the caller still owns the destination, that an assignee the preview kept is still in it and that no job has opened since, the confirmation, and the audit. A device whose credentials are revoked is `device_revoked` right after the caller's right. A replay of a removal, a revocation or a report of loss, and any key already used, given again for a preview of a removed device, is answered right after the preview is found to be the caller's and before the right is checked again, because the act ended what the later checks look at: the same preview gets the first answer, which holds only the caller's own ids, and another preview is `idempotency_conflict`. A caller who has lost the right, or a device that no longer advertises what is needed, is told that, never that the preview is stale."
   },
   {
    "id": "dm-release-published",
    "text": "Only a published release can be the target of an update. A release that is a draft, one that was withdrawn and one that does not exist are all answered `release_not_published`, so that nothing is told of an unpublished one. The releases offered are the published ones built for the device's hardware and role, and a release withdrawn after its preview is refused at the apply."
+  },
+  {
+   "id": "dm-release-catalogue-unavailable",
+   "text": "A Backend that cannot read its release catalogue answers 503 `unavailable`, retryable and with nothing changed, to `listReleases` (after the session, the device and the caller's right), to a preview of `firmware.update` (after the session, the device, the caller's right, the lifecycle, the capability, a needed recovery, an open update and the form of the request, before the release itself) and to the apply of an update's preview (where the release is checked again, `dm-order`). Nothing else is refused for it: a preview of any other operation, every other read and the device view are answered as before. When the catalogue can be read again the same request is answered. This is the only reason `listReleases` and `previewOperation` answer 503; an audit that is down refuses no read and no preview (`dm-audit-fail-closed`)."
   },
   {
    "id": "dm-release-compat",
@@ -689,7 +693,7 @@
   },
   {
    "id": "dm-audit-fail-closed",
-   "text": "An audit that is down refuses every request that would write, with 503 `unavailable`, retryable and with nothing changed, and refuses no read; when it is back the same request is accepted. The one exception is the end of a live log subscription, which only narrows access: it ends at once and its entry is written when the audit is back (`dm-logtail-audit`)."
+   "text": "An audit that is down refuses every request that would write, with 503 `unavailable`, retryable and with nothing changed, and refuses no read and no preview; when it is back the same request is accepted. A release catalogue that cannot be read is another 503, of its own operations (`dm-release-catalogue-unavailable`). The one exception is the end of a live log subscription, which only narrows access: it ends at once and its entry is written when the audit is back (`dm-logtail-audit`)."
   },
   {
    "id": "dm-audit-ids-only",
@@ -1012,6 +1016,14 @@
    "decision": "A draft, a withdrawn release and a release that does not exist are one answer, `release_not_published`, so that the unpublished are not disclosed.",
    "rules": [
     "dm-release-published"
+   ]
+  },
+  {
+   "id": "dc-catalogue-unavailable",
+   "by": "decided by the coder, from a gap found while a server half was built",
+   "decision": "A release catalogue that cannot be read is told as 503 `unavailable`, retryable, and never as `release_not_published` or an empty list, so that a caller does not take a passing outage for a withdrawn release or for a device with nothing to install. It is checked after the caller's right, so that a caller without it learns nothing of the catalogue.",
+   "rules": [
+    "dm-release-catalogue-unavailable"
    ]
   },
   {

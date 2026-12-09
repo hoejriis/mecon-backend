@@ -137,6 +137,7 @@ export function replayCase(c, ctx) {
         if (st.op === 'fleet') Object.assign(d.fleets[st.fleet], st.set);
         else if (st.op === 'device') { Object.assign(d.devices[st.device], st.set); d.bump(st.device); } else if (st.op === 'user') Object.assign(d.users[st.user], st.set);
         else if (st.op === 'route') Object.assign(d.devices[st.device], st.set); else if (st.op === 'release') Object.assign(d.releases[st.release], st.set); else if (st.op === 'audit') d.auditDown = st.down === true;
+        else if (st.op === 'catalogue') d.catalogueDown = st.down === true;
         else if (st.op === 'report') d.deviceReport(st.device, st.config);
         else if (st.op === 'log') {
           const got = d.deviceLog(st.device, st.ev, st.stream);

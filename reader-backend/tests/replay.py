@@ -109,7 +109,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                   ("session", "devices", "messaging", "send", "events", "leases",
                    "identities", "budget", "scope", "paths", "history", "compat", "relay",
                    "contacts", "channels", "push", "offers"), PREFIX,
-                  ("sign-in", "approve-login", "login-link", "sign-in-link", "set-switch", "events-checkpoint", "age-out-events",
+                  ("sign-in", "approve-login", "login-link", "sign-in-link", "invite-link", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
                    "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites",
                    "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
@@ -240,7 +240,13 @@ class Replay:
             c = self.client(args["client"])
             c.cookies.set(COOKIE, s.credential, domain="reader.example.test", path="/")
         elif name == "approve-login":
-            self.core.approve_login(args["request_id"])
+            code = self.core.approve_login(args["request_id"])
+            if "capture" in step:
+                if code is None:
+                    raise CaseFailed(f"approve-login: request {args['request_id']} has no code")
+                self.captures[step["capture"]] = code
+        elif name == "invite-link":
+            self.captures[step["capture"]] = self.core.invite_link(args["email"])
         elif name == "login-link":
             token = self.core.login_link(args["request_id"])
             if token is None:
@@ -278,7 +284,8 @@ class Replay:
             self.lookup.unavailable = False
         else:
             raise NotApplicable(f"action {name} is not mapped")
-        if "capture" in step and name not in ("events-checkpoint", "login-link", "sign-in-link"):
+        if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
+                                              "invite-link"):
             raise NotApplicable(f"action {name} does not capture")
 
     def push_action(self, name: str, args: dict) -> None:
@@ -412,18 +419,19 @@ class Replay:
         if expect["schema"] is None:
             if raw:
                 self.fail(i, f"a body where none is declared: {raw[:100]!r}")
-        elif expect["schema"] == "HtmlPage":
-            # A page for a person: its words are not part of the contract; its type and form are.
+        elif expect["schema"] in ("HtmlPage", "LoginLinkScript"):
+            # A page for a person, or its script: the words are not part of the contract; the type is.
+            want = "text/html" if expect["schema"] == "HtmlPage" else "text/javascript"
             ctype = (headers or {}).get("content-type", "")
-            if not ctype.startswith("text/html"):
-                self.fail(i, f"content-type {ctype!r}, expected text/html")
+            if not ctype.startswith(want):
+                self.fail(i, f"content-type {ctype!r}, expected {want}")
             try:
                 body = raw.decode("utf-8")
             except UnicodeDecodeError:
                 self.fail(i, "page is not UTF-8")
-            errs = sorted(self.contract.schema_validator("HtmlPage").iter_errors(body), key=str)
+            errs = sorted(self.contract.schema_validator(expect["schema"]).iter_errors(body), key=str)
             if errs:
-                self.fail(i, f"body fails HtmlPage: {errs[0].message}")
+                self.fail(i, f"body fails {expect['schema']}: {errs[0].message}")
         else:
             try:
                 body = json.loads(raw)

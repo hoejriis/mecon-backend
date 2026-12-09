@@ -22,7 +22,7 @@ from stub_core import read_body, respond
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                 ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push"), "",
-                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link",
+                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
                  "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))
@@ -55,9 +55,6 @@ def poll_wire(p: LoginPoll) -> dict[str, Any]:
     body: dict[str, Any] = {"state": p.state}
     if p.poll_after_ms is not None:
         body["poll_after_ms"] = p.poll_after_ms
-    if p.state == "approved":
-        body["credential"] = p.credential
-        body["expires_at"] = iso(p.expires_at)
     return body
 
 
@@ -66,6 +63,9 @@ def approval_wire(a: LoginApproval) -> dict[str, Any]:
     if a.outcome == "signed_in":
         body["credential"] = a.credential
         body["expires_at"] = iso(a.expires_at)
+    if a.outcome == "approved":
+        body["code"] = a.code
+        body["requested_at"] = iso(a.requested_at)
     return body
 
 
@@ -93,6 +93,9 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return 200, approval_wire(await core.approve_link(b["token"], origin=b["origin"],
                                                               sec_fetch_site=b["sec_fetch_site"],
                                                               client_address=b["client_address"]))
+        if op == "confirmLogin":
+            done = await core.confirm_login(b["request_id"], b["code"], client_address=b["client_address"])
+            return 200, {"credential": done.credential, "expires_at": iso(done.expires_at)}
         if op == "logout":
             await core.logout(c)
             return 204, None

@@ -309,9 +309,11 @@ def test_the_session_cookie_is_host_only_secure_httponly():
         async with rig.client() as c:
             r = await c.post(PREFIX + "/login", json={"email": "alice@example.test"})
             req = r.json()["request_id"]
-            rig.core.approve_login(req)
+            code = rig.core.approve_login(req)
             r = await c.get(PREFIX + "/login/" + req)
-            assert r.json()["state"] == "approved"
+            assert r.json()["state"] == "approved" and "set-cookie" not in r.headers
+            r = await c.post(PREFIX + "/login/" + req + "/confirm", json={"code": code})
+            assert r.status_code == 204
             sc = r.headers["set-cookie"]
             attrs = [a.strip().lower() for a in sc.split(";")]
             assert sc.startswith(COOKIE + "=")

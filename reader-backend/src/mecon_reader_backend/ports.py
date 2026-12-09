@@ -117,16 +117,27 @@ class CoreError(Exception):
 class LoginPoll:
     state: Literal["pending", "approved", "delivered", "expired"]
     poll_after_ms: int | None = None
-    credential: str | None = None  # only with state "approved": the new session's cookie value
-    expires_at: datetime | None = None  # the new session's expiry, with the credential
+    credential: str | None = None  # never sent since reader-core draft 13 (confirm_login releases the session)
+    expires_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class LoginApproval:
     """What confirming a sign-in link did (reader-core draft 12)."""
-    outcome: Literal["approved", "signed_in"]  # approved: a login link; the Reader that asked signs in on its poll
+    outcome: Literal["approved", "activated", "signed_in"]
+    # approved: a login link; its page shows `code`, which the Reader that asked sends to confirm_login.
+    # activated: a mailed invitation; no session. signed_in: a printed bearer link; a session for this browser.
     credential: str | None = None  # only with "signed_in": the confirming browser's new session cookie value
     expires_at: datetime | None = None  # the new session's expiry, with the credential
+    code: str | None = None  # only with "approved"
+    requested_at: datetime | None = None  # only with "approved": when the login was started
+
+
+@dataclass(frozen=True)
+class LoginConfirmed:
+    """The session a correct confirmation code releases, once (reader-core draft 13)."""
+    credential: str
+    expires_at: datetime
 
 
 @dataclass(frozen=True)
@@ -187,6 +198,12 @@ class ReaderCore(Protocol):
         """Confirm a sign-in link (reader-core draft 12). The token is used whatever it confirms. Refusals:
         CoreError("throttled", "rate_limited") over the per-source limit, ("forbidden", "origin_rejected") by the
         login Origin rule, ("not_found", "not_found") for a token that approves nothing."""
+        ...
+
+    async def confirm_login(self, request_id: str, code: str, *, client_address: str) -> LoginConfirmed:
+        """Release the session of an approved login on its confirmation code (reader-core draft 13). Refusals:
+        ("not_found") unknown, expired, ended or delivered; ("conflict", "not_approved") before the link is confirmed;
+        ("invalid", "code_rejected", extra={"attempts_left": n}); ("throttled", "rate_limited")."""
         ...
 
     async def logout(self, caller: Caller) -> None: ...

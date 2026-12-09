@@ -89,7 +89,8 @@ class Driver(Protocol):
 
     def case(self, world_name: str, world: dict) -> contextlib.AbstractAsyncContextManager[Endpoint]: ...
     async def sign_in(self, user: str) -> str: ...
-    async def approve_login(self, request_id: str) -> None: ...
+    async def approve_login(self, request_id: str) -> str | None: ...
+    async def invite_link(self, email: str) -> str: ...
     async def login_link(self, request_id: str) -> str: ...
     async def sign_in_link(self, user: str) -> str: ...
     async def set_switch(self, switch: str, value: Any) -> None: ...
@@ -107,7 +108,7 @@ class Driver(Protocol):
 # The driver method behind each runner action; `act_async` maps the arguments.
 DRIVER_METHODS = {
     "sign-in": "sign_in", "approve-login": "approve_login", "login-link": "login_link",
-    "sign-in-link": "sign_in_link", "set-switch": "set_switch",
+    "sign-in-link": "sign_in_link", "invite-link": "invite_link", "set-switch": "set_switch",
     "events-checkpoint": "events_checkpoint", "age-out-events": "age_out_events",
     "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
     "session-authority-down": "session_authority", "session-authority-up": "session_authority",
@@ -138,8 +139,11 @@ class StubDriver:
     async def sign_in(self, user: str) -> str:
         return self.world.mint_session(user).credential
 
-    async def approve_login(self, request_id: str) -> None:
-        self.core_stub.core.approve_login(request_id)
+    async def approve_login(self, request_id: str) -> str | None:
+        return self.core_stub.core.approve_login(request_id)
+
+    async def invite_link(self, email: str) -> str:
+        return self.core_stub.core.invite_link(email)
 
     async def login_link(self, request_id: str) -> str:
         token = self.core_stub.core.login_link(request_id)
@@ -261,7 +265,8 @@ class InteropReplay(Replay):
         d = self.driver
         if name not in READER.actions:
             raise NotApplicable(f"action {name} is not mapped for reader-api")
-        if "capture" in step and name not in ("events-checkpoint", "login-link", "sign-in-link"):
+        if "capture" in step and name not in ("events-checkpoint", "approve-login", "login-link", "sign-in-link",
+                                              "invite-link"):
             raise NotApplicable(f"action {name} does not capture")
         method = DRIVER_METHODS.get(name)
         if method is not None and not callable(getattr(d, method, None)):
@@ -271,7 +276,13 @@ class InteropReplay(Replay):
             credential = await d.sign_in(args["user"])
             self.client(args["client"]).cookies.set(COOKIE, credential, domain=COOKIE_DOMAIN, path="/")
         elif name == "approve-login":
-            await d.approve_login(args["request_id"])
+            code = await d.approve_login(args["request_id"])
+            if "capture" in step:
+                if code is None:
+                    raise CaseFailed(f"approve-login: request {args['request_id']} has no code")
+                self.captures[step["capture"]] = code
+        elif name == "invite-link":
+            self.captures[step["capture"]] = await d.invite_link(args["email"])
         elif name == "login-link":
             self.captures[step["capture"]] = await d.login_link(args["request_id"])
         elif name == "sign-in-link":

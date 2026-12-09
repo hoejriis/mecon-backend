@@ -1,5 +1,6 @@
-"""The sign-in link pages (Reader API draft 18): opening a link approves nothing, the confirmation is a form post under
-the login Origin rule, and the token never reaches a log line or a cache."""
+"""The sign-in link pages (Reader API drafts 18 and 19): opening a link approves nothing, the confirmation is a form post under
+the login Origin rule, the session comes only from the confirmation code (draft 19), and the token never
+reaches a log line or a cache."""
 import asyncio
 import logging
 
@@ -29,51 +30,88 @@ def assert_page(r, status):
     assert r.headers["referrer-policy"] == "no-referrer"
     csp = r.headers["content-security-policy"]
     assert "default-src 'none'" in csp and "form-action 'self'" in csp and "frame-ancestors 'none'" in csp
-    assert "<script" not in r.text and "style=" not in r.text and "<style" not in r.text
+    assert "<script>" not in r.text and "style=" not in r.text and "<style" not in r.text
+    assert r.text.count("<script") == r.text.count(f'<script src="{LINK}/script.js"></script>')
     assert "set-cookie" not in r.headers
 
 
-def test_opening_a_link_shows_a_form_and_changes_nothing():
+@pytest.mark.parametrize("query", ["", "?token=" + "a" * 43])
+def test_opening_a_link_shows_an_empty_form_and_changes_nothing(query):
+    # The token is in the URL fragment, which no browser sends; a query token (draft 18) is ignored.
     rig = Rig()
 
     async def go():
         async with rig.client() as c:
             rid = await start(rig, c)
             token = rig.core.login_link(rid)
-            r = await c.get(LINK, params={"token": token})
+            r = await c.get(LINK + query.replace("a" * 43, token))
             assert_page(r, 200)
-            assert f'action="{LINK}"' in r.text and f'value="{token}"' in r.text and 'method="post"' in r.text
+            assert f'action="{LINK}"' in r.text and 'name="token" value=""' in r.text and 'method="post"' in r.text
+            assert token not in r.text and f'<script src="{LINK}/script.js"></script>' in r.text
             assert rig.world.logins[rid].state == "pending" and not rig.world.links[token].used
     run(go())
 
 
-@pytest.mark.parametrize("query", ["", "?token=", "?token=short", "?token=" + "a" * 129, "?token=has%20space",
-                                   "?token=" + "a" * 20 + "&token=" + "b" * 20, "?token=%3Cscript%3E" + "a" * 20])
-def test_a_link_token_outside_the_schema_is_the_404_page(query):
+def test_the_link_script_moves_the_fragment_token_into_the_form():
     rig = Rig()
 
     async def go():
         async with rig.client() as c:
-            r = await c.get(LINK + query)
-            assert_page(r, 404)
-            assert "<form" not in r.text
+            r = await c.get(LINK + "/script.js")
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
+            assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+            assert "location.hash" in r.text and "history.replaceState" in r.text and "fetch" not in r.text
     run(go())
 
 
-def test_confirming_a_login_link_approves_it_and_signs_in_only_the_reader_that_asked():
+def test_confirming_a_login_link_shows_the_code_and_only_the_code_signs_the_reader_in():
     rig = Rig()
 
     async def go():
-        async with rig.client() as reader, rig.client() as phone:
+        async with rig.client() as reader, rig.client() as phone, rig.client() as attacker:
             rid = await start(rig, reader)
             token = rig.core.login_link(rid)
             r = await phone.post(LINK, content=f"token={token}", headers=FORM)
             assert_page(r, 200)
-            assert COOKIE not in phone.cookies
+            code = rig.world.logins[rid].code
+            assert f"<strong>{code}</strong>" in r.text and COOKIE not in phone.cookies
             again = await phone.post(LINK, content=f"token={token}", headers=FORM)
             assert_page(again, 404)
-            poll = await reader.get(f"{PREFIX}/login/{rid}")
-            assert poll.json()["state"] == "approved" and COOKIE in poll.headers["set-cookie"]
+            # Whoever holds only the request id sees approved, gets no cookie and cannot finish without the code.
+            poll = await attacker.get(f"{PREFIX}/login/{rid}")
+            assert poll.json()["state"] == "approved" and "set-cookie" not in poll.headers
+            wrong = await attacker.post(f"{PREFIX}/login/{rid}/confirm", json={"code": "0000OOOO"})
+            assert wrong.status_code == 422 and wrong.json()["code"] == "code_rejected"
+            assert wrong.json()["attempts_left"] == 4 and "set-cookie" not in wrong.headers
+            ok = await reader.post(f"{PREFIX}/login/{rid}/confirm", json={"code": code.lower()})
+            assert ok.status_code == 204 and COOKIE in ok.headers["set-cookie"]
+            assert (await reader.get(PREFIX + "/session")).status_code == 200
+            assert (await reader.post(f"{PREFIX}/login/{rid}/confirm", json={"code": code})).status_code == 404
+    run(go())
+
+
+@pytest.mark.parametrize("body", [{}, {"code": ""}, {"code": "x" * 33}, {"code": 5}, {"code": "A", "x": 1}, []])
+def test_a_confirm_body_outside_the_schema_is_422_invalid(body):
+    rig = Rig()
+
+    async def go():
+        async with rig.client() as c:
+            rid = await start(rig, c)
+            r = await c.post(f"{PREFIX}/login/{rid}/confirm", json=body)
+            assert r.status_code == 422 and r.json()["code"] == "invalid"
+    run(go())
+
+
+def test_a_mailed_invitation_activates_and_signs_no_one_in():
+    rig = Rig()
+
+    async def go():
+        async with rig.client() as c:
+            token = rig.core.invite_link("newcomer@example.test")
+            r = await c.post(LINK, content=f"token={token}", headers=FORM)
+            assert_page(r, 200)
+            assert COOKIE not in c.cookies and (await c.get(PREFIX + "/session")).status_code == 401
+            assert_page(await c.post(LINK, content=f"token={token}", headers=FORM), 404)
     run(go())
 
 

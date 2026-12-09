@@ -13,7 +13,8 @@ export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListM
   'LeasePayload', 'LeaseToken', 'LeaseIssued', 'LeaseKey', 'LeaseKeyList', 'SendBudget',
   'RegionScope', 'SendOptions', 'LocalSendReport', 'LocalSendRecord',
   'ContactSource', 'ContactAdd', 'ContactUpdate', 'DeviceWriteKind', 'DeviceWrite', 'ContactWrite', 'ChannelSource', 'ChannelAdd',
-  'ChannelWrite', 'ChannelCatalogueEntry', 'ChannelCatalogue', 'ChannelInviteRequest', 'ChannelInvite'];
+  'ChannelWrite', 'ChannelCatalogueEntry', 'ChannelCatalogue', 'ChannelInviteRequest', 'ChannelInvite',
+  'PushKey', 'PushSubscriptionCreate', 'PushSubscription', 'PushSubscriptionList', 'PushTestResult', 'PushPreferences', 'PushPreferencesUpdate'];
 // Pre-session operations: no caller reference.
 const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin']);
 

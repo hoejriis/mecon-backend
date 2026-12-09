@@ -92,6 +92,27 @@ INVITE_EXTRA = [{}, {"expires_in_s": 0}, {"expires_in_s": 1}, {"expires_in_s": 6
                 {"expires_in_s": 1.5}, {"expires_in_s": True}, {"max_uses": 0}, {"max_uses": 1}, {"max_uses": 10 ** 6},
                 {"max_uses": "2"}, {"max_uses": 2.0}]
 
+P256DH = "B" + "Q" * 86
+AUTH = "S" * 22
+PUSH_CREATE = {"endpoint": "https://push.example.test/send/a-1", "keys": {"p256dh": P256DH, "auth": AUTH},
+               "expiration_time": 1893456000000, "key_id": "vapid_1"}
+PUSH_CREATE_EXTRA = [dict(PUSH_CREATE, endpoint=e) for e in ("x" * 8, "x" * 9, "x" * 2048, "x" * 2049, "https://a", 5)] \
+    + [dict(PUSH_CREATE, keys=k) for k in (
+        {"p256dh": P256DH[:-1], "auth": AUTH}, {"p256dh": P256DH + "A", "auth": AUTH}, {"p256dh": P256DH, "auth": AUTH[:-1]},
+        {"p256dh": P256DH, "auth": AUTH + "A"}, {"p256dh": P256DH.replace("Q", "+", 1), "auth": AUTH},
+        {"p256dh": P256DH, "auth": AUTH.replace("S", "=", 1)}, {"p256dh": P256DH, "auth": AUTH, "x": "y"}, {"p256dh": P256DH})] \
+    + [dict(PUSH_CREATE, expiration_time=t) for t in (None, 0, -1, 1.5, 2.0, True, "1")] \
+    + [{k: v for k, v in PUSH_CREATE.items() if k not in ("expiration_time", "key_id")}]
+PUSH_PREFS = {"direct": True, "channels": False, "muted_conversation_ids": ["cnv_1", "cnv_2"], "expected_revision": 0}
+PUSH_PREFS_EXTRA = [{"direct": False}, {"channels": True}, {"muted_conversation_ids": []}, {"expected_revision": 1},
+                    {"direct": True, "expected_revision": 0}, {"direct": 1}, {"channels": "yes"}, {"channels": None},
+                    {"muted_conversation_ids": ["a", "a"]}, {"muted_conversation_ids": ["a"] * 2},
+                    {"muted_conversation_ids": ["c%d" % i for i in range(500)]},
+                    {"muted_conversation_ids": ["c%d" % i for i in range(501)]}, {"muted_conversation_ids": [""]},
+                    {"muted_conversation_ids": ["x" * 129]}, {"muted_conversation_ids": [1]}, {"muted_conversation_ids": "a"},
+                    {"direct": True, "expected_revision": -1}, {"direct": True, "expected_revision": 1.5},
+                    {"direct": True, "expected_revision": 2.0}, {"direct": True, "expected_revision": True}]
+
 BATTERIES = [
     ("LoginRequest", v.login_request, _variants({"email": "a@example.test"})
      + [{"email": "no-at-sign"}, {"email": "a" * 250 + "@x.t"}, {"email": "@"}]),
@@ -102,6 +123,8 @@ BATTERIES = [
     ("ContactUpdate", v.contact_update, _variants(CONTACT_UPDATE) + CONTACT_UPDATE_EXTRA),
     ("ChannelAdd", v.channel_add, _variants(CHANNEL_ADD) + CHANNEL_ADD_EXTRA),
     ("ChannelInviteRequest", v.channel_invite_request, _variants(INVITE_REQUEST) + INVITE_EXTRA),
+    ("PushSubscriptionCreate", v.push_subscription_create, _variants(PUSH_CREATE) + PUSH_CREATE_EXTRA),
+    ("PushPreferencesUpdate", v.push_preferences_update, _variants(PUSH_PREFS) + PUSH_PREFS_EXTRA),
 ]
 
 
@@ -138,3 +161,9 @@ def test_a_key_with_a_trailing_newline_is_refused_though_python_jsonschema_lets_
         fn = v.contact_add if "public_key" in body["source"] else v.channel_add
         with pytest.raises(v.Invalid):
             fn(body)
+
+
+def test_a_subscription_key_with_a_trailing_newline_is_refused_though_python_jsonschema_lets_a_dollar_match_before_it():
+    for keys in ({"p256dh": P256DH + "\n", "auth": AUTH}, {"p256dh": P256DH, "auth": AUTH + "\n"}):
+        with pytest.raises(v.Invalid):
+            v.push_subscription_create(dict(PUSH_CREATE, keys=keys))

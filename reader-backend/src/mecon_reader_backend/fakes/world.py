@@ -161,6 +161,15 @@ class World:
     contact_state: dict[tuple, dict] = field(default_factory=dict)  # (user, contact name) -> label, favourite, revision
     invites: dict[str, dict] = field(default_factory=dict)  # by token
     new_names: itertools.count = field(default_factory=lambda: itertools.count(1))
+    # Web Push (reader-core draft 11): a world that has `push_hosts` serves it. The push service is a stand-in that
+    # only records what it accepts; the fake makes no network call.
+    push: bool = False
+    push_hosts: tuple[str, ...] = ()
+    push_key_id: str = ""
+    push_subs: dict[str, dict] = field(default_factory=dict)  # by subscription id
+    push_prefs: dict[str, dict] = field(default_factory=dict)  # by user name
+    push_log: list[dict] = field(default_factory=list)  # what the push service accepted, oldest first
+    push_gone: set[str] = field(default_factory=set)  # endpoints the push service answers 410 for
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     reader_origins: tuple[str, ...] = ("https://reader.example.test",)
@@ -205,6 +214,9 @@ class World:
         w.fleet_default_scopes = dict(desc.get("fleet_default_scopes", {}))
         w.writes = "invite_limits" in desc
         w.invite_limits = dict(desc.get("invite_limits", {}))
+        w.push = "push_hosts" in desc
+        w.push_hosts = tuple(desc.get("push_hosts", ()))
+        w.push_key_id = "vapid_" + secrets.token_hex(6)
         w.switches.update(desc.get("switches", {}))
         w.switches.update({"sending": "on", "lease_signing": "on"})  # every case starts with both on
         w.add_lease_key()
@@ -346,6 +358,11 @@ class World:
         # The stored reference: a hash of the session record's id, never the cookie value.
         return "sr_" + hashlib.sha256(b"session-ref\x00" + session.id.encode()).hexdigest()[:32]
 
+    @property
+    def push_on(self) -> bool:
+        """The world serves Web Push and the operator has not switched it off."""
+        return self.push and self.switches.get("web_push", "on") == "on"
+
     def session_by_ref(self, session_ref: str) -> Session | None:
         return next((s for s in self.sessions.values() if self.session_ref(s) == session_ref), None)
 
@@ -354,6 +371,8 @@ class World:
 
     def revoke(self, session: Session, reason: str = "revoked") -> None:
         session.revoked = True
+        # A push subscription lives with the session that registered it.
+        self.push_subs = {i: sub for i, sub in self.push_subs.items() if sub["session"] != session.id}
         for q in self.revocation_queues:
             q.put_nowait(Revocation(self.session_ref(session), reason))
 

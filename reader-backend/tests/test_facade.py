@@ -1337,3 +1337,267 @@ def test_no_answer_the_facade_composes_carries_a_channel_key(exc):
                 assert r.status_code >= 400
                 assert key not in r.text and key not in json.dumps(dict(r.headers))
     run(go())
+
+
+# ---- Web Push ----
+
+PUSH_OPS = ["get_push_key", "list_push_subscriptions", "create_push_subscription", "delete_push_subscription",
+            "test_push_subscription", "get_push_preferences", "update_push_preferences"]
+ENDPOINT = "https://push.example.test/send/secret-path-0f3a9b"  # a made-up endpoint: its path is the secret
+P256DH = "B" + "Q" * 86
+AUTH = "S" * 21 + "Z"
+SUB = {"endpoint": ENDPOINT, "keys": {"p256dh": P256DH, "auth": AUTH}}
+SECRETS = (ENDPOINT, "secret-path-0f3a9b", P256DH, AUTH)
+
+
+class PushSpy:
+    """The fake core, recording the seven Web Push operations and raising a chosen refusal on them."""
+
+    def __init__(self, inner, raises=None):
+        self.inner, self.raises, self.calls = inner, raises, []
+
+    def __getattr__(self, name):
+        attr = getattr(self.inner, name)
+        if name not in PUSH_OPS:
+            return attr
+
+        async def call(*args):
+            self.calls.append((name, *args[1:]))
+            if self.raises:
+                raise self.raises
+            return await attr(*args)
+        return call
+
+
+class PushRig(Rig):
+    """The web-push world: the fake lookup says `web_push` is `available`."""
+
+    def __init__(self, lookup_wrap=None, core_raises=None, **cfg):
+        self.world, self.lookup, inner = build(WORLDS["worlds"]["web-push"])
+        self.world.reader_origins = (SAME_ORIGIN,)
+        self.core = PushSpy(inner, core_raises)
+        self.port = lookup_wrap(self.lookup) if lookup_wrap else self.lookup
+        cfg.setdefault("reader_origins", (SAME_ORIGIN,))
+        self.app = create_app(self.port, self.core, FacadeConfig(**cfg))
+
+
+def _all_push_requests(c, token):
+    """Every Web Push route once, with a body that is valid for it: (label, request factory)."""
+    hdr = {"X-CSRF-Token": token}
+    return [
+        ("getPushKey", lambda: c.get(PREFIX + "/push/key")),
+        ("listPushSubscriptions", lambda: c.get(PREFIX + "/push/subscriptions")),
+        ("createPushSubscription", lambda: c.post(PREFIX + "/push/subscriptions", headers=hdr, json=SUB)),
+        ("deletePushSubscription", lambda: c.delete(PREFIX + "/push/subscriptions/psub_x", headers=hdr)),
+        ("testPushSubscription", lambda: c.post(PREFIX + "/push/subscriptions/psub_x/test", headers=hdr)),
+        ("getPushPreferences", lambda: c.get(PREFIX + "/push/preferences")),
+        ("updatePushPreferences", lambda: c.patch(PREFIX + "/push/preferences", headers=hdr, json={"direct": False})),
+    ]
+
+
+@pytest.mark.parametrize("state", ["available", "unavailable", "forbidden", None])
+def test_the_session_reports_web_push_exactly_as_the_core_sends_it_and_omits_it_when_absent(state):
+    async def go():
+        rig = PushRig(lookup_wrap=_write_caps(state, "web_push"))
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            if state is None:
+                assert "web_push" not in caps
+            else:
+                assert caps["web_push"] == state
+    run(go())
+
+
+@pytest.mark.parametrize("value", ["maybe", None, 1, True])
+def test_a_caller_with_a_bad_web_push_state_fails_closed(value):
+    async def go():
+        rig = PushRig(lookup_wrap=lambda inner: Raising(inner, answer=lambda a: replace(
+            a, capabilities={**a.capabilities, "web_push": value})))
+        async with rig.client("alice") as c:
+            assert_error(await c.get(PREFIX + "/session"), 503, "unavailable", True)
+    run(go())
+
+
+@pytest.mark.parametrize("state", ["unavailable", "forbidden", None])
+def test_every_web_push_route_answers_404_after_the_session_unless_the_capability_is_available(state):
+    async def go():
+        rig = PushRig(lookup_wrap=_write_caps(state, "web_push"))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            for label, send in _all_push_requests(c, token):
+                assert_error(await send(), 404, "not_found", False)
+            # not even validated: a body that would be 422 is 404 while Web Push is not served
+            assert_error(await c.post(PREFIX + "/push/subscriptions", json={"nope": 1}, headers={"X-CSRF-Token": token}),
+                         404, "not_found", False)
+            assert_error(await c.patch(PREFIX + "/push/preferences", json={}, headers={"X-CSRF-Token": token}),
+                         404, "not_found", False)
+            assert rig.core.calls == []
+        async with rig.client() as anon:  # the session comes first
+            assert_error(await anon.get(PREFIX + "/push/key"), 401, "unauthenticated", False)
+    run(go())
+
+
+def test_the_push_routes_are_forwarded_with_the_body_and_answered_as_the_core_did():
+    async def go():
+        rig = PushRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            hdr = {"X-CSRF-Token": token}
+            r = await c.get(PREFIX + "/push/key")
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+            assert not list(schema_validator("PushKey").iter_errors(r.json()))
+            key_id = r.json()["key_id"]
+            body = dict(SUB, key_id=key_id)
+            r = await c.post(PREFIX + "/push/subscriptions", json=body, headers=hdr)
+            assert r.status_code == 201 and not list(schema_validator("PushSubscription").iter_errors(r.json()))
+            assert rig.core.calls[-1][:2] == ("create_push_subscription", body)
+            sid = r.json()["id"]
+            r2 = await c.post(PREFIX + "/push/subscriptions", json=body, headers=hdr)
+            assert r2.status_code == 200 and r2.json()["id"] == sid  # the same endpoint again: the same subscription
+            r = await c.get(PREFIX + "/push/subscriptions")
+            assert r.status_code == 200 and [i["id"] for i in r.json()["items"]] == [sid]
+            assert not list(schema_validator("PushSubscriptionList").iter_errors(r.json()))
+            r = await c.post(PREFIX + f"/push/subscriptions/{sid}/test", headers=hdr)
+            assert r.status_code == 202 and not list(schema_validator("PushTestResult").iter_errors(r.json()))
+            assert rig.core.calls[-1] == ("test_push_subscription", sid)
+            r = await c.patch(PREFIX + "/push/preferences", json={"channels": True, "expected_revision": 0}, headers=hdr)
+            assert r.status_code == 200 and r.json()["revision"] == 1
+            assert rig.core.calls[-1] == ("update_push_preferences", {"channels": True, "expected_revision": 0})
+            r = await c.get(PREFIX + "/push/preferences")
+            assert r.status_code == 200 and not list(schema_validator("PushPreferences").iter_errors(r.json()))
+            r = await c.delete(PREFIX + f"/push/subscriptions/{sid}", headers=hdr)
+            assert r.status_code == 204 and r.content == b""
+            assert_error(await c.delete(PREFIX + f"/push/subscriptions/{sid}", headers=hdr), 404, "not_found", False)
+    run(go())
+
+
+def test_the_push_requests_are_validated_before_the_core_is_called():
+    async def go():
+        rig = PushRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            hdr = {"X-CSRF-Token": token}
+            keys = SUB["keys"]
+            bad = [
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json={}),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json={"endpoint": ENDPOINT}),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, extra=1)),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, endpoint="x" * 8)),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, endpoint="https://p.example.test/" + "a" * 2048)),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, p256dh="short"))),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, auth=AUTH + "A"))),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, keys=dict(keys, extra="x"))),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, expiration_time=-1)),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, key_id="")),
+                c.post(PREFIX + "/push/subscriptions", headers=hdr, content=b"not json"),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"expected_revision": 0}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"direct": "yes"}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"muted_conversation_ids": ["a", "a"]}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"muted_conversation_ids": ["c"] * 501}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"direct": True, "expected_revision": -1}),
+                c.patch(PREFIX + "/push/preferences", headers=hdr, json={"direct": True, "x": 1}),
+                c.delete(PREFIX + "/push/subscriptions/" + "i" * 129, headers=hdr),
+            ]
+            for r in bad:
+                assert_error(await r, 422, "invalid", False)
+            assert rig.core.calls == []
+            r = await c.post(PREFIX + "/push/subscriptions", json=SUB)  # no CSRF token
+            assert_error(r, 403, "csrf_failed", False)
+            r = await c.patch(PREFIX + "/push/preferences", json={"direct": True}, headers={"X-CSRF-Token": "x"})
+            assert_error(r, 403, "csrf_failed", False)
+            assert rig.core.calls == []
+    run(go())
+
+
+@pytest.mark.parametrize("exc,status,code,retryable", [
+    (CoreError("not_found"), 404, "not_found", False),
+    (CoreError("forbidden", "session_ended"), 401, "unauthenticated", False),
+    (CoreError("invalid", "push_endpoint_rejected"), 422, "push_endpoint_rejected", False),
+    (CoreError("invalid", "invalid"), 422, "invalid", False),
+    (CoreError("unavailable", "core_unavailable"), 503, "unavailable", True),
+    (CoreError("conflict", "revision_conflict"), 503, "unavailable", True),  # a status the operation does not declare
+    (CoreError("gone", "cursor_expired"), 503, "unavailable", True),
+])
+def test_the_core_status_and_code_of_a_push_registration_are_relayed_unchanged(exc, status, code, retryable):
+    async def go():
+        rig = PushRig(core_raises=exc)
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            r = await c.post(PREFIX + "/push/subscriptions", headers={"X-CSRF-Token": token}, json=SUB)
+            assert_error(r, status, code, retryable)
+    run(go())
+
+
+def test_a_stale_revision_is_409_and_a_throttled_test_push_relays_retry_after():
+    async def go():
+        rig = PushRig(core_raises=CoreError("conflict", "revision_conflict"))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            r = await c.patch(PREFIX + "/push/preferences", headers={"X-CSRF-Token": token},
+                              json={"direct": False, "expected_revision": 3})
+            assert_error(r, 409, "revision_conflict", False)
+            r = await c.post(PREFIX + "/push/subscriptions/psub_x/test", headers={"X-CSRF-Token": token})
+            assert_error(r, 503, "unavailable", True)  # 409 is not declared by the test push
+        rig = PushRig(core_raises=CoreError("throttled", "throttled", retry_after_s=7))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            r = await c.post(PREFIX + "/push/subscriptions/psub_x/test", headers={"X-CSRF-Token": token})
+            assert_error(r, 429, "throttled", True)
+            assert r.headers["retry-after"] == "7"
+            r = await c.get(PREFIX + "/push/preferences")
+            assert_error(r, 503, "unavailable", True)  # no other push operation declares throttling
+    run(go())
+
+
+@pytest.mark.parametrize("exc", [
+    None, CoreError("unavailable", "core_unavailable"), CoreError("invalid", "push_endpoint_rejected"),
+    CoreError("invalid", "invalid"), CoreError("not_found"), CoreError("forbidden", "session_ended"),
+    CoreError("gone", "cursor_expired"),
+])
+def test_no_answer_the_facade_composes_and_no_log_line_carries_an_endpoint_or_a_key(exc, caplog):
+    """A subscription is write-only: whatever the facade answers or logs by itself, it never echoes the endpoint or the
+    keys, whether the request is refused by the facade's own validation or by the core."""
+    async def go():
+        rig = PushRig(core_raises=exc)
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            hdr = {"X-CSRF-Token": token}
+            answers = [
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr, json=SUB),
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr, json=dict(SUB, extra=ENDPOINT)),
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr,
+                             json=dict(SUB, keys={"p256dh": P256DH, "auth": AUTH + "A"})),
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr,
+                             json=dict(SUB, keys={"p256dh": P256DH + "!", "auth": AUTH})),
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr,
+                             json=dict(SUB, endpoint=ENDPOINT + "a" * 2048)),
+                await c.post(PREFIX + "/push/subscriptions", headers={}, json=SUB),
+                await c.post(PREFIX + "/push/subscriptions", headers=hdr, content=ENDPOINT.encode()),
+            ]
+            for r in answers:
+                for secret in SECRETS:
+                    assert secret not in r.text and secret not in json.dumps(dict(r.headers)), (r.status_code, r.text)
+    with caplog.at_level("DEBUG"):
+        run(go())
+    for secret in SECRETS:
+        assert secret not in caplog.text
+
+
+def test_the_facade_delivers_no_push_and_calls_no_push_service(monkeypatch):
+    """The core hands a push to a push service; the facade registers, lists, tests and relays, and opens no socket."""
+    import socket
+
+    def refuse(*a, **k):
+        raise AssertionError("the facade opened a network connection")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+
+    async def go():
+        rig = PushRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            hdr = {"X-CSRF-Token": token}
+            sid = (await c.post(PREFIX + "/push/subscriptions", headers=hdr, json=SUB)).json()["id"]
+            assert (await c.post(PREFIX + f"/push/subscriptions/{sid}/test", headers=hdr)).status_code == 202
+            assert len(rig.world.push_log) == 1  # the stand-in push service behind the core took it, not the facade
+    run(go())

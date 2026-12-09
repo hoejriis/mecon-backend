@@ -19,8 +19,9 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # reads as `unavailable`. The roles are advisory: the facade authorizes nothing on them. `send_extensions` gates two
 # routes: the facade serves GET /send-options and POST /local-send-reports only while the session's lookup says `available`.
 # `contact_channel_writes` (session lookup draft 6, Reader API draft 13) gates eight: the contact and channel writes, the
-# channel catalogue and the device writes are served only while the lookup says `available`.
-OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes")
+# channel catalogue and the device writes are served only while the lookup says `available`. `web_push` (session lookup
+# draft 7, Reader API draft 14) gates seven: the key, the subscriptions and the preferences of Web Push.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes", "web_push")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -146,6 +147,12 @@ class DeviceWriteResult:
 
 
 @dataclass(frozen=True)
+class PushSubscriptionResult:
+    answer: dict[str, Any]  # the Reader API's PushSubscription: never the endpoint's path or a key
+    created: bool  # False: the caller's existing subscription for this endpoint, keys replaced
+
+
+@dataclass(frozen=True)
 class EventBatch:
     events: list[dict[str, Any]] = field(default_factory=list)  # EventEnvelope dicts, oldest first
     cursor: str = ""  # where the next read continues; event_id of an envelope is also a cursor
@@ -232,6 +239,27 @@ class ReaderCore(Protocol):
         ...
 
     async def get_device_write(self, caller: Caller, write_id: str) -> dict[str, Any]: ...
+
+    # ---- Web Push (reader-core draft 11) ----
+    # The core delivers every push itself; the facade only relays these operations. The subscription's `endpoint` and
+    # `keys` go to the core in `create_push_subscription` and are never returned, logged or put in an error. Refusals
+    # are the core's: 404 `not_found` is one answer for a subscription of another user and one that does not exist;
+    # 422 `invalid` for a stale `key_id` or a muted id the caller cannot read, `push_endpoint_rejected` for an endpoint the
+    # core does not allow; 409 `revision_conflict`; 429 `throttled` (with `retry_after_s`) on a test push.
+
+    async def get_push_key(self, caller: Caller) -> dict[str, Any]: ...
+
+    async def list_push_subscriptions(self, caller: Caller) -> Page: ...
+
+    async def create_push_subscription(self, caller: Caller, request: dict[str, Any]) -> PushSubscriptionResult: ...
+
+    async def delete_push_subscription(self, caller: Caller, subscription_id: str) -> None: ...
+
+    async def test_push_subscription(self, caller: Caller, subscription_id: str) -> dict[str, Any]: ...
+
+    async def get_push_preferences(self, caller: Caller) -> dict[str, Any]: ...
+
+    async def update_push_preferences(self, caller: Caller, request: dict[str, Any]) -> dict[str, Any]: ...
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         """Events after `cursor` (None: from now) the caller may see.

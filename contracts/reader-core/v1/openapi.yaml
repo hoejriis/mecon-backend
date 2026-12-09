@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.10
+  version: 1.0.0-draft.11
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -310,6 +310,46 @@ info:
     invite lives at most 7 days and its `max_uses` is the core's own limit; a request may ask for less and never gets
     more, and the answer states what it got. Redeeming one is `addChannel` with an `invite` source: an unknown, expired
     or used-up invite is 404, a malformed link is 422 `invalid_link`, and only a successful redemption uses one.
+
+    ## Web Push
+
+    The seven operations below carry the Reader API's Web Push routes (`GET /push/key`, `GET` and `POST
+    /push/subscriptions`, `DELETE /push/subscriptions/{subscription_id}`, `POST /push/subscriptions/{subscription_id}/test`,
+    and `GET` and `PATCH /push/preferences`). A core that serves them says so in the session lookup
+    (`capabilities.web_push`, session lookup draft 7); the facade serves the seven routes only for a session whose
+    lookup says `available`, and a core that does not serve them need implement none of the operations. The answers
+    are the Reader API's schemas (`PushKey`, `PushSubscription`, `PushSubscriptionList`, `PushTestResult`,
+    `PushPreferences`), which this document copies and `validate.mjs` keeps identical. `PushPayload`, what a push
+    carries, is not an operation of this contract: the core encrypts and sends every push itself.
+
+    **The facade adds nothing and delivers nothing.** It validates the request against the Reader API's schema,
+    forwards the arguments with the caller, and maps the status. It never sends a push, never holds the VAPID key pair
+    and never calls a push service. The push service allowlist, the check of an endpoint, the binding of a
+    subscription to its session, the preferences, the test push and its throttle are the core's.
+
+    **Per caller, no existence oracle.** A subscription that is another user's and one that does not exist (or no
+    longer exists) answer the identical 404 `not_found`. A subscription lives with the session that registered it
+    (`caller.session_ref`): the core deletes it when that session ends by logout, revocation or expiry without renewal,
+    and keeps it when the session is renewed. `PushSubscription.current` is true on the one bound to `caller.session_ref`.
+
+    **The subscription is write-only.** The `endpoint` and `keys` of `createPushSubscription` travel to the core in the
+    request body and are never returned: an answer names the origin of the endpoint only, never its path, and never a
+    key. No refusal, `message` or log line of either side carries them; a 422 `push_endpoint_rejected` or
+    `invalid` names no part of the endpoint.
+
+    **Checks.** After the session, in this order, and the first that applies answers. `createPushSubscription`: (a) 422
+    `invalid` for a `key_id` that is not the core's current VAPID key id (the browser subscribes again), (b) 422
+    `push_endpoint_rejected` for an endpoint that is not `https`, names a host outside the core's allowlist, carries user
+    information, a port other than 443 or a fragment; then 201 for a new subscription or 200 for the caller's existing
+    one for this endpoint (keys replaced, bound to `caller.session_ref`). An endpoint another user holds moves to the
+    caller and the other user's subscription is deleted. `updatePushPreferences`: (a) 422 `invalid` for a
+    `muted_conversation_ids` entry that is not a conversation the caller can read, (b) 409 `revision_conflict` when
+    `expected_revision` is not the current `revision`; a change raises `revision` by one and a request that changes
+    nothing leaves it.
+
+    **The test push.** `testPushSubscription` sends one push of kind `test` to one subscription of the caller, whatever
+    the preferences, and answers 202 once the core has handed it to the push service. 429 `throttled` carries
+    `retry_after_s`, and nothing is sent.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -330,6 +370,8 @@ tags:
     description: Identities, conversations, messages, contacts, channels and sends.
   - name: writes
     description: Contact and channel writes and the device writes they start.
+  - name: push
+    description: Web Push subscriptions and preferences.
   - name: events
     description: The caller's incremental updates.
   - name: leases
@@ -1167,6 +1209,213 @@ paths:
         '422': { $ref: '#/components/responses/Malformed' }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
+  /reader/push/key/get:
+    post:
+      tags: [push]
+      operationId: getPushKey
+      summary: The core's VAPID public key (Web Push)
+      description: |
+        See "Web Push" above. The same for every caller; it changes only when the core rotates its key pair. 403 is
+        `session_ended`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallerRequest' }
+            examples:
+              caller: { externalValue: fixtures/caller-request.json }
+      responses:
+        '200':
+          description: The key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushKey' }
+              examples:
+                key: { externalValue: fixtures/push-key.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/subscriptions/list:
+    post:
+      tags: [push]
+      operationId: listPushSubscriptions
+      summary: The caller's push subscriptions (Web Push)
+      description: |
+        See "Web Push" above. Not paged. Only the caller's own subscriptions whose session still lives, oldest first.
+        Never carries a key or a full endpoint. 403 is `session_ended`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallerRequest' }
+      responses:
+        '200':
+          description: The caller's subscriptions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscriptionList' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/subscriptions/create:
+    post:
+      tags: [push]
+      operationId: createPushSubscription
+      summary: Register a browser's push subscription for the caller's session (Web Push)
+      description: |
+        See "Web Push" above. Idempotent by endpoint, with no idempotency key: the caller's existing subscription for
+        the endpoint answers 200 with its keys replaced. 403 is `session_ended`. 422 is `malformed_request` for a broken
+        envelope (including keys that are not a P-256 key and a 16-byte secret), `invalid` for a `key_id` that is not the
+        current one, or `push_endpoint_rejected`. The endpoint and keys are never echoed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePushSubscriptionRequest' }
+            examples:
+              create: { externalValue: fixtures/push-subscription-request.json }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscription' }
+              examples:
+                subscription: { externalValue: fixtures/push-subscription.json }
+        '200':
+          description: The caller's existing subscription for this endpoint, now with these keys and this session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushSubscription' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: '`malformed_request` for a broken envelope; `invalid` for a `key_id` that is not the current one; `push_endpoint_rejected` for an endpoint the core does not allow'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                endpointRejected: { externalValue: fixtures/refusal-push-endpoint-rejected.json }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/subscriptions/delete:
+    post:
+      tags: [push]
+      operationId: deletePushSubscription
+      summary: Delete one of the caller's push subscriptions (Web Push)
+      description: |
+        See "Web Push" above. Nothing is pushed to it afterwards. 403 is `session_ended`. 404 `not_found` is one answer
+        for a subscription of another user and one that does not exist or no longer exists, so a repeat is 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushSubscriptionRequest' }
+      responses:
+        '204':
+          description: Deleted
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/subscriptions/test:
+    post:
+      tags: [push]
+      operationId: testPushSubscription
+      summary: Send a test push to one of the caller's subscriptions (Web Push)
+      description: |
+        See "Web Push" above. Sends one push of kind `test`, whatever the preferences. 403 is `session_ended`. 404
+        `not_found` is one answer for a subscription of another user and one that does not exist. 429 `throttled`
+        carries `retry_after_s`, and nothing is sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushSubscriptionRequest' }
+      responses:
+        '202':
+          description: Handed to the push service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushTestResult' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/preferences/get:
+    post:
+      tags: [push]
+      operationId: getPushPreferences
+      summary: What the caller is pushed (Web Push)
+      description: |
+        See "Web Push" above. Per user. Before any change: direct messages on, channel messages off, nothing muted,
+        `revision` 0. 403 is `session_ended`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallerRequest' }
+      responses:
+        '200':
+          description: The preferences
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushPreferences' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/push/preferences/update:
+    post:
+      tags: [push]
+      operationId: updatePushPreferences
+      summary: Change what the caller is pushed (Web Push)
+      description: |
+        See "Web Push" above. 403 is `session_ended`. 409 `revision_conflict` is a stale `expected_revision`, and
+        changes nothing. 422 is `malformed_request` for a broken envelope (no member to change, an unknown member, more
+        than 500 or repeated ids), or `invalid` for a muted id that is not a conversation the caller can read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePushPreferencesRequest' }
+      responses:
+        '200':
+          description: The preferences now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushPreferences' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`revision_conflict`: `expected_revision` is not the current revision'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                revisionConflict: { externalValue: fixtures/refusal-revision-conflict.json }
+        '422':
+          description: '`malformed_request` for a broken envelope; `invalid` for a muted id the caller cannot read'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
   /reader/events/read:
     post:
       tags: [events]
@@ -1504,6 +1753,30 @@ components:
         caller: { $ref: '#/components/schemas/CallerRef' }
         write_id: { $ref: '#/components/schemas/OpaqueId' }
 
+    CreatePushSubscriptionRequest:
+      type: object
+      required: [caller, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        request: { $ref: '#/components/schemas/PushSubscriptionCreate' }
+
+    PushSubscriptionRequest:
+      type: object
+      required: [caller, subscription_id]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        subscription_id: { $ref: '#/components/schemas/OpaqueId' }
+
+    UpdatePushPreferencesRequest:
+      type: object
+      required: [caller, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        request: { $ref: '#/components/schemas/PushPreferencesUpdate' }
+
     EventsRequest:
       type: object
       required: [caller, cursor, wait_s]
@@ -1602,7 +1875,7 @@ components:
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
                  lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available,
                  path_conflict, invalid_link, already_held, not_held, already_member, not_member, revision_conflict,
-                 public_channel_fixed, channel_not_shareable]
+                 public_channel_fixed, channel_not_shareable, push_endpoint_rejected]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
@@ -2711,3 +2984,117 @@ components:
         invite: { type: string, pattern: '^mecon-channel:v1\?invite=[A-Za-z0-9_-]{22,128}$' }
         expires_at: { $ref: '#/components/schemas/Timestamp' }
         max_uses: { type: integer, minimum: 1 }
+
+    PushKey:
+      type: object
+      required: [public_key, key_id]
+      additionalProperties: false
+      properties:
+        public_key:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{87}$'
+          description: The VAPID public key, an uncompressed P-256 point (65 bytes) as unpadded base64url.
+        key_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: Names this key. A subscription made with another `key_id` is stale after a rotation and is subscribed again.
+
+    PushSubscriptionCreate:
+      type: object
+      required: [endpoint, keys]
+      additionalProperties: false
+      properties:
+        endpoint:
+          type: string
+          minLength: 9
+          maxLength: 2048
+          description: The browser's `PushSubscription.endpoint`, an `https` URL of a push service the Backend allows.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          additionalProperties: false
+          properties:
+            p256dh: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: "The browser's P-256 public key, unpadded base64url (RFC 8291)." }
+            auth: { type: string, pattern: '^[A-Za-z0-9_-]{22}$', description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }
+        expiration_time:
+          type: [integer, 'null']
+          minimum: 0
+          description: "`PushSubscription.expirationTime` in milliseconds since the epoch, or null. The Backend stops pushing to it after that time."
+        key_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The `PushKey.key_id` the browser subscribed with. A key that is not the current one is 422 and the client subscribes again.
+
+    PushSubscription:
+      description: |
+        A registered subscription as its owner sees it. Never carries the
+        `keys` or the full endpoint.
+      type: object
+      required: [id, endpoint_origin, current, created_at, last_delivered_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        endpoint_origin:
+          type: string
+          pattern: '^https://[^/?#]+$'
+          description: The scheme and host of the endpoint, to tell browsers apart.
+        current:
+          type: boolean
+          description: Bound to the session that asks.
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        last_delivered_at:
+          type: [string, 'null']
+          format: date-time
+          description: When a push was last accepted by the push service for it, or null.
+
+    PushSubscriptionList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/PushSubscription' } }
+
+    PushTestResult:
+      type: object
+      required: [subscription_id, accepted_at]
+      additionalProperties: false
+      properties:
+        subscription_id: { $ref: '#/components/schemas/OpaqueId' }
+        accepted_at: { $ref: '#/components/schemas/Timestamp' }
+
+    PushPreferences:
+      type: object
+      required: [direct, channels, muted_conversation_ids, revision]
+      additionalProperties: false
+      properties:
+        direct:
+          type: boolean
+          description: Push new direct messages. On by default.
+        channels:
+          type: boolean
+          description: Push new channel messages. Off by default.
+        muted_conversation_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/OpaqueId' }
+          description: Conversations never pushed, whatever `direct` and `channels` say.
+        revision: { type: integer, minimum: 0, description: Raised by one by every change. }
+
+    PushPreferencesUpdate:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - required: [direct]
+        - required: [channels]
+        - required: [muted_conversation_ids]
+      properties:
+        direct: { type: boolean }
+        channels: { type: boolean }
+        muted_conversation_ids:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/OpaqueId' }
+        expected_revision: { type: integer, minimum: 0 }

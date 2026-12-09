@@ -21,9 +21,9 @@ from replay import Contract, REPO
 from stub_core import read_body, respond
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
-                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes"), "",
+                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push"), "",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login",
-                 "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites",
+                 "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))
 
@@ -128,6 +128,22 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return 201, await core.create_channel_invite(c, b["channel_id"], b.get("request"))
         if op == "getDeviceWrite":
             return 200, await core.get_device_write(c, b["write_id"])
+        if op == "getPushKey":
+            return 200, await core.get_push_key(c)
+        if op == "listPushSubscriptions":
+            return 200, page_wire(await core.list_push_subscriptions(c))
+        if op == "createPushSubscription":
+            res = await core.create_push_subscription(c, b["request"])
+            return (201 if res.created else 200), res.answer
+        if op == "deletePushSubscription":
+            await core.delete_push_subscription(c, b["subscription_id"])
+            return 204, None
+        if op == "testPushSubscription":
+            return 202, await core.test_push_subscription(c, b["subscription_id"])
+        if op == "getPushPreferences":
+            return 200, await core.get_push_preferences(c)
+        if op == "updatePushPreferences":
+            return 200, await core.update_push_preferences(c, b["request"])
         if op == "readEvents":
             batch: EventBatch = await core.read_events(c, b["cursor"], float(b["wait_s"]))
             return 200, {"events": batch.events, "cursor": batch.cursor}

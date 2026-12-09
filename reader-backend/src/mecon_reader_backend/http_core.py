@@ -26,7 +26,8 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
+from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginPoll, Page,
+                    PushSubscriptionResult, SendResult)
 from .reader_core_schemas import OPERATIONS
 
 log = logging.getLogger("mecon_reader_backend.http_core")
@@ -75,6 +76,11 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("leaveChannel", 403): {"session_ended", "identity_receive_only", "identity_device_absent", "public_channel_fixed"},
     ("leaveChannel", 409): {"conflict", "not_member"},
     ("createChannelInvite", 403): {"session_ended", "channel_not_shareable"},
+    # Web Push (draft 11): an endpoint the core does not allow, a stale key, a muted id the caller cannot read, a stale
+    # revision. The other 422s of the push operations are the default `malformed_request`.
+    ("createPushSubscription", 422): {"malformed_request", "invalid", "push_endpoint_rejected"},
+    ("updatePushPreferences", 409): {"revision_conflict"},
+    ("updatePushPreferences", 422): {"malformed_request", "invalid"},
 }
 
 
@@ -348,6 +354,33 @@ class HttpReaderCore:
 
     async def get_device_write(self, caller: Caller, write_id: str) -> dict[str, Any]:
         return (await self._call("getDeviceWrite", {"caller": caller_ref(caller), "write_id": write_id}))[1]
+
+    # ---- Web Push (draft 11) ----
+    # The subscription's endpoint and keys travel in the request body to the core and are never read, logged or put in an
+    # error here: every log line of this adapter names an operation and an exception type, never a body.
+
+    async def get_push_key(self, caller: Caller) -> dict[str, Any]:
+        return (await self._call("getPushKey", {"caller": caller_ref(caller)}))[1]
+
+    async def list_push_subscriptions(self, caller: Caller) -> Page:
+        return self._page((await self._call("listPushSubscriptions", {"caller": caller_ref(caller)}))[1])
+
+    async def create_push_subscription(self, caller: Caller, request: dict[str, Any]) -> PushSubscriptionResult:
+        status, b = await self._call("createPushSubscription", {"caller": caller_ref(caller), "request": request})
+        return PushSubscriptionResult(answer=b, created=status == 201)
+
+    async def delete_push_subscription(self, caller: Caller, subscription_id: str) -> None:
+        await self._call("deletePushSubscription", {"caller": caller_ref(caller), "subscription_id": subscription_id})
+
+    async def test_push_subscription(self, caller: Caller, subscription_id: str) -> dict[str, Any]:
+        return (await self._call("testPushSubscription", {"caller": caller_ref(caller),
+                                                          "subscription_id": subscription_id}))[1]
+
+    async def get_push_preferences(self, caller: Caller) -> dict[str, Any]:
+        return (await self._call("getPushPreferences", {"caller": caller_ref(caller)}))[1]
+
+    async def update_push_preferences(self, caller: Caller, request: dict[str, Any]) -> dict[str, Any]:
+        return (await self._call("updatePushPreferences", {"caller": caller_ref(caller), "request": request}))[1]
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         wait = min(max(float(wait_s), 0.0), MAX_WAIT_S)

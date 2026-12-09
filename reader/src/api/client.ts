@@ -50,6 +50,8 @@ export class ApiError extends Error {
   readonly retryable: boolean;
   /** The `Retry-After` header in milliseconds, when the response had a usable one. */
   readonly retryAfterMs: number | null;
+  /** `attempts_left` of a 422 `code_rejected` (a wrong sign-in code), else null. */
+  readonly attemptsLeft: number | null;
 
   constructor(status: number, body: Partial<ApiErrorBody> | null, fallback: string, retryAfterMs: number | null = null) {
     super(body?.message || fallback);
@@ -59,7 +61,27 @@ export class ApiError extends Error {
     this.requestId = body?.request_id ?? null;
     this.retryable = body?.retryable ?? false;
     this.retryAfterMs = retryAfterMs;
+    this.attemptsLeft = typeof body?.attempts_left === 'number' ? body.attempts_left : null;
   }
+}
+
+/** The alphabet of a sign-in confirmation code: no 0, 1, I, L or O. */
+export const LOGIN_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const LOGIN_CODE_LENGTH = 8;
+const LOGIN_CODE = new RegExp(`^[${LOGIN_CODE_ALPHABET}]{${LOGIN_CODE_LENGTH}}$`);
+
+/**
+ * The code as the Reader sends it: upper case, without spaces or hyphens, so
+ * "abcd-2345" and "ABCD 2345" are the same code. The contract takes the code
+ * "as the user typed it" (1 to 32 characters); this form is one of those.
+ */
+export function normaliseLoginCode(typed: string): string {
+  return typed.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+/** True when a normalised code has the shape the Backend issues (8 characters of the alphabet). */
+export function isWellFormedLoginCode(normalised: string): boolean {
+  return LOGIN_CODE.test(normalised);
 }
 
 /**
@@ -135,6 +157,12 @@ export interface ApiClient {
   getHealth(): Promise<Health>;
   startLogin(email: string): Promise<LoginStarted>;
   pollLogin(requestId: string): Promise<LoginState>;
+  /**
+   * Send the confirmation code of an approved login (normalised first). Resolves on 204, when the
+   * Backend has set the session cookie; any other answer is an ApiError (404 ended or unknown,
+   * 409 `not_approved`, 422 `code_rejected` with `attemptsLeft`, 429 `throttled` with `retryAfterMs`).
+   */
+  confirmLogin(requestId: string, code: string): Promise<void>;
   getSession(opts?: { signal?: AbortSignal }): Promise<Session>;
   logout(): Promise<void>;
   listDevices(): Promise<DeviceList>;
@@ -396,6 +424,15 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
       }),
     pollLogin: (id) =>
       json<LoginState>(`/login/${encodeURIComponent(id)}`, { cache: 'no-store' }),
+    async confirmLogin(id, code) {
+      const res = await send(`/login/${encodeURIComponent(id)}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ code: normaliseLoginCode(code) }),
+        cache: 'no-store',
+      });
+      if (!res.ok) throw await readError(res);
+    },
     getSession,
     async logout() {
       const res = await write('/logout', {});

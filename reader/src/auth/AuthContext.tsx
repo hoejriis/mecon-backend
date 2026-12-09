@@ -8,14 +8,27 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiError, createApiClient, type ApiClient } from '../api/client';
+import {
+  ApiError,
+  createApiClient,
+  isWellFormedLoginCode,
+  LOGIN_CODE_LENGTH,
+  normaliseLoginCode,
+  type ApiClient,
+} from '../api/client';
 import type { Device, Session } from '../api/types';
 import { browserPushEnv, pushOnSignOut, syncPush } from '../push/webPush';
 import { clearLogoutPending, isLogoutPending, markLogoutPending } from './logoutPending';
 import { clearPending, loadPending, savePending, type PendingLogin } from './pendingLogin';
 
 export type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
-export type LoginPhase = 'idle' | 'sending' | 'waiting' | 'expired' | 'error';
+/**
+ * `waiting`: the mail is on its way and the request is polled. `code`: the link was approved and the
+ * Reader asks for the confirmation code the link's page shows. `confirming`: a code is being checked.
+ * `ended`: the request ended while the code was asked for (too many wrong codes, or it expired); the
+ * user starts again.
+ */
+export type LoginPhase = 'idle' | 'sending' | 'waiting' | 'code' | 'confirming' | 'ended' | 'expired' | 'error';
 export type DevicesState =
   | { status: 'idle' }
   | { status: 'loading' }
@@ -45,7 +58,13 @@ export interface AuthValue {
   loginPhase: LoginPhase;
   loginMessage: string | null;
   signOutError: string | null;
+  /** In the code step: how many more codes the Backend takes, after a wrong one; null before any. */
+  codeAttemptsLeft: number | null;
+  /** In the code step: the time (epoch ms) before which the Backend refuses another code (429), else null. */
+  codeRetryAt: number | null;
   submitEmail(email: string): Promise<void>;
+  /** Send the confirmation code of the approved login (lower case, spaces and hyphens are accepted). */
+  submitCode(code: string): Promise<void>;
   restartLogin(): void;
   signOut(): Promise<void>;
   loadDevices(): Promise<void>;
@@ -76,6 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loginPhase, setLoginPhase] = useState<LoginPhase>('idle');
   const [loginMessage, setLoginMessage] = useState<string | null>(null);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [codeAttemptsLeft, setCodeAttemptsLeft] = useState<number | null>(null);
+  const [codeRetryAt, setCodeRetryAt] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingLogin | null>(null);
   // A server-side logout still owed (see logoutPending.ts). Read once at start.
   const [logoutPending, setLogoutPending] = useState<boolean>(() => isLogoutPending());
@@ -218,15 +239,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (signal.aborted) return;
           failures = 0;
           if (res.state === 'approved') {
-            // The new cookie replaced the one whose logout was owed: that session is gone from here.
-            clearLogoutPending();
-            logoutPendingRef.current = false;
-            setLogoutPending(false);
-            const s = await api.getSession();
-            if (signal.aborted) return;
-            clearPending();
-            setPending(null);
-            return finishSignedIn(s);
+            // The link was approved; no poll carries a session. Ask for the code its page shows.
+            setLoginPhase('code');
+            setLoginMessage(null);
+            return;
           }
           if (res.state === 'delivered' || res.state === 'expired') {
             return expireLocally(EXPIRED_COPY);
@@ -240,12 +256,115 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
     return () => ctl.abort();
-  }, [pending, api, finishSignedIn]);
+  }, [pending, api]);
+
+  // The 429 wait in the code step ends by itself.
+  useEffect(() => {
+    if (codeRetryAt === null) return;
+    const t = setTimeout(() => {
+      setCodeRetryAt(null);
+      setLoginMessage(null);
+    }, Math.max(codeRetryAt - Date.now(), 0));
+    return () => clearTimeout(t);
+  }, [codeRetryAt]);
+
+  const resetCodeStep = useCallback(() => {
+    setCodeAttemptsLeft(null);
+    setCodeRetryAt(null);
+  }, []);
+
+  const endLogin = useCallback(
+    (msg: string) => {
+      clearPending();
+      setPending(null);
+      resetCodeStep();
+      setLoginPhase('ended');
+      setLoginMessage(msg);
+    },
+    [resetCodeStep],
+  );
+
+  const submitCode = useCallback(
+    async (typed: string) => {
+      if (!pending) return;
+      const code = normaliseLoginCode(typed);
+      // A code of the wrong shape is never sent, so it costs no attempt.
+      if (!isWellFormedLoginCode(code)) {
+        setLoginMessage(
+          `Enter the ${LOGIN_CODE_LENGTH}-character code shown on the page the link opened. It has no 0, 1, I, L or O.`,
+        );
+        return;
+      }
+      if (Date.parse(pending.expires_at) <= Date.now()) {
+        return endLogin('This sign-in request expired. Start again.');
+      }
+      setLoginPhase('confirming');
+      setLoginMessage(null);
+      try {
+        await api.confirmLogin(pending.request_id, code);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 422 && e.code === 'code_rejected') {
+          const left = e.attemptsLeft;
+          if (left === 0) return endLogin('That code was wrong too many times, so this sign-in request has ended. Start again.');
+          setCodeAttemptsLeft(left);
+          setLoginPhase('code');
+          setLoginMessage(
+            left === null
+              ? 'That code is not right. Check it and try again.'
+              : `That code is not right. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`,
+          );
+          return;
+        }
+        if (e instanceof ApiError && e.status === 404) {
+          return endLogin('This sign-in request has ended (it expired, or the code was wrong too many times). Start again.');
+        }
+        if (e instanceof ApiError && e.status === 409) {
+          // Not approved after all: the code was not checked and no attempt counted. Wait for the link again.
+          setLoginPhase('waiting');
+          setLoginMessage(null);
+          pollNowRef.current = true;
+          setPending({ ...pending });
+          return;
+        }
+        if (e instanceof ApiError && e.status === 429) {
+          const secs = e.retryAfterMs === null ? null : Math.max(Math.ceil(e.retryAfterMs / 1000), 1);
+          setCodeRetryAt(Date.now() + (e.retryAfterMs ?? 30_000));
+          setLoginPhase('code');
+          setLoginMessage(
+            secs === null
+              ? 'Too many attempts. Wait a moment, then try the code again.'
+              : `Too many attempts. Wait ${secs} ${secs === 1 ? 'second' : 'seconds'}, then try the code again.`,
+          );
+          return;
+        }
+        setLoginPhase('code');
+        setLoginMessage('Could not check the code. Try again.');
+        return;
+      }
+      // 204: the Backend set the session cookie. It replaced the one whose logout was owed, so that
+      // session is gone from here.
+      clearLogoutPending();
+      logoutPendingRef.current = false;
+      setLogoutPending(false);
+      clearPending();
+      setPending(null);
+      resetCodeStep();
+      try {
+        finishSignedIn(await api.getSession());
+      } catch {
+        setStatus('signedOut');
+        setLoginPhase('error');
+        setLoginMessage(UNREACHABLE_COPY);
+      }
+    },
+    [api, pending, endLogin, finishSignedIn, resetCodeStep],
+  );
 
   const submitEmail = useCallback(
     async (email: string) => {
       setLoginPhase('sending');
       setLoginMessage(null);
+      resetCodeStep();
       // A logout still owed is settled first, with the old cookie still in the jar: a new login would
       // replace the cookie and leave that session valid on the server until it expires.
       if (logoutPendingRef.current && !(await settleOwedLogout(() => logoutPendingRef.current))) {
@@ -268,15 +387,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       }
     },
-    [api, settleOwedLogout],
+    [api, settleOwedLogout, resetCodeStep],
   );
 
   const restartLogin = useCallback(() => {
     clearPending();
     setPending(null);
+    resetCodeStep();
     setLoginPhase('idle');
     setLoginMessage(null);
-  }, []);
+  }, [resetCodeStep]);
 
   // Sign out. A 403 (csrf_failed after the one refetch and retry, or origin_rejected) keeps the user
   // signed in with an error. A 503 or no answer signs out locally anyway and owes the server-side
@@ -346,7 +466,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loginPhase,
     loginMessage,
     signOutError,
+    codeAttemptsLeft,
+    codeRetryAt,
     submitEmail,
+    submitCode,
     restartLogin,
     signOut,
     loadDevices,

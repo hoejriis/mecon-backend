@@ -135,6 +135,27 @@ def test_a_harness_fault_on_an_expected_failure_does_not_match_the_in_process_fa
     assert run(case, WrongCredential(tmp_path)).first_failure != expected
 
 
+class NoReachability(StubDriver):
+    """A driver written before the set-reachability hook existed."""
+
+    def __getattribute__(self, name):
+        if name == "set_reachability":
+            raise AttributeError(name)
+        return super().__getattribute__(name)
+
+
+def test_an_action_whose_hook_the_driver_lacks_is_not_applicable_never_a_crash(tmp_path):
+    r = run(BY_ID["contacts-14"], NoReachability(tmp_path))
+    assert r.outcome == "not_applicable", r.detail
+    assert "the driver has no set_reachability" in r.detail
+
+
+def test_every_mapped_action_names_a_method_of_the_driver_protocol():
+    from facade_interop import DRIVER_METHODS, Driver
+    assert set(DRIVER_METHODS) <= set(READER.actions)
+    assert all(callable(getattr(Driver, m, None)) for m in DRIVER_METHODS.values())
+
+
 def test_an_action_this_harness_does_not_map_is_not_applicable(tmp_path, monkeypatch):
     monkeypatch.setattr(READER, "actions", READER.actions + ("new-action",))
     case = {**BY_ID["devices-01"], "steps": [{"action": "new-action"}, *BY_ID["devices-01"]["steps"]]}

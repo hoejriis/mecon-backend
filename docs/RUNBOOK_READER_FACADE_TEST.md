@@ -40,8 +40,8 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
    | --- | --- |
    | `FACADE_IMAGE` | the image, pinned by digest |
    | `FACADE_ORIGIN` | `https://<test name>`, no trailing slash: the facade's allowed origin |
-   | `CORE_URL` | the core's base URL on its private network, including any prefix in front of `/reader/` |
-   | `LOOKUP_URL` | the session lookup's base URL, if it is not `CORE_URL` (empty otherwise) |
+   | `CORE_URL` | the reader core's base URL on the core's private network, including the core's route prefix in front of `/reader/` (for example `http://core.internal:8080/internal/reader-core/v1`) |
+   | `LOOKUP_URL` | the session lookup's base URL, including its own route prefix (for example `http://core.internal:8080/internal/session-lookup/v1`); empty means `CORE_URL`, which is right only for a core that serves both contracts under one prefix |
    | `SECRETS_DIR` | the host directory holding the two token files |
    | `CORE_NETWORK` | the core's private network |
    | `PROXY_NETWORK` | the reverse proxy's network |
@@ -54,7 +54,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
    docker compose --env-file .env up -d
    docker compose --env-file .env exec facade python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8787/api/reader/v1/health').read().decode())"
    ```
-   `{"status":"ok",...,"session_lookup":"unknown"}` means the facade reaches the core. `"degraded"` means it does not: check `CORE_URL` and the network. `session_lookup` turns `ok` after the first signed-in request, or `unavailable` if the core refuses the token (the facade logs that at ERROR, never naming the token).
+   `{"status":"ok",...,"session_lookup":"unknown"}` means the facade reaches the core. `"degraded"` means it does not: check `CORE_URL`, its route prefix (a 404 from the core also reads `degraded`) and the network. `session_lookup` turns `ok` after the first signed-in request, or `unavailable` if the core refuses the token (the facade logs that at ERROR, never naming the token).
 
    The container runs as uid 10001 with a read-only root, no capabilities and `no-new-privileges`. It writes nothing; CI runs the image read-only with no tmpfs. The compose file still gives it an 8 MB `/tmp` tmpfs in case a library ever spools a temporary file.
 6. **The reverse proxy.** One site block. It serves the Reader, forwards the API with the `Origin` header unchanged, does not buffer the event stream and writes no access log. With Caddy (no `log` directive means no access log):

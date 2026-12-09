@@ -25,6 +25,8 @@ The Reader API cases' two-fleets world with example.org addresses and more synth
 
 Each account has an unread conversation, a channel conversation and a direct conversation. The message "only Alice may read this (synthetic)" is in Alice's direct conversation with Bob and no other account can read it. The two fleets share only the `Public (synthetic)` channel; each has its own `Ops (synthetic)` channel.
 
+The world serves the chat send extensions (`send_extensions` reads `available`). It has two region scopes: `Local (synthetic)`, each fleet's default for contacts and channels, and `Regional (synthetic)`, which is wider than the default. Its synthetic radio profile gives every send a byte budget. Alice's and Carol's identities are authorized to send, and Carol's Companion holds Erin, so send options for Carol to Erin list both scopes and a direct path.
+
 Reserved addresses (no accounts):
 
 | Address | What happens |

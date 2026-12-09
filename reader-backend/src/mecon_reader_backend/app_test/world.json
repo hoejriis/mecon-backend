@@ -54,13 +54,17 @@
       "display_name": "Alice (synthetic)",
       "public_key_prefix": "a1a1a1a1",
       "device": "alice_companion",
-      "can_send": true
+      "can_send": true,
+      "send_authorization": "authorized",
+      "sender_label": "alice"
     },
     "carol_id": {
       "display_name": "Carol (synthetic)",
       "public_key_prefix": "c3c3c3c3",
       "device": "carol_companion",
-      "can_send": true
+      "can_send": true,
+      "send_authorization": "authorized",
+      "sender_label": "carol"
     },
     "dora_id": {
       "display_name": "Dora (synthetic)",
@@ -193,6 +197,42 @@
   "switches": {
     "sending": "on",
     "lease_signing": "on"
+  },
+  "radio": {
+    "native_payload_bytes": 160,
+    "framing_bytes": 4,
+    "label_separator_bytes": 2,
+    "note": "Synthetic. The budget of a send is native_payload_bytes - framing_bytes - sender_label_bytes - scope_bytes, in UTF-8 bytes; sender_label_bytes is 0 for a direct message and the sender_label plus label_separator_bytes for a channel message."
+  },
+  "scopes": {
+    "local": {
+      "label": "Local (synthetic)",
+      "breadth": 0,
+      "scope_bytes": 2,
+      "targets": [
+        "contact",
+        "channel"
+      ]
+    },
+    "regional": {
+      "label": "Regional (synthetic)",
+      "breadth": 1,
+      "scope_bytes": 4,
+      "targets": [
+        "contact",
+        "channel"
+      ]
+    }
+  },
+  "fleet_default_scopes": {
+    "north": {
+      "contact": "local",
+      "channel": "local"
+    },
+    "south": {
+      "contact": "local",
+      "channel": "local"
+    }
   },
   "sign_in": {
     "description": "Who signs in how. An auto_approve account's request is approved a few seconds after POST /login. The expire address is no account: its request is never approved and expires after its own short lifetime. The delivered address is approved at once and signs in as its account, so the first poll reads approved and the next delivered. Any other address is unknown: 202, pending, then expired.",

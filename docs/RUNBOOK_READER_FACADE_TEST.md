@@ -33,7 +33,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
    sha256sum -c mecon-reader-dist-vX.Y.Z.tar.gz.sha256
    mkdir -p /srv/reader-facade-test/reader && tar -C /srv/reader-facade-test/reader -xzf mecon-reader-dist-vX.Y.Z.tar.gz
    ```
-3. **The token files.** Place the reader core's token at the path you will set as `CORE_TOKEN_FILE` and the session lookup's at `LOOKUP_TOKEN_FILE` (the same path for both when the core uses one token), then `chown 10001 <file> && chmod 400 <file>` for each. The facade re-reads a file when it changes, so a rotated token needs no restart.
+3. **The token files.** In a directory you will set as `SECRETS_DIR` (owned by root, mode 0711), place the reader core's token as `reader-core-token` and the session lookup's as `session-lookup-token` (the same content in both when the core uses one token). Then run `chown 10001 <file> && chmod 400 <file>` for each. The directory is mounted, not the files, so a token replaced atomically (a new inode) shows through. The facade re-reads a file when it changes, so a rotated token needs no restart.
 4. **The compose file.** Copy `deploy/reader-facade-test/compose.yml` and `deploy/reader-facade-test/env.example` (as `.env`) to a directory on the host and set:
 
    | Variable | Meaning |
@@ -42,8 +42,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
    | `FACADE_ORIGIN` | `https://<test name>`, no trailing slash: the facade's allowed origin |
    | `CORE_URL` | the core's base URL on its private network, including any prefix in front of `/reader/` |
    | `LOOKUP_URL` | the session lookup's base URL, if it is not `CORE_URL` (empty otherwise) |
-   | `CORE_TOKEN_FILE` | the reader core token file's path on the host |
-   | `LOOKUP_TOKEN_FILE` | the session lookup token file's path on the host |
+   | `SECRETS_DIR` | the host directory holding the two token files |
    | `CORE_NETWORK` | the core's private network |
    | `PROXY_NETWORK` | the reverse proxy's network |
    | `PROXY_ADDRESS` | the reverse proxy's address on `PROXY_NETWORK`, whose `X-Forwarded-For` the facade believes (optional; one address, not a subnet) |
@@ -57,7 +56,7 @@ The session-lookup and reader-core routes are never routed by the reverse proxy.
    ```
    `{"status":"ok",...,"session_lookup":"unknown"}` means the facade reaches the core. `"degraded"` means it does not: check `CORE_URL` and the network. `session_lookup` turns `ok` after the first signed-in request, or `unavailable` if the core refuses the token (the facade logs that at ERROR, never naming the token).
 
-   The container runs as uid 10001 with a read-only root, no capabilities and `no-new-privileges`. It writes nothing.
+   The container runs as uid 10001 with a read-only root, no capabilities and `no-new-privileges`. It writes nothing; CI runs the image read-only with no tmpfs. The compose file still gives it an 8 MB `/tmp` tmpfs in case a library ever spools a temporary file.
 6. **The reverse proxy.** One site block. It serves the Reader, forwards the API with the `Origin` header unchanged, does not buffer the event stream and writes no access log. With Caddy (no `log` directive means no access log):
    ```
    <test name> {
@@ -129,4 +128,4 @@ The `images` workflow builds the facade's image and checks that it:
 - serves `/health` as `degraded` with a core it cannot reach, refuses a login with a foreign `Origin` (403) and a session read with no cookie (401);
 - never logs a token.
 
-It also checks that `deploy/reader-facade-test/compose.yml` is valid, publishes no port, runs read-only and mounts both token files read-only. A release tag publishes the image.
+It also checks that `deploy/reader-facade-test/compose.yml` is valid, publishes no port, runs read-only and mounts the token directory read-only. A release tag publishes the image.

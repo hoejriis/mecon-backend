@@ -107,7 +107,7 @@ While the Backend moves in blocks, the existing hosted Backend implements Backen
 
 ## Framework note
 
-The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/` and the coverage service are Starlette applications. No part of this repository implements the core, so the target framework is not yet exercised.
+The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` exists as a foundation only: one process with six module skeletons, its storage, migrations, integrity checks, backup, config and internal health routes, and no domain behaviour yet (see [`core/README.md`](../core/README.md)).
 
 ## Native app
 

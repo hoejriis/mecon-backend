@@ -12,6 +12,8 @@ from typing import Any
 from .http_lookup import parse_date_time
 
 _HASH = re.compile(r"[0-9A-Fa-f]{16}\Z")
+_PUBLIC_KEY = re.compile(r"[0-9a-f]{64}\Z")
+_CHANNEL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 
 
 class Invalid(Exception):
@@ -126,6 +128,106 @@ def local_send_report(body: Any) -> dict:
     if parse_date_time(body["sent_at"]) is None:
         raise Invalid("body.sent_at")
     return body
+
+
+def _text(v: Any, where: str, low: int, high: int) -> str:
+    """A string of `low` to `high` characters (JSON Schema counts characters, never bytes: the core counts bytes)."""
+    if not _is_str(v) or not low <= len(v) <= high:
+        raise Invalid(where)
+    return v
+
+
+def _integer(v: Any, where: str, low: int, high: int | None = None) -> int:
+    """An integer in JSON Schema's sense (1.0 is one; true is not), at least `low` and at most `high`."""
+    if type(v) is float and v.is_integer():
+        v = int(v)
+    if type(v) is not int or v < low or (high is not None and v > high):
+        raise Invalid(where)
+    return v
+
+
+def contact_add(body: Any) -> dict:
+    """POST /contacts: ContactAdd. The source is one of three shapes, told apart by `kind`; the facade checks the shape
+    and never reads a link or a key: what they mean is the core's."""
+    _require_object(body, "body", ("identity_id", "source"), ("identity_id", "source"))
+    opaque_id(body["identity_id"], "body.identity_id")
+    src = body["source"]
+    if not isinstance(src, dict):
+        raise Invalid("body.source")
+    kind = src.get("kind")
+    if kind == "contact":
+        _require_object(src, "body.source", ("kind", "contact_id"), ("kind", "contact_id"))
+        opaque_id(src["contact_id"], "body.source.contact_id")
+    elif kind == "public_key":
+        _require_object(src, "body.source", ("kind", "public_key", "name"), ("kind", "public_key", "name"))
+        if not _is_str(src["public_key"]) or not _PUBLIC_KEY.match(src["public_key"]):
+            raise Invalid("body.source.public_key")
+        _text(src["name"], "body.source.name", 1, 32)
+    elif kind == "link":
+        _require_object(src, "body.source", ("kind", "link"), ("kind", "link"))
+        _text(src["link"], "body.source.link", 1, 512)
+    else:
+        raise Invalid("body.source.kind")
+    return body
+
+
+def contact_update(body: Any) -> dict:
+    """PATCH /contacts/{contact_id}: ContactUpdate. At least one of `label` and `favourite`."""
+    fields = ("label", "favourite", "expected_revision")
+    _require_object(body, "body", (), fields)
+    if "label" not in body and "favourite" not in body:
+        raise Invalid("body")
+    out = dict(body)
+    if "label" in body and body["label"] is not None:
+        _text(body["label"], "body.label", 1, 64)
+    if "favourite" in body and type(body["favourite"]) is not bool:
+        raise Invalid("body.favourite")
+    if "expected_revision" in body:
+        out["expected_revision"] = _integer(body["expected_revision"], "body.expected_revision", 0)
+    return out
+
+
+def channel_add(body: Any) -> dict:
+    """POST /channels: ChannelAdd. The key is checked for its shape only; it is never put in a message or a log."""
+    _require_object(body, "body", ("identity_id", "source"), ("identity_id", "source"))
+    opaque_id(body["identity_id"], "body.identity_id")
+    src = body["source"]
+    if not isinstance(src, dict):
+        raise Invalid("body.source")
+    kind = src.get("kind")
+    if kind == "catalogue":
+        _require_object(src, "body.source", ("kind", "channel_id"), ("kind", "channel_id"))
+        opaque_id(src["channel_id"], "body.source.channel_id")
+    elif kind == "key":
+        _require_object(src, "body.source", ("kind", "name", "key"), ("kind", "name", "key"))
+        _text(src["name"], "body.source.name", 1, 32)
+        if not _is_str(src["key"]) or not _CHANNEL_KEY.match(src["key"]):
+            raise Invalid("body.source.key")
+    elif kind == "invite":
+        _require_object(src, "body.source", ("kind", "invite"), ("kind", "invite"))
+        _text(src["invite"], "body.source.invite", 1, 512)
+    else:
+        raise Invalid("body.source.kind")
+    return body
+
+
+def channel_invite_request(body: Any) -> dict:
+    """POST /channels/{channel_id}/invites: ChannelInviteRequest (the body itself is optional)."""
+    _require_object(body, "body", (), ("expires_in_s", "max_uses"))
+    out = dict(body)
+    if "expires_in_s" in body:
+        out["expires_in_s"] = _integer(body["expires_in_s"], "body.expires_in_s", 1, 604800)
+    if "max_uses" in body:
+        out["max_uses"] = _integer(body["max_uses"], "body.max_uses", 1)
+    return out
+
+
+def required_query_id(params: Any, name: str) -> str:
+    """A required query parameter that is an opaque id (`identity_id` of the two DELETE routes)."""
+    val = params.get(name)
+    if val is None:
+        raise Invalid(f"query.{name}")
+    return opaque_id(val, f"query.{name}")
 
 
 def cursor_param(v: str | None) -> str | None:

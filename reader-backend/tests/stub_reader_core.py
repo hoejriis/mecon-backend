@@ -21,9 +21,9 @@ from replay import Contract, REPO
 from stub_core import read_body, respond
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
-                ("events", "extensions", "leases", "reads", "send", "session", "transport"), "",
+                ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes"), "",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login",
-                 "exhaust-login-limit", "set-switch",
+                 "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))
 
@@ -110,6 +110,24 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
         if op == "reportLocalSend":
             res = await core.report_local_send(c, b["report"])
             return (201 if res.created else 200), res.record
+        if op in ("addContact", "addChannel"):
+            method = core.add_contact if op == "addContact" else core.add_channel
+            res = await method(c, b["idempotency_key"], b["request"])
+            return (201 if res.created else 200), res.answer
+        if op in ("removeContact", "leaveChannel"):
+            if op == "removeContact":
+                res = await core.remove_contact(c, b["contact_id"], b["identity_id"], b["idempotency_key"])
+            else:
+                res = await core.leave_channel(c, b["channel_id"], b["identity_id"], b["idempotency_key"])
+            return (201 if res.created else 200), res.answer
+        if op == "updateContact":
+            return 200, await core.update_contact(c, b["contact_id"], b["request"])
+        if op == "listChannelCatalogue":
+            return 200, page_wire(await core.list_channel_catalogue(c))
+        if op == "createChannelInvite":
+            return 201, await core.create_channel_invite(c, b["channel_id"], b.get("request"))
+        if op == "getDeviceWrite":
+            return 200, await core.get_device_write(c, b["write_id"])
         if op == "readEvents":
             batch: EventBatch = await core.read_events(c, b["cursor"], float(b["wait_s"]))
             return 200, {"events": batch.events, "cursor": batch.cursor}

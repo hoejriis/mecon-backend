@@ -23,7 +23,10 @@ class FakeSessionLookup:
                 **({"fleet": "available" if user.owns else "unavailable",
                     "admin": "available" if user.role == "instance_admin" else "unavailable"} if w.reports_roles else {}),
                 # the chat send extensions, only where the world has region scopes (a core that omits it is valid)
-                **({"send_extensions": "available"} if w.extensions else {})}
+                **({"send_extensions": "available"} if w.extensions else {}),
+                # the contact and channel writes, only where the world serves them and the switch is on
+                **({"contact_channel_writes": "available" if w.switches.get("contact_channel_writes", "on") == "on"
+                    else "unavailable"} if w.writes else {})}
 
     async def resolve(self, credential: str, purpose: str, *, csrf_token: str | None = None,
                       origin: str | None = None, sec_fetch_site: str | None = None) -> Union[Caller, Denied]:

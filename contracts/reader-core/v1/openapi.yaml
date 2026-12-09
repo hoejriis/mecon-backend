@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.9
+  version: 1.0.0-draft.10
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -255,6 +255,61 @@ info:
     `used_bytes`, which the facade relays. The facade keeps the `code` and maps the
     status to the Reader API's (`session_ended` to 401 `unauthenticated`,
     `core_unavailable` to 503 `unavailable`, the others unchanged).
+
+    ## Contact and channel writes
+
+    The eight operations below carry the Reader API's contact and channel writes (`POST /contacts`, `PATCH` and
+    `DELETE /contacts/{contact_id}`, `GET /channel-catalogue`, `POST /channels`, `DELETE /channels/{channel_id}`,
+    `POST /channels/{channel_id}/invites` and `GET /device-writes/{write_id}`). A core that serves them says so in the
+    session lookup (`capabilities.contact_channel_writes`, session lookup draft 6); the facade serves the eight routes
+    only for a session whose lookup says `available`, and a core that does not serve them need implement none of the
+    operations. The optional members `label` and `revision` of `Contact` and `can_share` of `Channel` are the Reader
+    API's own, copied below, and the facade relays them unchanged. The answers are the Reader API's schemas
+    (`ContactWrite`, `ChannelWrite`, `DeviceWrite`, `ChannelCatalogue`, `ChannelInvite`, and `Contact` for an update),
+    which this document copies and `validate.mjs` keeps identical.
+
+    **The facade adds nothing.** It validates the request against the Reader API's schema, checks the
+    `Idempotency-Key` header where the Reader API requires one, forwards the arguments with the caller, and maps the
+    status. Scope, authorization, the device rules (contact and slot capacity, the public channel in slot 0), the
+    queue for an offline Companion, invite limits and the invite throttle are the core's. The facade parses no link,
+    never reads a channel key and composes no answer that holds one.
+
+    **Per caller, no existence oracle.** An identity that is not the caller's or does not exist, a contact the caller
+    cannot see, a channel outside the caller's catalogue and carried by none of the caller's Companions, a device write
+    of another user and an id that never existed all answer the identical 404 `not_found`. An identity that is the
+    caller's but may not use its Companion answers 403 `identity_receive_only` or `identity_device_absent`, before
+    anything is recorded.
+
+    **Accepted, then maybe failed.** `addContact`, `removeContact`, `addChannel` and `leaveChannel` each create one
+    device write. Everything the core can judge before a write exists is a refusal with nothing recorded. Otherwise the
+    answer is 201 with a `DeviceWrite` that is `queued`, `applied` or `failed`, whatever happens on the Companion
+    afterwards; `getDeviceWrite` reads the outcome. A failed write leaves the contact or channel where it was.
+
+    **Idempotency.** The four creating operations carry `idempotency_key`, the value of the Reader API's
+    `Idempotency-Key` header, scoped to the caller. The same key with the same request answers **200** with the
+    existing answer and changes nothing; the same key with another request is **409 `conflict`**; a new key answers
+    **201**. A refusal records nothing, so its key stays free.
+
+    **Checks of the writes.** After the session, in this order, and the first that applies answers: (a) the
+    idempotency key already held: 200, or 409 `conflict` (so a repeat answers 200 even when the identity has since
+    gone); (b) 404 `not_found` for an identity that is not the caller's or does not exist, and for a contact, channel or
+    invite source the caller cannot use; (c) 403 `identity_receive_only` or `identity_device_absent`; (d) 422
+    `invalid_link` for a link that is not exactly a contact link or channel invite link, and 422 `invalid` for content
+    the core refuses (a name or label over its byte limit, a label that is empty after trimming); (e) 409
+    `already_held`, `not_held`, `already_member` or `not_member` for what the Companion does or does not carry, and 403
+    `public_channel_fixed` for the public channel (slot 0). `updateContact` has no identity: 404 for a contact the
+    caller cannot see, 422 `invalid`, 409 `revision_conflict` when `expected_revision` is not the caller's current
+    `revision`.
+
+    **The key is write-only.** A channel `key` in `addChannel` is accepted once and never returned, logged or shown in
+    any answer, error or `DeviceWrite.detail` of this contract.
+
+    **Invites.** `createChannelInvite` answers 403 `channel_not_shareable` for a channel the caller can see but whom
+    the core does not grant sharing (`Channel.can_share` is false), 404 for a channel the caller cannot see, and may
+    answer 429 `throttled` with `retry_after_s` when a session mints too many invites; nothing is minted then. The
+    invite lives at most 7 days and its `max_uses` is the core's own limit; a request may ask for less and never gets
+    more, and the answer states what it got. Redeeming one is `addChannel` with an `invite` source: an unknown, expired
+    or used-up invite is 404, a malformed link is 422 `invalid_link`, and only a successful redemption uses one.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -273,6 +328,8 @@ tags:
     description: Devices assigned to the caller.
   - name: messaging
     description: Identities, conversations, messages, contacts, channels and sends.
+  - name: writes
+    description: Contact and channel writes and the device writes they start.
   - name: events
     description: The caller's incremental updates.
   - name: leases
@@ -784,6 +841,332 @@ paths:
                 throttled: { externalValue: fixtures/refusal-throttled.json }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
+  /reader/contacts/add:
+    post:
+      tags: [writes]
+      operationId: addContact
+      summary: Add a contact to one identity's Companion, idempotent by key (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Creates a `contact_add` device write. 403 is `session_ended`,
+        `identity_receive_only` or `identity_device_absent`. 404 `not_found` is one answer for an identity that is not
+        the caller's or does not exist and for a `contact` source the caller cannot see. 409 is `conflict` (this key
+        was used with another request) or `already_held` (the identity's Companion already holds the contact). 422
+        is `malformed_request` for a broken envelope, `invalid_link` for a link that is not exactly a contact link, or
+        `invalid` for a name over 32 UTF-8 bytes. A key or link of a contact the caller cannot see makes the caller's
+        own record under the name the caller gave, never that contact's advertised name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddContactRequest' }
+            examples:
+              add: { externalValue: fixtures/contact-add-request.json }
+      responses:
+        '201':
+          description: Accepted; the device write says what happened on the Companion
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactWrite' }
+              examples:
+                queued: { externalValue: fixtures/contact-write-queued.json }
+        '200':
+          description: The existing answer for this key and the same request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactWrite' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended`, `identity_receive_only` or `identity_device_absent`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                identityReceiveOnly: { externalValue: fixtures/refusal-identity-receive-only.json }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: This key was used with another request (`conflict`), or the Companion already holds the contact (`already_held`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                alreadyHeld: { externalValue: fixtures/refusal-already-held.json }
+        '422':
+          description: '`malformed_request` for a broken envelope; `invalid_link` for a link that is not a contact link; `invalid` for content the core refuses'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                invalidLink: { externalValue: fixtures/refusal-invalid-link.json }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/contacts/update:
+    post:
+      tags: [writes]
+      operationId: updateContact
+      summary: The caller's own label and favourite of a contact (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Per caller: nothing is sent to any Companion and no other user sees the
+        change. 403 is `session_ended`. 404 `not_found` is one answer for a contact the caller cannot see and one
+        that does not exist. 409 `revision_conflict` is a stale `expected_revision`, and changes nothing. 422 is
+        `malformed_request` for a broken envelope, or `invalid` for a label that is empty after trimming or over 64
+        UTF-8 bytes. A change raises the caller's `revision` of the contact by one; a request that changes nothing
+        leaves it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateContactRequest' }
+            examples:
+              update: { externalValue: fixtures/contact-update-request.json }
+      responses:
+        '200':
+          description: The contact as the caller now sees it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contact' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`revision_conflict`: `expected_revision` is not the caller''s current revision'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                revisionConflict: { externalValue: fixtures/refusal-revision-conflict.json }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/contacts/remove:
+    post:
+      tags: [writes]
+      operationId: removeContact
+      summary: Remove a contact from one identity's Companion, idempotent by key (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Creates a `contact_remove` device write. 403 is `session_ended`,
+        `identity_receive_only` or `identity_device_absent`. 404 `not_found` is one answer for an identity that is not
+        the caller's or does not exist and for a contact the caller cannot see. 409 is `conflict` (this key was used
+        with another request) or `not_held` (the identity's Companion does not hold the contact). The answer's
+        `contact` is `null` once no Companion of the caller's fleet holds it any longer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RemoveContactRequest' }
+      responses:
+        '201':
+          description: Accepted; the device write says what happened on the Companion
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactWrite' }
+        '200':
+          description: The existing answer for this key and the same request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactWrite' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended`, `identity_receive_only` or `identity_device_absent`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: This key was used with another request (`conflict`), or the Companion does not hold the contact (`not_held`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/channel-catalogue/list:
+    post:
+      tags: [writes]
+      operationId: listChannelCatalogue
+      summary: The channels the caller may join (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Not paged. A channel the caller is not authorised for is not listed.
+        Never carries a key. 403 is `session_ended`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CallerRequest' }
+            examples:
+              caller: { externalValue: fixtures/caller-request.json }
+      responses:
+        '200':
+          description: The catalogue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelCatalogue' }
+              examples:
+                catalogue: { externalValue: fixtures/channel-catalogue.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/channels/add:
+    post:
+      tags: [writes]
+      operationId: addChannel
+      summary: Put a channel on one identity's Companion, idempotent by key (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Creates a `channel_add` device write: joins a channel of the caller's
+        catalogue, adds a private channel by name and key, or redeems an invite. 403 is `session_ended`,
+        `identity_receive_only` or `identity_device_absent`. 404 `not_found` is one answer for an identity that is not
+        the caller's or does not exist, a channel outside the caller's catalogue, and an invite that is unknown,
+        expired, used up or not the caller's to redeem. 409 is `conflict` (this key was used with another request) or
+        `already_member` (the identity's Companion already carries the channel, the public channel included). 422 is
+        `malformed_request` for a broken envelope, `invalid_link` for an invite link that is not one, or `invalid` for a
+        name over 32 UTF-8 bytes. A Companion with no free slot is not a refusal: the write is accepted and ends
+        `failed` with detail `no_free_slot: <channel name>`. The key is never returned, logged or echoed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddChannelRequest' }
+            examples:
+              add: { externalValue: fixtures/channel-add-request.json }
+      responses:
+        '201':
+          description: Accepted; the device write says what happened on the Companion
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelWrite' }
+        '200':
+          description: The existing answer for this key and the same request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelWrite' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended`, `identity_receive_only` or `identity_device_absent`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: This key was used with another request (`conflict`), or the Companion already carries the channel (`already_member`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                alreadyMember: { externalValue: fixtures/refusal-already-member.json }
+        '422':
+          description: '`malformed_request` for a broken envelope; `invalid_link` for an invite link that is not one; `invalid` for content the core refuses'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                invalidLink: { externalValue: fixtures/refusal-invalid-link.json }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/channels/leave:
+    post:
+      tags: [writes]
+      operationId: leaveChannel
+      summary: Take a channel off one identity's Companion, idempotent by key (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Creates a `channel_leave` device write. 403 is `session_ended`,
+        `identity_receive_only`, `identity_device_absent` or `public_channel_fixed` (the public channel, slot 0, is never
+        left). 404 `not_found` is one answer for an identity that is not the caller's or does not exist and for a channel
+        the caller cannot see. 409 is `conflict` (this key was used with another request) or `not_member` (the
+        identity's Companion does not carry the channel). Leaving does not revoke invites already given.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeaveChannelRequest' }
+      responses:
+        '201':
+          description: Accepted; the device write says what happened on the Companion
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelWrite' }
+        '200':
+          description: The existing answer for this key and the same request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelWrite' }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended`, `identity_receive_only`, `identity_device_absent` or `public_channel_fixed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: This key was used with another request (`conflict`), or the Companion does not carry the channel (`not_member`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/channels/invites/create:
+    post:
+      tags: [writes]
+      operationId: createChannelInvite
+      summary: Share a channel as a limited bearer invite (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. Not idempotent: each call mints a new invite that carries no key. 403
+        is `session_ended` or `channel_not_shareable` (the caller can see the channel and the core does not grant
+        sharing it). 404 `not_found` is one answer for a channel the caller cannot see and one that does not exist. 422
+        is `malformed_request` for a broken envelope. 429 `throttled` carries `retry_after_s`, and nothing is minted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateChannelInviteRequest' }
+      responses:
+        '201':
+          description: The invite
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChannelInvite' }
+              examples:
+                invite: { externalValue: fixtures/channel-invite.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: '`session_ended` or `channel_not_shareable`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/device-writes/get:
+    post:
+      tags: [writes]
+      operationId: getDeviceWrite
+      summary: What happened to a contact or channel write on its Companion (contact and channel writes)
+      description: |
+        See "Contact and channel writes" above. 403 is `session_ended`. 404 `not_found` is one answer for a write of
+        another user and an id that does not exist.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceWriteRequest' }
+      responses:
+        '200':
+          description: The device write as it stands
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceWrite' }
+              examples:
+                failed: { externalValue: fixtures/device-write-failed.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403': { $ref: '#/components/responses/SessionEnded' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
   /reader/events/read:
     post:
       tags: [events]
@@ -1051,6 +1434,76 @@ components:
         caller: { $ref: '#/components/schemas/CallerRef' }
         report: { $ref: '#/components/schemas/LocalSendReport' }
 
+    AddContactRequest:
+      type: object
+      required: [caller, idempotency_key, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        idempotency_key:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The Reader API's `Idempotency-Key`, scoped to the caller.
+        request: { $ref: '#/components/schemas/ContactAdd' }
+
+    UpdateContactRequest:
+      type: object
+      required: [caller, contact_id, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        contact_id: { $ref: '#/components/schemas/OpaqueId' }
+        request: { $ref: '#/components/schemas/ContactUpdate' }
+
+    RemoveContactRequest:
+      type: object
+      required: [caller, contact_id, identity_id, idempotency_key]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        contact_id: { $ref: '#/components/schemas/OpaqueId' }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        idempotency_key: { $ref: '#/components/schemas/OpaqueId' }
+
+    AddChannelRequest:
+      type: object
+      required: [caller, idempotency_key, request]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        idempotency_key: { $ref: '#/components/schemas/OpaqueId' }
+        request: { $ref: '#/components/schemas/ChannelAdd' }
+
+    LeaveChannelRequest:
+      type: object
+      required: [caller, channel_id, identity_id, idempotency_key]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        channel_id: { $ref: '#/components/schemas/OpaqueId' }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        idempotency_key: { $ref: '#/components/schemas/OpaqueId' }
+
+    CreateChannelInviteRequest:
+      type: object
+      required: [caller, channel_id]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        channel_id: { $ref: '#/components/schemas/OpaqueId' }
+        request:
+          allOf:
+            - $ref: '#/components/schemas/ChannelInviteRequest'
+          description: What the caller asked of the invite; absent when the browser sent no body.
+
+    DeviceWriteRequest:
+      type: object
+      required: [caller, write_id]
+      additionalProperties: false
+      properties:
+        caller: { $ref: '#/components/schemas/CallerRef' }
+        write_id: { $ref: '#/components/schemas/OpaqueId' }
+
     EventsRequest:
       type: object
       required: [caller, cursor, wait_s]
@@ -1148,7 +1601,8 @@ components:
           enum: [malformed_request, core_unavailable, session_ended, not_found, origin_rejected, sending_disabled,
                  conflict, invalid, validation_failed, cursor_expired, throttled, rate_limited,
                  lease_signing_unavailable, over_budget, identity_receive_only, identity_device_absent, scope_not_available,
-                 path_conflict]
+                 path_conflict, invalid_link, already_held, not_held, already_member, not_member, revision_conflict,
+                 public_channel_fixed, channel_not_shareable]
         retryable: { type: boolean }
         retry_after_s: { type: integer, minimum: 1, description: 'Only on a 429.' }
         budget: { $ref: '#/components/schemas/SendBudget', description: 'Only on a 422 over_budget.' }
@@ -2055,3 +2509,205 @@ components:
           description: Always 0. A report is a record; the Backend transmits nothing because of it.
         created_at: { $ref: '#/components/schemas/Timestamp' }
         updated_at: { $ref: '#/components/schemas/Timestamp' }
+
+    ContactSource:
+      description: |
+        Where an added contact comes from. `contact`: a contact the caller can
+        see (`Contact.id`). `public_key`: a full public key and the name to
+        show for it until the node advertises its own (at most 32 UTF-8
+        bytes; `maxLength` bounds characters, and the limit is bytes). `link`: a contact link
+        or the text of a QR code, `mecon-contact:v1?key=<64 lowercase hex>&name=<percent-encoded
+        UTF-8, 1 to 32 bytes>[&kind=companion|repeater|room_server]`.
+      oneOf:
+        - type: object
+          required: [kind, contact_id]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: contact }
+            contact_id: { $ref: '#/components/schemas/OpaqueId' }
+        - type: object
+          required: [kind, public_key, name]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: public_key }
+            public_key: { type: string, pattern: '^[0-9a-f]{64}$' }
+            name: { type: string, minLength: 1, maxLength: 32 }
+        - type: object
+          required: [kind, link]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: link }
+            link: { type: string, minLength: 1, maxLength: 512 }
+
+    ContactAdd:
+      type: object
+      required: [identity_id, source]
+      additionalProperties: false
+      properties:
+        identity_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The identity whose Companion holds the contact.
+        source: { $ref: '#/components/schemas/ContactSource' }
+
+    ContactUpdate:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - required: [label]
+        - required: [favourite]
+      properties:
+        label:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 64
+          description: The caller's own label, at most 64 UTF-8 bytes (`maxLength` bounds characters); `null` clears it. Empty after trimming, or over 64 bytes, is 422.
+        favourite: { type: boolean }
+        expected_revision:
+          type: integer
+          minimum: 0
+          description: Applied only when it equals the caller's current `revision` of the contact; otherwise 409 `revision_conflict`.
+
+    DeviceWriteKind:
+      type: string
+      enum: [contact_add, contact_remove, channel_add, channel_leave]
+
+    DeviceWrite:
+      description: |
+        What a contact or channel write did on the identity's Companion. A
+        write is accepted before it reaches the Companion (the Backend cannot
+        know the Companion's state beforehand), so its outcome is read here:
+        `queued` (the Companion is offline; the write waits and is never lost
+        silently), `applied`, or `failed`. A `failed` write has left the
+        contact or channel as it was. `detail` starts with the reason code
+        and a colon (`device_full: <contact name>`, `no_free_slot: <channel
+        name>`, `queue_expired: <name>`), and never carries a key. `slot` is
+        the channel's slot once a channel write is applied.
+      type: object
+      required: [id, kind, identity_id, target, status, detail, slot, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        kind: { $ref: '#/components/schemas/DeviceWriteKind' }
+        identity_id: { $ref: '#/components/schemas/OpaqueId' }
+        target: { $ref: '#/components/schemas/Target' }
+        status: { type: string, enum: [queued, applied, failed] }
+        detail: { type: [string, 'null'] }
+        slot: { type: [integer, 'null'], minimum: 1 }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+
+    ContactWrite:
+      type: object
+      required: [contact, device_write]
+      additionalProperties: false
+      properties:
+        contact:
+          description: The contact as the caller now sees it, or `null` when a removal left it unlisted.
+          oneOf:
+            - $ref: '#/components/schemas/Contact'
+            - type: 'null'
+        device_write: { $ref: '#/components/schemas/DeviceWrite' }
+
+    ChannelSource:
+      description: |
+        Where an added channel comes from. `catalogue`: a channel of the
+        caller's catalogue. `key`: a private channel by name (at most 32 UTF-8 bytes) and 16-byte key
+        (32 hex digits), write-only. `invite`: an invite link or the text of a
+        QR code, `mecon-channel:v1?invite=<token>`.
+      oneOf:
+        - type: object
+          required: [kind, channel_id]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: catalogue }
+            channel_id: { $ref: '#/components/schemas/OpaqueId' }
+        - type: object
+          required: [kind, name, key]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: key }
+            name: { type: string, minLength: 1, maxLength: 32 }
+            key:
+              type: string
+              pattern: '^[0-9a-f]{32}$'
+              writeOnly: true
+              description: Write-only. Never returned, logged or shown again.
+        - type: object
+          required: [kind, invite]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: invite }
+            invite: { type: string, minLength: 1, maxLength: 512 }
+
+    ChannelAdd:
+      type: object
+      required: [identity_id, source]
+      additionalProperties: false
+      properties:
+        identity_id:
+          allOf:
+            - $ref: '#/components/schemas/OpaqueId'
+          description: The identity whose Companion carries the channel.
+        source: { $ref: '#/components/schemas/ChannelSource' }
+
+    ChannelWrite:
+      type: object
+      required: [channel, device_write]
+      additionalProperties: false
+      properties:
+        channel:
+          description: The channel as the caller now sees it, or `null` when leaving left it unlisted.
+          oneOf:
+            - $ref: '#/components/schemas/Channel'
+            - type: 'null'
+        device_write: { $ref: '#/components/schemas/DeviceWrite' }
+
+    ChannelCatalogueEntry:
+      type: object
+      required: [id, name, visibility, joined]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/OpaqueId' }
+        name: { type: string }
+        visibility: { type: string, enum: [public, private] }
+        joined:
+          type: boolean
+          description: Whether one of the caller's Companions already carries the channel.
+        hash: { type: [string, 'null'], pattern: '^[0-9a-f]{2}$' }
+
+    ChannelCatalogue:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/ChannelCatalogueEntry' } }
+
+    ChannelInviteRequest:
+      description: |
+        What a request may ask of an invite: a shorter life (at most 7 days) or
+        fewer uses than the Backend would give. Both are optional, and the
+        answer states what the Backend gave.
+      type: object
+      additionalProperties: false
+      properties:
+        expires_in_s: { type: integer, minimum: 1, maximum: 604800 }
+        max_uses: { type: integer, minimum: 1 }
+
+    ChannelInvite:
+      description: |
+        A bearer invite to one channel. `invite` is the link
+        `mecon-channel:v1?invite=<token>`; a QR code encodes the same string.
+        It carries no key. It stops working at `expires_at` and after
+        `max_uses` redemptions, whichever comes first, as an unknown invite
+        does. Both are the Backend's limits: at most 7 days, and never more
+        than the Backend allows whatever the request asked.
+      type: object
+      required: [channel_id, invite, expires_at, max_uses]
+      additionalProperties: false
+      properties:
+        channel_id: { $ref: '#/components/schemas/OpaqueId' }
+        invite: { type: string, pattern: '^mecon-channel:v1\?invite=[A-Za-z0-9_-]{22,128}$' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+        max_uses: { type: integer, minimum: 1 }

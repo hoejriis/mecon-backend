@@ -54,6 +54,8 @@ def fixture(name):
 
 
 REPORT = fixture("local-send-report-request.json")["report"]
+CONTACT_ADD = fixture("contact-add-request.json")["request"]
+CHANNEL_ADD = fixture("channel-add-request.json")["request"]
 
 
 def run(coro, bound=20):
@@ -147,7 +149,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.9"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.10"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -243,6 +245,21 @@ INVOCATIONS = [
     ("read_events", (C, "evc_1", 40), {}, "readEvents", {"caller": REF, "cursor": "evc_1", "wait_s": 25.0}),
     ("create_lease", (C,), {}, "createLease", {"caller": REF}),
     ("list_lease_keys", (C,), {}, "listLeaseKeys", {"caller": REF}),
+    ("add_contact", (C, "idk_1", CONTACT_ADD), {}, "addContact",
+     {"caller": REF, "idempotency_key": "idk_1", "request": CONTACT_ADD}),
+    ("update_contact", (C, "cnt_1", {"label": "B", "expected_revision": 0}), {}, "updateContact",
+     {"caller": REF, "contact_id": "cnt_1", "request": {"label": "B", "expected_revision": 0}}),
+    ("remove_contact", (C, "cnt_1", "idn_1", "idk_2"), {}, "removeContact",
+     {"caller": REF, "contact_id": "cnt_1", "identity_id": "idn_1", "idempotency_key": "idk_2"}),
+    ("list_channel_catalogue", (C,), {}, "listChannelCatalogue", {"caller": REF}),
+    ("add_channel", (C, "idk_3", CHANNEL_ADD), {}, "addChannel",
+     {"caller": REF, "idempotency_key": "idk_3", "request": CHANNEL_ADD}),
+    ("leave_channel", (C, "chn_1", "idn_1", "idk_4"), {}, "leaveChannel",
+     {"caller": REF, "channel_id": "chn_1", "identity_id": "idn_1", "idempotency_key": "idk_4"}),
+    ("create_channel_invite", (C, "chn_1", None), {}, "createChannelInvite", {"caller": REF, "channel_id": "chn_1"}),
+    ("create_channel_invite", (C, "chn_1", {"max_uses": 2}), {}, "createChannelInvite",
+     {"caller": REF, "channel_id": "chn_1", "request": {"max_uses": 2}}),
+    ("get_device_write", (C, "dwr_1"), {}, "getDeviceWrite", {"caller": REF, "write_id": "dwr_1"}),
 ]
 
 
@@ -942,6 +959,9 @@ PATTERNED = {
     "^[0-9A-F]{16}$": ("0F3A9B7C2D4E6F81", 2),
     "^[A-Za-z0-9_-]{43}$": ("A" * 20 + "3" + "b_-" + "c" * 19, 20),
     "^1\\.[0-9]+$": ("1.3", 2),
+    "^mecon-channel:v1\\?invite=[A-Za-z0-9_-]{22,128}$": ("mecon-channel:v1?invite=" + "Ab3_-" * 5, 26),
+    "^[0-9a-f]{32}$": ("0f3a" * 8, 2),
+    "^[0-9a-f]{64}$": ("0f3a" * 16, 2),
     "^[0-9A-Fa-f]{16}$": ("0123456789abcdef", 3),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),
 }
@@ -962,7 +982,7 @@ def _patterned(schema, where, out):
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 8, [w for w, _ in found]
+    assert len(found) == 12, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where
@@ -1118,3 +1138,49 @@ def test_without_the_capability_both_routes_answer_404_after_the_session_and_the
         assert (options.status_code, options.json()["code"]) == (404, "not_found")
         assert (report.status_code, report.json()["code"]) == (404, "not_found")
         assert asked == [] and session.json()["capabilities"] == dict(caps)
+
+
+# ---- the contact and channel writes, through the adapter ----
+
+WRITE_CALLS = {
+    "addContact": ("add_contact", (C, "idk_1", CONTACT_ADD)),
+    "updateContact": ("update_contact", (C, "cnt_1", {"label": "B"})),
+    "removeContact": ("remove_contact", (C, "cnt_1", "idn_1", "idk_2")),
+    "addChannel": ("add_channel", (C, "idk_3", CHANNEL_ADD)),
+    "leaveChannel": ("leave_channel", (C, "chn_1", "idn_1", "idk_4")),
+    "createChannelInvite": ("create_channel_invite", (C, "chn_1", None)),
+}
+
+
+@pytest.mark.parametrize("op_id", sorted(WRITE_CALLS))
+def test_a_write_refusal_code_outside_its_status_set_is_core_unavailable_and_one_inside_is_relayed(tmp_path, op_id):
+    method, args = WRITE_CALLS[op_id]
+    for status in sorted(s for s in OPERATIONS[op_id]["responses"] if s in (403, 409, 422)):
+        codes = sorted(refusal_codes(op_id, status) - {"malformed_request"})  # that one is the adapter's bug: 503
+        stray = {"code": "cursor_expired", "retryable": False}
+        got, _ = run(calls(tmp_path, [answer(status, stray)] + [answer(status, {"code": c, "retryable": False}) for c in codes],
+                           [(method, args, {})] * (1 + len(codes))))
+        assert got[0] == UNAVAILABLE, (op_id, status)
+        assert [g[1] for g in got[1:]] == codes, (op_id, status)
+
+
+def test_a_write_answer_is_201_when_the_core_made_it_and_200_when_it_repeats_one(tmp_path):
+    queued = fixture("contact-write-queued.json")
+    got, seen = run(calls(tmp_path, [answer(201, queued), answer(200, queued)],
+                          [("add_contact", (C, "idk_1", CONTACT_ADD), {})] * 2))
+    assert [(g.answer, g.created) for g in got] == [(queued, True), (queued, False)]
+    assert all(q["path"] == "/reader/contacts/add" for q in seen)
+
+
+def test_a_throttled_invite_keeps_the_wait_and_a_malformed_write_answer_is_core_unavailable(tmp_path):
+    throttled = {"code": "throttled", "retryable": True, "retry_after_s": 9}
+    got, _ = run(calls(tmp_path, [answer(429, throttled), answer(201, {"channel_id": "chn_1"})],
+                       [("create_channel_invite", (C, "chn_1", None), {})] * 2))
+    assert got[0] == ("throttled", "throttled", True, 9)
+    assert got[1] == UNAVAILABLE
+
+
+def test_a_label_the_core_refuses_is_relayed_as_invalid_not_as_an_adapter_bug(tmp_path):
+    refusal = answer(422, {"code": "invalid", "retryable": False})
+    got, _ = run(calls(tmp_path, [refusal], [("update_contact", (C, "cnt_1", {"label": "   "}), {})]))
+    assert got[0][:3] == ("invalid", "invalid", False)

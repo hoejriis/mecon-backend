@@ -22,7 +22,7 @@ NOT_APPLICABLE = {
     "http": {},
     "fake": {"transport-01": FAKE_NO_TOKEN, "transport-02": FAKE_NO_TOKEN, "transport-03": FAKE_NO_SCHEMA,
              "transport-04": FAKE_NO_TOKEN, "transport-05": FAKE_NO_SCHEMA,
-             "send-08": FAKE_NO_SCHEMA, "extensions-17": FAKE_NO_SCHEMA},
+             "send-08": FAKE_NO_SCHEMA, "extensions-17": FAKE_NO_SCHEMA, "writes-52": FAKE_NO_SCHEMA},
 }
 
 

@@ -475,6 +475,54 @@
    "path_template": "/reader/local-send-reports/create"
   },
   {
+   "id": "reader-core.addContact",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/contacts/add"
+  },
+  {
+   "id": "reader-core.updateContact",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/contacts/update"
+  },
+  {
+   "id": "reader-core.removeContact",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/contacts/remove"
+  },
+  {
+   "id": "reader-core.listChannelCatalogue",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/channel-catalogue/list"
+  },
+  {
+   "id": "reader-core.addChannel",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/channels/add"
+  },
+  {
+   "id": "reader-core.leaveChannel",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/channels/leave"
+  },
+  {
+   "id": "reader-core.createChannelInvite",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/channels/invites/create"
+  },
+  {
+   "id": "reader-core.getDeviceWrite",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/device-writes/get"
+  },
+  {
    "id": "reader-core.readEvents",
    "contract": "reader-core/v1",
    "method": "POST",

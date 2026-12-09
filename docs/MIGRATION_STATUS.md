@@ -9,6 +9,8 @@ MECON's Backend is moving into this repository one block at a time. Each block h
 
 Private code is removed only after stage 4. Blocks move in this order: capture and processing, then the observation contracts, the Reader API facade, the job lifecycle and device dispatch. The core (accounts, identity, key custody, domain persistence and federation) moves last.
 
+**The core's foundation (2026-12-09).** [`core/`](../core/README.md) holds the foundation of the public core, a Starlette process with six module skeletons (messaging, identity, devices, observations, federation, operations). It has SQLite storage with one bounded writer per file, per-module migrations with a checksum and newer-database guard, integrity checks at start, online backup and a restore check, a TOML config, and internal `/healthz` and `/readyz`. Its only data is the instance record. It serves no contract yet: no domain routes, no reader-core routes and no authentication, so no contract row below moves because of it. It is tested in CI and not deployed.
+
 *Last updated 2026-12-08; each row carries the date of its own evidence, and each entry records only what has been checked. Where a deployment is mentioned, [deployments](DEPLOYMENTS.md#restricted-reader-deployment-and-availability) is the canonical, dated availability record: a release tag is not a deployment, and "not recorded" means this repository states nothing.*
 
 | Block | Contract | 1. Published | 2. Private reference | 3. Public implementation | 4. Production |

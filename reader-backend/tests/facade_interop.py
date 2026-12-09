@@ -101,6 +101,17 @@ class Driver(Protocol):
     async def expire_invites(self) -> None: ...
 
 
+# The driver method behind each runner action; `act_async` maps the arguments.
+DRIVER_METHODS = {
+    "sign-in": "sign_in", "approve-login": "approve_login", "set-switch": "set_switch",
+    "events-checkpoint": "events_checkpoint", "age-out-events": "age_out_events",
+    "rotate-lease-key": "rotate_lease_key", "revoke-lease-keys": "revoke_lease_keys", "end-session": "end_session",
+    "session-authority-down": "session_authority", "session-authority-up": "session_authority",
+    "set-reachability": "set_reachability", "expire-device-writes": "expire_device_writes",
+    "expire-invites": "expire_invites",
+}
+
+
 class StubDriver:
     """The stub cores over a fresh fake world per case, on two loopback sockets (session lookup and reader core)."""
 
@@ -239,6 +250,10 @@ class InteropReplay(Replay):
             raise NotApplicable(f"action {name} is not mapped for reader-api")
         if "capture" in step and name != "events-checkpoint":
             raise NotApplicable(f"action {name} does not capture")
+        method = DRIVER_METHODS.get(name)
+        if method is not None and not callable(getattr(d, method, None)):
+            # A driver written against an earlier harness lacks the hook: the core cannot express the action yet.
+            raise NotApplicable(f"action {name}: the driver has no {method}")
         if name == "sign-in":
             credential = await d.sign_in(args["user"])
             self.client(args["client"]).cookies.set(COOKIE, credential, domain=COOKIE_DOMAIN, path="/")

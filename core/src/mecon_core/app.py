@@ -1,5 +1,4 @@
-"""The core's HTTP app (core/README.md, "Health"). In the foundation it serves only the internal health routes, which
-are never on the Proxy allowlist.
+"""The core's HTTP app (core/README.md, "Health" and "Identity"). Every route is internal: never on the Proxy allowlist.
 
 - ``GET /healthz``: the process answers and a write probe commits through every file's writer. The probe runs at most
   once per ``health_probe_interval_s``; a request inside the interval gets the last outcome, so the route costs a
@@ -8,6 +7,9 @@ are never on the Proxy allowlist.
   under its bound. 200 ``{"status": "ready"}``, or 503 with short reasons that name no module and no queue.
 
 The detail (instance id, versions) is behind the local operator command ``mecon-core status``, not on the routes.
+
+With ``[identity]`` configured, the identity module's routes are served too (``mecon_core.identity.api.routes``):
+session lookup and its revocation feed, and the reader-core session operations, all behind the service token.
 
 Any ``CoreUnavailable`` (a full writer queue, a stopped writer) is answered 503 ``core_unavailable`` with
 ``retryable: true`` and ``Retry-After``.
@@ -26,7 +28,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .errors import CoreUnavailable
+from .config import ConfigError
+from .errors import CoreUnavailable, StartRefused
+from .identity import api as identity_api
 from .service import Core, write_probe
 
 PROBE_TIMEOUT_S = 5.0
@@ -38,8 +42,23 @@ def unavailable() -> JSONResponse:
                         headers={"Retry-After": str(RETRY_AFTER_S), "Cache-Control": "no-store"})
 
 
+def build_identity(core: Core) -> "identity_api.Identity | None":
+    """The identity service when ``[identity]`` is configured. Refuses the start (``StartRefused``) when the service
+    token file cannot be used; the reason never carries the token."""
+    if core.cfg.identity is None:
+        return None
+    try:
+        return identity_api.Identity(core, core.cfg.identity)
+    except ConfigError as e:
+        raise StartRefused(str(e)) from None
+
+
 def create_app(core: Core, *, close_on_shutdown: bool = True,
-               monotonic: Callable[[], float] = time.monotonic) -> Starlette:
+               monotonic: Callable[[], float] = time.monotonic,
+               identity: "identity_api.Identity | None" = None) -> Starlette:
+    """The app. ``identity`` defaults to the one ``[identity]`` configures (none without it)."""
+    if identity is None:
+        identity = build_identity(core)
     interval = core.cfg.health_probe_interval_s
     probe_lock = asyncio.Lock()  # one probe in flight; the requests behind it read its outcome
     last: dict = {"at": None, "ok": False}
@@ -79,14 +98,22 @@ def create_app(core: Core, *, close_on_shutdown: bool = True,
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
+        sweeper = asyncio.create_task(identity.sweeper()) if identity is not None else None
         try:
             yield
         finally:
+            if sweeper is not None:
+                sweeper.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await sweeper
             if close_on_shutdown:
                 await run_in_threadpool(core.close)
                 print("mecon-core stopped: writers drained, files closed", file=sys.stderr, flush=True)
 
-    app = Starlette(routes=[Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])],
-                    exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
+    routes = [Route("/healthz", healthz, methods=["GET"]), Route("/readyz", readyz, methods=["GET"])]
+    if identity is not None:
+        routes += identity_api.routes(identity)
+    app = Starlette(routes=routes, exception_handlers={CoreUnavailable: on_unavailable}, lifespan=lifespan)
     app.state.core = core
+    app.state.identity = identity
     return app

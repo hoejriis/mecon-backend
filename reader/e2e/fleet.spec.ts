@@ -143,9 +143,31 @@ test('device page: a health read is followed to its result', async ({ page }) =>
   await expect(page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: 'Read jobs again' })).toBeVisible();
 });
 
-test('add device: an enrolment is opened once for the chosen fleet, and only the transport the browser has and the driver supports is offered', async ({ page }) => {
-  // Add Device sits in the overview pane, which a phone does not show yet (Issue #306); a wide viewport reaches it.
-  await page.setViewportSize({ width: 1440, height: 900 });
+// Add Device and Fleet actions live in the overview. Beside the list (wide) it is already shown; on a phone it is opened
+// from the list's "Add device and fleet actions" entry (Issue #306). These tests run at both.
+const OVERVIEW_VIEWPORTS = [
+  { name: 'wide', width: 1440, height: 900 },
+  { name: 'phone', width: 390, height: 844 },
+];
+function overviewTest(title: string, body: (args: { page: import('@playwright/test').Page; openOverview: () => Promise<void> }) => Promise<void>) {
+  for (const vp of OVERVIEW_VIEWPORTS) {
+    test(`${title} (${vp.name})`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const openOverview = async () => {
+        await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+        if (vp.width < 900) {
+          await page.getByRole('link', { name: 'Add device and fleet actions' }).click();
+          await expect(page.getByRole('link', { name: 'Back to fleet' })).toBeVisible();
+        } else {
+          await expect(page.getByRole('link', { name: 'Add device and fleet actions' })).toBeHidden();
+        }
+      };
+      await body({ page, openOverview });
+    });
+  }
+}
+
+overviewTest('add device: an enrolment is opened once for the chosen fleet, and only the transport the browser has and the driver supports is offered', async ({ page, openOverview }) => {
   // The browser has Web Serial and no Web Bluetooth; the transport itself is not run here.
   await page.addInitScript(() => {
     delete (Navigator.prototype as unknown as Record<string, unknown>).bluetooth;
@@ -161,7 +183,7 @@ test('add device: an enrolment is opened once for the chosen fleet, and only the
     return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.goto('/fleet');
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  await openOverview();
   const add = page.getByRole('region', { name: 'Add device' });
   await add.getByRole('radio', { name: 'Repeater' }).check();
   await add.getByRole('button', { name: 'Open an enrolment' }).click();
@@ -173,9 +195,7 @@ test('add device: an enrolment is opened once for the chosen fleet, and only the
   await expect(add.getByText(/not shown/)).toBeVisible();
 });
 
-test('add device: a simulated device on a simulated USB cable is enrolled, and shown added only after the Backend confirms', async ({ page }) => {
-  // A wide viewport, as above: a phone does not show Add Device yet (Issue #306).
-  await page.setViewportSize({ width: 1440, height: 900 });
+overviewTest('add device: a simulated device on a simulated USB cable is enrolled, and shown added only after the Backend confirms', async ({ page, openOverview }) => {
   await installUsbSim(page, { device: 'enrol' });
   await fleetOwner(page);
   const open = dmFixture('enrolment-open');
@@ -197,7 +217,7 @@ test('add device: a simulated device on a simulated USB cable is enrolled, and s
     return fulfil(route, 200, dmFixture('enrolment-completed'));
   });
   await page.goto('/fleet');
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  await openOverview();
   const add = page.getByRole('region', { name: 'Add device' });
   await add.getByRole('button', { name: 'Open an enrolment' }).click();
   await add.getByRole('button', { name: 'Connect over USB cable' }).click();
@@ -207,8 +227,7 @@ test('add device: a simulated device on a simulated USB cable is enrolled, and s
   await expect(page.getByText(open.binding_nonce)).toHaveCount(0);
 });
 
-test("add device: a simulated board with Wi-Fi is given the person's Wi-Fi first, and the password is not kept in the page", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+overviewTest("add device: a simulated board with Wi-Fi is given the person's Wi-Fi first, and the password is not kept in the page", async ({ page, openOverview }) => {
   // The simulated device answers config.schema with the firmware's recorded pages of a Companion build with Wi-Fi.
   await installUsbSim(page, { device: 'enrol', options: { schema: 'wifi-companion' } });
   await fleetOwner(page);
@@ -228,7 +247,7 @@ test("add device: a simulated board with Wi-Fi is given the person's Wi-Fi first
   await page.route('**/api/device-management/v1/enrolments/enr-1/bind', (route) => fulfil(route, 200, bound));
   await page.route('**/api/device-management/v1/enrolments/enr-1/confirm', (route) => fulfil(route, 200, dmFixture('enrolment-completed')));
   await page.goto('/fleet');
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  await openOverview();
   const add = page.getByRole('region', { name: 'Add device' });
   await add.getByRole('button', { name: 'Open an enrolment' }).click();
   await add.getByRole('button', { name: 'Connect over USB cable' }).click();
@@ -283,8 +302,7 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-test('fleet actions: a Health Ping over two devices, one refused, shows each device its own result', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+overviewTest('fleet actions: a Health Ping over two devices, one refused, shows each device its own result', async ({ page, openOverview }) => {
   await fleetOwner(page);
   // Registered after the owner's routes, so it wins: the second device's read is refused.
   await page.route('**/api/device-management/v1/devices/dev-2/reads', (route) =>
@@ -295,7 +313,7 @@ test('fleet actions: a Health Ping over two devices, one refused, shows each dev
     if (r.method() === 'POST' && r.url().endsWith('/reads')) starts.push(r.url().split('/').slice(-2)[0]!);
   });
   await page.goto('/fleet');
-  await page.getByRole('combobox', { name: 'Fleet' }).selectOption('fl-a');
+  await openOverview();
   const actions = page.locator('section.fleet-actions');
   await actions.getByRole('button', { name: 'Check what the devices offer (2)' }).click();
   await actions.getByRole('button', { name: 'Ping health (2)' }).click();

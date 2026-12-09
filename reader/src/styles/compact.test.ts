@@ -51,3 +51,10 @@ describe('compact rows: the stylesheet', () => {
     expect(compact).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
   });
 });
+
+describe('fleet: the phone entry to the overview (stylesheet)', () => {
+  it('is hidden from 900 px, where the overview is already beside the list, and not before', () => {
+    expect(css).toMatch(/@media \(min-width: 900px\) \{ \.fleet-entry \{ display: none; \} \}/);
+    expect(rule('.fleet-entry')).not.toMatch(/display/);
+  });
+});

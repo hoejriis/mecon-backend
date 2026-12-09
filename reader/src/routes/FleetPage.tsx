@@ -174,6 +174,34 @@ function FleetNotices({ fleets }: { fleets: FleetLoad[] }) {
   );
 }
 
+/**
+ * On a phone the list stands in for the overview, so Add Device and Fleet actions, which render in
+ * the overview, are reached from here as a drill-down with Back. Beside the list (900 px and wider)
+ * the overview is already shown and the entry is hidden. Offered once one fleet is the scope.
+ */
+function OverviewEntry({ scopeFleet }: { scopeFleet: string | null }) {
+  if (scopeFleet === null) return null;
+  return (
+    <p className="fleet-entry">
+      <Link to="/fleet/overview" className="btn btn-small btn-secondary">
+        Add device and fleet actions
+      </Link>
+    </p>
+  );
+}
+
+/** The overview opened from the list on a phone: the same overview, under a Back link. */
+function FleetOverviewDrill() {
+  return (
+    <>
+      <p className="secondary-link back-link">
+        <Link to="/fleet">Back to fleet</Link>
+      </p>
+      <FleetOverview />
+    </>
+  );
+}
+
 function FleetSidebar({
   inventory,
   reload,
@@ -186,6 +214,7 @@ function FleetSidebar({
   setSearch,
   filter,
   setFilter,
+  scopeFleet,
 }: {
   inventory: Inventory;
   reload: () => void;
@@ -198,6 +227,7 @@ function FleetSidebar({
   setSearch: (s: string) => void;
   filter: FilterId;
   setFilter: (f: FilterId) => void;
+  scopeFleet: string | null;
 }) {
   const online = useOnline();
   const { pathname } = useLocation();
@@ -205,6 +235,7 @@ function FleetSidebar({
   const deviceId = open ? safeDecode(open[1]!) : null;
   const state = <InventoryState inventory={inventory} reload={reload} />;
   if (inventory.status !== 'ready') return state;
+  const entry = <OverviewEntry scopeFleet={scopeFleet} />;
   const notices = inventory.source === 'inventory' ? <FleetNotices fleets={inventory.fleets} /> : null;
   if (rows.length === 0) {
     // Nothing to list: say why. A fleet that is still read, refused or failed says so, never "no devices".
@@ -212,6 +243,7 @@ function FleetSidebar({
     return (
       <>
         {notices}
+        {entry}
         {!pending && <NoDevices inventory={inventory} />}
         {pending && (
           <button type="button" className="btn btn-small btn-secondary" onClick={reload} disabled={!online}>
@@ -246,6 +278,7 @@ function FleetSidebar({
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Device, hardware or firmware" />
         </label>
       </div>
+      {entry}
       <div className="chip-row" role="group" aria-label="Filter devices">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" className="chip" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
@@ -521,7 +554,7 @@ function FleetLayout() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterId>('all');
   const { pathname } = useLocation();
-  const hasDetail = /^\/fleet\/d\/[^/]+\/?$/.test(pathname) || /^\/fleet\/infra(\/[^/]+)?\/?$/.test(pathname);
+  const hasDetail = /^\/fleet\/(d\/[^/]+|overview)\/?$/.test(pathname) || /^\/fleet\/infra(\/[^/]+)?\/?$/.test(pathname);
   const { session } = useAuth();
   const adminOn = session?.capabilities?.admin === 'available';
   const admin = useMemo(() => adminApiFor(api), [api]);
@@ -555,6 +588,7 @@ function FleetLayout() {
           setSearch={setSearch}
           filter={filter}
           setFilter={setFilter}
+          scopeFleet={scopeFleet}
         />
         {adminOn && <InfraGroup infra={infra} online={online} current={currentNode} />}
       </div>
@@ -605,6 +639,7 @@ export function FleetRoutes() {
       <Routes>
         <Route element={<FleetLayout />}>
           <Route index element={<FleetOverview />} />
+          <Route path="overview" element={<FleetOverviewDrill />} />
           <Route path="d/:deviceId" element={<FleetDevicePage />} />
           <Route path="infra" element={<InfraOverviewRoute />} />
           <Route path="infra/:nodeId" element={<InfraNodeRoute />} />

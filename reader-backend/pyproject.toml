@@ -16,8 +16,11 @@ mecon-reader-backend = "mecon_reader_backend.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+mecon_reader_backend = ["app_test/world.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 addopts = "-p no:cacheprovider"
-markers = ["interop: the facade interop harness replaying every case over HTTP (slow; its own CI step)"]
+markers = ["interop: the facade interop harness replaying every case over HTTP, and the app test endpoint's replay (slow; its own CI step)"]

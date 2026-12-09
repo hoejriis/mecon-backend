@@ -1,13 +1,13 @@
 name: images
-# Builds the first block's three container images (capture, processing, public map feed), smoke-runs each, and on a
-# release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
-# Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md).
+# Builds the first block's three container images (capture, processing, public map feed) and the app test endpoint's
+# image, smoke-runs each, and on a release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
+# Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md) and deploy/app-test/ (docs/RUNBOOK_APP_TEST.md).
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', '.github/workflows/images.yml']
   push:
     branches: [main]
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', '.github/workflows/images.yml']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 permissions:
   contents: read
@@ -25,10 +25,11 @@ jobs:
           - {dir: capture, image: mecon-capture}
           - {dir: processing, image: mecon-processing}
           - {dir: reader-backend, image: mecon-public-map}
+          - {dir: reader-backend, image: mecon-app-test, file: reader-backend/Dockerfile.app-test}
     steps:
       - uses: actions/checkout@v4
       - name: Build the runtime image
-        run: docker build -f ${{ matrix.dir }}/Dockerfile --target runtime --build-arg VERSION=ci --build-arg REVISION=${{ github.sha }} -t ${{ matrix.image }}:ci .
+        run: docker build -f ${{ matrix.file || format('{0}/Dockerfile', matrix.dir) }} --target runtime --build-arg VERSION=ci --build-arg REVISION=${{ github.sha }} -t ${{ matrix.image }}:ci .
       - name: Unprivileged, and no secret or config baked in
         run: |
           test "$(docker run --rm --entrypoint id ${{ matrix.image }}:ci -u)" != "0"
@@ -43,7 +44,7 @@ jobs:
           echo "$out"
           test "$out" = "config ok"
       - name: public map feed is off by default and answers 404 (read-only root, no capabilities)
-        if: matrix.dir == 'reader-backend'
+        if: matrix.image == 'mecon-public-map'
         run: |
           docker run --rm ${{ matrix.image }}:ci --help | grep -q -- --eligibility-file
           docker run -d --rm --name feed --read-only --cap-drop ALL --tmpfs /tmp -p 127.0.0.1:18788:8788 \
@@ -96,7 +97,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [mecon-capture, mecon-processing, mecon-public-map]
+        image: [mecon-capture, mecon-processing, mecon-public-map, mecon-app-test]
     steps:
       - uses: actions/download-artifact@v4
         with:

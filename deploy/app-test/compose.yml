@@ -1,0 +1,26 @@
+# The app test endpoint: the Reader API facade over a synthetic world, for the native app's sign-in tests.
+# Runbook: docs/RUNBOOK_APP_TEST.md. Synthetic data only; no secret is needed or mounted.
+# A reverse proxy on the host terminates TLS for the test name and forwards to APP_TEST_BIND:APP_TEST_PORT.
+name: mecon-app-test
+services:
+  app-test:
+    image: ${APP_TEST_IMAGE:-mecon-app-test:local}
+    container_name: mecon-app-test
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The only writable place: the random service token file and the operator's control socket.
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    pids_limit: 128
+    mem_limit: 256m
+    environment:
+      MECON_APP_TEST_ORIGIN: ${APP_TEST_ORIGIN:?set APP_TEST_ORIGIN to https://<test name>}
+      MECON_APP_TEST_TRUSTED_PROXIES: ${APP_TEST_TRUSTED_PROXY:-}
+      MECON_APP_TEST_APPROVE_AFTER_S: ${APP_TEST_APPROVE_AFTER_S:-3}
+      MECON_APP_TEST_EXPIRE_AFTER_S: ${APP_TEST_EXPIRE_AFTER_S:-30}
+      MECON_APP_TEST_LOGIN_LIFETIME_S: ${APP_TEST_LOGIN_LIFETIME_S:-900}
+    # Only the facade's port is published, on one address (loopback unless set). The control socket is never published.
+    ports:
+      - "${APP_TEST_BIND:-127.0.0.1}:${APP_TEST_PORT:-8787}:8787"

@@ -7,6 +7,8 @@ exactly once. A mutant counts as killed only when a named test fails (a crash or
 not a kill). The file is compared with its backup to prove the edit changed it, restored afterwards
 whatever happens, and compared again; a final control run proves the tree is back. The public map feed's
 mutants (pm*) run only the feed's own tests (PUBLIC_MAP_TESTS): the feed shares no code with the facade.
+The app test endpoint's mutants (at*) run only its own tests (APP_TEST_TESTS), and the other mutants every test but
+those (they sleep through sign-in delays; the rules they guard are the endpoint's own).
 Run from reader-backend/:   python3 scripts/mutation.py [mutant ids...]
 MUTATION_SHARD=i/n (1-based) runs only the i-th of n parts (index modulo n) of the mutants asked for, so a job
 matrix can run the parts side by side; every part runs its own control. --check-patterns checks every mutant
@@ -340,9 +342,9 @@ MUTANTS = [
        '            if False:\n                # The session ended')]),
     ("rc13", "a stream whose session the core finds ended closes without session_revoked", "sse.py",
      [('                if e.code == "session_ended":\n', "                if False:\n")]),
-    ("rc14", "the stub core serves a body that breaks the request schema", "../../tests/stub_reader_core.py",
-     [("if body is _NOT_JSON or not self.validators[op].is_valid(body):", "if body is _NOT_JSON:")]),
-    ("rc15", "the stub core skips the service token", "../../tests/stub_reader_core.py",
+    ("rc14", "the stub core serves a body that breaks the request schema", "fakes/stubs.py",
+     [("if body is _NOT_JSON or not valid(self.validators[op], body):", "if body is _NOT_JSON:")]),
+    ("rc15", "the stub core skips the service token", "fakes/stubs.py",
      [("        if not authorized:\n", "        if False:\n")]),
     ("rc16", "a send with another user's identity answers 403, not the 404 a missing one gets (fake core)",
      "fakes/core.py",
@@ -367,7 +369,7 @@ MUTANTS = [
     ("rc26", "over the cap the newest stream is ended instead of the oldest", "app.py",
      [("            streams.pop(0).set()\n", "            streams.pop().set()\n")]),
     ("rc24", "the stub core answers refused send content malformed_request instead of invalid",
-     "../../tests/stub_reader_core.py",
+     "fakes/stubs.py",
      [('refusal = INVALID if (op == "createSendAttempt" and self._send_envelope_ok(body)) \\\n',
        'refusal = MALFORMED if True else INVALID if (op == "createSendAttempt" and self._send_envelope_ok(body)) \\\n')]),
     ("rc25", "a send no longer declares 404, so a core not_found on a send is answered 403 instead of 404", "app.py",
@@ -774,6 +776,33 @@ MUTANTS = [
      [('and u.hostname in hosts and', 'and')]),
     ("wp23", "another user's subscription can be deleted or tested (the fake core)", "fakes/push.py",
      [('if sub is None or sub["user"] != u.name or sub not in live_subs(self.world, u.name):', 'if sub is None:')]),
+    # ---- the app test endpoint (app_test/): its sign-in rules, operator commands and control socket ----
+    ("at1", "the expire address's request keeps the full login lifetime", "app_test/endpoint.py",
+     [("            req.expires_at = datetime.now(timezone.utc) + timedelta(seconds=self.rules.expire_after_s)\n", "")]),
+    ("at2", "the delivered address waits for the approval delay", "app_test/endpoint.py",
+     [('        elif rule == "delivered":\n            self.approve_login(rid)',
+       '        elif rule == "delivered":\n            self._approve_later(rid)')]),
+    ("at3", "an account left out of auto_approve is approved automatically", "app_test/endpoint.py",
+     [('return ("auto" if name in self.auto_approve else "account"), name', 'return "auto", name')]),
+    ("at4", "a world account is approved at once, not after the delay", "app_test/endpoint.py",
+     [("        if self.rules.approve_after_s == 0:\n", "        if True:\n")]),
+    ("at5", "ending an account's sessions ends every account's", "app_test/endpoint.py",
+     [("live = [s for s in self.world.sessions.values() if s.user == name and not s.revoked",
+       "live = [s for s in self.world.sessions.values() if not s.revoked")]),
+    ("at6", "an operator session end is sent with a reason the revocation feed refuses", "app_test/endpoint.py",
+     [('            self.world.revoke(s, "revoked")\n', '            self.world.revoke(s, "ended")\n')]),
+    ("at7", "a request for no account is reported approved", "app_test/endpoint.py",
+     [('            if r.user is None:\n                raise ValueError', '            if False:\n                raise ValueError')]),
+    ("at8", "the send capability switch leaves the core sending", "app_test/endpoint.py",
+     [('        if name == "send":\n', '        if False:\n')]),
+    ("at9", "the core switch leaves the session lookup answering", "app_test/endpoint.py",
+     [('self.core.unavailable = self.lookup.unavailable = state == "down"', 'self.core.unavailable = state == "down"')]),
+    ("at10", "the control socket is left open to every local user", "app_test/control.py",
+     [("    os.chmod(path, 0o600)\n", "    os.chmod(path, 0o666)\n")]),
+    ("at11", "the control socket's directory may be shared", "app_test/control.py",
+     [("    if st.st_uid != os.getuid() or st.st_mode & 0o077:\n", "    if False:\n")]),
+    ("at12", "a reserved address may be an account's", "app_test/endpoint.py",
+     [('if not expire or "@" not in expire or expire in accounts:', 'if not expire or "@" not in expire:')]),
     # ---- the interop harness's failure signature ----
     ("fi1", "the interop failure signature masks any prefixed word as an id (error codes and field names too)",
      "../../tests/facade_interop.py",
@@ -783,6 +812,7 @@ MUTANTS = [
 
 PUBLIC_MAP_TESTS = ["tests/test_public_map.py", "tests/test_public_map_cases.py", "tests/test_public_map_run.py",
                     "tests/test_public_map_fleet.py"]
+APP_TEST_TESTS = ["tests/test_app_test.py"]  # the app test endpoint's own tests; the rest of the suite never imports it
 
 
 def run_tests(paths=()):
@@ -846,7 +876,9 @@ def main():
                         print(f"{mid}: the edit did not change the file")
                         survivors.append(mid)
                         continue
-                    rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else ())
+                    rc, out = run_tests(PUBLIC_MAP_TESTS if mid.startswith("pm") else
+                                        APP_TEST_TESTS if mid.startswith("at") else
+                                        ["--ignore=" + t for t in APP_TEST_TESTS])
                     failed = [ln for ln in out.splitlines() if ln.startswith("FAILED")]
                     if rc != 0 and failed:
                         print(f"{mid}: killed    {desc}\n        by {failed[0].split(' - ')[0]}")

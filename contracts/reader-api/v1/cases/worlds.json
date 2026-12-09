@@ -1,5 +1,5 @@
 {
-  "contract": "mecon-reader-api/1.0.0-draft.18",
+  "contract": "mecon-reader-api/1.0.0-draft.19",
   "synthetic": true,
   "worlds": {
     "two-fleets": {
@@ -1337,7 +1337,7 @@
       "args": [
         "request_id"
       ],
-      "description": "Open the login link of this pending request, as its recipient would."
+      "description": "Confirm the login link of this pending request, as its recipient would. With `capture`, capture the confirmation code the link's page shows (draft 19), as the user reads it off the page."
     },
     "set-switch": {
       "args": [
@@ -1513,6 +1513,12 @@
         "user"
       ],
       "description": "(M9 draft) Make a single-use sign-in link for `user`, as an invitation or an operator's recovery would, and capture its approve token."
+    },
+    "invite-link": {
+      "args": [
+        "email"
+      ],
+      "description": "(M9 draft) Invite a new account for `email` by mail, as an operator would where mail is configured, and capture the approve token of the invitation."
     }
   },
   "observables": {

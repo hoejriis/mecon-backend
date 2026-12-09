@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.12",
+ "contract": "mecon-reader-core/1.0.0-draft.13",
  "synthetic": true,
  "group": "session",
  "cases": [
@@ -24,7 +24,7 @@
   },
   {
    "id": "session-02",
-   "title": "A login from the allow-listed origin is approved once, then reads delivered",
+   "title": "An approved login releases its session only on its code, once, then reads delivered",
    "world": "two-fleets",
    "steps": [
     {
@@ -65,7 +65,8 @@
      "action": "approve-login",
      "args": {
       "request_id": "${rid}"
-     }
+     },
+     "capture": "code"
     },
     {
      "request": {
@@ -95,7 +96,55 @@
       "status": 200,
       "schema": "LoginPoll",
       "body": {
+       "/state": "approved"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginConfirmed"
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${rid}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
        "/state": "delivered"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
       }
      }
     }
@@ -756,7 +805,7 @@
   },
   {
    "id": "session-13",
-   "title": "A confirmed login link approves the login once, signs in nobody, and the poll hands out the session",
+   "title": "A confirmed login link answers the code, signs in nobody, and the session comes from confirmLogin with that code",
    "world": "two-fleets",
    "steps": [
     {
@@ -816,6 +865,9 @@
       "body": {
        "/outcome": "approved"
       }
+     },
+     "capture": {
+      "code": "/code"
      }
     },
     {
@@ -851,6 +903,20 @@
       "body": {
        "/state": "approved"
       }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginConfirmed"
      }
     },
     {
@@ -985,6 +1051,375 @@
        "origin": "https://reader.example.test",
        "sec_fetch_site": "same-origin",
        "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-17",
+   "title": "Five wrong codes end the request: each answers the attempts left, then even the right code is not found and the poll reads expired",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "startLogin",
+      "body": {
+       "email": "alice@example.test",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "cross-site",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "LoginStarted"
+     },
+     "capture": {
+      "rid": "/request_id"
+     }
+    },
+    {
+     "action": "approve-login",
+     "args": {
+      "request_id": "${rid}"
+     },
+     "capture": "code"
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 4
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 3
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 2
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 0
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${rid}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "expired"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-18",
+   "title": "A code before the link is confirmed is not_approved and counts no attempt",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "startLogin",
+      "body": {
+       "email": "alice@example.test",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "cross-site",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "LoginStarted"
+     },
+     "capture": {
+      "rid": "/request_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_approved"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_approved"
+      }
+     }
+    },
+    {
+     "action": "approve-login",
+     "args": {
+      "request_id": "${rid}"
+     },
+     "capture": "code"
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "code_rejected",
+       "/attempts_left": 4
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginConfirmed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-19",
+   "title": "A mailed invitation activates its account and signs in nobody, once",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "invite-link",
+     "args": {
+      "email": "newcomer@example.test"
+     },
+     "capture": "tok"
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginApproval",
+      "body": {
+       "/outcome": "activated"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "startLogin",
+      "body": {
+       "email": "newcomer@example.test",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "cross-site",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "LoginStarted"
+     },
+     "capture": {
+      "rid": "/request_id"
+     }
+    },
+    {
+     "action": "approve-login",
+     "args": {
+      "request_id": "${rid}"
+     },
+     "capture": "code"
+    },
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "${rid}",
+       "code": "${code}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginConfirmed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-20",
+   "title": "A confirmation for a request id never issued is not found",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "confirmLogin",
+      "body": {
+       "request_id": "synthetic-never-issued-request",
+       "code": "0000OOOO",
+       "client_address": "192.0.2.10"
       }
      },
      "expect": {

@@ -31,10 +31,12 @@ export interface paths {
          * Request a magic-link login for an existing account
          * @description Sends a one-time link to the address if, and only if, it belongs to an
          *     existing account. The response is identical either way (no account
-         *     oracle). Opening the link approves the request; it does **not** sign in
-         *     the browser that opened it. The Reader that asked polls
-         *     `GET /login/{request_id}` and receives the session cookie on the
-         *     winning poll. Pre-session, so no CSRF token: protected by the Origin
+         *     oracle). Confirming the link (draft 19) approves the request and shows
+         *     a confirmation code; it does **not** sign in the browser that
+         *     confirmed. The Reader that asked polls `GET /login/{request_id}`
+         *     until `approved`, asks its user for the code, and receives the
+         *     session cookie from `POST /login/{request_id}/confirm`. The mail never
+         *     carries the code. Pre-session, so no CSRF token: protected by the Origin
          *     allowlist and per-source rate limits. Over a limit the answer is the
          *     same 202 and no mail is sent: throttling is never visible to the
          *     caller, so it cannot reveal which addresses have accounts.
@@ -55,14 +57,68 @@ export interface paths {
         };
         /**
          * Poll a pending login request
-         * @description `approved` is returned exactly once, with `Set-Cookie` for the session;
-         *     later polls return `delivered`. Over the per-source limit the response
+         * @description `approved` means the link was confirmed: ask the user for the code
+         *     and send it to `POST /login/{request_id}/confirm` (draft 19; no poll
+         *     sets the cookie). Once the confirm step has signed the Reader in,
+         *     polls return `delivered`. Over the per-source limit the response
          *     reads `pending` (no oracle). An unknown but well-formed `request_id` reads
          *     `pending` until the request lifetime would have ended, then `expired`,
          *     so a decoy poll cannot reveal that no mail was sent. Malformed or old
          *     ids, and expired requests, read `expired` at once.
          */
         get: operations["pollLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/login/{request_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (M9 draft) Sign in with the confirmation code of an approved login
+         * @description Draft 19. The page that confirmed the link showed a code; the user
+         *     types it into the Reader that started the login, which sends it
+         *     here. The correct code signs this client in (204 with `Set-Cookie`),
+         *     once. Pre-session, so no CSRF token: protected by the Origin rule of
+         *     `POST /login` and per-source limits. A request takes at most 5
+         *     codes: a wrong one is 422 `code_rejected` with `attempts_left`, and
+         *     the fifth wrong one ends the request (later answers are 404). 409
+         *     `not_approved`: the link is not confirmed yet; the code is not
+         *     checked and no attempt is counted. 404: unknown, expired, ended or
+         *     already signed in.
+         */
+        post: operations["confirmLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/login/link/script.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (M9 draft) The script of the link page
+         * @description Draft 19. A static script the link page loads from its own origin
+         *     (no inline script). It moves the token from the URL fragment into
+         *     the page's form and removes the fragment from the address bar. The
+         *     token never reaches a server in a URL.
+         */
+        get: operations["getLoginLinkScript"];
         put?: never;
         post?: never;
         delete?: never;
@@ -80,13 +136,17 @@ export interface paths {
         };
         /**
          * (M9 draft) The confirmation page a sign-in link opens
-         * @description The link in a login mail, an invitation or an operator's sign-in
-         *     link. The page asks its reader to confirm and holds a form that
-         *     posts the token to `POST /login/link`. Opening it approves nothing,
+         * @description The link in a login mail, an invitation or an operator's printed
+         *     link: `/login/link#token=...` (draft 19), so the token is in the
+         *     fragment and never reaches a server or a log in a URL. The page asks
+         *     its reader to confirm and holds a form that posts the token to `POST
+         *     /login/link`; its script (`GET /login/link/script.js`, same origin)
+         *     fills the form from the fragment. Opening it approves nothing,
          *     reaches no core and signs no one in, so a mail scanner or link
-         *     preview that fetches the link changes nothing. A token outside the
-         *     schema answers the 404 page. The page carries no script and no inline
-         *     style, and is never cached or sent on as a referrer.
+         *     preview that fetches the link changes nothing. It also says "if you
+         *     did not ask for this, close the page". No inline script or style; the
+         *     page is never cached or sent on as a referrer. A `token` query
+         *     parameter (draft 18) is ignored and approves nothing.
          */
         get: operations["openLoginLink"];
         put?: never;
@@ -96,16 +156,19 @@ export interface paths {
          *     protected by the Origin rule of `POST /login` and a per-source limit.
          *     The token is used whatever it confirms.
          *
-         *     - A **login link** (from `POST /login`): 200 with a page that says the
-         *       login is approved. This browser is **not** signed in; the Reader
-         *       that asked receives the session cookie on its next poll of
-         *       `GET /login/{request_id}`.
-         *     - A **sign-in link** (an invitation, or an operator's link for a first
-         *       administrator or a recovery): 303 to the Reader with `Set-Cookie`;
-         *       this browser is signed in. An invitation activates its account.
+         *     - A **login link** (from `POST /login`): 200 with a page that shows
+         *       the **confirmation code** (draft 19), when the login was started,
+         *       and "if you did not ask for this, close the page". This browser is
+         *       **not** signed in; the user types the code into the Reader that
+         *       asked, which sends it to `POST /login/{request_id}/confirm`.
+         *     - A mailed **invitation**: 200 with a page that says the account is
+         *       active; the user then signs in by `POST /login`. No session.
+         *     - A **bearer link**, printed by an operator (a first administrator, a
+         *       recovery, or an invitation where the Backend sends no mail): 303 to
+         *       the Reader with `Set-Cookie`; this browser is signed in.
          *
-         *     An unknown, used or expired token, and one whose account cannot sign
-         *     in, answer the same 404 page. 403 is the Origin rule; 429 is over the
+         *     An unknown, used or expired token, and one whose account cannot use
+         *     it, answer the same 404 page. 403 is the Origin rule; 429 is over the
          *     per-source limit; 503 is a Backend that cannot answer now.
          */
         post: operations["confirmLoginLink"];
@@ -1321,6 +1384,8 @@ export interface components {
             message: string;
             request_id: string;
             retryable: boolean;
+            /** @description Only on 422 `code_rejected` (draft 19). */
+            attempts_left?: number;
         };
         Health: {
             /** @enum {string} */
@@ -1332,6 +1397,12 @@ export interface components {
             /** Format: email */
             email: string;
         };
+        /** @description (M9 draft, draft 19) The confirmation code the link's page showed, as the user typed it. */
+        LoginConfirmRequest: {
+            code: string;
+        };
+        /** @description (M9 draft, draft 19) The link page's script. Its text is not part of the contract. */
+        LoginLinkScript: string;
         /** @description (M9 draft) The form `GET /login/link` posts. */
         LoginLinkForm: {
             token: string;
@@ -1339,6 +1410,7 @@ export interface components {
         /** @description (M9 draft) A page for a person, in plain HTML with no script and no inline style. Its words are not part of the contract. */
         HtmlPage: string;
         LoginStarted: {
+            /** @description Holds 128 or more random bits, independent of the approve token (draft 13). */
             request_id: string;
             poll_after_ms: number;
             expires_at: components["schemas"]["Timestamp"];
@@ -2627,7 +2699,7 @@ export interface operations {
             /** @description Current state of the login request */
             200: {
                 headers: {
-                    /** @description Present only on the single `approved` response. */
+                    /** @description Never present since draft 19; the confirm step sets the cookie. */
                     "Set-Cookie"?: string;
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
@@ -2638,12 +2710,112 @@ export interface operations {
             };
         };
     };
+    confirmLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            204: {
+                headers: {
+                    /** @description The session cookie. */
+                    "Set-Cookie"?: string;
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin not on the allowlist (code `origin_rejected`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No login to confirm (unknown, expired, ended, or already signed in) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The link is not confirmed yet (code `not_approved`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description A wrong code (`code_rejected`, with `attempts_left`) or a body that fails the schema (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Over the per-source limit (code `throttled`) */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The Backend cannot sign in now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getLoginLinkScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The script */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/javascript": components["schemas"]["LoginLinkScript"];
+                };
+            };
+        };
+    };
     openLoginLink: {
         parameters: {
-            query: {
-                /** @description The link's single-use approve token. The facade never logs, stores or echoes it outside the page's form. */
-                token: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -2655,16 +2827,6 @@ export interface operations {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
                     "Referrer-Policy": components["headers"]["NoReferrer"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": components["schemas"]["HtmlPage"];
-                };
-            };
-            /** @description The token is not one a link carries */
-            404: {
-                headers: {
-                    "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -2686,7 +2848,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A login link is approved; the Reader that asked signs in on its next poll */
+            /** @description A login link is approved (the page shows the code), or an invitation activated its account */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
@@ -2697,10 +2859,10 @@ export interface operations {
                     "text/html": components["schemas"]["HtmlPage"];
                 };
             };
-            /** @description A sign-in link signed this browser in; on to the Reader */
+            /** @description A printed bearer link signed this browser in; on to the Reader */
             303: {
                 headers: {
-                    /** @description The session cookie, as on the `approved` poll. */
+                    /** @description The session cookie. */
                     "Set-Cookie"?: string;
                     /** @description The Reader, at this origin. */
                     Location?: string;

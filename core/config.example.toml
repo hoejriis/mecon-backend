@@ -1,0 +1,15 @@
+# The core's config (core/README.md, "Config"). Unknown keys are refused; check a file with
+#   mecon-core --config config.toml --check-config
+config_version = 1
+
+[storage]
+data_dir = "/data"
+# backup_dir = "/data/backups"   # where a migration's backup goes; point it at the deployment's export directory
+# writer_queue = 1000            # jobs a file's writer holds before answering 503 core_unavailable
+# busy_timeout_ms = 5000
+# migrate_on_start = true
+
+[http]
+# The health routes are internal: publish this port on the private network only, never through the Proxy.
+host = "0.0.0.0"
+port = 8080

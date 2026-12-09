@@ -40,7 +40,7 @@ Anyone who can reach the endpoint can sign in as any world account: that is its 
 
 Prerequisites: Docker Engine with the compose plugin, a DNS name for the test (the "test name") pointing at the host, and a reverse proxy on the host that terminates TLS for it with a publicly trusted certificate.
 
-1. Build the image from a checkout of the commit to deploy (the repository root):
+1. Get the image. A release `vX.Y.Z` publishes it as `ghcr.io/hoejriis/mecon-app-test:X.Y.Z` (the `images` workflow); pull that and set `APP_TEST_IMAGE` to it. Or build it from a checkout of the commit to deploy (the repository root):
    ```sh
    docker build -f reader-backend/Dockerfile.app-test --build-arg REVISION="$(git rev-parse HEAD)" -t mecon-app-test:local .
    ```

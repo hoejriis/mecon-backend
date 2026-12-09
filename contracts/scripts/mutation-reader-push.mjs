@@ -132,7 +132,7 @@ const MUTANTS = [
   m('o5', 'the static validator accepts a lone count 0', SV, ["if (ms.some((m) => m.count === 0) && !(s.expect.count >= 1 || ms.some((m) => m.at_least >= 1 || m.count >= 1))) fail(", "if (false) fail("]),
   m('o6', 'the static validator does not check captures used by an observe step', SV, ["          use(s.expect, 'expect');\n          return;\n        }\n        if (s.action) {", "          return;\n        }\n        if (s.action) {"]),
   // the published document
-  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.16', 'version: 1.0.0-draft.17']),
+  m('d1', 'the document version is not the one the cases name', API, ['version: 1.0.0-draft.17', 'version: 1.0.0-draft.18']),
   m('d2', 'the auth secret is not write-only', API, ["description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291). Write-only.', writeOnly: true }", "description: 'The 16-byte authentication secret, unpadded base64url (RFC 8291).' }"]),
   m('d3', 'the endpoint is unbounded', API, ['          minLength: 9\n          maxLength: 2048\n', '          minLength: 9\n']),
   m('d4', 'a test payload may carry text', API, ["            kind: { type: string, const: test }\n            sent_at: { $ref: '#/components/schemas/Timestamp' }", "            kind: { type: string, const: test }\n            text: { type: string }\n            sent_at: { $ref: '#/components/schemas/Timestamp' }"]),

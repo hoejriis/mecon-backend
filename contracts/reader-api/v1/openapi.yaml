@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.16
+  version: 1.0.0-draft.17
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -1965,7 +1965,18 @@ components:
         display_name: { type: string }
         public_key_prefix: { type: string, pattern: '^[0-9a-f]{2,16}$' }
         device_id: { type: [string, 'null'] }
-        can_send: { type: boolean }
+        can_send:
+          type: boolean
+          description: |
+            Whether a Backend-path send as this identity is offered now: `true`
+            exactly when `send_authorization` is `authorized` and the send switch
+            is on (`capabilities.send` of `GET /session` is `available`). While
+            sending is switched off it is `false` for every identity, and a send
+            would be refused `403 sending_disabled`. A client that gates its
+            composer on `can_send` therefore never offers a send the Backend
+            can only refuse. On a Backend that does not serve the chat
+            extensions it is `true` for an identity that may send. It says
+            nothing about a Bluetooth or USB send (`paths.direct`).
         primary:
           type: boolean
           description: |
@@ -1988,10 +1999,15 @@ components:
             is `true`. `receive_only`: the identity may receive (a delegated
             identity) and never send, whichever path; `can_send` is `false`.
             `device_absent`: the identity is assigned but its device is not
-            (`device_id` is `null`); `can_send` is `false`. `can_send` is `true`
-            exactly when this is `authorized`. A client that does not know the
-            member reads `can_send`, which is always present. Absent on a
-            Backend that does not serve the chat extensions.
+            (`device_id` is `null`); `can_send` is `false`. This member
+            describes the identity whatever the send switch says. `can_send` is
+            `true` exactly when this is `authorized` and the send switch is on
+            (`capabilities.send` of `GET /session` is `available`): while a
+            Backend operator has switched sending off, `can_send` is `false`
+            for every identity, `authorized` ones included, and this member
+            still says `authorized`. A client that does not know the member
+            reads `can_send`, which is always present. Absent on a Backend that
+            does not serve the chat extensions.
         paths:
           type: object
           required: [backend, direct]
@@ -1999,11 +2015,13 @@ components:
           description: |
             Chat extensions. What the Backend permits for this identity, whatever
             the target. `backend`: whether a Backend-path send as this identity
-            is offered (`available`) or not (`unavailable`). `direct`: whether the
+            is offered (`available`) or not (`unavailable`); it follows
+            `can_send`, so it is `unavailable` while sending is switched off.
+            `direct`: whether the
             Backend authorizes a direct send through the identity's own device
             over Bluetooth or USB (`permitted`) or not (`not_permitted`); it is
             never a statement that the device is connected, which only the
-            Reader can know. Both are `unavailable` and `not_permitted` for an
+            Reader can know, and it does not depend on the send switch. Both are `unavailable` and `not_permitted` for an
             identity that is not `authorized`. The Reader's own check that the
             connected device is this identity's device (its key starts with
             `public_key_prefix`) still applies.

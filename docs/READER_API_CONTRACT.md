@@ -1,6 +1,6 @@
 # Reader API contract — v1
 
-This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.16`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
+This public contract defines the interface between the MECON Reader and an authorized MECON Backend. The machine-readable form is [`contracts/reader-api/v1/openapi.yaml`](../contracts/reader-api/v1/openapi.yaml), version `1.0.0-draft.17`, with replayable conformance cases. It is a **specification**, not an assertion that any Backend from this repository serves it: the hosted Backend serves the session operations the restricted Reader uses, and the public facade in `reader-backend/` passes the cases against fakes and a stub only. MeshCore native device operations remain governed by the firmware contract.
 
 ## Transport and authentication
 
@@ -96,7 +96,7 @@ For a user-initiated **Backend-path** P2P/DM, public-channel or private-channel 
 
 ## Chat send extensions (M4 draft)
 
-**Draft, additive, target, not built.** Introduced in version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 94 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
+**Draft, additive, target, not built.** Introduced in version `1.0.0-draft.12` of the OpenAPI document. No Backend serves any of it. A reference model in `contracts/` executes the 95 new cases (`reader-chat-send-reference.mjs`), which proves that the written rules and the cases agree and nothing more. The public facade serves none of it and records its failures as strict expected failures; the private reference Backend replays the earlier draft and has not replayed these cases.
 
 What it adds, for the chat composer (and, when the user's own Companion is offline, a relay through a repeater of their own fleet): which identity is primary, which identities may send and which only receive, the number of bytes a message may carry before it is sent (so the Reader can count down), the region scope a message is sent in, which paths exist (Backend, or directly over Bluetooth or USB), how a message sent directly is reconciled with the Backend's history without a duplicate, and that a send the Backend transmitted is in the history whether or not anything heard it. **Location sharing in a message is out of scope** (see below).
 
@@ -115,8 +115,8 @@ Every addition is optional or new, and nothing is renamed, removed or made requi
 | Member | Meaning |
 |---|---|
 | `primary` | `true` for the one identity the Backend designates as the caller's primary: the **lowest-id sendable identity** of the caller, the one created first (design choice). At most one, and never one that only receives. The Reader's default sender is the primary identity; with none, it asks. |
-| `send_authorization` | `authorized` (may send; `can_send` is true), `receive_only` (a delegated identity: receives and never sends, on any path) or `device_absent` (assigned, its device is not; `can_send` is false). `can_send` stays and is true exactly when this is `authorized`. |
-| `paths` | `backend`: `available` or `unavailable`; `direct`: `permitted` or `not_permitted`. Whether the Backend offers a Backend-path send, and whether it authorizes a direct send through the identity's own device. Never a statement that a device is connected. |
+| `send_authorization` | `authorized` (may send; `can_send` is true while the send switch is on), `receive_only` (a delegated identity: receives and never sends, on any path) or `device_absent` (assigned, its device is not; `can_send` is false). This member describes the identity whatever the send switch says. `can_send` stays and is true exactly when this is `authorized` and the send switch is on (`capabilities.send` is `available`): while sending is switched off it is false for every identity, so a client that gates its composer on `can_send` never offers a send the Backend can only refuse with `sending_disabled`. |
+| `paths` | `backend`: `available` or `unavailable`; `direct`: `permitted` or `not_permitted`. Whether the Backend offers a Backend-path send (it follows `can_send`, so `unavailable` while sending is switched off), and whether it authorizes a direct send through the identity's own device (independent of the send switch). Never a statement that a device is connected. |
 
 **One sendable identity per Companion** (design choice, following the real model): a Companion carries one linked, sendable identity and any other identity on it is a receive-only delegate, so the label that goes on air is the sending identity's. A caller with several sendable identities has several Companions.
 
@@ -550,7 +550,7 @@ SSE event envelope: `{event_id,kind,occurred_at,resource_id,version}`. Kinds inc
 
 ## Multi-endpoint operation (proposed)
 
-**Proposed, not part of `1.0.0-draft.16`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
+**Proposed, not part of `1.0.0-draft.17`.** The published contract describes one Backend. In the [deployment profiles](DEPLOYMENTS.md) a Reader may know several endpoints of one Deployment: direct trusted Local, a Cloud peer and Local via Proxy. A separate, versioned [endpoint discovery and failover contract](../contracts/endpoint-discovery/v1/README.md) is a published draft (interface only, not built); this section records the intent so that the Reader API does not drift from it, and the draft changes no operation of this contract.
 
 - **Preference and failover (accepted):** direct trusted Local, then Cloud, then Local via Proxy. Configured endpoints are monitored; the client fails over and recovers automatically with bounded hysteresis, values to be decided from measured availability. Both Internet endpoints are known and watched when configured, but a command is sent to one endpoint at a time, never fanned out.
 - **Per-endpoint state:** the session, cookie and CSRF token belong to one instance and origin ([security](SECURITY_AND_PRIVACY.md#endpoint-trust-and-the-proxy-target)). Event cursors are scoped to the authenticated user and the instance; after a switch the client reconciles by `resync required` or by cursor, never by assuming a cursor is valid on another peer.

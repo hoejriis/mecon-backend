@@ -1,5 +1,5 @@
 {
- "contract": "mecon-device-management/1.0.0-draft.10",
+ "contract": "mecon-device-management/1.0.0-draft.11",
  "synthetic": true,
  "group": "update",
  "cases": [
@@ -2910,6 +2910,585 @@
         "args": {
          "method": "serial_dfu"
         }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-19",
+   "title": "A release catalogue that cannot be read: the releases of a device and the preview of an update are refused, retryable, with nothing written; the device view, a read and the preview of any other operation are answered; once the catalogue is back the same requests are answered",
+   "rules": [
+    "dm-release-catalogue-unavailable"
+   ],
+   "steps": [
+    {
+     "do": "world",
+     "op": "catalogue",
+     "down": true
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-8",
+      "method": "serial_dfu"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1",
+       "firmware_version": "0.3.20",
+       "update": null
+      }
+     }
+    },
+    {
+     "do": "capabilities",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "read",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "health.read"
+     },
+     "idem": "k-1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "health.read"
+       }
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-6",
+     "body": {
+      "operation": "device.reboot"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.reboot"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.unassign"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.unassign"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.assign",
+      "user_id": "u-user-4"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.assign"
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 3
+     }
+    },
+    {
+     "do": "world",
+     "op": "catalogue",
+     "down": false
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1",
+       "current_version": "0.3.20"
+      }
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "firmware.update",
+       "change": {
+        "target_version": "0.3.21",
+        "method": "ota"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-20",
+   "title": "With the catalogue unreadable, what is checked before it is answered first: the session, the device, the right, the lifecycle, the capability, a needed recovery, an open update and the form of the request; the release itself is not looked at, so an unknown or an incompatible one is unavailable too",
+   "rules": [
+    "dm-release-catalogue-unavailable",
+    "dm-order"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "state": "accepted",
+        "operation": "firmware.update"
+       }
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "device",
+     "device": "dev-2",
+     "set": {
+      "needs_recovery": true
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "pr",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$pr",
+     "idem": "k-r",
+     "confirm": "$pr",
+     "expect": {
+      "status": 202
+     }
+    },
+    {
+     "do": "world",
+     "op": "catalogue",
+     "down": true
+    },
+    {
+     "do": "releases",
+     "actor": "u-gone",
+     "device": "dev-1",
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-nobody",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-b",
+     "device": "dev-1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-admin",
+     "device": "dev-1",
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "releases",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-gone",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 401,
+      "code": "unauthenticated"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-user-1",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 403,
+      "code": "forbidden"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-3",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_revoked"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-4",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-6"
+     },
+     "expect": {
+      "status": 501,
+      "code": "unsupported"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-2",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 409,
+      "code": "needs_recovery"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-8"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_busy"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-8",
+      "method": "usb"
+     },
+     "expect": {
+      "status": 422,
+      "code": "invalid_value"
+     },
+     "schema_invalid": true
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-99"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-7",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-6"
+     },
+     "expect": {
+      "status": 503,
+      "code": "unavailable"
+     }
+    },
+    {
+     "do": "peek",
+     "what": "previews",
+     "expect": {
+      "count": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "upd-21",
+   "title": "An update previewed while the catalogue was readable is refused at the apply while it is not, before the confirmation is looked at, with no job and nothing changed; the same preview applies once the catalogue is back",
+   "rules": [
+    "dm-release-catalogue-unavailable",
+    "dm-order"
+   ],
+   "steps": [
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "world",
+     "op": "catalogue",
+     "down": true
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-2",
+     "expect": {
+      "status": 503,
+      "code": "unavailable",
+      "retryable": true
+     }
+    },
+    {
+     "do": "peek",
+     "what": "jobs",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 0
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": null,
+       "device_rev": 0
+      }
+     }
+    },
+    {
+     "do": "world",
+     "op": "catalogue",
+     "down": false
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": {
+        "operation": "firmware.update",
+        "args": {
+         "release_id": "rel-3",
+         "method": "ota"
+        }
+       }
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "update": {
+        "release_id": "rel-3",
+        "phase": "queued"
        }
       }
      }

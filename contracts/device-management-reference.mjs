@@ -9,7 +9,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import { cmpStamp } from './federation-reference.mjs';
 
-export const CONTRACT_VERSION = '1.0.0-draft.10';
+export const CONTRACT_VERSION = '1.0.0-draft.11';
 /** What a caller can be to a device. A role is never a principal by itself: an Instance Admin holds `instance_admin` and no device operation. */
 export const PRINCIPALS = ['assigned_user', 'enrolee', 'fleet_owner', 'instance_admin'];
 /** How long a preview may be applied, in seconds. A draft value. */
@@ -479,6 +479,8 @@ export class Backend {
     /** Each accept that assigned a device: the offer, the account, and whether its offerer held `device.assign` then. */
     this.accepts = [];
     this.auditDown = false;
+    /** Whether the release catalogue cannot be read: the releases of a device are not listed and the release of an update is not resolved, each `unavailable`. */
+    this.catalogueDown = false;
     /** The line of each console job, kept apart from it and only until it is sent: it is the caller's own text. */
     this.consoleLines = new Map();
     /** The live log subscriptions this peer serves. */
@@ -1088,6 +1090,7 @@ export class Backend {
     const o = this.open(actor, deviceId);
     if (o.err) return o.err;
     if (!this.allowed('releases.list', o.s.held)) return this.fail('forbidden');
+    if (this.catalogueDown) return this.fail('unavailable');
     const out = Object.entries(this.releases)
       .filter(([, r]) => r.state === 'published' && r.hardware.includes(o.dev.hardware) && r.roles.includes(o.dev.role))
       .map(([id, r]) => ({ release_id: id, version: r.version, methods: [...r.methods] }));
@@ -1585,6 +1588,8 @@ export class Backend {
     const wanted = body.method;
     if (wanted !== undefined && !UPDATE_METHODS.includes(wanted)) return { err: this.fail('invalid_value') };
     if (typeof body.release_id !== 'string') return { err: this.fail('invalid_value') };
+    // the release is looked up in the catalogue: a catalogue that cannot be read answers nothing of it, retryable
+    if (this.catalogueDown) return { err: this.fail('unavailable') };
     const rel = this.releases[body.release_id];
     if (!rel || rel.state !== 'published') return { err: this.fail('release_not_published') };
     if (!rel.hardware.includes(dev.hardware) || !rel.roles.includes(dev.role)) return { err: this.fail('release_incompatible') };

@@ -81,7 +81,8 @@ export interface paths {
         /**
          * The published releases that this device could be updated to
          * @description Only published releases built for the device's hardware and role are listed. A draft or a withdrawn release is not
-         *     listed and cannot be named in a preview.
+         *     listed and cannot be named in a preview. A release catalogue that cannot be read is 503 `unavailable`, retryable,
+         *     checked after the caller's right; this is the only 503 of the read (an audit that is down does not refuse it).
          */
         get: operations["listReleases"];
         put?: never;
@@ -259,6 +260,12 @@ export interface paths {
          *     withdraw (`withdraws_offer_id`, or null). A withdrawal (`device.offer_withdraw`, with `offer_id`) names a pending offer of
          *     this device: one of another device, or none, is `not_found`, and one that is no longer pending is `offer_expired`,
          *     `offer_answered` or `offer_withdrawn`. Any owner of the fleet may withdraw an offer, whoever made it.
+         *
+         *     A firmware update looks its release up in the release catalogue: a catalogue that cannot be read is 503 `unavailable`,
+         *     retryable, with nothing written. It is checked after the caller's right, the device's lifecycle and capability, a
+         *     needed recovery, an open update and the form of the request (`method`, `release_id`), and before the release itself
+         *     (`release_not_published`, `release_incompatible`). No other operation of a preview reads the catalogue, so none is
+         *     refused for it.
          */
         post: operations["previewOperation"];
         delete?: never;
@@ -280,8 +287,9 @@ export interface paths {
          * Do what a preview showed, once
          * @description Carries an `Idempotency-Key` and the preview's confirmation token. It checks again, in this order: the session, that
          *     the preview is the caller's, the caller's right and the device's capability as they are now, a replay of the same
-         *     key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (for an
-         *     assignment, that the account is still in the fleet and holds fewer than five devices), the confirmation, and the audit.
+         *     key, that the preview is unused, unexpired and not stale, the release, the method and the route as they are now (a
+         *     release catalogue that cannot be read is 503 `unavailable` here; for an assignment, that the account is still in the
+         *     fleet and holds fewer than five devices), the confirmation, and the audit.
          *     It answers 202 with the job, which the caller's peer now owns. An assignment or unassignment is in force at once in
          *     the Backend; its job is the device-side step. Only one update is open on a device. A preview of settings that is not
          *     `applicable` is refused after the preview checks and before the confirmation: `unsupported` when a change is
@@ -1504,6 +1512,24 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The release catalogue cannot be read, so the releases of the device cannot be listed, or the release of a firmware update cannot be looked up (`unavailable`). Nothing was changed. Retryable: the same request is answered once the catalogue can be read again. */
+        CatalogueUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The audit cannot be written, or, for a firmware update, the release catalogue cannot be read to check the release again (`unavailable`). Nothing was changed. Retryable. */
+        ApplyUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description The Reader API's CSRF token, on every state-changing request. */
@@ -1626,6 +1652,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["CatalogueUnavailable"];
         };
     };
     createEnrolment: {
@@ -1802,6 +1829,7 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
             501: components["responses"]["NotImplemented"];
+            503: components["responses"]["CatalogueUnavailable"];
         };
     };
     applyPreview: {
@@ -1849,7 +1877,7 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
             428: components["responses"]["ConfirmationRequired"];
             501: components["responses"]["NotImplemented"];
-            503: components["responses"]["Unavailable"];
+            503: components["responses"]["ApplyUnavailable"];
         };
     };
     startRead: {

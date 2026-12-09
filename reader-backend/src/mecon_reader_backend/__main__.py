@@ -42,12 +42,17 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                    help="bound on one session lookup (MECON_READER_LOOKUP_TIMEOUT_S, 2)")
     p.add_argument("--host", default=os.environ.get("MECON_READER_HOST") or "127.0.0.1",
                    help="the address to listen on (MECON_READER_HOST, 127.0.0.1)")
-    p.add_argument("--port", type=int, default=8787)
+    p.add_argument("--port", type=int, default=int(os.environ.get("MECON_READER_PORT") or 8787),
+                   help="the port to listen on (MECON_READER_PORT, 8787)")
     p.add_argument("--origin", default=os.environ.get("MECON_READER_ORIGIN") or "http://127.0.0.1:8787",
                    help="the Reader origin to allow (MECON_READER_ORIGIN)")
-    p.add_argument("--trusted-proxy", action="append", default=[],
-                   help="an address or CIDR whose X-Forwarded-For is believed (repeatable)")
+    p.add_argument("--trusted-proxy", action="append", default=None,
+                   help="an address or CIDR whose X-Forwarded-For is believed (repeatable; MECON_READER_TRUSTED_PROXIES, "
+                        "comma-separated, when the option is not given)")
     args = p.parse_args(argv)
+    if args.trusted_proxy is None:
+        env = os.environ.get("MECON_READER_TRUSTED_PROXIES") or ""
+        args.trusted_proxy = [x.strip() for x in env.split(",") if x.strip()]
     if not args.world and not args.core_url:
         p.error("one of --world or --core-url (or MECON_READER_CORE_URL) is required")
     if not args.world and not args.token_file:

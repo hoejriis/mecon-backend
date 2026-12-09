@@ -1,13 +1,14 @@
 name: images
-# Builds the first block's three container images (capture, processing, public map feed) and the app test endpoint's
-# image, smoke-runs each, and on a release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
-# Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md) and deploy/app-test/ (docs/RUNBOOK_APP_TEST.md).
+# Builds the first block's three container images (capture, processing, public map feed), the app test endpoint's
+# image and the Reader API facade's image, smoke-runs each, and on a release tag vX.Y.Z publishes them to ghcr.io tagged X.Y.Z. Nothing is published from a pull request or a branch.
+# Deploy files: deploy/first-block/ (docs/RUNBOOK_FIRST_BLOCK.md), deploy/app-test/ (docs/RUNBOOK_APP_TEST.md) and
+# deploy/reader-facade-test/ (docs/RUNBOOK_READER_FACADE_TEST.md).
 on:
   pull_request:
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml']
   push:
     branches: [main]
-    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', '.github/workflows/images.yml']
+    paths: ['capture/**', 'processing/**', 'reader-backend/**', 'deploy/first-block/**', 'deploy/app-test/**', 'deploy/reader-facade-test/**', '.github/workflows/images.yml']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 permissions:
   contents: read
@@ -26,6 +27,7 @@ jobs:
           - {dir: processing, image: mecon-processing}
           - {dir: reader-backend, image: mecon-public-map}
           - {dir: reader-backend, image: mecon-app-test, file: reader-backend/Dockerfile.app-test}
+          - {dir: reader-backend, image: mecon-reader-facade, file: reader-backend/Dockerfile.facade}
     steps:
       - uses: actions/checkout@v4
       - name: Build the runtime image
@@ -57,6 +59,24 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/nodes)" = 404
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18788/api/public/v1/events)" = 404
           docker stop feed
+      - name: facade refuses to start without a core and a token file, and serves health with a core it cannot reach
+        if: matrix.image == 'mecon-reader-facade'
+        run: |
+          if docker run --rm ${{ matrix.image }}:ci; then exit 1; fi
+          if docker run --rm -e MECON_READER_CORE_URL=http://192.0.2.1:9 ${{ matrix.image }}:ci; then exit 1; fi
+          printf 'ci-token-not-a-secret\n' > "$RUNNER_TEMP/token" && chmod 644 "$RUNNER_TEMP/token"
+          docker run -d --rm --name facade --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -p 127.0.0.1:18787:8787 -e MECON_READER_ORIGIN=https://reader-test.example.org \
+            -e MECON_READER_CORE_URL=http://core.invalid:9 -e MECON_READER_SERVICE_TOKEN_FILE=/run/secrets/token \
+            -e MECON_READER_TRUSTED_PROXIES=192.0.2.1 -v "$RUNNER_TEMP/token:/run/secrets/token:ro" ${{ matrix.image }}:ci
+          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18787/api/reader/v1/health && break; sleep 1; done
+          body=$(curl -s http://127.0.0.1:18787/api/reader/v1/health); echo "$body"
+          echo "$body" | grep -q '"status":"degraded"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' \
+            -H 'Content-Type: application/json' -d '{"email":"a@example.org"}' http://127.0.0.1:18787/api/reader/v1/login)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18787/api/reader/v1/session)" = 401
+          if docker logs facade 2>&1 | grep -q ci-token-not-a-secret; then exit 1; fi
+          docker stop facade
       - name: Save the image for publishing
         if: startsWith(github.ref, 'refs/tags/v')
         run: docker save ${{ matrix.image }}:ci | gzip > ${{ matrix.image }}.tar.gz
@@ -86,6 +106,15 @@ jobs:
           if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility/eligibility.toml; then exit 1; fi
           if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility/eligibility.toml; then exit 1; fi
           if grep -rqE '^MESHAT_(USERNAME|PASSWORD)=.+' --exclude=compose.ci.yml .; then exit 1; fi
+      - name: The facade test compose is valid, publishes no port, mounts the token read-only and runs read-only
+        working-directory: deploy/reader-facade-test
+        run: |
+          docker compose --env-file env.example config > "$RUNNER_TEMP/facade.yml"
+          if grep -qE '^ *ports:' compose.yml "$RUNNER_TEMP/facade.yml"; then exit 1; fi
+          grep -q 'read_only: true' "$RUNNER_TEMP/facade.yml"
+          grep -q 'target: /run/secrets/reader-service-token' "$RUNNER_TEMP/facade.yml"
+          grep -A6 'target: /run/secrets/reader-service-token' "$RUNNER_TEMP/facade.yml" | grep -q 'read_only: true'
+          if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -97,7 +126,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [mecon-capture, mecon-processing, mecon-public-map, mecon-app-test]
+        image: [mecon-capture, mecon-processing, mecon-public-map, mecon-app-test, mecon-reader-facade]
     steps:
       - uses: actions/download-artifact@v4
         with:

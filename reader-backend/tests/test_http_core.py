@@ -954,6 +954,22 @@ def test_the_entry_point_wires_both_http_adapters(tmp_path, monkeypatch):
         parse([])  # neither a world nor a core
 
 
+def test_the_entry_point_reads_port_and_trusted_proxies_from_the_environment(tmp_path, monkeypatch):
+    p = token_file(tmp_path)
+    monkeypatch.setenv("MECON_READER_CORE_URL", "http://core.internal:9000")
+    monkeypatch.setenv("MECON_READER_SERVICE_TOKEN_FILE", str(p))
+    args = parse([])
+    assert (args.port, args.trusted_proxy) == (8787, [])
+    monkeypatch.setenv("MECON_READER_PORT", "9797")
+    monkeypatch.setenv("MECON_READER_TRUSTED_PROXIES", " 172.18.0.4 , 10.0.0.0/8,")
+    args = parse([])
+    assert (args.port, args.trusted_proxy) == (9797, ["172.18.0.4", "10.0.0.0/8"])
+    app, _, _ = build(args)
+    assert app.state.config.trusted_proxies == ("172.18.0.4", "10.0.0.0/8")
+    # An option given on the command line wins over the environment.
+    assert parse(["--trusted-proxy", "192.0.2.1", "--port", "1"]).trusted_proxy == ["192.0.2.1"]
+
+
 # ---- deeply nested input ----
 
 DEEP = b"[" * 200_000 + b"]" * 200_000  # far past the JSON parser's recursion limit

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import secrets
 from datetime import timedelta
 from typing import Any
 
-from ..ports import Caller, CoreError, EventBatch, LoginPoll, Page, SendResult
+from ..ports import Caller, CoreError, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
 from .world import Conversation, LoginRequest, Message, World, b64u, iso, now
 
 LEASE_LIFETIME = timedelta(days=7)
@@ -135,11 +136,45 @@ class FakeReaderCore:
         items = []
         for n in u.identities:
             i = w.identities[n]
-            items.append({"id": w.id_of("identities", n), "display_name": i["display_name"],
-                          "public_key_prefix": i["public_key_prefix"],
-                          "device_id": w.id_of("devices", i["device"]) if i.get("device") else None,
-                          "can_send": bool(i.get("can_send")) and w.switches.get("sending") == "on"})
+            item = {"id": w.id_of("identities", n), "display_name": i["display_name"],
+                    "public_key_prefix": i["public_key_prefix"],
+                    "device_id": w.id_of("devices", i["device"]) if i.get("device") else None,
+                    "can_send": bool(i.get("can_send")) and w.switches.get("sending") == "on"}
+            if w.extensions:
+                # The chat send extensions' members: the primary is the first sendable identity of the user.
+                paths = self._paths(n)
+                item.update(primary=n == self._primary(u), send_authorization=self._authorization(n),
+                            paths={"backend": paths["backend"]["state"], "direct": paths["direct"]["state"]})
+            items.append(item)
         return Page(items, None, now())
+
+    def _authorization(self, identity: str) -> str:
+        ident = self.world.identities[identity]
+        if ident.get("can_send"):
+            return "authorized"
+        if ident.get("send_authorization") == "device_absent" or not ident.get("device"):
+            return "device_absent"
+        return "receive_only"
+
+    def _primary(self, u) -> str | None:
+        """The lowest-id sendable identity of the user: the first one listed that may send, never another."""
+        return next((n for n in u.identities if self._authorization(n) == "authorized"), None)
+
+    def _paths(self, identity: str) -> dict[str, dict]:
+        """`paths.backend` (whether a send as this identity is offered now) and `paths.direct` (whether the Backend
+        authorizes a Bluetooth or USB send through its device); neither says a device is connected."""
+        w = self.world
+        auth = self._authorization(identity)
+        refusal = {"receive_only": "identity_receive_only", "device_absent": "identity_device_absent"}.get(auth)
+        if auth != "authorized":
+            return {"backend": {"state": "unavailable", "reason": refusal},
+                    "direct": {"state": "not_permitted", "device_id": None, "reason": refusal}}
+        device = w.identities[identity].get("device")
+        backend = ({"state": "unavailable", "reason": "sending_disabled"} if w.switches.get("sending") != "on"
+                   else {"state": "available", "reason": None})
+        return {"backend": backend,
+                "direct": {"state": "permitted", "device_id": w.id_of("devices", device) if device else None,
+                           "reason": None}}
 
     def _conversation(self, u, c: Conversation) -> dict:
         w = self.world
@@ -179,7 +214,9 @@ class FakeReaderCore:
                 "identity_id": None if channel else w.id_of("identities", m.identity),
                 "direction": m.direction, "sender_label": m.sender_label, "source_path": m.source_path,
                 "observed_at": iso(m.observed_at), "content": {"kind": "text", "text": m.text},
-                "attempt_id": m.attempt_id}
+                "attempt_id": m.attempt_id,
+                **({"packet_hash": m.packet_hash} if m.packet_hash else {}),
+                **({"heard": m.heard} if m.heard else {})}
 
     async def list_messages(self, caller: Caller, conversation_id: str, cursor: str | None, limit: int) -> Page:
         u, c = self._visible(caller, conversation_id)
@@ -218,36 +255,56 @@ class FakeReaderCore:
 
     # ---- sends ----
 
-    def _default_scope_bytes(self, radio: dict[str, Any], target_kind: str, fleet: str) -> int:
-        """The default scope's overhead: the fleet's configured default for the target kind when it is offered
-        for it, else the narrowest scope offered for it. A world with no scopes states one `scope_bytes`."""
-        scopes = self.world.scopes
-        if not scopes:
-            return radio["scope_bytes"]
-        offered = {n: s for n, s in scopes.items() if target_kind in s["targets"]}
-        named = self.world.fleet_default_scopes.get(fleet, {}).get(target_kind)
-        chosen = named if named in offered else min(offered, key=lambda n: offered[n]["breadth"])
-        return offered[chosen]["scope_bytes"]
+    def _scopes_for(self, target_kind: str, fleet: str) -> list[dict[str, Any]]:
+        """The scopes a send to this kind of target may use, narrowest first, with exactly one default: the fleet's
+        configured default for the kind when it is offered for it, else the narrowest scope offered."""
+        w = self.world
+        offered = sorted(((n, s) for n, s in w.scopes.items() if target_kind in s["targets"]),
+                         key=lambda x: x[1]["breadth"])
+        if not offered:
+            return []
+        configured = w.fleet_default_scopes.get(fleet, {}).get(target_kind)
+        default = next((x for x in offered if x[0] == configured), offered[0])
+        return [{"name": n, "id": w.id_of("scopes", n), "label": sc["label"], "breadth": sc["breadth"],
+                 "scope_bytes": sc["scope_bytes"], "default": n == default[0],
+                 "wider_than_default": sc["breadth"] > default[1]["breadth"]} for n, sc in offered]
 
-    def _check_budget(self, request: dict[str, Any], identity: str, target_kind: str, fleet: str) -> None:
+    def _scope_for(self, scope_id: str | None, target_kind: str, fleet: str) -> dict[str, Any] | None:
+        """The scope a send uses: the one named, else the default; a scope this send cannot use is refused (422
+        scope_not_available), never widened. A world with no scopes offers none, so a named one is refused."""
+        if not self.world.scopes:
+            if scope_id is not None:
+                raise CoreError("invalid", "scope_not_available", "this scope cannot be used for this send", retryable=False)
+            return None
+        scopes = self._scopes_for(target_kind, fleet)
+        chosen = next((s for s in scopes if (scope_id is None and s["default"]) or s["id"] == scope_id), None)
+        if chosen is None:
+            raise CoreError("invalid", "scope_not_available", "this scope cannot be used for this send", retryable=False)
+        return chosen
+
+    def _budget(self, identity: str, target_kind: str, scope_bytes: int) -> dict[str, Any]:
+        radio = self.world.radio
+        label = 0
+        if target_kind == "channel":
+            label = len(self.world.identities[identity].get("sender_label", "").encode()) + radio["label_separator_bytes"]
+        return {"unit": "bytes", "encoding": "utf-8",
+                "max_bytes": radio["native_payload_bytes"] - radio["framing_bytes"] - scope_bytes - label,
+                "native_payload_bytes": radio["native_payload_bytes"],
+                "overhead": {"sender_label_bytes": label, "scope_bytes": scope_bytes,
+                             "framing_bytes": radio["framing_bytes"]}}
+
+    def _check_budget(self, request: dict[str, Any], identity: str, target_kind: str,
+                      scope: dict[str, Any] | None) -> None:
         """Refuse a text that does not fit the world's radio profile: 422 over_budget with the budget and the UTF-8
         bytes used. A world with no profile enforces none. The budget is native payload - framing - scope - the
         sender label (channel messages only, with its separator)."""
         radio = self.world.radio
         if radio is None:
             return
-        label = 0
-        if target_kind == "channel":
-            label = len(self.world.identities[identity].get("sender_label", "").encode()) + radio["label_separator_bytes"]
-        scope = self._default_scope_bytes(radio, target_kind, fleet)
-        max_bytes = radio["native_payload_bytes"] - radio["framing_bytes"] - scope - label
+        budget = self._budget(identity, target_kind, scope["scope_bytes"] if scope else radio["scope_bytes"])
         used = len(request["content"]["text"].encode())
-        if used > max_bytes:
-            budget = {"unit": "bytes", "encoding": "utf-8", "max_bytes": max_bytes,
-                      "native_payload_bytes": radio["native_payload_bytes"],
-                      "overhead": {"sender_label_bytes": label, "scope_bytes": scope,
-                                   "framing_bytes": radio["framing_bytes"]}}
-            raise CoreError("invalid", "over_budget", f"The text is {used} bytes; at most {max_bytes} fit.",
+        if used > budget["max_bytes"]:
+            raise CoreError("invalid", "over_budget", f"The text is {used} bytes; at most {budget['max_bytes']} fit.",
                             retryable=False, extra={"budget": budget, "used_bytes": used})
 
     def _check_identity_may_send(self, identity: str) -> None:
@@ -260,23 +317,13 @@ class FakeReaderCore:
             raise CoreError("forbidden", "identity_device_absent", "no Companion carries this identity", retryable=False)
         raise CoreError("forbidden", "identity_receive_only", "this identity only receives", retryable=False)
 
-    def _check_scope(self, request: dict[str, Any], target_kind: str) -> None:
-        """A named scope_id this send cannot use is refused 422 scope_not_available; the send never goes in a wider
-        scope. The fake lists no scope ids, so every named one is unavailable."""
-        if request.get("scope_id") is not None:
-            raise CoreError("invalid", "scope_not_available", "this scope cannot be used for this send", retryable=False)
-
-    async def create_send_attempt(self, caller: Caller, request: dict[str, Any]) -> SendResult:
+    def _resolve(self, u, identity_id: str, target: dict[str, Any]) -> tuple[str, str]:
+        """The caller's own identity and the target it names, as symbolic names. An identity that is not the caller's
+        or does not exist, and a target the caller cannot address, get one answer: no existence oracle."""
         w = self.world
-        u = self._user(caller)  # the session first (reader-core v1's order of checks)
-        # Then, in the contract's order: not_found for an identity that is not the caller's or does not exist and for
-        # a target the caller cannot address (so with sending off a foreign identity is still 404), sending_disabled,
-        # the identity refusals, scope_not_available, over_budget. Nothing is recorded before the last of them.
-        # A foreign or missing identity and an out-of-scope target get one answer: no existence oracle.
-        ident = w.name_of("identities", request["identity_id"])
+        ident = w.name_of("identities", identity_id)
         if ident is None or ident not in u.identities:
             raise CoreError("not_found")
-        target = request["target"]
         if target["kind"] == "contact":
             tname = w.name_of("contacts", target["id"])
             if tname is None or tname not in w.visible_contacts(u):
@@ -285,22 +332,53 @@ class FakeReaderCore:
             tname = w.name_of("channels", target["id"])
             if tname is None or tname not in w.visible_channels(u):
                 raise CoreError("not_found")
+        return ident, tname
+
+    def _holds(self, identity: str, contact: str) -> bool:
+        """Whether the Companion that carries this identity holds the contact: a direct message goes only through one."""
+        return self.world.identities[identity].get("device") in self.world.holders(contact)
+
+    def _new_conversation(self, u, conv_key: tuple) -> None:
+        w = self.world
+        if conv_key not in w.conversations:
+            w.conversations[conv_key] = Conversation(conv_key, now())  # the first message creates it, once
+            w.emit({u.name}, "conversation", conv_key)
+
+    def _add_message(self, u, conv_key: tuple, ident: str, text: str, source_path: str, attempt_id: str,
+                     packet_hash: str | None = None, heard: dict | None = None) -> Message:
+        """An outbound message in the history: from a send the core transmitted, or from a report of a send that went out."""
+        w = self.world
+        self._new_conversation(u, conv_key)
+        m = Message("msg_" + secrets.token_hex(8), next(w._seq), ident, conv_key, "outbound", text, None, now(), True,
+                    source_path, attempt_id, packet_hash, heard)
+        w.messages.append(m)
+        w.emit({u.name}, "message", conv_key)
+        return m
+
+    async def create_send_attempt(self, caller: Caller, request: dict[str, Any]) -> SendResult:
+        w = self.world
+        u = self._user(caller)  # the session first (reader-core v1's order of checks)
+        # Then, in the contract's order: not_found for an identity that is not the caller's or does not exist and for
+        # a target the caller cannot address (so with sending off a foreign identity is still 404), sending_disabled,
+        # the identity refusals, scope_not_available, over_budget. Nothing is recorded before the last of them.
+        ident, tname = self._resolve(u, request["identity_id"], request["target"])
+        target = request["target"]
         if w.switches.get("sending") != "on":
             # Before anything about the attempt is recorded.
             raise CoreError("forbidden", "sending_disabled", "Reader sending is switched off", retryable=False)
         self._check_identity_may_send(ident)
-        self._check_scope(request, target["kind"])
-        self._check_budget(request, ident, target["kind"], u.fleet)  # before anything is recorded
+        scope = self._scope_for(request.get("scope_id"), target["kind"], u.fleet)
+        self._check_budget(request, ident, target["kind"], scope)  # before anything is recorded
         key = (u.name, request["client_attempt_id"])
+        if key in w.reports:
+            # One key is one attempt on one path: a key a local send report holds is never sent by the core as well.
+            raise CoreError("conflict", "path_conflict", "this attempt id holds a local send report")
         if key in w.attempt_index:
             aid = w.attempt_index[key]
             if canonical_json(w.attempt_requests[aid]) != canonical_json(request):
                 raise CoreError("conflict", "conflict", "this attempt id was used with a different request")
             return SendResult(w.attempts[aid], created=False)
         conv_key = (target["kind"], ident, tname)
-        if conv_key not in w.conversations:
-            w.conversations[conv_key] = Conversation(conv_key, now())  # first send creates it, once
-            w.emit({u.name}, "conversation", conv_key)
         t = iso(now())
         aid = "att_" + secrets.token_hex(8)
         attempt = {"id": aid, "client_attempt_id": request["client_attempt_id"], "path": "backend",
@@ -308,12 +386,93 @@ class FakeReaderCore:
                    "status_evidence": {"accepted_at": t, "first_transmitted_at": None, "transmissions": 0,
                                        "acked_at": None, "detail": None, "source": "device"},
                    "created_at": t, "updated_at": t}
+        message = None
+        if w.extensions:
+            attempt["scope_id"] = scope["id"]
+            if target["kind"] == "contact" and not self._holds(ident, tname):
+                # A direct message goes only through a Companion that holds the contact: accepted, then failed, with
+                # nothing transmitted and no message.
+                attempt["status"] = "failed"
+                attempt["status_evidence"]["detail"] = f"contact_not_held: {w.contacts[tname]['display_name']}"
+            elif w.switches.get("transmission", "on") == "on":
+                # The core transmits at once: one transmission, and from then on one history message, heard by no one yet.
+                attempt["status"] = "transmitted"
+                attempt["status_evidence"].update(first_transmitted_at=t, transmissions=1)
+                digest = hashlib.sha256(f"{u.name}/{request['client_attempt_id']}".encode()).hexdigest()
+                message = digest[:16].upper()
+        if message is not None:
+            self._add_message(u, conv_key, ident, request["content"]["text"], "backend", aid, message,
+                              {"count": 0, "first_heard_at": None})
+        elif not (w.extensions and attempt["status"] == "failed"):
+            self._new_conversation(u, conv_key)
         w.attempts[aid] = attempt
         w.attempt_index[key] = aid
         w.attempt_requests[aid] = dict(request)
         w.attempt_owner[aid] = u.name
         w.emit({u.name}, "attempt_status", aid)
         return SendResult(attempt, created=True)
+
+    async def get_send_options(self, caller: Caller, identity_id: str, target: dict[str, Any],
+                               scope_id: str | None) -> dict[str, Any]:
+        """What a send as this identity to this target can carry, before it is sent. Reads, sends nothing."""
+        w = self.world
+        u = self._user(caller)
+        if not w.extensions:
+            raise CoreError("not_found", "not_found", "this core does not serve the chat send extensions")
+        ident, tname = self._resolve(u, identity_id, target)
+        auth = self._authorization(ident)
+        paths = self._paths(ident)
+        if auth == "authorized" and target["kind"] == "contact" and not self._holds(ident, tname):
+            # Both paths are refused for a contact the identity's Companion does not hold; a send anyway ends failed.
+            paths["direct"] = {**paths["direct"], "state": "not_permitted", "reason": "contact_not_held"}
+            if paths["backend"]["state"] == "available":
+                paths["backend"] = {"state": "unavailable", "reason": "contact_not_held"}
+        out = {"identity_id": identity_id, "target": target, "send_authorization": auth, "paths": paths,
+               "as_of": iso(now())}
+        if auth != "authorized":
+            return {**out, "scope_id": None, "scopes": [], "budget": None}
+        scope = self._scope_for(scope_id, target["kind"], u.fleet)
+        scopes = [{k: sc[k] for k in ("id", "label", "breadth", "default", "wider_than_default")}
+                  for sc in self._scopes_for(target["kind"], u.fleet)]
+        return {**out, "scope_id": scope["id"], "scopes": scopes,
+                "budget": self._budget(ident, target["kind"], scope["scope_bytes"])}
+
+    async def report_local_send(self, caller: Caller, report: dict[str, Any]) -> LocalSendResult:
+        """Record a send the caller's own device made over Bluetooth or USB. A record, never a send."""
+        w = self.world
+        u = self._user(caller)
+        if not w.extensions:
+            raise CoreError("not_found", "not_found", "this core does not serve the chat send extensions")
+        ident, tname = self._resolve(u, report["identity_id"], report["target"])
+        key = (u.name, report["client_attempt_id"])
+        if key in w.attempt_index:
+            raise CoreError("conflict", "path_conflict", "this attempt id holds a Backend attempt")
+        if key in w.reports:
+            if canonical_json(w.report_requests[key]) != canonical_json(report):
+                raise CoreError("conflict", "conflict", "this attempt id was reported with a different report")
+            return LocalSendResult(w.reports[key], created=False)
+        auth = self._authorization(ident)
+        if auth != "authorized":
+            # No such local send can have been made; nothing is recorded.
+            self._check_identity_may_send(ident)
+        t = iso(now())
+        rid = "lsr_" + secrets.token_hex(8)
+        conv_key = (report["target"]["kind"], ident, tname)
+        self._new_conversation(u, conv_key)
+        message_id = None
+        if report["status"] in ("transmitted", "acked"):
+            # Only a send that went out is part of the history; a failed, timed-out or unknown one is recorded only.
+            packet = report.get("packet_hash")
+            m = self._add_message(u, conv_key, ident, report["content"]["text"],
+                                  "ble" if report["local_path"] == "ble" else "unknown", rid,
+                                  packet.upper() if packet else None)
+            message_id = m.id
+        record = {"id": rid, "client_attempt_id": report["client_attempt_id"], "path": report["local_path"],
+                  "identity_id": report["identity_id"], "status": report["status"], "matched": False,
+                  "message_id": message_id, "backend_transmissions": 0, "created_at": t, "updated_at": t}
+        w.reports[key] = record
+        w.report_requests[key] = dict(report)
+        return LocalSendResult(record, created=True)
 
     async def get_send_attempt(self, caller: Caller, attempt_id: str) -> dict[str, Any]:
         u = self._user(caller)

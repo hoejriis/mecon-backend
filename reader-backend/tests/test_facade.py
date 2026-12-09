@@ -892,3 +892,215 @@ def test_identities_can_send_follows_the_send_switch():
     on = run(go("on"))
     assert on and any(on)
     assert run(go("off")) == [False] * len(on)
+
+
+# ---- the chat send extensions: GET /send-options and POST /local-send-reports ----
+
+class CoreSpy:
+    """The fake core, recording the calls of the two extension operations and raising a chosen refusal on them."""
+
+    def __init__(self, inner, raises=None, answer=None):
+        self.inner, self.raises, self.answer, self.calls = inner, raises, answer, []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    async def get_send_options(self, caller, identity_id, target, scope_id):
+        self.calls.append(("get_send_options", identity_id, target, scope_id))
+        if self.raises:
+            raise self.raises
+        return await self.inner.get_send_options(caller, identity_id, target, scope_id)
+
+    async def report_local_send(self, caller, report):
+        self.calls.append(("report_local_send", report))
+        if self.raises:
+            raise self.raises
+        return await self.inner.report_local_send(caller, report)
+
+
+class ExtRig(Rig):
+    """The chat-send world (region scopes: the fake lookup says `send_extensions` is `available`)."""
+
+    def __init__(self, lookup_wrap=None, core_raises=None, **cfg):
+        self.world, self.lookup, inner = build(WORLDS["worlds"]["chat-send"])
+        self.world.reader_origins = (SAME_ORIGIN,)
+        self.core = CoreSpy(inner, core_raises)
+        self.port = lookup_wrap(self.lookup) if lookup_wrap else self.lookup
+        cfg.setdefault("reader_origins", (SAME_ORIGIN,))
+        self.app = create_app(self.port, self.core, FacadeConfig(**cfg))
+
+    async def ids(self, c):
+        idns = {i["display_name"]: i["id"] for i in (await c.get(PREFIX + "/identities")).json()["items"]}
+        contacts = {i["display_name"]: i["id"] for i in (await c.get(PREFIX + "/contacts")).json()["items"]}
+        return idns["Alice (synthetic)"], contacts["Bob (synthetic)"]
+
+    @staticmethod
+    def report(me, bob, **kw):
+        return dict({"client_draft_id": "drf_x", "client_attempt_id": "att_x", "identity_id": me,
+                     "target": {"kind": "contact", "id": bob}, "content": {"kind": "text", "text": "hi"},
+                     "local_path": "ble", "status": "transmitted", "sent_at": "2030-01-01T00:00:00Z"}, **kw)
+
+
+def _ext_caps(**caps):
+    """A lookup whose caller carries exactly these `send_extensions` states; None drops the member."""
+    def wrap(inner):
+        def answer(a):
+            c = {k: v for k, v in a.capabilities.items() if k != "send_extensions"}
+            if caps.get("send_extensions") is not None:
+                c["send_extensions"] = caps["send_extensions"]
+            return replace(a, capabilities=c)
+        return Raising(inner, answer=answer)
+    return wrap
+
+
+@pytest.mark.parametrize("state", ["available", "unavailable", "forbidden", None])
+def test_the_session_reports_send_extensions_exactly_as_the_core_sends_it_and_omits_it_when_absent(state):
+    async def go():
+        rig = ExtRig(lookup_wrap=_ext_caps(send_extensions=state))
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            if state is None:
+                assert "send_extensions" not in caps
+            else:
+                assert caps["send_extensions"] == state
+    run(go())
+
+
+@pytest.mark.parametrize("value", ["maybe", None, 1, True])
+def test_a_caller_with_a_bad_send_extensions_state_fails_closed(value):
+    async def go():
+        rig = ExtRig(lookup_wrap=lambda inner: Raising(inner, answer=lambda a: replace(
+            a, capabilities={**a.capabilities, "send_extensions": value})))
+        async with rig.client("alice") as c:
+            assert_error(await c.get(PREFIX + "/session"), 503, "unavailable", True)
+    run(go())
+
+
+@pytest.mark.parametrize("state", ["unavailable", "forbidden", None])
+def test_the_routes_answer_404_after_the_session_unless_the_capability_is_available(state):
+    async def go():
+        rig = ExtRig(lookup_wrap=_ext_caps(send_extensions=state))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me, bob = await rig.ids(c)
+            r = await c.get(PREFIX + "/send-options", params={"identity_id": me, "target_kind": "contact", "target_id": bob})
+            assert_error(r, 404, "not_found", False)
+            hdr = {"X-CSRF-Token": token, "Idempotency-Key": "att_x"}
+            r = await c.post(PREFIX + "/local-send-reports", json=rig.report(me, bob), headers=hdr)
+            assert_error(r, 404, "not_found", False)
+            # not even validated: a body that would be 422 is 404 while the extensions are not served
+            r = await c.post(PREFIX + "/local-send-reports", json={"nope": 1}, headers=hdr)
+            assert_error(r, 404, "not_found", False)
+            r = await c.get(PREFIX + "/send-options")
+            assert_error(r, 404, "not_found", False)
+            assert rig.core.calls == []
+        async with rig.client() as anon:  # the session comes first
+            assert_error(await anon.get(PREFIX + "/send-options"), 401, "unauthenticated", False)
+    run(go())
+
+
+def test_the_options_are_validated_then_forwarded_and_answered_unchanged():
+    async def go():
+        rig = ExtRig()
+        async with rig.client("alice") as c:
+            me, bob = await rig.ids(c)
+            q = {"identity_id": me, "target_kind": "contact", "target_id": bob}
+            r = await c.get(PREFIX + "/send-options", params=q)
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+            assert not list(schema_validator("SendOptions").iter_errors(r.json()))
+            assert rig.core.calls == [("get_send_options", me, {"kind": "contact", "id": bob}, None)]
+            scope = r.json()["scopes"][0]["id"]
+            r = await c.get(PREFIX + "/send-options", params=dict(q, scope_id=scope))
+            assert r.status_code == 200 and rig.core.calls[-1][3] == scope
+            before = len(rig.core.calls)
+            for bad in ({}, {"identity_id": me}, dict(q, target_kind="room"), dict(q, identity_id="x" * 129),
+                        dict(q, target_id=""), dict(q, scope_id="x" * 129)):
+                assert_error(await c.get(PREFIX + "/send-options", params=bad), 422, "invalid", False)
+            assert len(rig.core.calls) == before  # a request that breaks the schema never reaches the core
+    run(go())
+
+
+def test_the_report_is_validated_and_the_idempotency_key_must_equal_the_attempt_id_before_the_core_is_called():
+    async def go():
+        rig = ExtRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me, bob = await rig.ids(c)
+            good = rig.report(me, bob)
+
+            async def post(body, key="att_x", csrf=token):
+                hdr = {"Idempotency-Key": key} if key is not None else {}
+                if csrf:
+                    hdr["X-CSRF-Token"] = csrf
+                return await c.post(PREFIX + "/local-send-reports", json=body, headers=hdr)
+            for r in (await post(good, key=None), await post(good, key="att_other"), await post(good, key=""),
+                      await post(good, key="x" * 129), await post(dict(good, packet_hash="xyz")),
+                      await post(dict(good, packet_hash="0123456789abcdeg")), await post(dict(good, status="sent")),
+                      await post(dict(good, local_path="nfc")), await post(dict(good, sent_at="yesterday")),
+                      await post({k: v for k, v in good.items() if k != "content"}),
+                      await post(dict(good, surprise=1)), await post(dict(good, target={"kind": "room", "id": bob})),
+                      await post(dict(good, content={"kind": "text", "text": ""}))):
+                assert_error(r, 422, "invalid", False)
+            assert rig.core.calls == []
+            r = await post(good, csrf=None)  # a write needs the CSRF token, before anything else
+            assert_error(r, 403, "csrf_failed", False)
+            r = await post(dict(good, packet_hash="0123456789abcdef"))
+            assert r.status_code == 201 and rig.core.calls[-1][1]["packet_hash"] == "0123456789abcdef"
+            assert not list(schema_validator("LocalSendRecord").iter_errors(r.json()))
+            r = await post(dict(good, packet_hash="0123456789abcdef"))
+            assert r.status_code == 200  # an idempotent repeat answers 200
+    run(go())
+
+
+@pytest.mark.parametrize("op,exc,status,code,retryable", [
+    ("options", CoreError("not_found"), 404, "not_found", False),
+    ("options", CoreError("invalid", "scope_not_available"), 422, "scope_not_available", False),
+    ("options", CoreError("forbidden", "session_ended"), 401, "unauthenticated", False),
+    ("options", CoreError("unavailable", "core_unavailable"), 503, "unavailable", True),
+    ("options", CoreError("throttled", "throttled", retry_after_s=3), 503, "unavailable", True),  # not declared there
+    ("report", CoreError("not_found"), 404, "not_found", False),
+    ("report", CoreError("forbidden", "identity_receive_only"), 403, "identity_receive_only", False),
+    ("report", CoreError("forbidden", "identity_device_absent"), 403, "identity_device_absent", False),
+    ("report", CoreError("conflict", "path_conflict"), 409, "path_conflict", False),
+    ("report", CoreError("conflict", "conflict"), 409, "conflict", False),
+    ("report", CoreError("invalid", "invalid"), 422, "invalid", False),
+    ("report", CoreError("throttled", "throttled", retry_after_s=7), 429, "throttled", True),
+    ("report", CoreError("forbidden", "session_ended"), 401, "unauthenticated", False),
+    ("report", CoreError("unavailable", "core_unavailable"), 503, "unavailable", True),
+    ("report", CoreError("gone", "cursor_expired"), 503, "unavailable", True),  # a status the operation does not declare
+])
+def test_the_core_status_and_code_are_relayed_unchanged_where_the_operation_declares_them(op, exc, status, code, retryable):
+    async def go():
+        rig = ExtRig(core_raises=exc)
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me, bob = await rig.ids(c)
+            if op == "options":
+                r = await c.get(PREFIX + "/send-options", params={"identity_id": me, "target_kind": "contact", "target_id": bob})
+            else:
+                r = await c.post(PREFIX + "/local-send-reports", json=rig.report(me, bob),
+                                 headers={"X-CSRF-Token": token, "Idempotency-Key": "att_x"})
+            assert_error(r, status, code, retryable)
+            if exc.retry_after_s and status == 429:
+                assert r.headers["retry-after"] == "7"
+    run(go())
+
+
+def test_the_extension_members_of_identities_attempts_and_messages_reach_the_browser_untouched():
+    async def go():
+        rig = ExtRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me, bob = await rig.ids(c)
+            idns = (await c.get(PREFIX + "/identities")).json()["items"]
+            assert {"primary", "send_authorization", "paths"} <= set(idns[0])
+            body = {"client_draft_id": "drf_y", "client_attempt_id": "att_y", "identity_id": me,
+                    "target": {"kind": "contact", "id": bob}, "content": {"kind": "text", "text": "yo"}}
+            r = await c.post(PREFIX + "/send-attempts", json=body, headers={"X-CSRF-Token": token, "Idempotency-Key": "att_y"})
+            assert r.status_code == 201 and "scope_id" in r.json()
+            convs = (await c.get(PREFIX + "/conversations")).json()["items"]
+            cid = next(x["id"] for x in convs if x["target"]["id"] == bob and x["identity_id"] == me)
+            msgs = (await c.get(PREFIX + f"/conversations/{cid}/messages")).json()["items"]
+            sent = next(m for m in msgs if m["content"]["text"] == "yo")
+            assert sent["packet_hash"] and sent["heard"] == {"count": 0, "first_heard_at": None}
+    run(go())

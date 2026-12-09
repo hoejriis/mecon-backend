@@ -463,6 +463,18 @@
    "path_template": "/reader/send-attempts/get"
   },
   {
+   "id": "reader-core.getSendOptions",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/send-options/get"
+  },
+  {
+   "id": "reader-core.reportLocalSend",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/local-send-reports/create"
+  },
+  {
    "id": "reader-core.readEvents",
    "contract": "reader-core/v1",
    "method": "POST",

@@ -14,9 +14,11 @@ from typing import Any, AsyncIterator, Literal, Mapping, Protocol, Sequence, Uni
 Purpose = Literal["read", "write", "stream", "session"]
 CapabilityState = Literal["available", "unavailable", "forbidden"]
 CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
-# Optional members (session lookup draft 4, Reader API draft 15): the session roles. A core may omit them; the facade
-# then omits them from GET /session, which a client reads as `unavailable`. Advisory: the facade authorizes nothing on them.
-OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin")
+# Optional members: the session roles (session lookup draft 4, Reader API draft 15) and `send_extensions` (session lookup
+# draft 5, Reader API draft 12). A core may omit them; the facade then omits them from GET /session, which a client
+# reads as `unavailable`. The roles are advisory: the facade authorizes nothing on them. `send_extensions` gates two
+# routes: the facade serves GET /send-options and POST /local-send-reports only while the session's lookup says `available`.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -130,6 +132,12 @@ class SendResult:
 
 
 @dataclass(frozen=True)
+class LocalSendResult:
+    record: dict[str, Any]  # the Reader API's LocalSendRecord
+    created: bool  # False: an idempotent repeat of an existing record
+
+
+@dataclass(frozen=True)
 class EventBatch:
     events: list[dict[str, Any]] = field(default_factory=list)  # EventEnvelope dicts, oldest first
     cursor: str = ""  # where the next read continues; event_id of an envelope is also a cursor
@@ -174,6 +182,19 @@ class ReaderCore(Protocol):
         ...
 
     async def get_send_attempt(self, caller: Caller, attempt_id: str) -> dict[str, Any]: ...
+
+    async def get_send_options(self, caller: Caller, identity_id: str, target: dict[str, Any],
+                               scope_id: str | None) -> dict[str, Any]:
+        """The Reader API's SendOptions for one identity and target (chat send extensions). Reads, sends nothing.
+        `scope_id` None asks for the default scope; one the identity and target do not list is
+        CoreError("invalid", "scope_not_available")."""
+        ...
+
+    async def report_local_send(self, caller: Caller, report: dict[str, Any]) -> LocalSendResult:
+        """Records a send the caller's own device made over Bluetooth or USB (chat send extensions); a record, never a
+        send. Idempotent by `client_attempt_id`: the same report returns the existing record, another report is
+        conflict, a key that holds a Backend attempt is CoreError("conflict", "path_conflict")."""
+        ...
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         """Events after `cursor` (None: from now) the caller may see.

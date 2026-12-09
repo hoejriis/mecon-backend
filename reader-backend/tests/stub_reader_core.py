@@ -21,7 +21,7 @@ from replay import Contract, REPO
 from stub_core import read_body, respond
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
-                ("events", "leases", "reads", "send", "session", "transport"), "",
+                ("events", "extensions", "leases", "reads", "send", "session", "transport"), "",
                 ("issue-session", "user-id", "end-session", "expire-session", "approve-login",
                  "exhaust-login-limit", "set-switch",
                  "age-out-events", "core-degraded", "core-recovered"),
@@ -105,6 +105,11 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
             return (201 if res.created else 200), res.attempt
         if op == "getSendAttempt":
             return 200, await core.get_send_attempt(c, b["attempt_id"])
+        if op == "getSendOptions":
+            return 200, await core.get_send_options(c, b["identity_id"], b["target"], b.get("scope_id"))
+        if op == "reportLocalSend":
+            res = await core.report_local_send(c, b["report"])
+            return (201 if res.created else 200), res.record
         if op == "readEvents":
             batch: EventBatch = await core.read_events(c, b["cursor"], float(b["wait_s"]))
             return 200, {"events": batch.events, "cursor": batch.cursor}
@@ -141,10 +146,11 @@ class StubReaderCore:
         self.served: list[tuple[str, int]] = []
         self.requests: list[dict[str, Any]] = []  # every routed request: operation, parsed body, token accepted
 
-    def _send_envelope_ok(self, body: Any) -> bool:
-        """createSendAttempt's body is `{caller, request}` with a valid caller and an object `request`."""
-        return (isinstance(body, dict) and set(body) == {"caller", "request"}
-                and isinstance(body["request"], dict) and self.caller_validator.is_valid(body["caller"]))
+    def _send_envelope_ok(self, body: Any, member: str = "request") -> bool:
+        """createSendAttempt's body is `{caller, request}` and reportLocalSend's `{caller, report}`, each with a valid
+        caller and an object member."""
+        return (isinstance(body, dict) and set(body) == {"caller", member}
+                and isinstance(body[member], dict) and self.caller_validator.is_valid(body["caller"]))
 
     def _authorized(self, headers: dict[bytes, bytes]) -> bool:
         got = headers.get(b"authorization")
@@ -173,7 +179,8 @@ class StubReaderCore:
             except ValueError:
                 body = _NOT_JSON
             if body is _NOT_JSON or not self.validators[op].is_valid(body):
-                refusal = INVALID if op == "createSendAttempt" and self._send_envelope_ok(body) else MALFORMED
+                refusal = INVALID if (op == "createSendAttempt" and self._send_envelope_ok(body)) \
+                    or (op == "reportLocalSend" and self._send_envelope_ok(body, "report")) else MALFORMED
                 self.served.append((op, 422))
                 return await respond(send, 422, json.dumps(refusal).encode())
         status, wire = await dispatch(self.core, op, body)

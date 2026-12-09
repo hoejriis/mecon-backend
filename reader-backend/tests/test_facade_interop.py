@@ -122,9 +122,9 @@ def test_failure_signatures_mask_fresh_ids_and_times_only():
 
 
 def test_a_harness_fault_on_an_expected_failure_does_not_match_the_in_process_failure(tmp_path):
-    case = BY_ID["identities-02"]
+    case = BY_ID["channels-08"]
     expected = in_process_failure(case)
-    assert expected is not None and "step 8" in expected
+    assert expected is not None and "step 4" in expected
     assert run(case, WrongCredential(tmp_path)).first_failure != expected
 
 

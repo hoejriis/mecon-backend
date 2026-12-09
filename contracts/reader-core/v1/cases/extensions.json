@@ -1,0 +1,3911 @@
+{
+ "contract": "mecon-reader-core/1.0.0-draft.9",
+ "synthetic": true,
+ "group": "extensions",
+ "cases": [
+  {
+   "id": "extensions-01",
+   "title": "Identities carry the extension members: which one is primary, which may send and which only receive, and the paths each offers",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/primary": true,
+         "/display_name": "Alice (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/primary": true
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/send_authorization": "authorized",
+         "/can_send": true,
+         "/paths/backend": "available",
+         "/paths/direct": "permitted"
+        },
+        "count": 2
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/send_authorization": "receive_only",
+         "/can_send": false,
+         "/primary": false,
+         "/paths/backend": "unavailable",
+         "/paths/direct": "not_permitted"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/send_authorization": "device_absent",
+         "/can_send": false,
+         "/primary": false,
+         "/paths/backend": "unavailable",
+         "/paths/direct": "not_permitted"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-02",
+   "title": "The options for a direct message state the budget in UTF-8 bytes with its overhead, the scopes with exactly one default, and both paths",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/identity_id": "${a_me}",
+       "/target/id": "${a_bob}",
+       "/send_authorization": "authorized",
+       "/budget/unit": "bytes",
+       "/budget/encoding": "utf-8",
+       "/budget/max_bytes": 94,
+       "/budget/native_payload_bytes": 100,
+       "/budget/overhead/framing_bytes": 4,
+       "/budget/overhead/scope_bytes": 2,
+       "/budget/overhead/sender_label_bytes": 0,
+       "/paths/backend/state": "available",
+       "/paths/backend/reason": null,
+       "/paths/direct/state": "permitted",
+       "/paths/direct/reason": null
+      },
+      "match": [
+       {
+        "at": "/scopes",
+        "where": {},
+        "count": 2
+       },
+       {
+        "at": "/scopes",
+        "where": {
+         "/default": true,
+         "/label": "Local (synthetic)",
+         "/wider_than_default": false
+        },
+        "count": 1
+       },
+       {
+        "at": "/scopes",
+        "where": {
+         "/default": false,
+         "/label": "Regional (synthetic)",
+         "/wider_than_default": true
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-03",
+   "title": "The options for a channel message use the fleet's default scope and carry the label of the sending identity, so another identity has another budget",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "channel",
+        "id": "${a_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/budget/max_bytes": 89,
+       "/budget/overhead/sender_label_bytes": 7,
+       "/budget/overhead/scope_bytes": 0,
+       "/budget/overhead/framing_bytes": 4
+      },
+      "match": [
+       {
+        "at": "/scopes",
+        "where": {},
+        "count": 2
+       },
+       {
+        "at": "/scopes",
+        "where": {
+         "/default": true,
+         "/label": "Wide (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/scopes",
+        "where": {
+         "/wider_than_default": true
+        },
+        "count": 0
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_alt}",
+       "target": {
+        "kind": "channel",
+        "id": "${a_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/budget/max_bytes": 85,
+       "/budget/overhead/sender_label_bytes": 11
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-04",
+   "title": "A named scope is stated exactly: its id is the answer's scope_id and its budget is that scope's",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions"
+     },
+     "capture": {
+      "a_regional": {
+       "at": "/scopes",
+       "where": {
+        "/label": "Regional (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       },
+       "scope_id": "${a_regional}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/scope_id": "${a_regional}",
+       "/budget/max_bytes": 92,
+       "/budget/overhead/scope_bytes": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-05",
+   "title": "A caller's own identity that only receives answers 200 with no budget, no scope and no path, and says why",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_rx}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/send_authorization": "receive_only",
+       "/budget": null,
+       "/scope_id": null,
+       "/scopes": [],
+       "/paths/backend/state": "unavailable",
+       "/paths/backend/reason": "identity_receive_only",
+       "/paths/direct/state": "not_permitted",
+       "/paths/direct/device_id": null,
+       "/paths/direct/reason": "identity_receive_only"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-06",
+   "title": "A caller's own identity that no Companion carries answers 200 with no budget, no scope and no path, and says why",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_nodev}",
+       "target": {
+        "kind": "channel",
+        "id": "${a_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/send_authorization": "device_absent",
+       "/budget": null,
+       "/scope_id": null,
+       "/scopes": [],
+       "/paths/backend/state": "unavailable",
+       "/paths/backend/reason": "identity_device_absent",
+       "/paths/direct/state": "not_permitted",
+       "/paths/direct/reason": "identity_device_absent"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-07",
+   "title": "A contact the identity's Companion does not hold refuses both paths with contact_not_held, and another identity's Companion that holds it offers them",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_alt}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_cara}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/send_authorization": "authorized",
+       "/paths/backend/state": "unavailable",
+       "/paths/backend/reason": "contact_not_held",
+       "/paths/direct/state": "not_permitted",
+       "/paths/direct/reason": "contact_not_held"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_cara}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/paths/backend/state": "available",
+       "/paths/backend/reason": null,
+       "/paths/direct/state": "permitted"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-08",
+   "title": "A scope id the identity and target do not list is refused 422 scope_not_available, never answered with another scope's budget",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "channel",
+        "id": "${a_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions"
+     },
+     "capture": {
+      "a_wide": {
+       "at": "/scopes",
+       "where": {
+        "/label": "Wide (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       },
+       "scope_id": "${a_wide}"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "OptionsInvalid",
+      "body": {
+       "/code": "scope_not_available",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       },
+       "scope_id": "scp_never_offered_synthetic"
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "OptionsInvalid",
+      "body": {
+       "/code": "scope_not_available",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/budget/max_bytes": 94
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-09",
+   "title": "Options for another user's identity, an unknown identity and a target the caller cannot address all answer the identical 404 not_found",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "c_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Carol (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "c_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${c_me}",
+       "target": {
+        "kind": "channel",
+        "id": "${a_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "idn_unknown_synthetic",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "channel",
+        "id": "${c_ops}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-10",
+   "title": "With sending switched off the Backend path is unavailable with sending_disabled and the direct path is unchanged",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "sending",
+      "value": "off"
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions",
+      "body": {
+       "/send_authorization": "authorized",
+       "/paths/backend/state": "unavailable",
+       "/paths/backend/reason": "sending_disabled",
+       "/paths/direct/state": "permitted"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-11",
+   "title": "Both operations answer 403 session_ended for a session that has ended, before anything else",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "end-session",
+     "args": {
+      "session_ref": "${a_ref}"
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e11",
+        "client_attempt_id": "cat_synthetic_e11",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "ended (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-12",
+   "title": "A local send report is recorded once: one message in the history that names the record, a repeat answers 200 with the same record, and another report under the same key is 409 conflict",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e12",
+        "client_attempt_id": "cat_synthetic_e12",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "local (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/backend_transmissions": 0,
+       "/path": "ble",
+       "/matched": false,
+       "/status": "transmitted",
+       "/identity_id": "${a_me}"
+      }
+     },
+     "capture": {
+      "a_rec": "/id",
+      "a_mid": "/message_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e12",
+        "client_attempt_id": "cat_synthetic_e12",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "local (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/id": "${a_rec}",
+       "/message_id": "${a_mid}",
+       "/backend_transmissions": 0
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e12",
+        "client_attempt_id": "cat_synthetic_e12",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "changed (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "conflict",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "a_cv": {
+       "at": "/items",
+       "where": {
+        "/identity_id": "${a_me}",
+        "/target/id": "${a_bob}"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${a_cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "local (synthetic)",
+         "/direction": "outbound",
+         "/source_path": "ble",
+         "/attempt_id": "${a_rec}",
+         "/message_id": "${a_mid}"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "changed (synthetic)"
+        },
+        "count": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-13",
+   "title": "A send made over USB is listed with source_path unknown and its packet hash in uppercase, and a local send that failed, timed out or has an unknown outcome is recorded and never listed",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e13a",
+        "client_attempt_id": "cat_synthetic_e13a",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "usb local (synthetic)"
+        },
+        "local_path": "usb",
+        "status": "acked",
+        "sent_at": "2030-01-01T00:00:00Z",
+        "packet_hash": "0123456789abcdef"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/path": "usb",
+       "/status": "acked"
+      }
+     },
+     "capture": {
+      "a_rec": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e13b",
+        "client_attempt_id": "cat_synthetic_e13b",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "failed local (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "failed",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/status": "failed",
+       "/message_id": null
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e13c",
+        "client_attempt_id": "cat_synthetic_e13c",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "timed out local (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "timed_out",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/status": "timed_out",
+       "/message_id": null
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e13d",
+        "client_attempt_id": "cat_synthetic_e13d",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "unknown local (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "unknown",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord",
+      "body": {
+       "/status": "unknown",
+       "/message_id": null,
+       "/path": "ble"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "a_cv": {
+       "at": "/items",
+       "where": {
+        "/identity_id": "${a_me}",
+        "/target/id": "${a_bob}"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${a_cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "usb local (synthetic)",
+         "/direction": "outbound",
+         "/source_path": "unknown",
+         "/attempt_id": "${a_rec}",
+         "/packet_hash": "0123456789ABCDEF"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "failed local (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "timed out local (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "unknown local (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/direction": "inbound"
+        },
+        "at_least": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-14",
+   "title": "One key is one attempt on one path: a report for a key that holds a Backend attempt, and a send for a key that holds a report, are 409 path_conflict and change nothing",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_e14a",
+        "client_attempt_id": "cat_synthetic_e14a",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "sent first (synthetic)"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt"
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e14a",
+        "client_attempt_id": "cat_synthetic_e14a",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "sent first (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "path_conflict",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e14b",
+        "client_attempt_id": "cat_synthetic_e14b",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "reported first (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord"
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_e14b",
+        "client_attempt_id": "cat_synthetic_e14b",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "reported first (synthetic)"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "path_conflict",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "a_cv": {
+       "at": "/items",
+       "where": {
+        "/identity_id": "${a_me}",
+        "/target/id": "${a_bob}"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${a_cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "sent first (synthetic)"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "reported first (synthetic)"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-15",
+   "title": "A report as the caller's own identity that cannot have sent is refused 403 identity_receive_only or identity_device_absent and nothing is recorded; another user's identity is 404",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "c_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${c_uid}",
+        "session_ref": "${c_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "c_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Carol (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e15a",
+        "client_attempt_id": "cat_synthetic_e15a",
+        "identity_id": "${a_rx}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "rx (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "identity_receive_only",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e15b",
+        "client_attempt_id": "cat_synthetic_e15b",
+        "identity_id": "${a_nodev}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "nodev (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "identity_device_absent",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e15c",
+        "client_attempt_id": "cat_synthetic_e15c",
+        "identity_id": "${c_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "foreign (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "a_cv": {
+       "at": "/items",
+       "where": {
+        "/identity_id": "${a_me}",
+        "/target/id": "${a_bob}"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${a_cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "rx (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "nodev (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "foreign (synthetic)"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/direction": "inbound"
+        },
+        "at_least": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e15a",
+        "client_attempt_id": "cat_synthetic_e15a",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "after (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "LocalSendRecord"
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-16",
+   "title": "A send names the scope it was accepted in and is listed once with its packet hash and heard count 0; a send through a Companion that does not hold the contact is accepted and ends failed with no message",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}",
+       "target": {
+        "kind": "contact",
+        "id": "${a_bob}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "SendOptions"
+     },
+     "capture": {
+      "a_dflt": "/scope_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_e16a",
+        "client_attempt_id": "cat_synthetic_e16a",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "default scope (synthetic)"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt",
+      "body": {
+       "/path": "backend",
+       "/scope_id": "${a_dflt}",
+       "/status": "transmitted",
+       "/identity_id": "${a_me}"
+      }
+     },
+     "capture": {
+      "a_att": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createSendAttempt",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "request": {
+        "client_draft_id": "drf_synthetic_e16b",
+        "client_attempt_id": "cat_synthetic_e16b",
+        "identity_id": "${a_alt}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_cara}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "not held (synthetic)"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "SendAttempt",
+      "body": {
+       "/status": "failed",
+       "/status_evidence/detail": "contact_not_held: Cara (synthetic)"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "a_cv": {
+       "at": "/items",
+       "where": {
+        "/identity_id": "${a_me}",
+        "/target/id": "${a_bob}"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listMessages",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "conversation_id": "${a_cv}"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "MessageList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/content/text": "default scope (synthetic)",
+         "/direction": "outbound",
+         "/source_path": "backend",
+         "/attempt_id": "${a_att}",
+         "/heard/count": 0,
+         "/heard/first_heard_at": null
+        },
+        "count": 1
+       }
+      ]
+     }
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/target/id": "${a_cara}"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {},
+        "at_least": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "extensions-17",
+   "title": "A body that breaks the request schema is 422: malformed_request for a broken envelope or options request, invalid for a report that breaks LocalSendReport",
+   "world": "chat-send",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "a_uid"
+    },
+    {
+     "request": {
+      "operation": "listIdentities",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "IdentityList"
+     },
+     "capture": {
+      "a_me": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_alt": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice alt (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_rx": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice delegate (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_nodev": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Alice spare (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listContacts",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ContactList"
+     },
+     "capture": {
+      "a_bob": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Bob (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_cara": {
+       "at": "/items",
+       "where": {
+        "/display_name": "Cara (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listChannels",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ChannelList"
+     },
+     "capture": {
+      "a_ops": {
+       "at": "/items",
+       "where": {
+        "/name": "Ops (synthetic)"
+       },
+       "field": "/id"
+      },
+      "a_pub": {
+       "at": "/items",
+       "where": {
+        "/name": "Public (synthetic)"
+       },
+       "field": "/id"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getSendOptions",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "identity_id": "${a_me}"
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "OptionsInvalid",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e17",
+        "client_attempt_id": "cat_synthetic_e17",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bad hash (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z",
+        "packet_hash": "not-a-hash"
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "ReportInvalid",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e17",
+        "client_attempt_id": "cat_synthetic_e17",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "bad path (synthetic)"
+        },
+        "local_path": "nfc",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "ReportInvalid",
+      "body": {
+       "/code": "invalid",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "reportLocalSend",
+      "body": {
+       "caller": {
+        "user_id": "${a_uid}",
+        "session_ref": "${a_ref}"
+       },
+       "report": {
+        "client_draft_id": "drf_synthetic_e17",
+        "client_attempt_id": "cat_synthetic_e17",
+        "identity_id": "${a_me}",
+        "target": {
+         "kind": "contact",
+         "id": "${a_bob}"
+        },
+        "content": {
+         "kind": "text",
+         "text": "ok (synthetic)"
+        },
+        "local_path": "ble",
+        "status": "transmitted",
+        "sent_at": "2030-01-01T00:00:00Z"
+       },
+       "extra": true
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "ReportInvalid",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

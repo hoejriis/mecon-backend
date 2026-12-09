@@ -26,7 +26,7 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import Caller, CoreError, EventBatch, LoginPoll, Page, SendResult
+from .ports import Caller, CoreError, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
 from .reader_core_schemas import OPERATIONS
 
 log = logging.getLogger("mecon_reader_backend.http_core")
@@ -54,6 +54,11 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("markConversationRead", 422): {"malformed_request", "validation_failed"},
     ("createSendAttempt", 403): {"session_ended", "sending_disabled", "identity_receive_only", "identity_device_absent"},
     ("createSendAttempt", 422): {"malformed_request", "invalid", "over_budget", "scope_not_available"},
+    ("createSendAttempt", 409): {"conflict", "path_conflict"},
+    ("getSendOptions", 422): {"malformed_request", "scope_not_available"},
+    ("reportLocalSend", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
+    ("reportLocalSend", 409): {"conflict", "path_conflict"},
+    ("reportLocalSend", 422): {"malformed_request", "invalid"},
     ("createLease", 503): {"core_unavailable", "lease_signing_unavailable"},
 }
 
@@ -274,6 +279,17 @@ class HttpReaderCore:
 
     async def get_send_attempt(self, caller: Caller, attempt_id: str) -> dict[str, Any]:
         return (await self._call("getSendAttempt", {"caller": caller_ref(caller), "attempt_id": attempt_id}))[1]
+
+    async def get_send_options(self, caller: Caller, identity_id: str, target: dict[str, Any],
+                               scope_id: str | None) -> dict[str, Any]:
+        body: dict[str, Any] = {"caller": caller_ref(caller), "identity_id": identity_id, "target": target}
+        if scope_id is not None:
+            body["scope_id"] = scope_id
+        return (await self._call("getSendOptions", body))[1]
+
+    async def report_local_send(self, caller: Caller, report: dict[str, Any]) -> LocalSendResult:
+        status, b = await self._call("reportLocalSend", {"caller": caller_ref(caller), "report": report})
+        return LocalSendResult(record=b, created=status == 201)
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         wait = min(max(float(wait_s), 0.0), MAX_WAIT_S)

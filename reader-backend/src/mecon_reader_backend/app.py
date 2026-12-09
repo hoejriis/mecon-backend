@@ -419,16 +419,35 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return ok(await call_core("getSendAttempt", core.get_send_attempt(c, aid)))
 
     # ---- chat send extensions ----
-    # Not served: the facade has no core operation for them yet, so it answers what a Backend without the extensions
-    # answers (404 `not_found`, after the session) and never advertises `capabilities.send_extensions`.
+    # Served only while the session's lookup says `capabilities.send_extensions` is `available`; otherwise the facade
+    # answers what a Backend without the extensions answers (404 `not_found`, after the session). The facade validates
+    # the request against the Reader API's schema, checks `Idempotency-Key` as it does for a send, forwards, and maps the
+    # status: scope, switches and throttles are the core's.
+
+    def require_send_extensions(c: Caller) -> None:
+        if c.capabilities.get("send_extensions") != "available":
+            raise Refusal(404, "not_found", "the chat send extensions are not served")
 
     async def get_send_options(request: Request) -> Response:
-        await authenticate(request, "read")
-        raise Refusal(404, "not_found", "the chat send extensions are not served")
+        c = await authenticate(request, "read")
+        require_send_extensions(c)
+        q = v.send_options_query(request.query_params)
+        res = await call_core("getSendOptions", core.get_send_options(
+            c, q["identity_id"], {"kind": q["target_kind"], "id": q["target_id"]}, q.get("scope_id")))
+        return ok(res)
 
     async def report_local_send(request: Request) -> Response:
-        await authenticate(request, "write")
-        raise Refusal(404, "not_found", "the chat send extensions are not served")
+        c = await authenticate(request, "write")
+        require_send_extensions(c)
+        body = v.local_send_report(await json_body(request))
+        key = request.headers.get("idempotency-key")
+        if key is None:
+            raise v.Invalid("header.Idempotency-Key")
+        v.opaque_id(key, "header.Idempotency-Key")
+        if key != body["client_attempt_id"]:
+            raise v.Invalid("header.Idempotency-Key (must equal client_attempt_id)")
+        res = await call_core("reportLocalSend", core.report_local_send(c, body))
+        return ok(res.record, 201 if res.created else 200)
 
     # ---- contact and channel writes ----
     # Not served either: the facade has no core operation for them, so it answers what a Backend without them answers

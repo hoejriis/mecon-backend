@@ -10,7 +10,8 @@ import { parse } from 'yaml';
 export const SHARED = ['OpaqueId', 'Timestamp', 'Health', 'LoginStarted', 'ListMeta', 'Device', 'DeviceList', 'Identity',
   'IdentityList', 'Target', 'Conversation', 'ConversationList', 'Message', 'MessageList', 'Contact', 'ContactList',
   'Channel', 'ChannelList', 'SendRequest', 'SendStatus', 'RelayOrigin', 'SendAttempt', 'EventEnvelope', 'LeaseOperation',
-  'LeasePayload', 'LeaseToken', 'LeaseIssued', 'LeaseKey', 'LeaseKeyList', 'SendBudget'];
+  'LeasePayload', 'LeaseToken', 'LeaseIssued', 'LeaseKey', 'LeaseKeyList', 'SendBudget',
+  'RegionScope', 'SendOptions', 'LocalSendReport', 'LocalSendRecord'];
 // Pre-session operations: no caller reference.
 const NO_CALLER = new Set(['getHealth', 'startLogin', 'pollLogin']);
 

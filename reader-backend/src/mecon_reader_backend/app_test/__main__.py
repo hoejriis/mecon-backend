@@ -53,7 +53,14 @@ def parse_serve(argv: list[str]) -> argparse.Namespace:
                    help="the lifetime of every other login request (MECON_APP_TEST_LOGIN_LIFETIME_S, 900)")
     p.add_argument("--control-socket", default=os.environ.get("MECON_APP_TEST_CONTROL_SOCKET") or DEFAULT_SOCKET,
                    help=f"the operator's unix socket (MECON_APP_TEST_CONTROL_SOCKET, {DEFAULT_SOCKET})")
+    p.add_argument("--tls-cert", default=os.environ.get("MECON_APP_TEST_TLS_CERT") or None,
+                   help="serve TLS with this certificate file (MECON_APP_TEST_TLS_CERT); for a local client with no "
+                        "reverse proxy in front. Needs --tls-key")
+    p.add_argument("--tls-key", default=os.environ.get("MECON_APP_TEST_TLS_KEY") or None,
+                   help="the private key file for --tls-cert (MECON_APP_TEST_TLS_KEY)")
     args = p.parse_args(argv)
+    if bool(args.tls_cert) != bool(args.tls_key):
+        p.error("--tls-cert and --tls-key go together")
     if not args.origin:
         p.error("--origin (or MECON_APP_TEST_ORIGIN) is required")
     if not args.origin.startswith("https://") or args.origin.rstrip("/") != args.origin:
@@ -79,7 +86,7 @@ def serve_main(argv: list[str]) -> int:
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
         await run(endpoint, host=args.host, port=args.port, control_socket=args.control_socket,
-                  trusted_proxies=args.trusted_proxy, stop=stop)
+                  trusted_proxies=args.trusted_proxy, stop=stop, tls_cert=args.tls_cert, tls_key=args.tls_key)
 
     asyncio.run(main())
     return 0

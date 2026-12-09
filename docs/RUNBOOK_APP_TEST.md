@@ -102,6 +102,20 @@ The exit status is 0 when the command was applied, 1 when it was refused (the an
 
 A capability switch reaches `GET /session` within about 5 s: the facade caches a session answer that long. For the same reason `GET /session` may still answer 200 for up to 5 s after `core down`, while every call to the core answers 503 at once. A session end reaches the facade over its revocation feed and takes effect at once.
 
+## Running it locally, without a container
+
+From a checkout (`cd reader-backend`, `pip install --require-hashes --no-deps -r requirements.lock`, then `PYTHONPATH=src`):
+
+```sh
+python -m mecon_reader_backend.app_test --origin https://127.0.0.1:8787 --port 8787 \
+  --control-socket "$TMPDIR/app-test.sock" --tls-cert cert.pem --tls-key key.pem
+```
+
+The facade's session cookie is `__Host-` and Secure, and some clients keep a Secure cookie only over https, even on
+loopback. `--tls-cert` and `--tls-key` (or `MECON_APP_TEST_TLS_CERT` and `MECON_APP_TEST_TLS_KEY`) make the facade
+serve TLS itself with a throwaway certificate the client trusts, so no reverse proxy is needed. Behind a reverse proxy
+that terminates TLS, leave them unset. The operator commands take the same `--control-socket`.
+
 ## Lifetime and removal
 
 The endpoint is up for a test window and torn down after it. Nothing persists: there is no volume.

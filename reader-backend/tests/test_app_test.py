@@ -406,8 +406,8 @@ def test_serve_options():
 class Running:
     """The endpoint on loopback, in its own thread and event loop."""
 
-    def __init__(self, ep: Endpoint, socket_path: str):
-        self.ep, self.socket_path = ep, socket_path
+    def __init__(self, ep: Endpoint, socket_path: str, tls: tuple[str, str] | None = None):
+        self.ep, self.socket_path, self.tls = ep, socket_path, tls
         self.url: str | None = None
         self.error: BaseException | None = None
         self._ready = threading.Event()
@@ -420,7 +420,9 @@ class Running:
             ready = self.loop.create_future()
             ready.add_done_callback(lambda f: (setattr(self, "url", f.result()), self._ready.set()))
             await endpoint_mod.run(self.ep, host="127.0.0.1", port=0, control_socket=self.socket_path,
-                                   trusted_proxies=[], stop=self.stop, ready=ready)
+                                   trusted_proxies=[], stop=self.stop, ready=ready,
+                                   tls_cert=self.tls[0] if self.tls else None,
+                                   tls_key=self.tls[1] if self.tls else None)
         try:
             asyncio.run(main())
         except BaseException as e:  # noqa: BLE001
@@ -470,3 +472,56 @@ def test_replay_passes_against_the_running_endpoint_and_nothing_secret_leaks(mon
     text = out + caplog.text
     assert token not in text
     assert not any(c in text for c in creds)
+
+
+def _throwaway_cert(d: str) -> tuple[str, str]:
+    """A self-signed certificate for 127.0.0.1, made for this test only."""
+    import ipaddress
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now() - timedelta(minutes=1))
+            .not_valid_after(now() + timedelta(hours=1))
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+                           critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(key, hashes.SHA256()))
+    cert_file, key_file = os.path.join(d, "cert.pem"), os.path.join(d, "key.pem")
+    with open(cert_file, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(key_file, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()))
+    return cert_file, key_file
+
+
+@pytest.mark.interop
+def test_with_tls_the_facade_serves_https_and_its_secure_cookie_signs_in():
+    """--tls-cert/--tls-key: a local client that keeps a Secure cookie only over https signs in with no proxy."""
+    import time
+
+    import httpx
+
+    ep = make(approve_after_s=0.1)
+    with short_dir() as d:
+        cert, key = _throwaway_cert(d)
+        with Running(ep, os.path.join(d, "c.sock"), tls=(cert, key)) as running:
+            assert running.url.startswith("https://127.0.0.1:")
+            with httpx.Client(base_url=running.url + "/api/reader/v1", verify=cert, headers={"Origin": ORIGIN},
+                              timeout=10) as c:
+                assert c.get("/health").status_code == 200
+                rid = c.post("/login", json={"email": "alice@example.org"}).json()["request_id"]
+                for _ in range(100):
+                    r = c.get(f"/login/{rid}")
+                    if r.json()["state"] == "approved":
+                        break
+                    time.sleep(0.05)
+                assert r.json()["state"] == "approved"
+                cookie = r.headers["set-cookie"]
+                assert cookie.startswith("__Host-") and "Secure" in cookie and "HttpOnly" in cookie
+                assert c.get("/session").status_code == 200  # the client kept the Secure cookie over https

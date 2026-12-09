@@ -3458,7 +3458,7 @@
   },
   {
    "id": "enr-21",
-   "title": "One device id, one enrolled key: a bind whose device id another node key already holds, on a device of any fleet or on a bound enrolment, is already_enrolled and the enrolment stays open, with no word of whose id it is; the holder's own audit records that its id is contested, the same node key again is already_enrolled, and an id nobody holds is bound",
+   "title": "One device id, one enrolled key: a bind whose device id another node key already holds is already_enrolled, whichever fleet holds it, and the enrolment stays open, with no word of whose id it is; the holder is contested (its fleet sees it, and one audit entry in its fleet says so), a second claim opens nothing more, and the claimant's own fleet is told nothing",
    "rules": [
     "dm-enrol-refusals",
     "dm-enrol-binding",
@@ -3519,6 +3519,19 @@
      }
     },
     {
+     "do": "device",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "expect": {
+      "status": 200,
+      "body": {
+       "fleet_id": "fl-b",
+       "assigned_user_id": "u-owner-b",
+       "contested": true
+      }
+     }
+    },
+    {
      "do": "audit",
      "actor": "u-owner-b",
      "fleet": "fl-b",
@@ -3531,7 +3544,8 @@
          "action": "device_id_contested",
          "actor_id": "system",
          "fleet_id": "fl-b",
-         "device_id": "dev-5"
+         "device_id": "dev-5",
+         "contest_id": "ctst-1"
         }
        ]
       }
@@ -3571,115 +3585,9 @@
        "transport": "usb"
       },
       "device": {
-       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
-       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
-       "device_id_sig_nonce": "avijNVSB9XSuWxvw4yIQ0JkGUMzAnVahJeVaWZ1jF/MWcn7XooFtL7LQg+mPmdyr1Hoj1HAFFFDcZ2K9O67MCw==",
-       "hardware": "hw-a",
-       "role": "companion",
-       "deployment_state": "none",
-       "firmware_version": "0.3.18",
-       "capabilities": [
-        "health.read",
-        "update.ota"
-       ]
-      }
-     },
-     "expect": {
-      "status": 200,
-      "body": {
-       "state": "bound",
-       "device_id": "dev-101",
-       "device_refusal": null
-      }
-     }
-    },
-    {
-     "do": "enrol",
-     "actor": "u-owner-a",
-     "fleet": "fl-a",
-     "body": {
-      "role": "companion"
-     },
-     "idem": "k-e40",
-     "expect": {
-      "status": 201
-     }
-    },
-    {
-     "do": "bind",
-     "actor": "u-owner-a",
-     "enrolment": "enr-2",
-     "body": {
-      "fleet_id": "fl-a",
-      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
-      "connection": {
-       "transport": "usb"
-      },
-      "device": {
-       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
        "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
-       "device_id_sig_nonce": "ZAI0U2Sfa6tN39JaaM23Cq9rBiTby7Y946HlIQy05AGJaNuUdKzIhaKvbrJ+Bl4RdFGz5s91CFishT/oD9VeCg==",
-       "hardware": "hw-a",
-       "role": "companion",
-       "deployment_state": "none",
-       "firmware_version": "0.3.18",
-       "capabilities": [
-        "health.read",
-        "update.ota"
-       ]
-      }
-     },
-     "expect": {
-      "status": 409,
-      "code": "already_enrolled"
-     }
-    },
-    {
-     "do": "audit",
-     "actor": "u-owner-a",
-     "fleet": "fl-a",
-     "expect": {
-      "status": 200,
-      "body": {
-       "entries": [
-        {
-         "id": "aud-1",
-         "action": "enrolment_created"
-        },
-        {
-         "id": "aud-3",
-         "action": "enrolment_bound",
-         "enrolment_id": "enr-1"
-        },
-        {
-         "id": "aud-4",
-         "action": "enrolment_created"
-        },
-        {
-         "id": "aud-5",
-         "action": "device_id_contested",
-         "actor_id": "system",
-         "fleet_id": "fl-a",
-         "enrolment_id": "enr-1"
-        }
-       ]
-      }
-     }
-    },
-    {
-     "do": "bind",
-     "actor": "u-owner-a",
-     "enrolment": "enr-2",
-     "body": {
-      "fleet_id": "fl-a",
-      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
-      "connection": {
-       "transport": "usb"
-      },
-      "device": {
-       "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
-       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
-       "device_id_sig_nonce": "D7cbLSX3+uxNlhQA0v5bd03TbW9HX4oom28LKaYAVzBXCk+miWQzDDs4XR0QFCyiUNkAa0bAZe+wXQBihv6oAw==",
+       "device_id_sig_nonce": "gJvpt+JyWx0H9xeyfA+io/VUpnGRbQy2cato3PXFQd6aj0xODmHxF81u3PsGfmPbN0rcK6U1ACd0y9dTzs5PBw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -3699,86 +3607,23 @@
      "do": "peek",
      "what": "audit",
      "expect": {
-      "count": 5
-     }
-    },
-    {
-     "do": "confirm",
-     "actor": "u-owner-a",
-     "enrolment": "enr-1",
-     "body": {
-      "outcome": "provisioned",
-      "read_back": "{\"v\":1,\"id\":\"r-1\",\"status\":\"ok\",\"result\":{\"state\":\"provisioned\",\"device_id\":\"1ecaa5f1c0ed3a32e51a9341c30ebc80\",\"node_key\":\"52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b\",\"deployment_id\":\"dep-sample-1\",\"deployment_name\":\"Sample deployment\",\"authority_epoch\":1,\"authority_revision\":1,\"provision_revision\":1,\"fallback\":false,\"marks_fallback\":false,\"authority_set_len\":300,\"members\":[{\"instance_id\":\"mgr-1\",\"admitted_revision\":1,\"mark\":0}],\"broker_roles\":[{\"profile\":1,\"role\":\"primary\"}]},\"op\":\"deployment.provision\",\"usig_boot\":1,\"usig_seq\":1,\"usig\":\"MoeuqkIz2Y3risH49Nby1PL29FRIGc6JguUjGVtE0EjlaCxDOgCIcXcwYjWtfDRVnL0kyOKc7aYbw8juL8TABg==\"}"
-     },
-     "expect": {
-      "status": 200,
-      "body": {
-       "state": "completed",
-       "device_id": "dev-101"
-      }
-     }
-    },
-    {
-     "do": "device",
-     "actor": "u-owner-a",
-     "device": "dev-101",
-     "expect": {
-      "status": 200,
-      "body": {
-       "fleet_id": "fl-a",
-       "hardware": "hw-a",
-       "firmware_version": "0.3.18",
-       "reported": [
-        "hardware",
-        "firmware_version",
-        "capabilities"
-       ]
-      }
+      "count": 2
      }
     },
     {
      "do": "bind",
      "actor": "u-owner-a",
-     "enrolment": "enr-2",
+     "enrolment": "enr-1",
      "body": {
       "fleet_id": "fl-a",
-      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
       "connection": {
        "transport": "usb"
       },
       "device": {
        "device_uid": "1ecaa5f1c0ed3a32e51a9341c30ebc80",
-       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
-       "device_id_sig_nonce": "ZAI0U2Sfa6tN39JaaM23Cq9rBiTby7Y946HlIQy05AGJaNuUdKzIhaKvbrJ+Bl4RdFGz5s91CFishT/oD9VeCg==",
-       "hardware": "hw-a",
-       "role": "companion",
-       "deployment_state": "none",
-       "firmware_version": "0.3.18",
-       "capabilities": [
-        "health.read",
-        "update.ota"
-       ]
-      }
-     },
-     "expect": {
-      "status": 409,
-      "code": "already_enrolled"
-     }
-    },
-    {
-     "do": "bind",
-     "actor": "u-owner-a",
-     "enrolment": "enr-2",
-     "body": {
-      "fleet_id": "fl-a",
-      "binding_nonce": "a9ae19ac890f23cbe30232356c4e6c6c",
-      "connection": {
-       "transport": "usb"
-      },
-      "device": {
-       "device_uid": "1f0078ceadd9253737761a0934d1f128",
-       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
-       "device_id_sig_nonce": "/WVNCFWFTlHiQQhR/IJGqgCOgnrSVWqN9zVDWZP7Sy4pr7OGiSqir2T9GLrCGRVz7ULUM1IkWjJNoLpeMfv+CA==",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "avijNVSB9XSuWxvw4yIQ0JkGUMzAnVahJeVaWZ1jF/MWcn7XooFtL7LQg+mPmdyr1Hoj1HAFFFDcZ2K9O67MCw==",
        "hardware": "hw-a",
        "role": "companion",
        "deployment_state": "none",
@@ -3792,7 +3637,9 @@
      "expect": {
       "status": 200,
       "body": {
-       "state": "bound"
+       "state": "bound",
+       "device_id": "dev-101",
+       "device_refusal": null
       }
      }
     }
@@ -4545,7 +4392,7 @@
       "role": "companion",
       "assign_to": "u-user-4"
      },
-     "idem": "k-e41",
+     "idem": "k-e40",
      "expect": {
       "status": 201,
       "body": {
@@ -4657,7 +4504,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e42",
+     "idem": "k-e41",
      "expect": {
       "status": 201,
       "body": {
@@ -4751,7 +4598,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e43",
+     "idem": "k-e42",
      "expect": {
       "status": 201
      }
@@ -4861,7 +4708,7 @@
       "role": "repeater",
       "ttl_s": 30
      },
-     "idem": "k-e44",
+     "idem": "k-e43",
      "expect": {
       "status": 201
      }
@@ -4890,7 +4737,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e45",
+     "idem": "k-e44",
      "expect": {
       "status": 201
      }
@@ -4936,7 +4783,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e46",
+     "idem": "k-e45",
      "expect": {
       "status": 201
      }
@@ -5166,7 +5013,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e47",
+     "idem": "k-e46",
      "expect": {
       "status": 201
      }
@@ -5354,7 +5201,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e48",
+     "idem": "k-e47",
      "expect": {
       "status": 201
      }
@@ -5412,7 +5259,8 @@
          "action": "device_id_contested",
          "actor_id": "system",
          "fleet_id": "fl-a",
-         "device_id": "dev-3"
+         "device_id": "dev-3",
+         "contest_id": "ctst-1"
         }
        ]
       }
@@ -5501,7 +5349,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e49",
+     "idem": "k-e48",
      "expect": {
       "status": 201
      }
@@ -5596,7 +5444,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e50",
+     "idem": "k-e49",
      "expect": {
       "status": 201
      }

@@ -408,7 +408,9 @@
   "offer_withdrawn",
   "offer_accepted",
   "offer_declined",
-  "device_id_contested"
+  "device_id_contested",
+  "device_contest_kept",
+  "device_contest_retired"
  ],
  "errors": {
   "bad_request": 400,
@@ -427,6 +429,7 @@
   "not_reachable": 409,
   "not_cancellable": 409,
   "device_revoked": 409,
+  "device_contested": 409,
   "subscription_limit": 409,
   "subscription_ended": 409,
   "offer_answered": 409,
@@ -490,7 +493,7 @@
   },
   {
    "id": "dm-no-widen",
-   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, not a move, a removal, a revocation or a report of loss, not a console line and not a live log tail, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another."
+   "text": "An Instance Admin who does not own a fleet operates none of its devices: not a read, not an update, not an assignment, not an enrolment, not its audit, not its inventory, not a move, a removal, a revocation or a report of loss, not a console line and not a live log tail, and it is not in the list of their fleets; owning another fleet changes nothing about this one. A Fleet Owner of another fleet is a stranger to it. Owning a fleet, being an Instance Admin and being a Device User compose and none implies another. The one thing an Instance Admin does about a device is to read and resolve the contests of device ids (`dm-contest-admin`), which are not device operations."
   },
   {
    "id": "dm-co-equal",
@@ -518,7 +521,15 @@
   },
   {
    "id": "dm-enrol-contested",
-   "text": "A bind whose node key is new but whose device id is already bound to another node key (on a device of any fleet and whatever its lifecycle, or on a bound enrolment that is not yet confirmed) is refused `already_enrolled` and leaves its enrolment open, as `dm-enrol-refusals` says. The claim of the id that is already bound is marked contested: the Backend writes one audit entry `device_id_contested`, made by `system`, in the audit of the fleet that holds the id, naming that fleet, the device (or the bound enrolment) that holds it and nothing of the claimant: no id, no fleet, no account and no key of the refused bind, so that the entry tells the fleet its own id was claimed and tells the claimant's fleet nothing. The device that holds the id keeps its enrolment and its assignment; nothing about it changes but the entry. The audit being down does not change the answer, because the refusal changes nothing; it writes no entry then, and none is written for a removed device either, which is in no fleet (the id stays held, and the refusal is the same). The contract has no alert of its own for an Instance Admin: the audit entry is the whole of the marking, and an alert, if a Backend wants one, is its own concern (an Instance Admin who does not own the fleet reads none of its audit, `dm-no-widen`)."
+   "text": "A bind whose node key is new but whose device id is already bound to another node key (on a device of any fleet and whatever its lifecycle, or on a bound enrolment that is not yet confirmed) is refused `already_enrolled` and leaves its enrolment open, as `dm-enrol-refusals` says. This is the firmware's rule (its authority contract, section 3.5, rule 1): two verified claims for one device id are both refused and alerted, and the Backend never settles them first-come, because the key that holds the id could itself be the squatter. The refusal of the claimant is the first half. The second is that the binding already held is contested until an Instance Admin has decided whose it is: the holder (a device of a fleet, or a bound enrolment) is marked contested (`dm-contest-effects`), one contest is opened for it (`dm-contest-admin`) and one audit entry `device_id_contested`, made by `system`, is written in the audit of the fleet that holds the id, naming that fleet, the device or the bound enrolment and the opaque contest, and nothing of the claimant: no id, no fleet, no account and no key of the refused bind. A second claim on a holder that is already contested opens no second contest and writes no second entry. The audit being down does not change the answer, because a refusal changes nothing; it opens no contest then, and none is opened for a removed device, which is in no fleet and has nobody to tell (the id stays held, and the refusal is the same)."
+  },
+  {
+   "id": "dm-contest-effects",
+   "text": "While a device is contested every operation that would send to it, or be done through it, is refused `device_contested` (409, not retryable): every change and read job, a console line, a live log subscription, an assignment, an unassignment, an offer and its withdrawal, a move, a removal, a revocation and a report of loss, and the operations are listed as unsupported with that reason. A read of the Backend's own records still works: the device, its configuration, its releases, its offers, its audit and the inventory of its fleet, and the device view and the inventory item carry `contested: true` (and no `contested` member otherwise), so that its Fleet Owner sees it. The assignee keeps what the device is assigned to. A bound enrolment that is contested is refused at its confirmation, `device_contested`, and stays `bound` until an Instance Admin decides: `keep` lets it be confirmed, `retire` ends it `failed` (its job refused for `authority`, as the loss of its owner's authority does). A device that is revoked answers `device_revoked` first."
+  },
+  {
+   "id": "dm-contest-admin",
+   "text": "An Instance Admin reads the open contests of device ids (`listContests`, `GET /contests`) and resolves one (`resolveContest`, `POST /contests/{contest_id}/resolve`, under an `Idempotency-Key`, with `outcome`). They are the one thing an Instance Admin does about a device that is not a Fleet Owner's: they are not in the allowlist of device operations, which an Instance Admin is in none of (`dm-no-widen`), and they read and change no device, only its contest. Any other account is `forbidden` to both, whether or not the contest exists, so that a contest id is learned from the list alone. A contest is its opaque id, the fleet that holds the id, the device or bound enrolment that holds it and when it was opened (`opened_at`), ordered oldest first, with nothing of the claimant. `keep` clears the contest: the holder works again and the claimant stays refused (a later claim opens a new contest). `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its assignment ended, its pending offer withdrawn, its live logs ended, and it is in no fleet and told of to nobody), or ends a bound enrolment `failed`. The check order is the session, the key (400 without one), the account (`forbidden`), the request (`invalid_value`), a replay (the same key and request answers 200 with the first answer, the same key with another request is `idempotency_conflict`), the contest (`not_found` when unknown or already resolved) and the audit (`unavailable`). Each resolution writes `device_contest_kept` or `device_contest_retired`, with the Instance Admin as actor, in the audit of the holder's fleet, and a retirement also the removal's own entries; the entries carry the contest id and never anything of the claimant."
   },
   {
    "id": "dm-enrol-binding",
@@ -956,12 +967,14 @@
   },
   {
    "id": "dc-device-keyed-on-node-key",
-   "by": "decided by the lead coder, on review",
-   "decision": "One device id is bound to one enrolled node key, as the firmware's authority contract says (section 3.5, rule 1): the Backend refuses a re-bind, never resolves a conflict first-come, and treats two claims for one id as a contest, so that the id the firmware also uses as the root of the device's broker topics (`mecon/<device_id>/...`) names one device. This replaces an earlier decision that keyed a device on its node key alone and enrolled a second key that presented a known id. That decision feared a squatter who claims a real device's id first, blocks its enrolment and learns from the refusal that the id exists. The firmware's own bound answers it: pre-emption by a signature over an id gives a visible denial of service, never a takeover, because the id is disclosed to no caller the device has not authenticated (rule 2) and the contest is recorded in the audit of the fleet that holds the id. The refusal is the one of a known device, so that the claimant learns nothing of the holder. The hello's other claims are stored as reported and authorize nothing.",
+   "by": "decided by the lead coder, from the firmware's authority contract (section 3.5, rule 1, as its owners confirmed)",
+   "decision": "One device id is bound to one enrolled node key, and two verified claims for one id are both refused until someone with authority decides. A bind whose id another key holds is refused (`already_enrolled`, the answer of a known device), and the holder is contested, because the key that holds an id could itself be the squatter: it is not kept first-come. The holder is refused every operation that would send to it or act through it (`device_contested`) until an Instance Admin keeps or retires it, and the Instance Admin is alerted by the list of open contests. This replaces an earlier decision that keyed a device on its node key alone and enrolled a second key that presented a known id. That decision feared a squatter who claims a real device's id first, blocks its enrolment and learns from the refusal that the id exists. The firmware's own bound answers it: a claim by signature over an id gives a visible denial of service, never a takeover, because the id is disclosed to no caller the device has not authenticated (rule 2) and the denial is resolved by a person with authority. The refusal is the one of a known device, so that the claimant learns nothing of the holder. The hello's other claims are stored as reported and authorize nothing.",
    "rules": [
     "dm-enrol-refusals",
     "dm-enrol-binding",
-    "dm-enrol-contested"
+    "dm-enrol-contested",
+    "dm-contest-effects",
+    "dm-contest-admin"
    ]
   },
   {
@@ -1953,6 +1966,24 @@
    "device.revoke": "credentials_revoked",
    "device.report_lost": "device_reported_lost"
   }
+ },
+ "contests": {
+  "operations": [
+   "contests.list",
+   "contest.resolve"
+  ],
+  "allow": {
+   "contests.list": [
+    "instance_admin"
+   ],
+   "contest.resolve": [
+    "instance_admin"
+   ]
+  },
+  "outcomes": [
+   "keep",
+   "retire"
+  ]
  },
  "offers": {
   "states": [

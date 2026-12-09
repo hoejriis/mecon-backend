@@ -1215,7 +1215,7 @@
      "body": {
       "role": "companion"
      },
-     "idem": "k-e61",
+     "idem": "k-e60",
      "expect": {
       "status": 201,
       "body": {
@@ -1284,7 +1284,7 @@
      "body": {
       "role": "repeater"
      },
-     "idem": "k-e62",
+     "idem": "k-e61",
      "expect": {
       "status": 201,
       "body": {

@@ -28,7 +28,7 @@
     "subscription_id": {"type": "string", "pattern": "^tail-[0-9]+$", "description": "The live log subscription of a logtail_ entry, and of no other."},
     "offer_id": {"type": "string", "pattern": "^(?!\\.{1,2}$)[A-Za-z0-9._-]{1,64}$", "description": "The assignment offer of an offer_ entry, and of no other; its account is target_user_id, by id, never an address."},
     "replaced_by_offer_id": {"type": "string", "pattern": "^(?!\\.{1,2}$)[A-Za-z0-9._-]{1,64}$", "description": "On an offer_withdrawn entry only: the newer offer of the device that withdrew this one."},
-    "contest_id": {"type": "string", "pattern": "^ctst-[0-9]+$", "description": "The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of no other: an opaque id, never anything of the claimant."},
+    "contest_id": {"type": "string", "pattern": "^ctst-[0-9]+$", "description": "The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of a `device_removed` or `credentials_revoked` entry that the holder's Fleet Owner made to end it, and of no other: an opaque id, never anything of the claimant."},
     "request_id": {"type": "string", "pattern": "^req-[0-9]+$"}
   }
 }

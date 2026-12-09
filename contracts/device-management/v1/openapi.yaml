@@ -39,6 +39,8 @@ info:
     One device id is bound to one node key (the firmware's authority contract, section 3.5, rule 1). A bind that presents an
     id another key holds is refused, and the holder is contested: every operation that would send to it or act through it is
     `device_contested` until an Instance Admin, who reads the open contests and resolves each as `keep` or `retire`, has decided.
+    Its Fleet Owner may still cut it off: removing it, revoking it and reporting it lost are not refused, and a removal or
+    revocation ends the contest (the audit entry of the removal or revocation carries the contest's id).
 
     The Console sends one console line to a device as the firmware's signed `cli.run`, at once as one job, with no preview and
     no confirmation (the owner decided that a line runs when it is sent and is still audited), and the firmware's own privilege
@@ -891,7 +893,8 @@ paths:
       summary: Decide whose a contested device id is
       description: |
         An Instance Admin resolves one open contest, under an `Idempotency-Key`. `keep` clears it: the holder works again and the
-        claimant stays refused. `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its
+        claimant stays refused: the Backend remembers the refused key for that device id and never shows it, so that the same key
+        claiming the id again opens no contest, while another key opens a new one. `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its
         assignment ended, its pending offer withdrawn, its live logs ended, and it is in no fleet), or, for a bound enrolment,
         ends it `failed` with its job refused for `authority`. The request checks, in this order: the session and the key (400
         without one); the account (`forbidden` for any account that is not an Instance Admin, whether or not the contest exists);
@@ -1104,7 +1107,7 @@ components:
       description: |
         The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
         `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
-        `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+        `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, other than a removal, a revocation or a report of loss, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { e: { externalValue: fixtures/error-stale-preview.json } } } }
     Unprocessable:
       description: 'The value is refused: `invalid_value` (also a page `limit` outside 1 to 200, a malformed `cursor`, a list of changes that is empty, longer than 16, names a key twice or a key the kind does not write, and the apply of a preview with an invalid change), `user_not_in_fleet`, `role_mismatch`, `proof_invalid`, `release_not_published`, `release_incompatible`.'
@@ -1243,7 +1246,7 @@ components:
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
         device_rev: { type: integer, minimum: 0 }
-        contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`; reads still work. Absent otherwise.' }
+        contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.' }
 
     ReleaseList:
       type: object
@@ -1714,7 +1717,7 @@ components:
         subscription_id: { type: string, pattern: '^tail-[0-9]+$', description: 'The live log subscription of a `logtail_` entry, and of no other.' }
         offer_id: { $ref: '#/components/schemas/Id', description: 'The assignment offer of an `offer_` entry, and of no other. Its account is `target_user_id`, by id: never an address.' }
         replaced_by_offer_id: { $ref: '#/components/schemas/Id', description: 'On an `offer_withdrawn` entry only: the newer offer of the device that withdrew this one.' }
-        contest_id: { type: string, pattern: '^ctst-[0-9]+$', description: 'The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of no other: an opaque id, never anything of the claimant.' }
+        contest_id: { type: string, pattern: '^ctst-[0-9]+$', description: 'The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of a `device_removed` or `credentials_revoked` entry that the holder''s Fleet Owner made to end it, and of no other: an opaque id, never anything of the claimant.' }
         request_id: { type: string, pattern: '^req-[0-9]+$' }
 
     AssignmentOfferState:
@@ -1873,7 +1876,7 @@ components:
         identity_sync: { type: string, enum: [none, pending, done, failed], description: 'The device-side step of the last assignment or unassignment. The Backend''s assignment is in force whatever it is.' }
         update: { oneOf: [{ $ref: '#/components/schemas/UpdateSummary' }, { type: 'null' }] }
         device_rev: { type: integer, minimum: 0 }
-        contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`; reads still work. Absent otherwise.' }
+        contested: { type: boolean, const: true, description: 'Present, and `true`, only while another node key has claimed this device''s id and an Instance Admin has not yet decided whose it is (the firmware''s authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.' }
         name: { oneOf: [{ $ref: '#/components/schemas/ReportedName' }, { type: 'null' }], description: 'The name the device last reported, or null.' }
         last_heard_at: { type: [integer, 'null'], minimum: 0, description: 'The last time any peer of the Deployment heard anything from the device, or null. It is never proof that the device is reachable now.' }
         battery: { oneOf: [{ $ref: '#/components/schemas/ReportedBattery' }, { type: 'null' }] }

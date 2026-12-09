@@ -71,10 +71,10 @@ const doc = (name) => JSON.parse(readFileSync(`device-management/v1/cases/${name
 const findCase = (f, id) => f.cases.find((c) => c.id === id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-test('the Device Management API contract validates, with 240 cases', () => {
+test('the Device Management API contract validates, with 242 cases', () => {
   const r = quiet(() => validateDeviceManagement());
   assert.equal(r.failures, 0);
-  assert.equal(r.cases, 240);
+  assert.equal(r.cases, 242);
   assert.ok(r.cases >= 40);
 });
 
@@ -1445,10 +1445,10 @@ test('the planted literals: a case that reports one is replayed and an audit pag
   assert.ok(replayCase(findCase(clone(doc('reads')), 'rd-04'), bad).some((m) => /something a device reported is in an audit page/.test(m)));
 });
 
-test('the case files are what the README says: two hundred and forty cases, in fifteen files', () => {
+test('the case files are what the README says: two hundred and forty-two cases, in fifteen files', () => {
   const ctx = buildContext();
   assert.equal(ctx.caseFiles.length, 15);
-  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 240);
+  assert.equal(Object.values(ctx.files).reduce((n, f) => n + f.cases.length, 0), 242);
   assert.equal(ctx.files['offers.json'].cases.length, 20);
   assert.equal(ctx.files['update.json'].cases.length, 21);
   assert.equal(ctx.files['console.json'].cases.length, 17);
@@ -4524,7 +4524,7 @@ test('the replay refuses an unlock secret that leaves the bind answer: a read of
 });
 
 // ---- draft.12: a contested device id, and the Instance Admin who decides it
-import { CONTEST_OPERATIONS, CONTEST_OUTCOMES, REASONS } from './device-management-reference.mjs';
+import { CONTEST_OPERATIONS, CONTEST_OUTCOMES, OWNER_ESCAPES, REASONS } from './device-management-reference.mjs';
 const contestedWorld = (patch) => {
   const w = world(patch);
   w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
@@ -4544,10 +4544,12 @@ test('a contested device is refused what would send to it, listed unsupported wi
   for (const [op, o] of Object.entries(OPERATIONS)) {
     const av = w.availability(op, dev);
     if (o.kind === 'enrol') continue;
-    if (o.kind === 'direct') assert.notEqual(av.reason, REASONS.contested, op);
+    if (o.kind === 'direct' || OWNER_ESCAPES.includes(op)) assert.notEqual(av.reason, REASONS.contested, op);
     else assert.deepEqual([av.availability, av.reason], ['unsupported', REASONS.contested], op);
   }
-  for (const [op, body] of [['firmware.update', { release_id: 'rel-3' }], ['device.unassign', {}], ['device.offer', { account_id: 'u-user-3' }], ['device.move', { fleet_id: 'fl-d' }], ['device.remove', {}], ['device.revoke', {}], ['device.report_lost', {}], ['device.reboot', {}], ['config.apply', { changes: [{ key: 'name', value: 'x' }] }]]) {
+  for (const op of OWNER_ESCAPES) assert.equal(w.previewOperation('u-owner-b', 'dev-5', { operation: op }).status, 200, op);
+  assert.deepEqual(OWNER_ESCAPES, ['device.remove', 'device.revoke', 'device.report_lost']);
+  for (const [op, body] of [['firmware.update', { release_id: 'rel-3' }], ['device.unassign', {}], ['device.offer', { account_id: 'u-user-3' }], ['device.move', { fleet_id: 'fl-d' }], ['device.reboot', {}], ['config.apply', { changes: [{ key: 'name', value: 'x' }] }]]) {
     assert.equal(w.previewOperation('u-owner-b', 'dev-5', { operation: op, ...body }).error?.code, 'device_contested', op);
   }
   assert.equal(w.startRead('u-owner-b', 'dev-5', { operation: 'health.read' }, { idempotency_key: 'k' }).error.code, 'device_contested');
@@ -4654,4 +4656,62 @@ test('an Instance Admin keeps or retires a contest, once, under a key, and nobod
   b.resolveContest('u-admin', 'ctst-1', { outcome: 'retire' }, { idempotency_key: 'k' });
   assert.deepEqual([b.enrolments.get('enr-1').state, b.jobs[0].state, b.jobs[0].outcome.reason, b.enrolments.get('enr-1').contested], ['failed', 'refused', 'authority', false]);
   assert.equal(b.bindEnrolment('u-owner-a', 'enr-2', claimBind(b, 'enr-2', 'new-0002', syntheticUid('new-0001'))).status, 200);
+});
+
+test('the Fleet Owner of a contested device may remove or revoke it, which ends the contest, audited with its id; the claimant stays refused', () => {
+  for (const op of ['device.remove', 'device.revoke']) {
+    const w = contestedWorld();
+    const k = w.audit.length;
+    const pv = w.previewOperation('u-owner-b', 'dev-5', { operation: op });
+    assert.equal(pv.status, 200);
+    const done = w.applyPreview('u-owner-b', pv.body.preview_id, { idempotency_key: 'k1', confirm_token: pv.body.confirm_token });
+    assert.equal(done.status, 202, op);
+    const dev = w.devices['dev-5'];
+    assert.equal(dev.contested, false);
+    assert.equal(w.contests.get('ctst-1').state, 'resolved_by_owner');
+    assert.deepEqual(w.listContests('u-admin').body.items, []);
+    assert.equal(w.resolveContest('u-admin', 'ctst-1', { outcome: 'keep' }, { idempotency_key: 'k2' }).error.code, 'not_found');
+    const entry = w.audit.slice(k).find((x) => x.action === (op === 'device.remove' ? 'device_removed' : 'credentials_revoked'));
+    assert.equal(entry.contest_id, 'ctst-1');
+    assert.equal(w.audit.slice(k).filter((x) => x.contest_id !== undefined).length, 1);
+    // the claimant opens nothing again, and another key is not refused by the memory
+    const n = w.audit.length;
+    assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', claimBind(w, 'enr-1', 'new-0001', syntheticUid('dev-5'))).error.code, 'already_enrolled');
+    assert.deepEqual([w.contests.size, w.audit.length], [1, n], op);
+  }
+  // a report of loss is allowed and leaves the contest open, and a contested device that is not removed or revoked has none of this
+  const l = contestedWorld();
+  const pv = l.previewOperation('u-owner-b', 'dev-5', { operation: 'device.report_lost' });
+  assert.equal(l.applyPreview('u-owner-b', pv.body.preview_id, { idempotency_key: 'k1', confirm_token: pv.body.confirm_token }).status, 202);
+  assert.equal(l.contests.get('ctst-1').state, 'open');
+  assert.equal(l.devices['dev-5'].contested, true);
+  assert.equal(l.listContests('u-admin').body.items.length, 1);
+  // a device that is not contested writes no contest id when it is removed
+  const q = world();
+  const pq = q.previewOperation('u-owner-b', 'dev-5', { operation: 'device.remove' });
+  q.applyPreview('u-owner-b', pq.body.preview_id, { idempotency_key: 'k1', confirm_token: pq.body.confirm_token });
+  assert.equal(q.audit.some((x) => x.contest_id !== undefined), false);
+});
+
+test('a kept contest remembers the refused key for that device id, privately: the same key opens nothing again and another key opens a new contest', () => {
+  const w = contestedWorld();
+  w.createEnrolment('u-owner-a', 'fl-a', { role: 'companion' });
+  // a second key refused while the contest is open is remembered too
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', claimBind(w, 'enr-1', 'new-0002', syntheticUid('dev-5'))).error.code, 'already_enrolled');
+  w.resolveContest('u-admin', 'ctst-1', { outcome: 'keep' }, { idempotency_key: 'k' });
+  const n = w.audit.length;
+  for (const label of ['new-0001', 'new-0002']) {
+    assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', claimBind(w, 'enr-1', label, syntheticUid('dev-5'))).error.code, 'already_enrolled');
+  }
+  assert.deepEqual([w.contests.size, w.audit.length, w.devices['dev-5'].contested], [1, n, false]);
+  assert.equal(w.bindEnrolment('u-owner-a', 'enr-1', claimBind(w, 'enr-1', 'new-0003', syntheticUid('dev-5'))).error.code, 'already_enrolled');
+  assert.deepEqual([w.contests.size, w.devices['dev-5'].contested, w.listContests('u-admin').body.items.map((c) => c.contest_id)], [2, true, ['ctst-2']]);
+  // the memory is for that device id: the same key against another id opens its own contest
+  const m = contestedWorld();
+  m.resolveContest('u-admin', 'ctst-1', { outcome: 'keep' }, { idempotency_key: 'k' });
+  assert.equal(m.bindEnrolment('u-owner-a', 'enr-1', claimBind(m, 'enr-1', 'new-0001', syntheticUid('dev-1'))).error.code, 'already_enrolled');
+  assert.equal(m.devices['dev-1'].contested, true);
+  // nothing of the claimant is visible: no view, list item, answer or audit entry carries a key
+  const key = [...m.refusedClaims][0].split('|')[1];
+  for (const doc of [m.listContests('u-admin').body, m.getDevice('u-owner-b', 'dev-5').body, m.audit, m.resolveContest('u-admin', 'ctst-2', { outcome: 'keep' }, { idempotency_key: 'k5' }).body]) assert.equal(JSON.stringify(doc).includes(key), false);
 });

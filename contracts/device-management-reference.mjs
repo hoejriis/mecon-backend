@@ -81,6 +81,8 @@ export const SYSTEM = 'system';
 /** The Instance Admin's own operations on contested device ids (the firmware's authority contract, section 3.5, rule 1): the list of open contests and their resolution. They are no device operation and are not in the allowlist of `OPERATIONS`, which an Instance Admin who does not own the fleet is in none of. */
 export const CONTEST_OPERATIONS = { 'contests.list': { allow: ['instance_admin'] }, 'contest.resolve': { allow: ['instance_admin'] } };
 /** How an Instance Admin resolves a contest: `keep` clears it, the holder works again and the claimant stays refused; `retire` removes the holder as a Fleet Owner's removal would. */
+/** The operations that stay open to the Fleet Owner of a contested device: they cut a device off and never send to it as live. */
+export const OWNER_ESCAPES = ['device.remove', 'device.revoke', 'device.report_lost'];
 export const CONTEST_OUTCOMES = ['keep', 'retire'];
 /** What the system does by itself, each triggered by an event on the accepting peer and never asked for by any principal: `callable_by` is empty for every row. */
 export const SYSTEM_OPERATIONS = {
@@ -512,6 +514,7 @@ export class Backend {
     this.auditDown = false;
     /** The contests of device ids: opened by a refused claim on a bound id, closed by an Instance Admin. */
     this.contests = new Map();
+    this.refusedClaims = new Set();
     /** Whether this Deployment hands each device it provisions a local unlock secret (the firmware's authority contract, sections 6.1 and 10). */
     this.unlockSecrets = setup.unlock_secret === true;
     /** Whether the release catalogue cannot be read: the releases of a device are not listed and the release of an update is not resolved, each `unavailable`. */
@@ -549,7 +552,8 @@ export class Backend {
   /** Whether an operation may still be asked of a device whose credentials are revoked: a read of the Backend's own records, its removal, and a report that a revoked device is lost. Anything that would send to it, or treat it as live, may not. */
   stillAllowed(operation, dev) {
     // a device whose id is contested is read, and nothing is sent to it or done through it until an Instance Admin has decided
-    if (dev.contested === true && OPERATIONS[operation].kind !== 'direct') return false;
+    // (the owner of the fleet may still cut it off: removing, revoking and reporting it lost de-escalate, and are never blocked)
+    if (dev.contested === true && OPERATIONS[operation].kind !== 'direct' && !OWNER_ESCAPES.includes(operation)) return false;
     if (this.live(dev)) return true;
     return OPERATIONS[operation].kind === 'direct' || operation === 'device.remove' || (operation === 'device.report_lost' && this.lifecycleOf(dev) === 'revoked');
   }
@@ -1533,16 +1537,32 @@ export class Backend {
    * more. A removed device is in no fleet and has nobody to tell, so it is refused and not contested. The audit being down changes no
    * answer, because a refusal changes nothing: then nothing is opened, and the claim is refused all the same.
    */
-  openContest(holder) {
+  openContest(holder, nodeKey) {
     if (this.auditDown || !holder.fleet) return null;
     const target = holder.device_id ? this.devices[holder.device_id] : this.enrolments.get(holder.enrolment_id);
-    if (target.contested === true) return null;
+    if (target.contested === true) {
+      // the open contest learns one more claimant: a decision is about every key that was refused while it was open
+      [...this.contests.values()].find((c) => c.state === 'open' && (c.device_id ?? null) === (holder.device_id ?? null) && (c.enrolment_id ?? null) === (holder.enrolment_id ?? null))?.claimants.add(nodeKey);
+      return null;
+    }
     const id = `ctst-${++this.counters.cst}`;
     target.contested = true;
-    this.contests.set(id, { id, fleet_id: holder.fleet, device_id: holder.device_id ?? null, enrolment_id: holder.enrolment_id ?? null, opened_at: this.now, state: 'open' });
+    this.contests.set(id, { id, fleet_id: holder.fleet, device_id: holder.device_id ?? null, enrolment_id: holder.enrolment_id ?? null, opened_at: this.now, state: 'open', claimants: new Set([nodeKey]), uid: target.uid });
     if (holder.device_id) this.bump(holder.device_id);
     this.writeAudit(SYSTEM, 'device_id_contested', { fleet_id: holder.fleet, device_id: holder.device_id, enrolment_id: holder.enrolment_id, contest_id: id });
     return id;
+  }
+  /** What a decision leaves behind: the keys refused while a contest was open stay refused for that device id, and open no contest again. Backend-internal, never shown. */
+  rememberClaimants(c) { for (const k of c.claimants) this.refusedClaims.add(`${c.uid}|${k}`); }
+  /** The Fleet Owner's removal or revocation of a contested holder ends its contest: `resolved_by_owner`. Returns the contest's id, or undefined. */
+  closeContestByOwner(deviceId, dev) {
+    if (dev.contested !== true) return undefined;
+    const c = [...this.contests.values()].find((x) => x.state === 'open' && x.device_id === deviceId);
+    dev.contested = false;
+    if (!c) return undefined;
+    c.state = 'resolved_by_owner';
+    this.rememberClaimants(c);
+    return c.id;
   }
   contestView(c) { return { contest_id: c.id, fleet_id: c.fleet_id, device_id: c.device_id, enrolment_id: c.enrolment_id, opened_at: c.opened_at }; }
   /** The open contests of device ids, oldest first, for an Instance Admin and nobody else: ids only, and nothing of the claimant beyond the opaque id of the contest. */
@@ -1578,6 +1598,7 @@ export class Backend {
     let cleared = null;
     if (outcome === 'keep') {
       (dev ?? en).contested = false;
+      this.rememberClaimants(c);
       if (dev) this.bump(c.device_id);
     } else if (dev) {
       cleared = this.revokeDevice(c.device_id, dev, 'revoked');
@@ -1631,7 +1652,8 @@ export class Backend {
     // the answer is the one of a known device, which names no fleet. It changes nothing else, so the audit being down does not change it, and a removed device, which is in no fleet, has no audit to tell
     const holder = this.holderOfDeviceId(d.device_uid, d.node_key);
     if (holder) {
-      this.openContest(holder);
+      // a key an Instance Admin already refused for this id, or that the holder's owner already cut off, opens nothing again
+      if (!this.refusedClaims.has(`${d.device_uid}|${d.node_key}`)) this.openContest(holder, d.node_key);
       return this.fail('already_enrolled');
     }
     if (d.deployment_state === 'corrupt') return this.fail('invalid_value');
@@ -1889,6 +1911,7 @@ export class Backend {
     let job = null;
     let action;
     let cleared;
+    let contestClosed;
     let offer = null;
     /** Pending offers this apply withdraws besides the one it names: an older offer of the device, or every pending one when its place or its credentials end. */
     const withdrawn = [];
@@ -1951,6 +1974,7 @@ export class Backend {
       action = 'device_moved';
     } else {
       cleared = this.revokeDevice(p.device, dev, p.operation === 'device.report_lost' ? 'lost' : 'revoked');
+      if (p.operation !== 'device.report_lost') contestClosed = this.closeContestByOwner(p.device, dev);
       if (p.operation === 'device.remove') { dev.removed = true; dev.fleet = null; }
       action = LIFECYCLE_ACTIONS[p.operation];
     }
@@ -1962,6 +1986,7 @@ export class Backend {
     if (offer) { ids.offer_id = offer.id; ids.target_user_id = offer.account_id; }
     if (p.operation === 'device.move') ids.from_fleet_id = fleetBefore;
     if (cleared) ids.target_user_id = cleared;
+    if (contestClosed) ids.contest_id = contestClosed;
     if (p.args.release_id) ids.release_id = p.args.release_id;
     if (p.operation === 'device.assign' || p.operation === 'device.unassign') ids.target_user_id = p.operation === 'device.assign' ? p.args.user_id : job.args.user_id;
     if (CONFIG_KINDS[p.operation]) ids.config_keys = p.args.changes.map((ch) => ch.key);

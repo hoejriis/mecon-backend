@@ -5,7 +5,7 @@
  "cases": [
   {
    "id": "cst-01",
-   "title": "A contested device refuses everything that would send to it or act through it with device_contested, and nothing else: its fleet reads it, its configuration, its offers and its audit, and sees it marked contested in the device and the inventory",
+   "title": "A contested device refuses everything that would send to it or act through it with device_contested, except that its Fleet Owner may still remove it, revoke it and report it lost: its fleet reads it, its configuration, its offers and its audit, and sees it marked contested in the device and the inventory",
    "rules": [
     "dm-contest-effects",
     "dm-enrol-contested"
@@ -112,12 +112,41 @@
      "actor": "u-owner-b",
      "device": "dev-5",
      "body": {
-      "operation": "device.remove"
+      "operation": "device.offer",
+      "account_id": "u-user-3"
      },
      "expect": {
       "status": 409,
       "code": "device_contested",
       "retryable": false
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.move",
+      "fleet_id": "fl-d"
+     },
+     "expect": {
+      "status": 409,
+      "code": "device_contested",
+      "retryable": false
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.remove"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "device.remove"
+      }
      }
     },
     {
@@ -128,9 +157,10 @@
       "operation": "device.revoke"
      },
      "expect": {
-      "status": 409,
-      "code": "device_contested",
-      "retryable": false
+      "status": 200,
+      "body": {
+       "operation": "device.revoke"
+      }
      }
     },
     {
@@ -138,13 +168,13 @@
      "actor": "u-owner-b",
      "device": "dev-5",
      "body": {
-      "operation": "device.offer",
-      "account_id": "u-user-3"
+      "operation": "device.report_lost"
      },
      "expect": {
-      "status": 409,
-      "code": "device_contested",
-      "retryable": false
+      "status": 200,
+      "body": {
+       "operation": "device.report_lost"
+      }
      }
     },
     {
@@ -632,6 +662,103 @@
          "contest_id": "ctst-1"
         }
        ]
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "firmware.update",
+      "release_id": "rel-3"
+     },
+     "expect": {
+      "status": 200,
+      "body": {
+       "operation": "firmware.update"
       }
      }
     },
@@ -1428,6 +1555,459 @@
       "status": 200,
       "body": {
        "state": "bound"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cst-07",
+   "title": "The Fleet Owner of a contested device may cut it off: removing it or revoking it ends its contest, audited as the removal or revocation with the contest's id, and the claimant stays refused and opens nothing again; reporting it lost leaves the contest to the Instance Admin",
+   "rules": [
+    "dm-contest-effects",
+    "dm-contest-admin",
+    "dm-lifecycle-owners"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e71",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.remove"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-b",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
+      }
+     }
+    },
+    {
+     "do": "resolve",
+     "actor": "u-admin",
+     "contest": "ctst-1",
+     "body": {
+      "outcome": "keep"
+     },
+     "idem": "k-r1",
+     "expect": {
+      "status": 404,
+      "code": "not_found"
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-b",
+     "fleet": "fl-b",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "device_id_contested",
+         "contest_id": "ctst-1"
+        },
+        {
+         "action": "device_removed",
+         "actor_id": "u-owner-b",
+         "fleet_id": "fl-b",
+         "device_id": "dev-5",
+         "contest_id": "ctst-1"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "fa2239dd097a29a0c3270c5753ac7a7de5fa5f3e0c38b2067ab4a455e1caf6b0",
+       "device_id_sig_nonce": "gJvpt+JyWx0H9xeyfA+io/VUpnGRbQy2cato3PXFQd6aj0xODmHxF81u3PsGfmPbN0rcK6U1ACd0y9dTzs5PBw==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
+      }
+     }
+    },
+    {
+     "do": "peek",
+     "what": "audit",
+     "expect": {
+      "count": 3
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "401e4f1c672eda82f48c9c67f7e992b5",
+       "node_key": "b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934",
+       "device_id_sig_nonce": "Yx9Sd6MQ/QNvTFbU8GUYD0RITJ70dJfI7nx4dDhg1FK7QmXnmRxxqybgkGiWePYX4Kj+sgv6k51KqDzm3mh6Cg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "body": {
+      "operation": "device.revoke"
+     },
+     "as": "p2",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-a",
+     "preview": "$p2",
+     "idem": "k-2",
+     "confirm": "$p2",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
+      }
+     }
+    },
+    {
+     "do": "audit",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "entries": [
+        {
+         "action": "device_id_contested",
+         "contest_id": "ctst-2"
+        },
+        {
+         "action": "credentials_revoked",
+         "actor_id": "u-owner-a",
+         "device_id": "dev-1",
+         "contest_id": "ctst-2"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "device",
+     "actor": "u-owner-a",
+     "device": "dev-1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "device_id": "dev-1",
+       "lifecycle": "revoked"
+      }
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "401e4f1c672eda82f48c9c67f7e992b5",
+       "node_key": "b10d7dabf60421cee973efed59aa78f3262027dd6e0498efc64f52d1cf14d934",
+       "device_id_sig_nonce": "Yx9Sd6MQ/QNvTFbU8GUYD0RITJ70dJfI7nx4dDhg1FK7QmXnmRxxqybgkGiWePYX4Kj+sgv6k51KqDzm3mh6Cg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "cst-08",
+   "title": "Reporting a contested device lost is allowed to its Fleet Owner and leaves its contest open for the Instance Admin, who can still decide it; the device is then told as lost and a contested device that is not lost is told device_contested",
+   "rules": [
+    "dm-contest-effects",
+    "dm-contest-admin",
+    "dm-lifecycle-owners"
+   ],
+   "steps": [
+    {
+     "do": "enrol",
+     "actor": "u-owner-a",
+     "fleet": "fl-a",
+     "body": {
+      "role": "companion"
+     },
+     "idem": "k-e72",
+     "expect": {
+      "status": 201
+     }
+    },
+    {
+     "do": "bind",
+     "actor": "u-owner-a",
+     "enrolment": "enr-1",
+     "body": {
+      "fleet_id": "fl-a",
+      "binding_nonce": "a7c603e7cb78fcd546c63a0e7318f319",
+      "connection": {
+       "transport": "usb"
+      },
+      "device": {
+       "device_uid": "72aa253a7e977a9cce3f0df723e26ec0",
+       "node_key": "52ff075738396c0447c98bb39ceaa6325dd272c997b1a2398e57289a9c044a6b",
+       "device_id_sig_nonce": "IE2dzgTq/zzO23Dib0pxss9zoKdRSKViqtl0+Fq7sRjoWTxx8jn9FJiLJYm2mb+B1GZLbxbIhrbOn2PvBDhjDg==",
+       "hardware": "hw-a",
+       "role": "companion",
+       "deployment_state": "none",
+       "firmware_version": "0.3.18",
+       "capabilities": [
+        "health.read",
+        "update.ota"
+       ]
+      }
+     },
+     "expect": {
+      "status": 409,
+      "code": "already_enrolled"
+     }
+    },
+    {
+     "do": "preview",
+     "actor": "u-owner-b",
+     "device": "dev-5",
+     "body": {
+      "operation": "device.report_lost"
+     },
+     "as": "p1",
+     "expect": {
+      "status": 200
+     }
+    },
+    {
+     "do": "apply",
+     "actor": "u-owner-b",
+     "preview": "$p1",
+     "idem": "k-1",
+     "confirm": "$p1",
+     "expect": {
+      "status": 202,
+      "body": {
+       "job": null
+      }
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": [
+        {
+         "contest_id": "ctst-1",
+         "device_id": "dev-5"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "resolve",
+     "actor": "u-admin",
+     "contest": "ctst-1",
+     "body": {
+      "outcome": "retire"
+     },
+     "idem": "k-r1",
+     "expect": {
+      "status": 200,
+      "body": {
+       "outcome": "retire",
+       "device_id": "dev-5"
+      }
+     }
+    },
+    {
+     "do": "contests",
+     "actor": "u-admin",
+     "expect": {
+      "status": 200,
+      "body": {
+       "items": []
       }
      }
     }

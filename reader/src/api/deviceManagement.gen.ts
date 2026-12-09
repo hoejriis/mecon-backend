@@ -617,7 +617,8 @@ export interface paths {
         /**
          * Decide whose a contested device id is
          * @description An Instance Admin resolves one open contest, under an `Idempotency-Key`. `keep` clears it: the holder works again and the
-         *     claimant stays refused. `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its
+         *     claimant stays refused: the Backend remembers the refused key for that device id and never shows it, so that the same key
+         *     claiming the id again opens no contest, while another key opens a new one. `retire` removes the holder as a Fleet Owner's removal does (its credentials revoked, its
          *     assignment ended, its pending offer withdrawn, its live logs ended, and it is in no fleet), or, for a bound enrolment,
          *     ends it `failed` with its job refused for `authority`. The request checks, in this order: the session and the key (400
          *     without one); the account (`forbidden` for any account that is not an Instance Admin, whether or not the contest exists);
@@ -799,7 +800,7 @@ export interface components {
             update: components["schemas"]["UpdateSummary"] | null;
             device_rev: number;
             /**
-             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`; reads still work. Absent otherwise.
+             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
              * @constant
              */
             contested?: true;
@@ -1195,7 +1196,7 @@ export interface components {
             offer_id?: components["schemas"]["Id"];
             /** @description On an `offer_withdrawn` entry only: the newer offer of the device that withdrew this one. */
             replaced_by_offer_id?: components["schemas"]["Id"];
-            /** @description The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of no other: an opaque id, never anything of the claimant. */
+            /** @description The contest of a device id that a `device_id_contested`, `device_contest_kept` or `device_contest_retired` entry is about, and of a `device_removed` or `credentials_revoked` entry that the holder's Fleet Owner made to end it, and of no other: an opaque id, never anything of the claimant. */
             contest_id?: string;
             request_id: string;
         };
@@ -1323,7 +1324,7 @@ export interface components {
             update: components["schemas"]["UpdateSummary"] | null;
             device_rev: number;
             /**
-             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`; reads still work. Absent otherwise.
+             * @description Present, and `true`, only while another node key has claimed this device's id and an Instance Admin has not yet decided whose it is (the firmware's authority contract, section 3.5, rule 1). Every operation that would send to the device or be done through it is then `device_contested`, except that its Fleet Owner may still remove it, revoke it and report it lost; reads still work. Absent otherwise.
              * @constant
              */
             contested?: true;
@@ -1563,7 +1564,7 @@ export interface components {
         /**
          * @description The request is right and the state is not: `already_enrolled`, `wrong_fleet`, `enrolment_state`, `device_assigned`,
          *     `not_assigned`, `assignment_limit`, `device_busy`, `needs_recovery`, `not_reachable`, `not_cancellable`,
-         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
+         *     `device_revoked` (the device's credentials are revoked, and the request would act on it as live), `device_contested` (another key claimed the device's id and an Instance Admin has not decided: the request would send to the device or act through it, other than a removal, a revocation or a report of loss, or confirms an enrolment whose id is contested), `stale_preview`, `preview_expired`, `preview_consumed`, `confirmation_invalid`, `idempotency_conflict`.
          */
         Conflict: {
             headers: {

@@ -3056,16 +3056,18 @@ const KEEP = { outcome: 'keep' };
 const RETIRE = { outcome: 'retire' };
 const CONTESTED = e(409, 'device_contested', { retryable: false });
 const contestCases = file('contests', [
-  c('cst-01', 'A contested device refuses everything that would send to it or act through it with device_contested, and nothing else: its fleet reads it, its configuration, its offers and its audit, and sees it marked contested in the device and the inventory', ['dm-contest-effects', 'dm-enrol-contested'], [
+  c('cst-01', 'A contested device refuses everything that would send to it or act through it with device_contested, except that its Fleet Owner may still remove it, revoke it and report it lost: its fleet reads it, its configuration, its offers and its audit, and sees it marked contested in the device and the inventory', ['dm-contest-effects', 'dm-enrol-contested'], [
     enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
     claim('enr-1', 'new-0047', 'dev-5'),
     device('u-owner-b', 'dev-5', e(200, null, { body: { device_id: 'dev-5', contested: true } })),
     inventory('u-owner-b', 'fl-b', e(200, null, { body: { items: [{ device_id: 'dev-5', contested: true }] } })),
     preview('u-owner-b', 'dev-5', UPDATE('rel-3'), CONTESTED),
     preview('u-owner-b', 'dev-5', UNASSIGN, CONTESTED),
-    preview('u-owner-b', 'dev-5', REMOVE, CONTESTED),
-    preview('u-owner-b', 'dev-5', REVOKE, CONTESTED),
     preview('u-owner-b', 'dev-5', OFFER('u-user-3'), CONTESTED),
+    preview('u-owner-b', 'dev-5', MOVE('fl-d'), CONTESTED),
+    preview('u-owner-b', 'dev-5', REMOVE, e(200, null, { body: { operation: 'device.remove' } })),
+    preview('u-owner-b', 'dev-5', REVOKE, e(200, null, { body: { operation: 'device.revoke' } })),
+    preview('u-owner-b', 'dev-5', LOST, e(200, null, { body: { operation: 'device.report_lost' } })),
     read('u-owner-b', 'dev-5', HEALTH, 'k-1', CONTESTED),
     send('u-owner-b', 'dev-5', 'ver', 'k-2', CONTESTED),
     subscribe('u-owner-b', 'dev-5', CONTESTED),
@@ -3107,6 +3109,14 @@ const contestCases = file('contests', [
     contests('u-admin', e(200, null, { body: { items: [] } })),
     preview('u-owner-b', 'dev-5', UPDATE('rel-3'), e(200, null, { body: { operation: 'firmware.update' } })),
     audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ id: 'aud-2', action: 'device_id_contested' }, { id: 'aud-3', action: 'device_contest_kept', actor_id: 'u-admin', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] } })),
+    // the claimant the Instance Admin refused is remembered for this id: the same key claiming again opens nothing and writes nothing
+    peek('audit', { count: 3 }),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    peek('audit', { count: 3 }),
+    preview('u-owner-b', 'dev-5', UPDATE('rel-3'), e(200, null, { body: { operation: 'firmware.update' } })),
+    // another key is not remembered: it opens a new contest
     claim('enr-1', 'new-0048', 'dev-5'),
     contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-2', device_id: 'dev-5' }] } })),
     preview('u-owner-b', 'dev-5', UPDATE('rel-3'), CONTESTED),
@@ -3160,6 +3170,36 @@ const contestCases = file('contests', [
     bind('u-owner-a', 'enr-4', bindBody('fl-a', 'new-0050', {}, 'usb', { uidOf: 'new-0049' }), e(200, null, { body: { state: 'bound' } })),
   ]),
 ]);
+
+contestCases.cases.push(
+  c('cst-07', 'The Fleet Owner of a contested device may cut it off: removing it or revoking it ends its contest, audited as the removal or revocation with the contest\'s id, and the claimant stays refused and opens nothing again; reporting it lost leaves the contest to the Instance Admin', ['dm-contest-effects', 'dm-contest-admin', 'dm-lifecycle-owners'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    ...lifecycle(1, 'dev-5', REMOVE, 'u-owner-b'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    resolve('u-admin', 'ctst-1', KEEP, 'k-r1', e(404, 'not_found')),
+    audit('u-owner-b', { fleet: 'fl-b' }, e(200, null, { body: { entries: [{ action: 'device_id_contested', contest_id: 'ctst-1' }, { action: 'device_removed', actor_id: 'u-owner-b', fleet_id: 'fl-b', device_id: 'dev-5', contest_id: 'ctst-1' }] } })),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    claim('enr-1', 'new-0048', 'dev-5'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    peek('audit', { count: 3 }),
+    claim('enr-1', 'new-0049', 'dev-1'),
+    ...lifecycle(2, 'dev-1', REVOKE, 'u-owner-a'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+    audit('u-owner-a', { device: 'dev-1' }, e(200, null, { body: { entries: [{ action: 'device_id_contested', contest_id: 'ctst-2' }, { action: 'credentials_revoked', actor_id: 'u-owner-a', device_id: 'dev-1', contest_id: 'ctst-2' }] } })),
+    device('u-owner-a', 'dev-1', e(200, null, { body: { device_id: 'dev-1', lifecycle: 'revoked' } })),
+    claim('enr-1', 'new-0049', 'dev-1'),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+  ]),
+  c('cst-08', 'Reporting a contested device lost is allowed to its Fleet Owner and leaves its contest open for the Instance Admin, who can still decide it; the device is then told as lost and a contested device that is not lost is told device_contested', ['dm-contest-effects', 'dm-contest-admin', 'dm-lifecycle-owners'], [
+    enrol('u-owner-a', 'fl-a', { role: 'companion' }, e(201)),
+    claim('enr-1', 'new-0047', 'dev-5'),
+    ...lifecycle(1, 'dev-5', LOST, 'u-owner-b'),
+    contests('u-admin', e(200, null, { body: { items: [{ contest_id: 'ctst-1', device_id: 'dev-5' }] } })),
+    resolve('u-admin', 'ctst-1', RETIRE, 'k-r1', e(200, null, { body: { outcome: 'retire', device_id: 'dev-5' } })),
+    contests('u-admin', e(200, null, { body: { items: [] } })),
+  ]),
+);
 
 const worldFile = { contract: `mecon-device-management/${CONTRACT_VERSION}`, synthetic: true, note: 'The world every case starts from. A case that has a setup patch changes it before the first step: objects merge, arrays are replaced.', world: WORLD };
 emit('cases/world.json', JSON.stringify(worldFile, null, 1) + '\n');

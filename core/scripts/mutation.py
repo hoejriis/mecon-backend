@@ -250,6 +250,17 @@ def main(argv):
     if unknown:
         print(f"unknown mutant ids: {sorted(unknown)}")
         return 2
+    shard = os.environ.get("MUTATION_SHARD", "")  # "i/n": run every n-th mutant from the i-th (CI splits the run)
+    if shard:
+        try:
+            i, n = (int(x) for x in shard.split("/"))
+            assert 1 <= i <= n
+        except (ValueError, AssertionError):
+            print(f"MUTATION_SHARD must be i/n with 1 <= i <= n, not {shard!r}")
+            return 2
+        in_shard = {m[0] for k, m in enumerate(MUTANTS) if k % n == i - 1}
+        wanted = (wanted & in_shard) if wanted else in_shard
+        print(f"shard {i}/{n}: {len(wanted)} mutants")
     rc, out = run_tests()
     if rc != 0:
         print("control run FAILED; no mutant was tried\n" + out[-3000:])

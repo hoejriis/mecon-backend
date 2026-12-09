@@ -299,8 +299,11 @@ def facade_args(core_url: str, token_file: str, origin: str, trusted_proxies: li
 
 
 async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, trusted_proxies: list[str],
-              stop: asyncio.Event, ready: asyncio.Future | None = None) -> None:
-    """Serve until `stop` is set. `ready` (if given) gets the facade's base URL once everything listens."""
+              stop: asyncio.Event, ready: asyncio.Future | None = None, tls_cert: str | None = None,
+              tls_key: str | None = None) -> None:
+    """Serve until `stop` is set. `ready` (if given) gets the facade's base URL once everything listens. With
+    `tls_cert` and `tls_key` the facade itself serves TLS (for a client that keeps a Secure cookie only over https,
+    with no reverse proxy in front); the internal port stays plain loopback."""
     from .. import __main__ as facade_main
     from .control import serve_control
 
@@ -319,7 +322,7 @@ async def run(endpoint: Endpoint, *, host: str, port: int, control_socket: str, 
             try:
                 async with serve_control(endpoint, control_socket):
                     async with serve(app, host, port, log_level="info", capture_signals=False,
-                                     proxy_headers=False) as url:
+                                     proxy_headers=False, ssl_certfile=tls_cert, ssl_keyfile=tls_key) as url:
                         log.warning("app test endpoint: facade on %s, origin %s; synthetic world, sign-in "
                                     "auto-approved after %ss", url, endpoint.origin, endpoint.rules.approve_after_s)
                         if ready is not None and not ready.done():

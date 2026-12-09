@@ -195,12 +195,14 @@ class _QuietServer(uvicorn.Server):
 
 @contextlib.asynccontextmanager
 async def serve(app, host: str = "127.0.0.1", port: int = 0, *, log_level: str = "warning",
-                capture_signals: bool = True, proxy_headers: bool = True):
+                capture_signals: bool = True, proxy_headers: bool = True, ssl_certfile: str | None = None,
+                ssl_keyfile: str | None = None):
     """Run `app` on `host`:`port` (default 127.0.0.1 and a free port) in this event loop; yields its base URL.
-    `proxy_headers=False` turns uvicorn's own X-Forwarded-For handling off (the facade has its own rule)."""
+    `proxy_headers=False` turns uvicorn's own X-Forwarded-For handling off (the facade has its own rule). With
+    `ssl_certfile` and `ssl_keyfile` it serves TLS and the URL is https."""
     config = uvicorn.Config(app, host=host, port=port, lifespan="off", log_level=log_level, access_log=False,
                             timeout_graceful_shutdown=1, loop="asyncio", http="h11", ws="none",
-                            proxy_headers=proxy_headers)
+                            proxy_headers=proxy_headers, ssl_certfile=ssl_certfile, ssl_keyfile=ssl_keyfile)
     server = (uvicorn.Server if capture_signals else _QuietServer)(config)
     task = asyncio.ensure_future(server.serve())
     for _ in range(500):
@@ -212,7 +214,7 @@ async def serve(app, host: str = "127.0.0.1", port: int = 0, *, log_level: str =
         raise RuntimeError("the stub server did not start")
     bound_host, bound_port = server.servers[0].sockets[0].getsockname()[:2]
     try:
-        yield f"http://{bound_host}:{bound_port}"
+        yield f"{'https' if ssl_certfile else 'http'}://{bound_host}:{bound_port}"
     finally:
         server.should_exit = True
         try:

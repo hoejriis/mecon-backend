@@ -266,13 +266,6 @@ def lookup(conn: sqlite3.Connection, credential: str) -> SessionView | None:
     return SessionView(row[0], row[1], row[2], row[3], row[4], row[5], bool(row[6]), row[7])
 
 
-def session_live(conn: sqlite3.Connection, user_id: str, session_ref: str, now: int) -> bool:
-    row = conn.execute("SELECT 1 FROM identity_sessions s JOIN identity_accounts a USING (account_id) "
-                       "WHERE s.session_id = ? AND s.account_id = ? AND s.ended_at IS NULL AND s.expires_at > ? "
-                       "AND a.state = 'active'", (session_ref, user_id, now)).fetchone()
-    return row is not None
-
-
 def end_session(conn: sqlite3.Connection, session_id: str, reason: str, now: int) -> bool:
     """End a live session and put it on the revocation feed. False when it had ended already."""
     cur = conn.execute("UPDATE identity_sessions SET ended_at = ?, end_reason = ? WHERE session_id = ? "

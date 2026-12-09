@@ -70,6 +70,16 @@ def test_disabling_an_account_revokes_its_sessions(rig):
     assert rig.lookup(cred).json() == {"reason": "revoked", "retryable": False}
 
 
+def test_a_live_session_of_an_account_no_longer_active_is_denied_revoked(rig):
+    # Disabling ends the sessions in the same transaction; the lookup still refuses a session whose account is not
+    # active on its own, so a state change made any other way cannot leave a session that works.
+    cred = signed_in(rig)
+    rig.core.writers["core"].call(lambda c: c.execute("UPDATE identity_accounts SET state = 'disabled'"))
+    with rig.core.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM identity_sessions WHERE ended_at IS NULL").fetchone()[0] == 2
+    assert rig.lookup(cred).json() == {"reason": "revoked", "retryable": False}
+
+
 def write(rig, cred, **kw):
     csrf = kw.pop("csrf", "__derive__")
     if csrf == "__derive__":

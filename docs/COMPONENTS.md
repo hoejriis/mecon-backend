@@ -78,7 +78,7 @@ The public Reader facade (`reader-backend/`, merged and not deployed) serves the
 - [`session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml): who a session is, and the revocation feed (adapter: `HttpSessionLookup`).
 - [`reader-core/v1`](../contracts/reader-core/v1/openapi.yaml): one operation per core-owned capability, such as conversations, send attempts, the event feed and leases (adapter: `HttpReaderCore`).
 
-These are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. No public core implementation exists yet; the facade has run only against fakes and a stub. See [migration status](MIGRATION_STATUS.md).
+These are internal routes on a private network, gated by a per-deployment service token; they must never be exposed through a public reverse proxy. The public core in [`core/`](../core/README.md) serves the session lookup and the reader-core login and logout operations; the facade has run against it for the Reader API session cases, and against fakes and a stub for everything else. See [migration status](MIGRATION_STATUS.md).
 
 ## Backend / broker / device
 
@@ -107,7 +107,7 @@ While the Backend moves in blocks, the existing hosted Backend implements Backen
 
 ## Framework note
 
-The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` exists as a foundation only: one process with six module skeletons, its storage, migrations, integrity checks, backup, config and internal health routes, and no domain behaviour yet (see [`core/README.md`](../core/README.md)).
+The target Backend is described as a Python modular monolith, with FastAPI named in the architecture decision. What is implemented is different: the Reader API facade in `reader-backend/`, the coverage service and the core are Starlette applications, so the repository has one web stack. The core in `core/` is one process with six modules, its storage, migrations, integrity checks, backup, config and internal health routes. Of the domain, only the `identity` module has behaviour: accounts by invitation, magic-link sign-in, sessions and their revocation (see [`core/README.md`](../core/README.md)).
 
 ## Native app
 

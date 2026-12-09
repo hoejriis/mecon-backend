@@ -10,6 +10,9 @@ data_dir = "/data"
 # migrate_on_start = true
 
 [http]
-# The health routes are internal: publish this port on the private network only, never through the Proxy.
+# The health routes are internal: never through the Proxy. Outside a container the default host is 127.0.0.1. In a
+# container the process must listen on 0.0.0.0 to be reachable, so publish the port on a private address only:
+#   docker run -p <private-ip>:8080:8080 ...      (never -p 8080:8080, which binds every host interface)
 host = "0.0.0.0"
 port = 8080
+# health_probe_interval_s = 5    # /healthz commits its write probe at most once per interval

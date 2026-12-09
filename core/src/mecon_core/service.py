@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 
+from . import __version__
 from . import backup as B
 from . import migrations as M
 from .config import Config
@@ -28,6 +29,29 @@ from .registry import MODULES
 from .writer import Writer
 
 LOCK_NAME = "core.lock"
+PRIVATE_MODE = 0o700
+
+
+def secure_process() -> None:
+    """Called once at process start, before the first connection: files the process creates (SQLite's main file, its
+    ``-wal`` and ``-shm``, the backup sidecar) are readable by its own user only."""
+    os.umask(0o077)
+
+
+def secure_dir(path: str, what: str) -> None:
+    """Create ``path`` (0700) or tighten it to 0700. A directory that stays group- or world-accessible refuses the
+    start: the database holds data no other user of the host or the volume may read."""
+    if os.path.lexists(path) and not os.path.isdir(path):
+        raise StartRefused(f"{what} {path} is not a directory")
+    os.makedirs(path, mode=PRIVATE_MODE, exist_ok=True)
+    try:
+        os.chmod(path, PRIVATE_MODE)
+    except OSError:
+        pass  # not the owner: the check below decides
+    mode = os.stat(path).st_mode & 0o777
+    if mode & 0o077:
+        raise StartRefused(f"{what} {path} is accessible to its group or to others (mode {mode:04o}) and cannot be "
+                           f"restricted; run chmod 700 on it as its owner")
 
 
 def _by_file(modules: Iterable[M.ModuleSpec]) -> dict[str, list[M.ModuleSpec]]:
@@ -89,8 +113,14 @@ class Core:
 
     # -- start and stop ------------------------------------------------------------------------------------------------
 
+    def secure_dirs(self) -> None:
+        """The data directory (created if missing) and an existing backup directory, restricted to the owner."""
+        secure_dir(self.cfg.data_dir, "data_dir")
+        if os.path.lexists(self.cfg.backup_dir):
+            secure_dir(self.cfg.backup_dir, "backup_dir")
+
     def open(self) -> "Core":
-        os.makedirs(self.cfg.data_dir, mode=0o700, exist_ok=True)
+        self.secure_dirs()
         self.lock.acquire()
         try:
             self.check_start()
@@ -205,6 +235,16 @@ class Core:
                 for s in specs:
                     out[s.name] = M.current(conn, s.name)
         return out
+
+    def status(self) -> dict:
+        """What ``mecon-core status`` prints: read-only, from the data directory (not from a running process)."""
+        if not os.path.exists(self.path(M.DEFAULT_FILE)):
+            raise StartRefused(f"no database in {self.cfg.data_dir}: nothing has started here yet")
+        with self.read(operations.MODULE.file) as conn:
+            instance = operations.read_instance(conn) if M.current(conn, operations.MODULE.name) >= 1 else None
+        return {"app": __version__, "config_version": self.cfg.config_version, "data_dir": self.cfg.data_dir,
+                "instance_id": (instance or {}).get("instance_id"), "schema": self.schema_versions(),
+                "behind_head": self.at_head_missing()}
 
     def at_head_missing(self) -> list[str]:
         """Modules whose applied version is below the code's head."""

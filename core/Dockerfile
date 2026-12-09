@@ -26,11 +26,13 @@ ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=build /opt/site /opt/site
 # Unprivileged. The database files live on a volume at /data; the config is mounted read-only.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mecon \
- && mkdir -p /data /etc/mecon-core && chown 10001:10001 /data
+ && mkdir -p /data /etc/mecon-core && chown 10001:10001 /data \
+ && chmod 700 /data
 USER 10001
 VOLUME /data
 EXPOSE 8080
-# The config's [http] port must be 8080 for this check (core/config.example.toml).
+# The config's [http] port must be 8080 for this check (core/config.example.toml). Publish the port on a private
+# address only: -p <private-ip>:8080:8080, never -p 8080:8080 (that binds every host interface).
 HEALTHCHECK --interval=30s --timeout=6s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5).status == 200 else 1)"]
 ENTRYPOINT ["python", "-m", "mecon_core"]

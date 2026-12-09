@@ -95,6 +95,7 @@ migrate_on_start = true
 [http]
 host = "127.0.0.1"
 port = 8080
+health_probe_interval_s = 5   # /healthz commits its write probe at most once per interval
 ```
 
 - `config_version` must be 1.
@@ -105,18 +106,32 @@ port = 8080
 
 ## Health
 
-Both routes are internal. Never put them on the Proxy allowlist, and publish the port only on the deployment's
-private network.
+Both routes are internal and unauthenticated. Never put them on the Proxy allowlist. The default `host` is
+`127.0.0.1`. In a container the process listens on `0.0.0.0` (`config.example.toml`), so publish the port on a private
+address only: `-p <private-ip>:8080:8080`, never `-p 8080:8080`, which binds every host interface.
 
-- `GET /healthz`: 200 when the process answers and a write probe commits through every file's writer. The body
-  carries the `instance_id` and the versions: the app's, the config's and each module's schema. A probe that cannot
-  be queued or committed within 5 s gives 503 `core_unavailable`.
+- `GET /healthz`: 200 `{"status": "ok"}` when the process answers and a write probe commits through every file's
+  writer. The probe runs at most once per `health_probe_interval_s` (`[http]`, 5 by default); a request inside the
+  interval gets the last outcome, so the route costs a read. A probe that cannot be queued or committed within 5 s
+  gives 503 `core_unavailable`.
 - `GET /readyz`: 200 `{"status": "ready"}` when:
   - every module is at its head;
   - the start's integrity check passed;
   - every writer queue is below its bound.
 
-  Otherwise 503 `{"status": "not_ready", "reasons": [...]}`.
+  Otherwise 503 `{"status": "not_ready", "reasons": [...]}`, each reason a short phrase (`migrations behind head`,
+  `integrity check not passed`, `writer queue full`) that names no module and no queue.
+
+Neither body carries the instance id or any version. `mecon-core status` prints them (instance id, app and config
+version, each module's schema version, the modules behind their head) from the data directory; it needs no running
+service.
+
+## File modes
+
+The process sets `umask 077` at its start, before the first connection, so SQLite's main file, `-wal` and `-shm` and
+the backup's `.sha256` sidecar are `0600`. `data_dir` is created `0700`; an existing `data_dir` or `backup_dir` is
+tightened to `0700`, and a start (`serve`, `migrate`) is refused, with the reason, when one stays accessible to its
+group or to others (for example, owned by another user). The image's `/data` is `0700`.
 
 ## Commands
 
@@ -124,6 +139,7 @@ private network.
 mecon-core [--config PATH] serve                    # or: python -m mecon_core serve
 mecon-core [--config PATH] --check-config
 mecon-core [--config PATH] check
+mecon-core [--config PATH] status                   # instance id, versions and migration state, no service needed
 mecon-core [--config PATH] backup DIR
 mecon-core restore-check FILE
 mecon-core [--config PATH] migrate up [--module M [--to N]]
@@ -141,7 +157,7 @@ The image is built from the repository root:
 
 It needs a config file at `/etc/mecon-core/config.toml`, mounted read-only. Without one it refuses to start. It runs
 as an unprivileged user, with the database files on a volume at `/data`, and works with a read-only root filesystem.
-Its health check calls `/healthz` on port 8080.
+Its health check calls `/healthz` on port 8080. Publish the port with `-p <private-ip>:8080:8080`.
 
 ## Tests
 
@@ -153,18 +169,19 @@ python scripts/mutation.py   # every mutant must make a test fail
 
 - `tests/test_process.py` runs the real process:
   - a fresh directory starts, answers `/healthz` and `/readyz`, stops on SIGTERM, and starts again with the same
-    instance id;
+    instance id (read by `status`);
   - a SIGKILL while `/healthz` writes probes leaves a file that passes `check` and starts again;
   - a SIGKILL during a stream of writes keeps every acknowledged write, with no row half there;
   - a refused start exits 1 and says why.
 - The mutation check breaks these rules one at a time:
   - the migration guard (a changed step, a newer database);
   - the integrity refusal at start;
-  - the full writer queue's 503.
+  - the full writer queue's 503;
+  - the `/healthz` probe cap, the umask, and the directory tightening and refusal.
 
 CI (`.github/workflows/core.yml`) runs both commands. It then builds the image and checks that the image:
 
 - runs unprivileged and refuses to start without a config;
-- starts on a fresh volume with a read-only root;
+- starts on a fresh volume with a read-only root, with `/data` at `0700`;
 - keeps its instance id across a restart;
 - passes `check`, `backup` and `restore-check` inside the container.

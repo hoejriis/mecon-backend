@@ -91,3 +91,21 @@ def test_a_bad_config_refuses_every_command(tmp_path, capsys):
     for cmd in (["serve"], ["check"], ["migrate", "up"], ["backup", str(tmp_path / "b")]):
         assert main(["--config", str(bad), *cmd]) == 1
     assert not (tmp_path / "b").exists()
+
+
+def test_status_prints_the_detail_the_health_routes_leave_out(cfg, tmp_path, capsys):
+    assert main(["--config", cfg, "status"]) == 1  # nothing has started here yet
+    assert "nothing has started" in capsys.readouterr().err
+    assert main(["--config", cfg, "migrate", "up"]) == 0
+    capsys.readouterr()
+    core = Core(load(cfg)).open()
+    try:
+        assert main(["--config", cfg, "status"]) == 0  # beside a serving process
+    finally:
+        core.close()
+    import json
+    s = json.loads(capsys.readouterr().out)
+    assert s["instance_id"] == core.instance["instance_id"] and s["behind_head"] == []
+    from mecon_core import __version__
+    assert s["app"] == __version__ and s["config_version"] == 1 and s["schema"]["operations"] == 1
+    assert set(s["schema"]) == {"messaging", "identity", "devices", "observations", "federation", "operations"}

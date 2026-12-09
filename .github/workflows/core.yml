@@ -62,11 +62,13 @@ jobs:
           }
           run
           curl -sf http://127.0.0.1:18090/readyz | grep -q '"status":"ready"'
-          first=$(curl -sf http://127.0.0.1:18090/healthz | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
+          curl -sf http://127.0.0.1:18090/healthz | grep -q '"status":"ok"'
+          first=$(docker exec core-ci python -m mecon_core status | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
           test -n "$first"
           docker stop core-ci && docker rm core-ci
           run
-          second=$(curl -sf http://127.0.0.1:18090/healthz | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
+          second=$(docker exec core-ci python -m mecon_core status | python3 -c 'import json,sys; print(json.load(sys.stdin)["instance_id"])')
+          test "$(docker exec core-ci stat -c %a /data)" = 700
           test "$first" = "$second"
           docker exec core-ci python -m mecon_core check
           docker exec core-ci python -m mecon_core backup /data/backups-ci

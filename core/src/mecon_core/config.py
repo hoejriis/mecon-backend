@@ -12,6 +12,7 @@
     [http]
     host = "127.0.0.1"            # optional
     port = 8080                   # optional
+    health_probe_interval_s = 5   # optional; /healthz commits its write probe at most once per interval
 
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
 ``_file`` (``SECRET_WORDS``). The foundation reads no secret yet; the rule is checked against the schema by a test.
@@ -39,6 +40,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
     "http": {
         "host": (str, False, None),
         "port": (int, False, (1, 65535)),
+        "health_probe_interval_s": (int, False, (1, 3600)),
     },
 }
 
@@ -56,6 +58,7 @@ class Config:
     migrate_on_start: bool = True
     host: str = "127.0.0.1"
     port: int = 8080
+    health_probe_interval_s: int = 5
     config_version: int = CONFIG_VERSION
 
 

@@ -33,6 +33,7 @@ def test_every_key_is_read(tmp_path):
     ('config_version = 1\nlisten = 1\n[storage]\ndata_dir = "/d"\n', "unknown config keys: ['listen']"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\ntoken = "x"\n', "unknown config keys in [storage]: ['token']"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\n[http]\nport = 0\n', "http.port is outside"),
+    ('config_version = 1\n[storage]\ndata_dir = "/d"\n[http]\nhealth_probe_interval_s = 0\n', "health_probe_interval_s is outside"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\n[http]\nport = "80"\n', "http.port is not an integer"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = true\n', "storage.writer_queue is not an integer"),
     ('config_version = 1\n[storage]\ndata_dir = "/d"\nwriter_queue = 0\n', "storage.writer_queue is outside"),

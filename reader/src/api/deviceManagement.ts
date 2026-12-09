@@ -45,6 +45,8 @@ export type DmPreviewRequest = S['PreviewRequest'];
 export type DmPreview = S['Preview'];
 export type DmApplyResult = S['ApplyResult'];
 export type DmUpdateMethod = S['UpdateMethod'];
+export type DmDeviceOffer = S['DeviceAssignmentOffer'];
+export type DmDeviceOfferList = S['DeviceAssignmentOfferList'];
 
 export const DM_BASE = '/api/device-management/v1';
 /** The major version this client is written for; any other `contract` is not served to it. */
@@ -57,7 +59,10 @@ const ENROLMENT_ID = /^enr-[0-9]+$/;
 const AUDIT_ID = /^aud-[0-9]+$/;
 const PREVIEW_ID = /^prv-[0-9]+$/;
 const CONFIRM_TOKEN = /^ct_[0-9a-f]{32}$/;
-const CHANGE_OPERATIONS: ReadonlySet<string> = new Set(['firmware.update', 'device.assign', 'device.unassign']);
+const CHANGE_OPERATIONS: ReadonlySet<string> = new Set(['firmware.update', 'device.assign', 'device.unassign', 'device.offer', 'device.offer_withdraw']);
+/** The contract's bounds on an offer's lifetime in seconds (dm-offer-lifetime). */
+export const OFFER_TTL_MIN = 300;
+export const OFFER_TTL_MAX = 604800;
 const UPDATE_METHODS: ReadonlySet<string> = new Set(['ota', 'serial_dfu']);
 const READ_OPERATIONS: ReadonlySet<string> = new Set(['health.read', 'diagnostics.read', 'logs.read']);
 /** The contract's bounds on the lines of a log read. */
@@ -151,6 +156,8 @@ export interface DeviceManagementClient {
    * Backend, so it needs no key; the answer carries the confirmation token for its apply.
    */
   previewOperation(deviceId: string, req: DmPreviewRequest): Promise<DmPreview>;
+  /** Every assignment offer of one device, in every state, newest first (a Fleet Owner's direct read). */
+  listDeviceOffers(deviceId: string): Promise<DmDeviceOfferList>;
   /**
    * Do what a preview showed, once, with its confirmation token. The key is the caller's, one per
    * confirmed apply: the same key again is the first answer (200), never a second change.
@@ -180,6 +187,22 @@ function previewBody(req: DmPreviewRequest): DmPreviewRequest {
   const r = req as { operation?: unknown; release_id?: unknown; method?: unknown; user_id?: unknown };
   if (typeof r?.operation !== 'string' || !CHANGE_OPERATIONS.has(r.operation)) throw new DmArgumentError('not a change operation');
   if (r.operation === 'device.unassign') return { operation: 'device.unassign' };
+  if (r.operation === 'device.offer') {
+    const o = req as { account_id?: unknown; expires_in_s?: unknown };
+    checkId(o.account_id as string, ID, 'account_id');
+    const ttl = o.expires_in_s;
+    // The contract's default lifetime applies when none is sent.
+    if (ttl === undefined) return { operation: 'device.offer', account_id: o.account_id as string } as DmPreviewRequest;
+    if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < OFFER_TTL_MIN || ttl > OFFER_TTL_MAX) {
+      throw new DmArgumentError(`expires_in_s must be a whole number from ${OFFER_TTL_MIN} to ${OFFER_TTL_MAX}`);
+    }
+    return { operation: 'device.offer', account_id: o.account_id as string, expires_in_s: ttl };
+  }
+  if (r.operation === 'device.offer_withdraw') {
+    const o = req as { offer_id?: unknown };
+    checkId(o.offer_id as string, ID, 'offer_id');
+    return { operation: 'device.offer_withdraw', offer_id: o.offer_id as string };
+  }
   if (r.operation === 'device.assign') {
     checkId(r.user_id as string, ID, 'user_id');
     return { operation: 'device.assign', user_id: r.user_id as string };
@@ -390,6 +413,9 @@ export function createDeviceManagementClient(opts: DmClientOptions): DeviceManag
       return get<DmInventoryPage>(`${path}${qs ? `?${qs}` : ''}`);
     },
     listReleases: async (deviceId) => get<DmReleaseList>(`/devices/${checkId(deviceId, ID, 'device_id')}/releases`),
+    async listDeviceOffers(deviceId) {
+      return get<DmDeviceOfferList>(`/devices/${checkId(deviceId, ID, 'device_id')}/assignment-offers`);
+    },
     async previewOperation(deviceId, req) {
       const path = `/devices/${checkId(deviceId, ID, 'device_id')}/previews`;
       return (await post<DmPreview>(path, previewBody(req))).body;

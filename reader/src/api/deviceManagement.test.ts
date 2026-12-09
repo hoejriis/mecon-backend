@@ -27,6 +27,8 @@ import releases from '../../../contracts/device-management/v1/fixtures/releases.
 import previewAssign from '../../../contracts/device-management/v1/fixtures/preview-assign.json';
 import applyResult from '../../../contracts/device-management/v1/fixtures/apply-result.json';
 import errorStale from '../../../contracts/device-management/v1/fixtures/error-stale-preview.json';
+import assignmentOffers from '../../../contracts/device-management/v1/fixtures/assignment-offers.json';
+import previewOffer from '../../../contracts/device-management/v1/fixtures/preview-offer.json';
 
 const CSRF = 'csrf-token-1';
 const KEY = 'dm-key-0001';
@@ -536,6 +538,47 @@ describe('device management: changes', () => {
     await expect(dm.previewOperation('dev-1', { operation: 'firmware.update', release_id: 'rel-3', method: 'usb' as never })).rejects.toBeInstanceOf(DmArgumentError);
     await expect(dm.previewOperation('dev-1', { operation: 'health.read' } as never)).rejects.toBeInstanceOf(DmArgumentError);
     expect(b.calls).toHaveLength(0);
+  });
+
+  it('previews an offer and its withdrawal with exactly the contract\'s body', async () => {
+    const { b, dm } = setup();
+    route(b, 'POST', '/devices/dev-1/previews', json(previewOffer));
+    await dm.previewOperation('dev-1', { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 3600, extra: 1 } as never);
+    await dm.previewOperation('dev-1', { operation: 'device.offer', account_id: 'u-user-1' } as never);
+    await dm.previewOperation('dev-1', { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 300 });
+    await dm.previewOperation('dev-1', { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 604800 });
+    await dm.previewOperation('dev-1', { operation: 'device.offer_withdraw', offer_id: 'ofr-1', account_id: 'u-x' } as never);
+    expect(b.callsTo(`POST ${DM_BASE}/devices/dev-1/previews`).map((c) => JSON.parse(c.body!))).toEqual([
+      { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 3600 },
+      { operation: 'device.offer', account_id: 'u-user-1' },
+      { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 300 },
+      { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 604800 },
+      { operation: 'device.offer_withdraw', offer_id: 'ofr-1' },
+    ]);
+  });
+
+  it('refuses an offer outside the contract\'s bounds before anything is sent', async () => {
+    const { b, dm } = setup();
+    for (const ttl of [299, 604801, 3600.5, '3600', 0, -1]) {
+      await expect(dm.previewOperation('dev-1', { operation: 'device.offer', account_id: 'u-user-1', expires_in_s: ttl as never })).rejects.toBeInstanceOf(DmArgumentError);
+    }
+    await expect(dm.previewOperation('dev-1', { operation: 'device.offer', account_id: '..', expires_in_s: 3600 })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'device.offer' } as never)).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'device.offer_withdraw', offer_id: 'a/b' })).rejects.toBeInstanceOf(DmArgumentError);
+    await expect(dm.previewOperation('dev-1', { operation: 'device.offer_withdraw' } as never)).rejects.toBeInstanceOf(DmArgumentError);
+    expect(b.calls).toHaveLength(0);
+  });
+
+  it('reads a device\'s offers, uncached and without the CSRF token; a 404 with no body is not served', async () => {
+    const { b, dm } = setup();
+    route(b, 'GET', '/devices/dev-1/assignment-offers', json(assignmentOffers));
+    await expect(dm.listDeviceOffers('dev-1')).resolves.toEqual(assignmentOffers);
+    expect(b.calls[0]!.headers.get('X-CSRF-Token')).toBeNull();
+    expect(b.fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'GET', cache: 'no-store' });
+    const other = setup();
+    route(other.b, 'GET', '/devices/dev-1/assignment-offers', text(404));
+    await expect(other.dm.listDeviceOffers('dev-1')).rejects.toBeInstanceOf(DmNotServedError);
+    await expect(dm.listDeviceOffers('..')).rejects.toBeInstanceOf(DmArgumentError);
   });
 
   it('applies once with the token and the key; the same key again is the first answer', async () => {

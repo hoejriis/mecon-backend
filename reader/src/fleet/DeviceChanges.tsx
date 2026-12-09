@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   newIdempotencyKey,
+  OFFER_TTL_MAX,
   type DeviceManagementClient,
   type DmApplyResult,
   type DmDevice,
@@ -21,11 +22,12 @@ import {
   updateOutcome,
   type ChangeFailure,
 } from './changes';
+import { AssignmentOfferList, OFFER_LIFETIMES, offerPreview, pendingOffer, useAssignmentOffers, withdrawPreview } from './AssignmentOffers';
 import { OfferText, Section } from './parts';
 import { at, isTerminal, offerOf, OPERATION_LABEL, stateText, type DeviceOffers, type Offer } from './reads';
 
 /*
- * The device page's changes: assign, unassign and a firmware update. Each is a preview that writes
+ * The device page's changes: assign, unassign, offer the device or withdraw its offer, and a firmware update. Each is a preview that writes
  * nothing, then the person's explicit confirmation, then one apply under one Idempotency-Key, then
  * its job followed as the device reports it. A stale preview is shown as stale and offers a fresh
  * one; nothing is ever applied on its own. Each section's refusal is that section's alone.
@@ -558,9 +560,15 @@ export function DeviceChanges({
       alive.current = false;
     };
   }, []);
+  // The device's assignment offers are read again after every apply: an offer, a withdrawal and an
+  // unassignment all change what can be offered.
+  const [offerTick, setOfferTick] = useState(0);
   const onApplied = useCallback(
     (r: DmApplyResult) => {
-      if (alive.current) setAppliedRev((n) => Math.max(n ?? -1, r.device_rev));
+      if (alive.current) {
+        setAppliedRev((n) => Math.max(n ?? -1, r.device_rev));
+        setOfferTick((n) => n + 1);
+      }
       onChanged();
     },
     [onChanged],
@@ -598,6 +606,19 @@ export function DeviceChanges({
   const [account, setAccount] = useState('');
   const typed = account.trim();
   const valid = isAccountId(typed);
+
+  // Assignment offers (dm-offer): the device is offered and the person accepts it in their own Reader.
+  const makeOffer = offerOf(offers, 'device.offer', 'assignment');
+  const withdrawOffer = offerOf(offers, 'device.offer_withdraw', 'assignment');
+  const listOffers = offerOf(offers, 'offers.list', 'assignment');
+  const assignmentOffers = useAssignmentOffers(dm, deviceId, listOffers.kind === 'available', offerTick);
+  const pending = pendingOffer(assignmentOffers);
+  const [offerAccount, setOfferAccount] = useState('');
+  const offerTyped = offerAccount.trim();
+  const offerValid = isAccountId(offerTyped);
+  const [lifetime, setLifetime] = useState<number>(OFFER_TTL_MAX);
+  // Offers are shown only on a Backend that offers making or reading them for this device.
+  const offersShown = makeOffer.kind === 'available' || listOffers.kind === 'available';
 
   // Firmware update
   const updateOffer = offerOf(offers, 'firmware.update', 'firmware_update');
@@ -684,6 +705,84 @@ export function DeviceChanges({
             jobDetails={identityJob}
             {...shared}
           />
+        )}
+        {offersShown && (
+          <>
+            <h4>Offer</h4>
+            <p className="state-body">
+              An offer lets the person choose: they accept or decline it in their own Reader, and the device is theirs only when they accept.
+            </p>
+            {makeOffer.kind !== 'available' ? (
+              <OfferText offer={makeOffer} noun="offer" />
+            ) : (
+              <ChangeFlow
+                spec={{ key: 'offer', noun: 'offer' }}
+                request={offerValid ? { operation: 'device.offer', account_id: offerTyped, expires_in_s: lifetime } : null}
+                blocked={
+                  assignee === undefined ? (
+                    unknownAssignee
+                  ) : typeof assignee === 'string' ? (
+                    <p className="state-body">The device is assigned to {assignee}. To offer it to another account, unassign it first.</p>
+                  ) : null
+                }
+                form={
+                  <>
+                    <label className="fleet-field">
+                      Offer to account id
+                      <input type="text" value={offerAccount} onChange={(e) => setOfferAccount(e.target.value)} autoComplete="off" spellCheck={false} />
+                    </label>
+                    <label className="fleet-field">
+                      The offer lasts
+                      <select value={lifetime} onChange={(e) => setLifetime(Number(e.target.value))}>
+                        {OFFER_LIFETIMES.map((l) => (
+                          <option key={l.seconds} value={l.seconds}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="state-body">
+                      The id of an owner or member of this fleet. A device has one pending offer at most: a new offer withdraws the pending one.
+                    </p>
+                    {offerTyped !== '' && !offerValid && (
+                      <p className="notice" role="alert">
+                        An account id is 1 to 64 letters, digits, dots, hyphens or underscores.
+                      </p>
+                    )}
+                  </>
+                }
+                previewDetails={offerPreview}
+                jobDetails={identityJob}
+                {...shared}
+              />
+            )}
+            <h4>Offers of this device</h4>
+            {listOffers.kind !== 'available' ? (
+              <OfferText offer={listOffers} noun="list of offers" />
+            ) : (
+              <AssignmentOfferList load={assignmentOffers} />
+            )}
+            <h4>Withdraw the pending offer</h4>
+            {withdrawOffer.kind !== 'available' ? (
+              <OfferText offer={withdrawOffer} noun="withdrawal of an offer" />
+            ) : (
+              <ChangeFlow
+                spec={{ key: 'offer-withdraw', noun: 'withdrawal' }}
+                request={pending ? { operation: 'device.offer_withdraw', offer_id: pending.id } : null}
+                blocked={
+                  pending ? null : assignmentOffers.status === 'ready' ? (
+                    <p className="state-body">No offer of this device is pending: there is nothing to withdraw.</p>
+                  ) : (
+                    <p className="state-body">No withdrawal is offered while the device's offers are not known.</p>
+                  )
+                }
+                form={<p className="state-body">Withdraws {pending ? `${pending.id}, to ${pending.account_id}` : 'the pending offer'}.</p>}
+                previewDetails={withdrawPreview}
+                jobDetails={identityJob}
+                {...shared}
+              />
+            )}
+          </>
         )}
       </Section>
       <Section id="fleet-update" title="Firmware update">

@@ -11,6 +11,8 @@ import previewAssign from '../../../contracts/device-management/v1/fixtures/prev
 import previewUpdate from '../../../contracts/device-management/v1/fixtures/preview-update.json';
 import releases from '../../../contracts/device-management/v1/fixtures/releases.json';
 import fleetInventory from '../../../contracts/device-management/v1/fixtures/fleet-inventory.json';
+import previewOffer from '../../../contracts/device-management/v1/fixtures/preview-offer.json';
+import applyOffer from '../../../contracts/device-management/v1/fixtures/apply-offer.json';
 import { createBackend, json, sessionWith, type Backend } from './backend';
 
 /*
@@ -742,5 +744,112 @@ describe('device page: refusals and offers', () => {
     await settle();
     expect(region('Firmware update').getByText('A list of releases is not offered to you for this device.')).toBeInTheDocument();
     expect(region('Firmware update').queryByRole('button')).toBeNull();
+  });
+});
+
+describe('device page: assignment offers', () => {
+  const OFFER_OPS = [...ALL_OPS, op('device.offer'), op('device.offer_withdraw'), op('offers.list')];
+  const OFFERS = 'GET /devices/dev-1/assignment-offers';
+  const pendingOne = { ...applyOffer.offer, device_id: 'dev-1', created_at: T0, expires_at: T0 + 3600 };
+  const withdrawn = { ...pendingOne, state: 'withdrawn', withdrawn_at: T0 + 60 };
+  const offerShown = (over: Partial<DmPreview['change']> = {}) =>
+    json({ ...previewOffer, device_id: 'dev-1', change: { ...previewOffer.change, offer_expires_at: T0 + 3600, ...over } });
+  const withdrawShown = () =>
+    json({ ...previewOffer, device_id: 'dev-1', operation: 'device.offer_withdraw', change: { offer_id: 'aoff-1', offer_account_id: 'u-user-1' } });
+  const offerList = () => within(region('Assignment').getByRole('list', { name: 'Offers of this device' }));
+
+  it('offers the device through a preview and one apply, lists it pending, then withdraws it the same way', async () => {
+    const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]) });
+    route(
+      b,
+      'GET',
+      '/devices/dev-1/assignment-offers',
+      json({ device_id: 'dev-1', items: [] }),
+      json({ device_id: 'dev-1', items: [pendingOne] }),
+      json({ device_id: 'dev-1', items: [withdrawn] }),
+    );
+    route(b, 'POST', '/devices/dev-1/previews', offerShown(), withdrawShown());
+    route(
+      b,
+      'POST',
+      '/previews/prv-1/apply',
+      json({ ...applyOffer, offer: pendingOne }, 202),
+      json({ ...applyOffer, offer: withdrawn }, 202),
+    );
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('This device has not been offered to anyone.')).toBeInTheDocument();
+    expect(region('Assignment').getByText('No offer of this device is pending: there is nothing to withdraw.')).toBeInTheDocument();
+    const previewButton = () => region('Assignment').getByRole('button', { name: 'Preview the offer' });
+    expect(previewButton()).toBeDisabled();
+    fireEvent.change(region('Assignment').getByRole('textbox', { name: 'Offer to account id' }), { target: { value: 'u-user-1' } });
+    fireEvent.change(region('Assignment').getByRole('combobox', { name: 'The offer lasts' }), { target: { value: '3600' } });
+    await settle();
+    fireEvent.click(previewButton());
+    await settle();
+    expect(calls(b, PREVIEWS).map((c) => JSON.parse(c.body!))).toEqual([{ operation: 'device.offer', account_id: 'u-user-1', expires_in_s: 3600 }]);
+    const shown = within(region('Assignment').getByRole('list', { name: 'What the offer does' }));
+    expect(shown.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Offered to u-user-1',
+      `Expires ${t(T0 + 3600)} if applied now (counted from the apply)`,
+      'Withdraws Nothing: no offer is pending',
+      'The device Stays unassigned until the person accepts the offer in their Reader',
+    ]);
+    // The preview alone makes no offer.
+    await settle(JOB_POLL_MS * 3);
+    expect(count(b, APPLY)).toBe(0);
+
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the offer' })).getByRole('button', { name: 'Apply the offer' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(1);
+    expect(calls(b, APPLY)[0]!.headers.get('Idempotency-Key')).toMatch(/^dm-/);
+    expect(region('Assignment').getByText(/Applied\. The Backend made this change when it was applied; there is no job to follow\./)).toBeInTheDocument();
+    // The apply reads the offers again: the new one is pending, and it is what a withdrawal names.
+    expect(count(b, OFFERS)).toBe(2);
+    expect(offerList().getByText(/to u-user-1, by u-owner-a/).closest('li')!.textContent).toContain('Pending: waiting for an answer');
+    expect(region('Assignment').getByText('Withdraws aoff-1, to u-user-1.')).toBeInTheDocument();
+
+    fireEvent.click(region('Assignment').getByRole('button', { name: 'Preview the withdrawal' }));
+    await settle();
+    expect(calls(b, PREVIEWS).map((c) => JSON.parse(c.body!))[1]).toEqual({ operation: 'device.offer_withdraw', offer_id: 'aoff-1' });
+    expect(
+      within(region('Assignment').getByRole('list', { name: 'What the withdrawal does' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Offer aoff-1', 'Offered to u-user-1', 'Afterwards The person can no longer accept it']);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm the withdrawal' })).getByRole('button', { name: 'Apply the withdrawal' }));
+    await settle();
+    expect(count(b, APPLY)).toBe(2);
+    expect(count(b, OFFERS)).toBe(3);
+    expect(offerList().getByText(/to u-user-1, by u-owner-a/).closest('li')!.textContent).toContain(`Withdrawn, ${t(T0 + 60)}`);
+    expect(region('Assignment').getByText('No offer of this device is pending: there is nothing to withdraw.')).toBeInTheDocument();
+  });
+
+  it('offers no device that has an assignee: it is unassigned first', async () => {
+    const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]), device: view({ assigned_user_id: 'u-user-2' }) });
+    route(b, 'GET', '/devices/dev-1/assignment-offers', json({ device_id: 'dev-1', items: [] }));
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText('The device is assigned to u-user-2. To offer it to another account, unassign it first.')).toBeInTheDocument();
+    expect(region('Assignment').queryByRole('button', { name: 'Preview the offer' })).toBeNull();
+    expect(count(b, PREVIEWS)).toBe(0);
+  });
+
+  it('shows nothing of offers, and reads none, on a Backend that does not offer them', async () => {
+    const b = backend();
+    mount(b);
+    await settle();
+    expect(region('Assignment').queryByText('Offer')).toBeNull();
+    expect(region('Assignment').queryByRole('textbox', { name: 'Offer to account id' })).toBeNull();
+    expect(count(b, OFFERS)).toBe(0);
+  });
+
+  it('says so when the offers cannot be read, and offers no withdrawal', async () => {
+    const b = backend({ caps: capsOf([devCaps(OFFER_OPS)]) });
+    route(b, 'GET', '/devices/dev-1/assignment-offers', err(503, 'unavailable', 'audit is down', 'req-3'));
+    mount(b);
+    await settle();
+    expect(region('Assignment').getByText(/The device's offers could not be read: audit is down \(request ID req-3\)\./)).toBeInTheDocument();
+    expect(region('Assignment').getByText("No withdrawal is offered while the device's offers are not known.")).toBeInTheDocument();
   });
 });

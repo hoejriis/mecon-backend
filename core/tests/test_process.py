@@ -75,19 +75,19 @@ def test_a_fresh_directory_starts_stops_and_restarts_with_the_same_instance(setu
     p = spawn(cfg)
     try:
         status, health = wait_up(p, port)
-        assert status == 200 and health["status"] == "ok" and health["versions"]["schema"]["operations"] == 1
+        assert (status, health) == (200, {"status": "ok"})
         assert get(port, "/readyz") == (200, {"status": "ready"})
     finally:
         err = stop(p)
     assert p.returncode in (0, -signal.SIGTERM), err
     assert "mecon-core stopped: writers drained, files closed" in err
-    first = health["instance_id"]
-    assert raw(str(data / "core.sqlite3")).execute("SELECT instance_id FROM operations_instance").fetchone()[0] == first
+    first = raw(str(data / "core.sqlite3")).execute("SELECT instance_id FROM operations_instance").fetchone()[0]
+    assert json.loads(cli("--config", cfg, "status").stdout)["instance_id"] == first
 
     p = spawn(cfg)
     try:
         status, health = wait_up(p, port)
-        assert status == 200 and health["instance_id"] == first
+        assert (status, health) == (200, {"status": "ok"})
         assert get(port, "/readyz")[0] == 200
     finally:
         stop(p)
@@ -97,7 +97,8 @@ def test_a_fresh_directory_starts_stops_and_restarts_with_the_same_instance(setu
 def test_a_kill_during_health_probe_writes_leaves_a_clean_file(setup):
     cfg, port, data = setup
     p = spawn(cfg)
-    first = wait_up(p, port)[1]["instance_id"]
+    wait_up(p, port)
+    first = json.loads(cli("--config", cfg, "status").stdout)["instance_id"]
     stop_flag = threading.Event()
     answered = []
 
@@ -120,7 +121,8 @@ def test_a_kill_during_health_probe_writes_leaves_a_clean_file(setup):
     assert r.returncode == 0 and r.stdout.strip() == "core: ok", r.stdout + r.stderr
     p = spawn(cfg)
     try:
-        assert wait_up(p, port)[1]["instance_id"] == first
+        assert wait_up(p, port)[0] == 200
+        assert json.loads(cli("--config", cfg, "status").stdout)["instance_id"] == first
         assert get(port, "/readyz")[0] == 200
     finally:
         stop(p)
@@ -164,3 +166,20 @@ def test_a_refused_start_exits_1_and_says_why(setup):
     err = p.stderr.read()
     assert "start refused" in err and "operations 1 has changed" in err
     assert cli("--config", cfg, "--check-config").returncode == 0
+
+
+def test_the_served_files_are_private_under_a_permissive_parent_umask(setup):
+    cfg, port, data = setup
+    data.mkdir(parents=True, mode=0o755)
+    os.chmod(data, 0o755)
+    p = subprocess.Popen([sys.executable, "-m", "mecon_core", "--config", cfg, "serve"], env=ENV,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         preexec_fn=lambda: os.umask(0o022))
+    try:
+        assert wait_up(p, port)[0] == 200
+        names = sorted(os.listdir(data))
+        assert {"core.sqlite3", "core.sqlite3-wal", "core.sqlite3-shm", "core.lock"} <= set(names)
+        assert {n: os.stat(data / n).st_mode & 0o777 for n in names} == {n: 0o600 for n in names}
+        assert os.stat(data).st_mode & 0o777 == 0o700
+    finally:
+        stop(p)

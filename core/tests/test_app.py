@@ -8,6 +8,7 @@ from starlette.testclient import TestClient
 
 from helpers import make_cfg
 from mecon_core import __version__
+from mecon_core import app as app_module
 from mecon_core.app import create_app
 from mecon_core.service import Core
 
@@ -19,15 +20,54 @@ def core(tmp_path):
     c.close()
 
 
-def test_healthz_reports_the_versions_and_writes_a_probe(core):
+def test_healthz_says_only_ok_and_writes_a_probe(core):
     with TestClient(create_app(core, close_on_shutdown=False)) as client:
         r = client.get("/healthz")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
-    assert r.json() == {"status": "ok", "instance_id": core.instance["instance_id"], "versions": {
-        "app": __version__, "config": 1,
-        "schema": {"messaging": 0, "identity": 0, "devices": 0, "observations": 0, "federation": 0, "operations": 1}}}
+    assert r.json() == {"status": "ok"}
+    assert core.instance["instance_id"] not in r.text and __version__ not in r.text
     with core.read() as conn:
         assert conn.execute("SELECT at FROM write_probe").fetchone()[0] == 1_800_000_000
+
+
+def counting_probe(monkeypatch):
+    calls = []
+    real = app_module.write_probe
+    monkeypatch.setattr(app_module, "write_probe", lambda now: (calls.append(now), real(now))[1])
+    return calls
+
+
+def test_healthz_commits_one_probe_per_interval_however_often_it_is_called(core, monkeypatch):
+    calls = counting_probe(monkeypatch)
+    t = [100.0]
+    interval = core.cfg.health_probe_interval_s
+    with TestClient(create_app(core, close_on_shutdown=False, monotonic=lambda: t[0])) as client:
+        assert [client.get("/healthz").status_code for _ in range(20)] == [200] * 20
+        assert len(calls) == 1
+        t[0] += interval - 0.1
+        assert client.get("/healthz").status_code == 200 and len(calls) == 1
+        t[0] += 0.1  # the interval has passed
+        assert client.get("/healthz").status_code == 200 and len(calls) == 2
+
+
+def test_concurrent_healthz_requests_share_one_probe(core, monkeypatch):
+    calls = counting_probe(monkeypatch)
+    app = create_app(core, close_on_shutdown=False)
+
+    async def burst():
+        import httpx
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            return [r.status_code for r in await asyncio.gather(*(c.get("/healthz") for _ in range(15)))]
+    assert asyncio.run(burst()) == [200] * 15
+    assert len(calls) == 1
+
+
+def test_a_failed_probe_is_also_held_for_the_interval(core, monkeypatch):
+    calls = counting_probe(monkeypatch)
+    core.writers["core"].stop()
+    with TestClient(create_app(core, close_on_shutdown=False)) as client:
+        assert [client.get("/healthz").status_code for _ in range(5)] == [503] * 5
+    assert len(calls) == 1
 
 
 def test_readyz_is_ready_at_head(core):
@@ -56,7 +96,8 @@ def test_a_full_writer_queue_is_503_core_unavailable(core):
         release.set()
     assert h.status_code == 503 and h.json() == {"code": "core_unavailable", "retryable": True}
     assert h.headers["retry-after"] == "1"
-    assert r.status_code == 503 and r.json()["reasons"] == ["writer queue at its bound: core"]
+    assert r.status_code == 503 and r.json() == {"status": "not_ready", "reasons": ["writer queue full"]}
+    assert "core" not in r.text.replace("core_unavailable", "")
 
 
 def test_one_below_the_bound_is_still_ready(core):
@@ -87,8 +128,9 @@ def test_a_core_behind_its_head_is_not_ready(tmp_path):
             h = client.get("/healthz")
     finally:
         core.close()
-    assert r.status_code == 503 and r.json()["reasons"] == ["migrations behind head: operations"]
-    assert h.status_code == 200 and h.json()["instance_id"] is None
+    assert r.status_code == 503 and r.json()["reasons"] == ["migrations behind head"]
+    assert "operations" not in r.text
+    assert h.status_code == 200 and h.json() == {"status": "ok"}
 
 
 def test_no_other_route_exists(core):

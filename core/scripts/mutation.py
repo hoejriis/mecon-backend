@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mutation check for the core's data guards: the migration guard (a changed step, a newer database), the integrity
-refusal at start, and the full writer queue's 503.
+refusal at start, and the full writer queue's 503, the /healthz probe cap, the process umask and the file-mode guard of the data and
+backup directories.
 
 Each mutant breaks one rule in the source; the tests must then fail. A control run of the unmutated tree comes first
 and must pass, so a failure is never a broken invocation. Each edit must match its text exactly once; the file is
@@ -55,8 +56,8 @@ MUTANTS = [
     ("q2", "a job that does not fit is dropped without an error", "writer.py",
      [("            except queue.Full:\n                raise CoreUnavailable", "            except queue.Full:\n                return fut\n                raise CoreUnavailable")]),
     ("q3", "/healthz answers 200 when its probe was not taken", "app.py",
-     [("        except Exception:  # a probe not taken (CoreUnavailable) or not committed (an SQLite error, a timeout)\n            return unavailable()\n",
-       "        except Exception:  # a probe not taken (CoreUnavailable) or not committed (an SQLite error, a timeout)\n            pass\n")]),
+     [("                except Exception:  # a probe not taken (CoreUnavailable) or not committed (SQLite error, timeout)\n                    last[\"ok\"] = False\n",
+       "                except Exception:  # a probe not taken (CoreUnavailable) or not committed (SQLite error, timeout)\n                    last[\"ok\"] = True\n")]),
     ("q4", "core_unavailable is answered 500", "app.py",
      [('return JSONResponse({"code": "core_unavailable", "retryable": True}, status_code=503,',
        'return JSONResponse({"code": "core_unavailable", "retryable": True}, status_code=500,')]),
@@ -65,9 +66,18 @@ MUTANTS = [
     ("q6", "a queue at its bound is still ready", "service.py",
      [("w.depth() >= w.bound", "w.depth() > w.bound")]),
     ("q7", "/readyz ignores full queues", "app.py",
-     [("        if full:\n", "        if False:\n")]),
+     [("        if core.full_queues():\n", "        if False:\n")]),
     ("q8", "another route's CoreUnavailable is not mapped to 503", "app.py",
      [("exception_handlers={CoreUnavailable: on_unavailable}", "exception_handlers={}")]),
+    # ---- the health probe cap and the file modes ----
+    ("h1", "/healthz commits a probe on every request (no cap)", "app.py",
+     [("            if last[\"at\"] is None or monotonic() - last[\"at\"] >= interval:", "            if True:")]),
+    ("m1", "the process does not set its umask", "service.py",
+     [("    os.umask(0o077)\n", "    pass\n")]),
+    ("m2", "an existing directory is not tightened to 0700", "service.py",
+     [("        os.chmod(path, PRIVATE_MODE)\n    except OSError:", "        pass\n    except OSError:")]),
+    ("m3", "a directory that stays accessible does not refuse the start", "service.py",
+     [("    if mode & 0o077:\n        raise StartRefused(f\"{what}", "    if False:\n        raise StartRefused(f\"{what}")]),
 ]
 
 

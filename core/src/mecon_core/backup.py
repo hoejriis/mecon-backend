@@ -85,7 +85,7 @@ def backup(files: Mapping[str, str], out_dir: str, *, busy_timeout_ms: int,
             copy = os.path.join(partial, f"{name}.sqlite3")
             copy_file(path, copy, busy_timeout_ms=busy_timeout_ms)
             sidecar = copy + ".sha256"
-            with open(sidecar, "w", encoding="utf-8") as f:
+            with open(os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 f.write(f"{sha256_file(copy)}  {name}.sqlite3\n")
                 f.flush()
                 os.fsync(f.fileno())

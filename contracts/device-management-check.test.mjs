@@ -4516,6 +4516,8 @@ test('the replay refuses an unlock secret that leaves the bind answer: a read of
   assert.deepEqual(replayCase(findCase(clone(doc('enrol')), 'enr-33'), buildContext()), []);
   // a secret that is not 32 bytes of lowercase hex is not the Deployment the contract describes
   run('provisioningFor', (orig) => function provisioningFor(en) { const p = orig.call(this, en); p.deployment.unlock_secret = 'ABC'; p.deployment_text = JSON.stringify(p.deployment); return p; }, /does not match BindResult/);
+  // lowercase hex of the wrong length (31 bytes) is refused as well: the secret is exactly 32 bytes
+  run('provisioningFor', (orig) => function provisioningFor(en) { const p = orig.call(this, en); p.deployment.unlock_secret = p.deployment.unlock_secret.slice(2); p.deployment_text = JSON.stringify(p.deployment); return p; }, /does not match BindResult/);
   run('getEnrolment', (orig) => function getEnrolment(actor, id) { const r = orig.call(this, actor, id); if (r.body) r.body = { ...r.body, device_refusal: unlockSecretFor(this.id, id) }; return r; }, /getEnrolment carries a key, a secret/);
   run('confirmEnrolment', (orig) => function confirmEnrolment(actor, id, b) { const r = orig.call(this, actor, id, b); if (r.body) r.body = { ...r.body, device_refusal: unlockSecretFor(this.id, id) }; return r; }, /confirmEnrolment carries a key, a secret/);
   run('writeAudit', (orig) => function writeAudit(actor, action, ids, at) { return orig.call(this, actor, action, action === 'enrolment_bound' ? { ...ids, preview_id: undefined, release_id: unlockSecretFor(this.id, ids.enrolment_id) } : ids, at); }, /is in the audit, an event or a preview/);

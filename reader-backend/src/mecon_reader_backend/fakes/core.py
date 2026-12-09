@@ -8,8 +8,8 @@ import secrets
 from datetime import timedelta
 from typing import Any
 
-from ..ports import Caller, CoreError, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
-from .world import Conversation, LoginRequest, Message, World, b64u, iso, now
+from ..ports import Caller, CoreError, EventBatch, LocalSendResult, LoginApproval, LoginPoll, Page, SendResult
+from .world import Conversation, Link, LoginRequest, Message, World, b64u, iso, now
 from .push import PushMixin
 from .writes import WritesMixin
 
@@ -86,15 +86,54 @@ class FakeReaderCore(WritesMixin, PushMixin):
         user = next((u.name for u in w.users.values() if u.email.lower() == email.lower()), None)
         req = secrets.token_urlsafe(24)
         expires = now() + w.login_lifetime
-        # A request for no account is recorded too, so its polls read exactly like a real one's.
+        # A request for no account is recorded too, so its polls read exactly like a real one's; only a request for
+        # an account has a link (the mail carries it).
         w.logins[req] = LoginRequest(req, user, expires)
+        if user is not None:
+            tok = secrets.token_urlsafe(32)
+            w.logins[req].link_token = tok
+            w.links[tok] = Link("login", user, expires, request_id=req)
         return {"request_id": req, "poll_after_ms": 2000, "expires_at": iso(expires)}
 
     def approve_login(self, request_id: str) -> None:
-        """What opening the mailed link does (out of band)."""
+        """What confirming the mailed link does, out of band (the link is used)."""
         r = self.world.logins.get(request_id)
         if r is not None and r.user is not None and r.state == "pending":
             r.state = "approved"
+            if r.link_token in self.world.links:
+                self.world.links[r.link_token].used = True
+
+    def login_link(self, request_id: str) -> str | None:
+        """The approve token the mail of this login request carries; None for a request with no account."""
+        r = self.world.logins.get(request_id)
+        return r.link_token if r is not None else None
+
+    def sign_in_link(self, user: str) -> str:
+        """A single-use link that signs its confirmer in as `user`, as an invitation or a recovery makes."""
+        tok = secrets.token_urlsafe(32)
+        self.world.links[tok] = Link("signin", user, now() + self.world.login_lifetime)
+        return tok
+
+    async def approve_link(self, token: str, *, origin: str | None, sec_fetch_site: str | None,
+                           client_address: str) -> LoginApproval:
+        self._available()
+        self._login_limit(client_address)
+        if not self._login_origin_allowed(origin, sec_fetch_site):
+            raise CoreError("forbidden", "origin_rejected", "origin not allowed")
+        w = self.world
+        link = w.links.get(token)
+        if link is None or link.used or link.expires_at <= now() or link.user not in w.users:
+            raise CoreError("not_found", "not_found", "no such link")
+        if link.kind == "login":
+            r = w.logins.get(link.request_id)
+            if r is None or r.state != "pending" or r.expires_at <= now():
+                raise CoreError("not_found", "not_found", "no such link")
+            link.used = True
+            r.state = "approved"
+            return LoginApproval("approved")
+        link.used = True
+        s = w.mint_session(link.user)
+        return LoginApproval("signed_in", credential=s.credential, expires_at=s.expires_at)
 
     async def poll_login(self, request_id: str, *, client_address: str) -> LoginPoll:
         self._available()

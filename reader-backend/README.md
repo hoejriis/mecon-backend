@@ -2,7 +2,7 @@
 
 A public implementation of the Reader API ([`contracts/reader-api/v1`](../contracts/reader-api/v1/openapi.yaml)): a Starlette app that serves the HTTP side of the contract and hands everything else to a core through two ports. It also serves the authorized observation projection ([`contracts/observations/v1`](../contracts/observations/v1/openapi.yaml), see below). It is groundwork. Each port has one real adapter, an HTTP client: for the session lookup contract ([`contracts/session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml)) and for the reader-core contract ([`contracts/reader-core/v1`](../contracts/reader-core/v1/openapi.yaml)), which the fake core follows too (both below). `--core-url` wires both into the run command. The facade is not deployed anywhere, and nothing in production depends on it.
 
-**Contract versions on main:** Reader API `1.0.0-draft.17`, observations `1.0.0-draft.4`, session lookup `1.0.0-draft.7` and reader-core `1.0.0-draft.11`. Events reach the browser as server-sent events (SSE) over plain HTTP, not WebSocket. There is no public implementation of the core behind the two ports yet: the adapters are proved against stubs that serve their contracts and against the fakes, and an interop run against the private reference Backend's reader-core is still pending. The anonymous public map feed (`public-map/v1`, polled, not SSE) is a separate contract, served by a separate app in this package, never by the facade (see [Public map feed](#public-map-feed)).
+**Contract versions on main:** Reader API `1.0.0-draft.18`, observations `1.0.0-draft.4`, session lookup `1.0.0-draft.7` and reader-core `1.0.0-draft.12`. Events reach the browser as server-sent events (SSE) over plain HTTP, not WebSocket. The adapters are proved against stubs that serve their contracts, against the fakes, and, for sign-in and sessions, against the public core in [`core/`](../core/README.md), which serves the session lookup and the reader-core login and logout operations and nothing else yet. An interop run against the private reference Backend's reader-core is still pending. The anonymous public map feed (`public-map/v1`, polled, not SSE) is a separate contract, served by a separate app in this package, never by the facade (see [Public map feed](#public-map-feed)).
 
 **Deployment.** The session lookup and reader-core routes are internal contract routes (`/lookup`, `/revocations` and `/reader/...` on the core, gated by a service token). Do not make them reachable through a public reverse proxy. The facade reaches them over the deployment's private network, which is why both adapters use plain HTTP and ignore proxy settings from the environment.
 
@@ -15,6 +15,15 @@ A public implementation of the Reader API ([`contracts/reader-api/v1`](../contra
   - `Sec-Fetch-Site` is `same-origin`.
 
   Anything else gets 403 `origin_rejected`. The facade's optional pre-check (`login_origin_precheck`) applies the same rule with the same list (`reader_origins`), so it never refuses what the core would accept, and the core's check holds without it.
+- The sign-in link pages (Reader API draft 18). `GET /login/link` answers a confirmation page for a token of the right
+  form (16 to 128 base64url characters, once) and the 404 page otherwise, and calls no core. `POST /login/link` takes
+  exactly one `token` in a urlencoded form of at most 4 KiB (anything else is the 404 page), applies the login Origin
+  pre-check (the 403 page), and sends the token with the Origin, `Sec-Fetch-Site` and client address to the core's
+  `approveLogin`. `approved` answers a page and sets no cookie; `signed_in` answers 303 to `reader_home` (default `/`)
+  with the session cookie. The core's refusals become pages: 404, 403 (`origin_rejected`), 429 with `Retry-After`,
+  and 503 for anything else. Every page is plain HTML with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
+  `X-Content-Type-Options: nosniff` and a Content-Security-Policy of `default-src 'none'; form-action 'self';
+  frame-ancestors 'none'; base-uri 'none'`. The token is never logged (a test checks the facade's log lines).
 - The `Idempotency-Key` rule: the header is required on `POST /send-attempts` and must equal `client_attempt_id`.
 - Validating request bodies, path and query parameters (422 `invalid`). A `limit` or `cursor` outside its schema is refused, never clamped; a cursor the core did not issue is the core's to refuse (`invalid`). A lease request with a body is refused.
 - Error bodies `{code, message, request_id, retryable}` and mapping each core error to a status the operation declares. A core error whose status the operation does not declare is never passed on: it becomes 404 where the operation has one (forbidden or not found), else 503.
@@ -48,7 +57,8 @@ Draft 14 of the Reader API adds optional Web Push (the VAPID public key, the cal
 - **`SessionLookup.revocations()`** first yields `Subscribed` once the core has confirmed the subscription, then one `Revocation(session_ref)` per revoked session. A user-wide revocation arrives as one `Revocation` per session of that user. The facade drops any cached caller for that session and closes its open streams. The feed counts as up only from `Subscribed`. Before that, and after any end or error until the next `Subscribed`, nothing is cached, and open streams close once it has been down for `feed_down_close_s`.
 - **`ReaderCore`** has one method per core-owned capability:
   - health;
-  - login start (with the request's `Origin` and `Sec-Fetch-Site`), poll and logout;
+  - login start (with the request's `Origin` and `Sec-Fetch-Site`), poll, link approval (`approve_link`, with the
+    same headers and the client address) and logout;
   - devices, identities, conversations (list and one), read marks, messages, contacts and channels;
   - send attempts (create, idempotent by `client_attempt_id`, and get);
   - the event feed (`read_events(caller, cursor, wait_s)`);
@@ -136,7 +146,7 @@ An option wins over its variable. A malformed value (an unknown switch spelling,
 
 ## HTTP core adapter
 
-[`http_core.py`](src/mecon_reader_backend/http_core.py) implements the `ReaderCore` port over HTTP, as the reader-core contract (1.0.0-draft.11) describes it: `HttpReaderCore(base_url, token_file, timeout_s=5, events_margin_s=5)`.
+[`http_core.py`](src/mecon_reader_backend/http_core.py) implements the `ReaderCore` port over HTTP, as the reader-core contract (1.0.0-draft.12) describes it: `HttpReaderCore(base_url, token_file, timeout_s=5, events_margin_s=5)`.
 
 - **One method, one operation.** Each port method is a `POST {base}/reader/...` with the operation's JSON body: the `caller` reference (`{user_id, session_ref}`, nothing else about the caller) and the arguments. `getHealth` is a `GET`. `base_url` includes any path prefix in front of `/reader/`. A first page sends no `cursor`; `limit` is always sent. Login start and poll carry `client_address`, which the facade derives behind its trusted proxies. An over-long Origin or Sec-Fetch-Site is sent as absent, which never accepts what the core would refuse. A `wait_s` outside 0 to 25 is sent at the nearer bound.
 - **The service token** is handled as by the session lookup adapter: read from `token_file` by path, again whenever the file changes, sent as `Authorization: Bearer` on every call, never logged and never in a repr. A missing or empty file answers `core_unavailable` without a request.
@@ -193,7 +203,7 @@ The facade's own bounds on a lookup and a core call are set just above the adapt
 
 [`tests/facade_interop.py`](tests/facade_interop.py) replays every Reader API case through the facade as it would run in front of a real core. The facade runs with `HttpSessionLookup` and `HttpReaderCore`, pointed at a core by URL and sending the service token from a file. It is served on a loopback socket, and every request, event streams included, goes over that socket as real HTTP. The clients keep the browser's `https://` origin, so the `Secure` session cookie behaves as it does in a browser.
 
-The core owns the world, so a **driver** on the core's side seeds each case's world and performs its runner actions: sign in, approve a login, set a switch, take an events checkpoint, age out events, rotate or revoke lease keys, end a session, and take the session authority down or up. A driver raises `NotApplicable` for an action its core cannot express, and the case is then reported as not applicable, never as passed. After `end-session` the harness waits 0.3 s by default, because the revocation reaches the facade over the core's feed and not in the action's call.
+The core owns the world, so a **driver** on the core's side seeds each case's world and performs its runner actions: sign in, approve a login, capture a login link's or a sign-in link's token, set a switch, take an events checkpoint, age out events, rotate or revoke lease keys, end a session, and take the session authority down or up. A driver raises `NotApplicable` for an action its core cannot express, and the case is then reported as not applicable, never as passed. After `end-session` the harness waits 0.3 s by default, because the revocation reaches the facade over the core's feed and not in the action's call.
 
 - **`StubDriver`** serves the contracts from the stub cores over the fake world, on loopback sockets. CI runs every case through it as its own step (`pytest -m interop`). Each verdict must equal the in-process replay's: every other case passes, the not-applicable cases are not applicable, and each listed expected failure fails at the same step with the same unmet expectation as in process. The comparison masks only the ids and times each run makes afresh, so a harness fault (a lost cookie, a broken stream read, a refused connection) can't hide behind an expected failure. Self-tests show that a core that breaks a case is reported with the first unmet expectation, and that both adapters carry the service token. The mutation check leaves these items out because they are slow; the in-process replay covers the same rules.
 - **A driver for a real core** is written on that core's side, where its test hooks are, and loaded by name. Its URL and token file are environment values, never committed:
@@ -202,7 +212,13 @@ The core owns the world, so a **driver** on the core's side seeds each case's wo
 PYTHONPATH=src python tests/facade_interop.py --driver some_module:make_driver --report report.jsonl
 ```
 
-The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. A stream read counts as caught up at its first heartbeat, so set the stream bound above the core's heartbeat interval, or every stream read waits out the bound. In `first_failure`, ids are recognised as a 2–4 letter prefix and a tail containing a digit; error codes and field names are kept. A core whose ids have letter-only tails or no prefix leaves them unmasked, so its expected failures can differ from the in-process run by id alone: widen the mask for that driver. The report judges nothing against a list: every difference is for a person to read and to file or explain. No run against a real core has been done yet.
+The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. A stream read counts as caught up at its first heartbeat, so set the stream bound above the core's heartbeat interval, or every stream read waits out the bound. In `first_failure`, ids are recognised as a 2–4 letter prefix and a tail containing a digit; error codes and field names are kept. A core whose ids have letter-only tails or no prefix leaves them unmasked, so its expected failures can differ from the in-process run by id alone: widen the mask for that driver. The report judges nothing against a list: every difference is for a person to read and to file or explain.
+
+- **The public core** (`core/`) has its driver in [`core/tests/interop_driver.py`](../core/tests/interop_driver.py). It runs the core in process on a loopback socket for each case, with a temporary data directory and a made-up service token, makes the world's users invited and active accounts, and maps `sign-in`, `approve-login`, `login-link`, `sign-in-link`, `end-session` and `session-authority-down`/`-up`; every other action is reported not applicable. [`tests/test_core_interop.py`](tests/test_core_interop.py), in the `pytest -m interop` step, runs the 22 session cases through it: 19 pass, and three fail at the step that needs what the core does not serve yet (`session-08`: the `devices` capability is `unavailable`; `session-17` and `session-18`: conversations). Any other outcome fails the test. By hand:
+
+```sh
+PYTHONPATH=../core/src:../core/tests python tests/facade_interop.py --driver interop_driver:make_driver --report core.jsonl --case session-01
+```
 
 ### Observation interop harness
 

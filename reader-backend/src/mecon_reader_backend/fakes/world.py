@@ -61,6 +61,17 @@ class LoginRequest:
     user: str | None  # None: no account (no mail was sent)
     expires_at: datetime
     state: str = "pending"  # pending, approved, delivered
+    link_token: str | None = None  # the approve token the mail to the account carries (only for an account)
+
+
+@dataclass
+class Link:
+    """A single-use sign-in link: a login request's (`login`) or one that signs its confirmer in (`signin`)."""
+    kind: str  # login or signin
+    user: str
+    expires_at: datetime
+    request_id: str | None = None  # with `login`
+    used: bool = False
 
 
 @dataclass
@@ -127,6 +138,7 @@ class World:
     ids: dict[tuple, str] = field(default_factory=dict)  # (kind, name) -> opaque id
     sessions: dict[str, Session] = field(default_factory=dict)  # by credential
     logins: dict[str, LoginRequest] = field(default_factory=dict)
+    links: dict[str, Link] = field(default_factory=dict)  # by approve token
     conversations: dict[tuple, Conversation] = field(default_factory=dict)
     messages: list[Message] = field(default_factory=list)
     attempts: dict[str, dict] = field(default_factory=dict)  # by attempt id

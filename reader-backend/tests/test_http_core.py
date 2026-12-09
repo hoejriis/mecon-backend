@@ -24,7 +24,8 @@ from mecon_reader_backend.app import COOKIE, PREFIX
 from mecon_reader_backend.core_schema import valid
 from mecon_reader_backend.http_core import _NOT_JSON, HttpReaderCore, _json, refusal_codes
 from mecon_reader_backend.http_lookup import HttpSessionLookup, parse_date_time
-from mecon_reader_backend.ports import Caller, CoreError, EventBatch, LoginPoll, Page, SendResult, Subscribed
+from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginApproval, LoginPoll, Page, SendResult,
+                                        Subscribed)
 from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, VERSION
 from core_replay import ADAPTER, CoreReplay
 from stub_core import respond, serve
@@ -150,7 +151,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.11"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.12"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -225,6 +226,13 @@ INVOCATIONS = [
      {"email": "a@example.test", "origin": None, "sec_fetch_site": None, "client_address": "2001:db8::7"}),
     ("poll_login", ("r" * 20,), {"client_address": "192.0.2.7"}, "pollLogin",
      {"request_id": "r" * 20, "client_address": "192.0.2.7"}),
+    ("approve_link", ("k" * 43,), {"origin": "https://reader.example.test", "sec_fetch_site": "same-origin",
+                                   "client_address": "192.0.2.7"}, "approveLogin",
+     {"token": "k" * 43, "origin": "https://reader.example.test", "sec_fetch_site": "same-origin",
+      "client_address": "192.0.2.7"}),
+    ("approve_link", ("k" * 43,), {"origin": "https://" + "o" * 2050, "sec_fetch_site": "s" * 33,
+                                   "client_address": "2001:db8::7"}, "approveLogin",
+     {"token": "k" * 43, "origin": None, "sec_fetch_site": None, "client_address": "2001:db8::7"}),
     ("logout", (C,), {}, "logout", {"caller": REF}),
     ("list_devices", (C, None, 50), {}, "listDevices", {"caller": REF, "limit": 50}),
     ("list_identities", (C,), {}, "listIdentities", {"caller": REF}),
@@ -402,7 +410,23 @@ def test_valid_answers_become_the_port_values(tmp_path):
     assert got[10] is None and got[11] is None
 
 
+def test_link_approvals_become_the_port_values(tmp_path):
+    signed = fixture("login-approval-signed-in.json")
+    handlers = [answer(200, fixture("login-approval-approved.json")), answer(200, signed)]
+    args = ("k" * 43,), {"origin": None, "sec_fetch_site": "same-origin", "client_address": "192.0.2.1"}
+    got, _ = run(calls(tmp_path, handlers, [("approve_link", *args), ("approve_link", *args)]), bound=60)
+    assert got[0] == LoginApproval("approved")
+    assert got[1] == LoginApproval("signed_in", credential=signed["credential"],
+                                   expires_at=parse_date_time(signed["expires_at"]))
+
+
 BAD_2XX = {
+    "signed_in without its credential": ("approve_link", ("k" * 43,), 200,
+                                         {"outcome": "signed_in", "expires_at": "2030-01-01T00:00:00Z"}),
+    "approved with a credential": ("approve_link", ("k" * 43,), 200,
+                                   {"outcome": "approved", "credential": "c" * 43,
+                                    "expires_at": "2030-01-01T00:00:00Z"}),
+    "approval outcome outside the enum": ("approve_link", ("k" * 43,), 200, {"outcome": "maybe"}),
     "page without as_of": ("list_devices", (C, None, 50), 200, {"items": [], "next_cursor": None}),
     "page cursor not a string": ("list_devices", (C, None, 50), 200, dict(PAGE, next_cursor=5)),
     "device without its id": ("list_devices", (C, None, 50), 200,
@@ -513,6 +537,13 @@ REFUSALS = {
                                     ("forbidden", "session_ended", False, None)),
     "403 origin_rejected": ("start_login", ("a@example.test",), 403, r("origin_rejected"),
                             ("forbidden", "origin_rejected", False, None)),
+    "403 origin_rejected on a link": ("approve_link", ("k" * 43,), 403, r("origin_rejected"),
+                                      ("forbidden", "origin_rejected", False, None)),
+    "404 not_found on a link": ("approve_link", ("k" * 43,), 404, r("not_found"),
+                                ("not_found", "not_found", False, None)),
+    "429 rate_limited on a link": ("approve_link", ("k" * 43,), 429, r("rate_limited", True, retry_after_s=30),
+                                   ("throttled", "rate_limited", True, 30)),
+    "403 session_ended on a link is malformed": ("approve_link", ("k" * 43,), 403, r("session_ended"), UNAVAILABLE),
     "403 sending_disabled": ("create_send_attempt", (C, SEND), 403, r("sending_disabled"),
                              ("forbidden", "sending_disabled", False, None)),
     "404 not_found": ("get_conversation", (C, "cnv_1"), 404, r("not_found"), ("not_found", "not_found", False, None)),
@@ -629,7 +660,7 @@ REFUSALS = {
 
 
 def _login_kwargs(method):
-    if method == "start_login":
+    if method in ("start_login", "approve_link"):
         return {"origin": None, "sec_fetch_site": "same-origin", "client_address": "192.0.2.1"}
     if method == "poll_login":
         return {"client_address": "192.0.2.1"}

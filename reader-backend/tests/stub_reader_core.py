@@ -16,13 +16,13 @@ from typing import Any
 
 from mecon_reader_backend.fakes import FakeReaderCore, World
 from mecon_reader_backend.fakes.world import iso, now
-from mecon_reader_backend.ports import Caller, CoreError, EventBatch, LoginPoll, Page
+from mecon_reader_backend.ports import Caller, CoreError, EventBatch, LoginApproval, LoginPoll, Page
 from replay import Contract, REPO
 from stub_core import read_body, respond
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                 ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push"), "",
-                ("issue-session", "user-id", "end-session", "expire-session", "approve-login",
+                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link",
                  "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))
@@ -61,6 +61,14 @@ def poll_wire(p: LoginPoll) -> dict[str, Any]:
     return body
 
 
+def approval_wire(a: LoginApproval) -> dict[str, Any]:
+    body: dict[str, Any] = {"outcome": a.outcome}
+    if a.outcome == "signed_in":
+        body["credential"] = a.credential
+        body["expires_at"] = iso(a.expires_at)
+    return body
+
+
 def error_wire(e: CoreError) -> tuple[int, dict[str, Any]]:
     body: dict[str, Any] = {"code": e.code, "retryable": e.retryable}
     if e.kind == "throttled" and e.retry_after_s:
@@ -81,6 +89,10 @@ async def dispatch(core: FakeReaderCore, op: str, body: dict | None) -> tuple[in
                                                client_address=b["client_address"])
         if op == "pollLogin":
             return 200, poll_wire(await core.poll_login(b["request_id"], client_address=b["client_address"]))
+        if op == "approveLogin":
+            return 200, approval_wire(await core.approve_link(b["token"], origin=b["origin"],
+                                                              sec_fetch_site=b["sec_fetch_site"],
+                                                              client_address=b["client_address"]))
         if op == "logout":
             await core.logout(c)
             return 204, None

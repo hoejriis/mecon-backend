@@ -26,7 +26,7 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginPoll, Page,
+from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginApproval, LoginPoll, Page,
                     PushSubscriptionResult, SendResult)
 from .reader_core_schemas import OPERATIONS
 
@@ -48,6 +48,8 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("startLogin", 403): {"origin_rejected"},
     ("startLogin", 429): {"rate_limited"},
     ("pollLogin", 429): {"rate_limited"},
+    ("approveLogin", 403): {"origin_rejected"},
+    ("approveLogin", 429): {"rate_limited"},
     ("listDevices", 422): _PAGED_422,
     ("listConversations", 422): _PAGED_422,
     ("listMessages", 422): _PAGED_422,
@@ -252,6 +254,17 @@ class HttpReaderCore:
         _, b = await self._call("pollLogin", {"request_id": request_id, "client_address": client_address})
         return LoginPoll(b["state"], poll_after_ms=b.get("poll_after_ms"), credential=b.get("credential"),
                          expires_at=parse_date_time(b["expires_at"]) if "expires_at" in b else None)
+
+    async def approve_link(self, token: str, *, origin: str | None, sec_fetch_site: str | None,
+                           client_address: str) -> LoginApproval:
+        body = {"token": token,
+                "origin": origin if origin is None or len(origin) <= MAX_ORIGIN else None,
+                "sec_fetch_site": sec_fetch_site if sec_fetch_site is None
+                or len(sec_fetch_site) <= MAX_SEC_FETCH_SITE else None,
+                "client_address": client_address}
+        _, b = await self._call("approveLogin", body)
+        return LoginApproval(b["outcome"], credential=b.get("credential"),
+                             expires_at=parse_date_time(b["expires_at"]) if "expires_at" in b else None)
 
     async def logout(self, caller: Caller) -> None:
         await self._call("logout", {"caller": caller_ref(caller)})

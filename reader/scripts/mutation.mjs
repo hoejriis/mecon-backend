@@ -54,6 +54,7 @@ const T = {
   fleetChg: ['src/test/fleetChanges.test.tsx', 'src/test/fleetDevice.test.tsx', 'src/fleet', 'src/api/deviceManagement.test.ts'],
   fleetAdd: ['src/test/fleetAdd.test.tsx', 'src/fleet/enrol.test.ts', 'src/api/deviceManagement.test.ts'],
   enrol: ['src/device/enrolGuard.test.ts', 'src/device/enrolDriver.test.ts', 'src/test/fleetEnrolDriver.test.tsx', 'src/fleet/enrol.test.ts', 'src/test/fleetAdd.test.tsx'],
+  fleetPhone: ['src/test/fleet.test.tsx'],
   fleetBulk: ['src/test/fleetBulk.test.tsx', 'src/fleet/bulk.test.ts'],
   fleetInfra: ['src/test/fleetInfra.test.tsx', 'src/api/adminApi.test.ts'],
   writes: ['src/api/contacts.test.ts', 'src/test/contacts.test.tsx', 'src/api/channels.test.ts', 'src/test/channels.test.tsx', 'src/writes'],
@@ -1188,6 +1189,17 @@ const MUTANTS = [
     edits: [["      if (wifiFields.current) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current } });", "      if (false) {\n        set({ phase: { k: 'wifi', fields: wifiFields.current! } });"]] },
   { id: "wifi23", description: "the Wi-Fi asked for again after a refusal binds the device a second time", file: "src/fleet/AddDevice.tsx", tests: T.enrol,
     edits: [["      if (stRef.current.bound) {\n        set({ phase: { k: 'open', busy: null } });", "      if (false) {\n        set({ phase: { k: 'open', busy: null } });"]] },
+  // Fleet overview on a phone (Issue #306): the list's entry to Add device and Fleet actions, and its Back
+  { id: 'fph1', description: 'the phone entry to the overview is never offered', file: 'src/routes/FleetPage.tsx', tests: T.fleetPhone,
+    edits: [['  if (scopeFleet === null) return null;\n  return (\n    <p className="fleet-entry">', '  if (true as boolean) return null;\n  return (\n    <p className="fleet-entry">']] },
+  { id: 'fph2', description: 'Back from the overview drill-down stays on the overview', file: 'src/routes/FleetPage.tsx', tests: T.fleetPhone,
+    edits: [['      <p className="secondary-link back-link">\n        <Link to="/fleet">Back to fleet</Link>\n      </p>\n      <FleetOverview />', '      <p className="secondary-link back-link">\n        <Link to="/fleet/overview">Back to fleet</Link>\n      </p>\n      <FleetOverview />']] },
+  { id: 'fph3', description: 'the overview drill-down renders no overview (no Add device, no Fleet actions)', file: 'src/routes/FleetPage.tsx', tests: T.fleetPhone,
+    edits: [['      <FleetOverview />\n    </>', '      {null}\n    </>']] },
+  { id: 'fph4', description: 'the overview drill-down does not hide the list on a phone', file: 'src/routes/FleetPage.tsx', tests: T.fleetPhone,
+    edits: [['/^\\/fleet\\/(d\\/[^/]+|overview)\\/?$/.test(pathname)', '/^\\/fleet\\/(d\\/[^/]+)\\/?$/.test(pathname)']] },
+  { id: 'fph5', description: 'the phone entry is shown beside the list on a wide screen', file: 'src/styles/app.css', tests: T.compact,
+    edits: [['@media (min-width: 900px) { .fleet-entry { display: none; } }', '@media (min-width: 900px) { .fleet-entry { display: block; } }']] },
 ];
 
 const ONLY = (process.env.MUTATION_ONLY ?? '').split(',').map((t) => t.trim()).filter(Boolean);

@@ -415,6 +415,47 @@ describe('fleet workspace: layout and device page', () => {
     expect(screen.getByTestId('fleet-list-pane')).toBe(pane);
   });
 
+  it('on a phone the list has an entry to Add device and Fleet actions, opened as a drill-down with Back', async () => {
+    const b = backend();
+    owner(b);
+    const user = userEvent.setup();
+    const { container } = mount(b);
+    await loaded();
+    const split = () => container.querySelector('section.split.fleet')!;
+    const pane = screen.getByTestId('fleet-list-pane');
+    const entryName = 'Add device and fleet actions';
+    // Two fleets and none chosen: the overview has no one fleet to act on, so there is no entry yet.
+    expect(within(pane).queryByRole('link', { name: entryName })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Fleet' }), 'fl-a');
+    const entry = within(pane).getByRole('link', { name: entryName });
+    expect(entry).toHaveAttribute('href', '/fleet/overview');
+    expect(split()).not.toHaveClass('has-detail');
+
+    await user.click(entry);
+    // The detail pane shows the overview with both sections, under a Back link; the list pane stays mounted.
+    expect(split()).toHaveClass('has-detail');
+    const detail = within(screen.getByRole('region', { name: 'Fleet detail' }));
+    expect(detail.getByRole('region', { name: 'Add device' })).toBeInTheDocument();
+    expect(detail.getByRole('heading', { name: 'Fleet actions' })).toBeInTheDocument();
+    expect(detail.getByRole('link', { name: 'Back to fleet' })).toHaveAttribute('href', '/fleet');
+    expect(screen.getByTestId('fleet-list-pane')).toBe(pane);
+
+    await user.click(detail.getByRole('link', { name: 'Back to fleet' }));
+    expect(split()).not.toHaveClass('has-detail');
+    expect(within(pane).getByRole('link', { name: entryName })).toBeInTheDocument();
+  });
+
+  it('an owner of one fleet with no devices reaches Add device from the entry', async () => {
+    const b = backend();
+    dm(b, '/capabilities', json(capsOf([], { owned_fleets: ['fl-a'] })));
+    const user = userEvent.setup();
+    const { container } = mount(b);
+    const entry = await screen.findByRole('link', { name: 'Add device and fleet actions' });
+    await user.click(entry);
+    expect(container.querySelector('section.split.fleet')).toHaveClass('has-detail');
+    expect(within(screen.getByRole('region', { name: 'Fleet detail' })).getByRole('region', { name: 'Add device' })).toBeInTheDocument();
+  });
+
   it('a device page shows the device view and says what is not in this version', async () => {
     const b = backend();
     owner(b);

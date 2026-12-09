@@ -165,6 +165,9 @@ h1 { font-size: var(--text-lg); margin: 0 0 var(--space-3); }
 
 .back-link { display: block; }
 @media (min-width: 900px) { .back-link { display: none; }  }
+/* Fleet: the phone entry to the overview; beside the list the overview is already shown. */
+.fleet-entry { margin: 0 0 var(--space-3); }
+@media (min-width: 900px) { .fleet-entry { display: none; } }
 @media (max-width: 899px) {
   .split.has-detail .pane-list { display: none; }
   .split.has-detail .pane-detail { display: block; flex: 1; min-width: 0; }

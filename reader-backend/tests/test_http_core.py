@@ -970,6 +970,21 @@ def test_the_entry_point_reads_port_and_trusted_proxies_from_the_environment(tmp
     assert parse(["--trusted-proxy", "192.0.2.1", "--port", "1"]).trusted_proxy == ["192.0.2.1"]
 
 
+def test_the_session_lookup_may_have_its_own_token_file(tmp_path, monkeypatch):
+    core_file = token_file(tmp_path, value="core-token", name="core.token")
+    lookup_file = token_file(tmp_path, value="lookup-token", name="lookup.token")
+    _, lookup, core = build(parse(["--core-url", "http://core.internal:8080", "--token-file", str(core_file)]))
+    assert core._token() == lookup._token() == "core-token"  # one token for both unless told otherwise
+    _, lookup, core = build(parse(["--core-url", "http://core.internal:8080", "--token-file", str(core_file),
+                                   "--lookup-token-file", str(lookup_file)]))
+    assert (core._token(), lookup._token()) == ("core-token", "lookup-token")
+    monkeypatch.setenv("MECON_READER_CORE_URL", "http://core.internal:9000")
+    monkeypatch.setenv("MECON_READER_SERVICE_TOKEN_FILE", str(core_file))
+    monkeypatch.setenv("MECON_READER_LOOKUP_TOKEN_FILE", str(lookup_file))
+    _, lookup, core = build(parse([]))
+    assert (core._token(), lookup._token()) == ("core-token", "lookup-token")
+
+
 # ---- deeply nested input ----
 
 DEEP = b"[" * 200_000 + b"]" * 200_000  # far past the JSON parser's recursion limit

@@ -311,7 +311,7 @@ def new_service_token() -> str:
 
 def facade_args(core_url: str, token_file: str, origin: str, trusted_proxies: list[str]) -> argparse.Namespace:
     """The options `mecon_reader_backend.__main__.build` takes for a facade over the HTTP adapters."""
-    return argparse.Namespace(world=None, core_url=core_url, lookup_url=None, token_file=token_file,
+    return argparse.Namespace(world=None, core_url=core_url, lookup_url=None, token_file=token_file, lookup_token_file=None,
                               core_timeout_s=5.0, events_margin_s=5.0, lookup_timeout_s=2.0, origin=origin,
                               trusted_proxy=list(trusted_proxies))
 

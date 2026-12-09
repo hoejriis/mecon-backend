@@ -3,8 +3,9 @@
 - `--world` serves a synthetic in-memory world behind the fake adapters. It is for poking at the API by hand,
   never for deployment.
 - `--core-url` wires in the HTTP adapters: `HttpSessionLookup` (contracts/session-lookup/v1, at `--lookup-url`,
-  default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). Both send the service token read from
-  `--token-file`. Every option also reads an environment variable (named in `--help`).
+  default the core URL) and `HttpReaderCore` (contracts/reader-core/v1). The reader core gets the service token read
+  from `--token-file`; the session lookup gets the one from `--lookup-token-file`, or the same token when that is not
+  given. Every option also reads an environment variable (named in `--help`).
 
 Either way it listens on the loopback address unless `--host` says otherwise.
 """
@@ -34,6 +35,9 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                    help="the session lookup's base URL (MECON_READER_LOOKUP_URL; default: --core-url)")
     p.add_argument("--token-file", default=os.environ.get("MECON_READER_SERVICE_TOKEN_FILE") or None,
                    help="the mode-600 service token file (MECON_READER_SERVICE_TOKEN_FILE); required with --core-url")
+    p.add_argument("--lookup-token-file", default=os.environ.get("MECON_READER_LOOKUP_TOKEN_FILE") or None,
+                   help="the session lookup's own service token file, for a core that gives the two routes separate "
+                        "tokens (MECON_READER_LOOKUP_TOKEN_FILE; default: --token-file)")
     p.add_argument("--core-timeout-s", type=float, default=_env_float("MECON_READER_CORE_TIMEOUT_S", 5.0),
                    help="bound on one core call (MECON_READER_CORE_TIMEOUT_S, 5)")
     p.add_argument("--events-margin-s", type=float, default=_env_float("MECON_READER_EVENTS_MARGIN_S", 5.0),
@@ -77,7 +81,8 @@ def build(args: argparse.Namespace):
     from .http_core import HttpReaderCore
     from .http_lookup import HttpSessionLookup
 
-    lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.token_file, timeout_s=args.lookup_timeout_s)
+    lookup = HttpSessionLookup(args.lookup_url or args.core_url, args.lookup_token_file or args.token_file,
+                               timeout_s=args.lookup_timeout_s)
     core = HttpReaderCore(args.core_url, args.token_file, timeout_s=args.core_timeout_s,
                           events_margin_s=args.events_margin_s)
     # The facade's own bounds sit just above the adapters', so an adapter's timeout answers first.

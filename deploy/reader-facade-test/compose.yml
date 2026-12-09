@@ -18,14 +18,21 @@ services:
       MECON_READER_ORIGIN: ${FACADE_ORIGIN:?set FACADE_ORIGIN to https://<test name>}
       MECON_READER_CORE_URL: ${CORE_URL:?set CORE_URL to the core's base URL on its private network}
       MECON_READER_LOOKUP_URL: ${LOOKUP_URL:-}
-      MECON_READER_SERVICE_TOKEN_FILE: /run/secrets/reader-service-token
+      MECON_READER_SERVICE_TOKEN_FILE: /run/secrets/reader-core-token
+      MECON_READER_LOOKUP_TOKEN_FILE: /run/secrets/session-lookup-token
       # The reverse proxy's own address, so per-client limits use its X-Forwarded-For. One address, not a subnet: any
       # other container on that network could otherwise claim a client address.
       MECON_READER_TRUSTED_PROXIES: ${PROXY_ADDRESS:-}
-    # The service token: a file readable by uid 10001 and nobody else on the host, mounted read-only. The facade re-reads
-    # it when it changes, so a rotated token needs no restart.
+    # The service tokens: a directory (SECRETS_DIR, mode 0711) holding `reader-core-token` and `session-lookup-token`,
+    # each readable by uid 10001 and nobody else, mounted read-only. A core that uses one token for both routes gets the
+    # same content in both files. The directory is mounted, not the files, so a token replaced atomically (a new inode)
+    # shows through; the facade re-reads a token file when it changes, so a rotated token needs no restart.
     volumes:
-      - ${TOKEN_FILE:?set TOKEN_FILE to the service token file's path on the host}:/run/secrets/reader-service-token:ro
+      - ${SECRETS_DIR:?set SECRETS_DIR to the host directory holding the two token files}:/run/secrets:ro
+    # The facade writes nothing (CI runs the image read-only with no tmpfs); /tmp is here in case a library ever
+    # spools a temporary file.
+    tmpfs:
+      - /tmp:size=8m,mode=1777
     networks: [core, proxy]
     logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
 networks:

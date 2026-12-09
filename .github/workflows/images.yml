@@ -106,14 +106,14 @@ jobs:
           if grep -qiE '^[^#]*fleet.receivers' compose.yml eligibility/eligibility.toml; then exit 1; fi
           if grep -q '^\[\[eligibility.other_fleet_receiver' eligibility/eligibility.toml; then exit 1; fi
           if grep -rqE '^MESHAT_(USERNAME|PASSWORD)=.+' --exclude=compose.ci.yml .; then exit 1; fi
-      - name: The facade test compose is valid, publishes no port, mounts the token read-only and runs read-only
+      - name: The facade test compose is valid, publishes no port, mounts the token directory read-only and runs read-only
         working-directory: deploy/reader-facade-test
         run: |
           docker compose --env-file env.example config > "$RUNNER_TEMP/facade.yml"
           if grep -qE '^ *ports:' compose.yml "$RUNNER_TEMP/facade.yml"; then exit 1; fi
           grep -q 'read_only: true' "$RUNNER_TEMP/facade.yml"
-          grep -q 'target: /run/secrets/reader-service-token' "$RUNNER_TEMP/facade.yml"
-          grep -A6 'target: /run/secrets/reader-service-token' "$RUNNER_TEMP/facade.yml" | grep -q 'read_only: true'
+          grep -q 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml"
+          grep -A6 'target: /run/secrets$' "$RUNNER_TEMP/facade.yml" | grep -q 'read_only: true'
           if grep -qiE 'TOKEN=.+' env.example; then exit 1; fi
 
   publish:

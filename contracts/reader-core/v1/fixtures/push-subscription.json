@@ -1,0 +1,7 @@
+{
+  "id": "psub_synthetic_1",
+  "endpoint_origin": "https://push.example.test",
+  "current": true,
+  "created_at": "2030-01-01T00:00:00Z",
+  "last_delivered_at": null
+}

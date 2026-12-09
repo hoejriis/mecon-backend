@@ -56,6 +56,7 @@ def fixture(name):
 REPORT = fixture("local-send-report-request.json")["report"]
 CONTACT_ADD = fixture("contact-add-request.json")["request"]
 CHANNEL_ADD = fixture("channel-add-request.json")["request"]
+PUSH_CREATE = fixture("push-subscription-request.json")["request"]
 
 
 def run(coro, bound=20):
@@ -149,7 +150,7 @@ def test_the_generated_schemas_match_the_document():
     gen = _generator()
     assert (ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py").read_text() == gen.render(), \
         "run scripts/reader_core_schemas.py"
-    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.10"
+    assert VERSION == CORE.openapi["info"]["version"] == "1.0.0-draft.11"
     assert set(OPERATIONS) == set(CORE.ops)
     for op_id, spec in OPERATIONS.items():
         assert (spec["method"], spec["path"]) == (CORE.ops[op_id]["method"], CORE.ops[op_id]["path"])
@@ -260,6 +261,14 @@ INVOCATIONS = [
     ("create_channel_invite", (C, "chn_1", {"max_uses": 2}), {}, "createChannelInvite",
      {"caller": REF, "channel_id": "chn_1", "request": {"max_uses": 2}}),
     ("get_device_write", (C, "dwr_1"), {}, "getDeviceWrite", {"caller": REF, "write_id": "dwr_1"}),
+    ("get_push_key", (C,), {}, "getPushKey", {"caller": REF}),
+    ("list_push_subscriptions", (C,), {}, "listPushSubscriptions", {"caller": REF}),
+    ("create_push_subscription", (C, PUSH_CREATE), {}, "createPushSubscription", {"caller": REF, "request": PUSH_CREATE}),
+    ("delete_push_subscription", (C, "psub_1"), {}, "deletePushSubscription", {"caller": REF, "subscription_id": "psub_1"}),
+    ("test_push_subscription", (C, "psub_1"), {}, "testPushSubscription", {"caller": REF, "subscription_id": "psub_1"}),
+    ("get_push_preferences", (C,), {}, "getPushPreferences", {"caller": REF}),
+    ("update_push_preferences", (C, {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}), {},
+     "updatePushPreferences", {"caller": REF, "request": {"muted_conversation_ids": ["cnv_1"], "expected_revision": 0}}),
 ]
 
 
@@ -962,6 +971,9 @@ PATTERNED = {
     "^mecon-channel:v1\\?invite=[A-Za-z0-9_-]{22,128}$": ("mecon-channel:v1?invite=" + "Ab3_-" * 5, 26),
     "^[0-9a-f]{32}$": ("0f3a" * 8, 2),
     "^[0-9a-f]{64}$": ("0f3a" * 16, 2),
+    "^[A-Za-z0-9_-]{87}$": ("B" + "Ab3_-" * 17 + "x", 86),
+    "^[A-Za-z0-9_-]{22}$": ("Ab3_-" * 4 + "xy", 21),
+    "^https://[^/?#]+$": ("https://push.example.test", 8),
     "^[0-9A-Fa-f]{16}$": ("0123456789abcdef", 3),
     "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$": ("eyJ3.c2ln3", 3),
 }
@@ -980,15 +992,27 @@ def _patterned(schema, where, out):
     return out
 
 
+# A negated class (`[^/?#]`) consumes a newline and any non-ASCII character, so for it the exact-pattern checks are the
+# reverse: a newline and a non-ASCII digit are in the class, and the excluded characters are not (as the reference
+# validator reads it too).
+NEGATED_CLASS = {"^https://[^/?#]+$"}
+
+
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 12, [w for w, _ in found]
+    assert len(found) == 16, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where
+        ref = Draft202012Validator(sub)
+        if sub["pattern"] in NEGATED_CLASS:
+            for bad in (good[:pos] + "/" + good[pos + 1:], good + "/x", good + "?x", good + "#x", "http://x"):
+                assert not check(sub, bad) and not ref.is_valid(bad), f"{where}: {bad!r}"
+            for fine in (good + "\n", good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:]):
+                assert check(sub, fine) and ref.is_valid(fine), where
+            continue
         assert not check(sub, good + "\n"), f"{where}: a trailing newline must fail"
         assert not check(sub, good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:]), f"{where}: a non-ASCII digit"
-        ref = Draft202012Validator(sub)
         assert ref.is_valid(good) and not ref.is_valid(good[:pos] + ARABIC_INDIC_THREE + good[pos + 1:])
 
 
@@ -1184,3 +1208,56 @@ def test_a_label_the_core_refuses_is_relayed_as_invalid_not_as_an_adapter_bug(tm
     refusal = answer(422, {"code": "invalid", "retryable": False})
     got, _ = run(calls(tmp_path, [refusal], [("update_contact", (C, "cnt_1", {"label": "   "}), {})]))
     assert got[0][:3] == ("invalid", "invalid", False)
+
+
+# ---- Web Push, through the adapter ----
+
+PUSH_CALLS = {
+    "createPushSubscription": ("create_push_subscription", (C, PUSH_CREATE)),
+    "updatePushPreferences": ("update_push_preferences", (C, {"direct": False})),
+}
+
+
+@pytest.mark.parametrize("op_id", sorted(PUSH_CALLS))
+def test_a_push_refusal_code_outside_its_status_set_is_core_unavailable_and_one_inside_is_relayed(tmp_path, op_id):
+    method, args = PUSH_CALLS[op_id]
+    for status in sorted(s for s in OPERATIONS[op_id]["responses"] if s in (403, 409, 422)):
+        codes = sorted(refusal_codes(op_id, status) - {"malformed_request"})  # that one is the adapter's bug: 503
+        stray = {"code": "cursor_expired", "retryable": False}
+        got, _ = run(calls(tmp_path, [answer(status, stray)] + [answer(status, {"code": c, "retryable": False}) for c in codes],
+                           [(method, args, {})] * (1 + len(codes))))
+        assert got[0] == UNAVAILABLE, (op_id, status)
+        assert [g[1] for g in got[1:]] == codes, (op_id, status)
+
+
+def test_a_push_endpoint_the_core_refuses_is_relayed_as_such_and_never_logged(tmp_path, caplog):
+    refusal = answer(422, {"code": "push_endpoint_rejected", "retryable": False})
+    with caplog.at_level("DEBUG", logger="mecon_reader_backend"):
+        got, seen = run(calls(tmp_path, [refusal, answer(503, {"code": "core_unavailable", "retryable": True})],
+                              [("create_push_subscription", (C, PUSH_CREATE), {})] * 2))
+    assert got[0][:3] == ("invalid", "push_endpoint_rejected", False) and got[1] == UNAVAILABLE
+    assert seen[0]["body"]["request"] == PUSH_CREATE  # the core gets exactly what the browser registered
+    for secret in (PUSH_CREATE["endpoint"], PUSH_CREATE["keys"]["p256dh"], PUSH_CREATE["keys"]["auth"]):
+        assert secret not in caplog.text
+
+
+def test_a_push_subscription_is_201_when_the_core_made_it_and_200_when_it_repeats_one(tmp_path):
+    sub = fixture("push-subscription.json")
+    got, seen = run(calls(tmp_path, [answer(201, sub), answer(200, sub)],
+                          [("create_push_subscription", (C, PUSH_CREATE), {})] * 2))
+    assert [(g.answer, g.created) for g in got] == [(sub, True), (sub, False)]
+    assert all(q["path"] == "/reader/push/subscriptions/create" for q in seen)
+
+
+def test_a_throttled_test_push_keeps_the_wait_and_a_malformed_push_answer_is_core_unavailable(tmp_path):
+    throttled = {"code": "throttled", "retryable": True, "retry_after_s": 9}
+    got, _ = run(calls(tmp_path, [answer(429, throttled), answer(202, {"subscription_id": "psub_1"}),
+                                  answer(200, {"public_key": "short", "key_id": "k"})],
+                       [("test_push_subscription", (C, "psub_1"), {})] * 2 + [("get_push_key", (C,), {})]))
+    assert got[0] == ("throttled", "throttled", True, 9)
+    assert got[1] == UNAVAILABLE and got[2] == UNAVAILABLE
+
+
+def test_a_deleted_push_subscription_answers_204_with_no_body(tmp_path):
+    got, _ = run(calls(tmp_path, [answer(204, None)], [("delete_push_subscription", (C, "psub_1"), {})]))
+    assert got == [None]

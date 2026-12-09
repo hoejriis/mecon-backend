@@ -14,6 +14,8 @@ from .http_lookup import parse_date_time
 _HASH = re.compile(r"[0-9A-Fa-f]{16}\Z")
 _PUBLIC_KEY = re.compile(r"[0-9a-f]{64}\Z")
 _CHANNEL_KEY = re.compile(r"[0-9a-f]{32}\Z")
+_PUSH_P256DH = re.compile(r"[A-Za-z0-9_-]{87}\Z")
+_PUSH_AUTH = re.compile(r"[A-Za-z0-9_-]{22}\Z")
 
 
 class Invalid(Exception):
@@ -219,6 +221,48 @@ def channel_invite_request(body: Any) -> dict:
         out["expires_in_s"] = _integer(body["expires_in_s"], "body.expires_in_s", 1, 604800)
     if "max_uses" in body:
         out["max_uses"] = _integer(body["max_uses"], "body.max_uses", 1)
+    return out
+
+
+def push_subscription_create(body: Any) -> dict:
+    """POST /push/subscriptions: PushSubscriptionCreate. Every `where` names a field, never its value: an endpoint and
+    the keys are checked for their shape only and are never put in a message or a log. Whether the endpoint is a push
+    service the Backend allows is the core's."""
+    _require_object(body, "body", ("endpoint", "keys"), ("endpoint", "keys", "expiration_time", "key_id"))
+    _text(body["endpoint"], "body.endpoint", 9, 2048)
+    keys = _require_object(body["keys"], "body.keys", ("p256dh", "auth"), ("p256dh", "auth"))
+    if not _is_str(keys["p256dh"]) or not _PUSH_P256DH.match(keys["p256dh"]):
+        raise Invalid("body.keys.p256dh")
+    if not _is_str(keys["auth"]) or not _PUSH_AUTH.match(keys["auth"]):
+        raise Invalid("body.keys.auth")
+    out = dict(body)
+    if body.get("expiration_time") is not None:
+        out["expiration_time"] = _integer(body["expiration_time"], "body.expiration_time", 0)
+    if "key_id" in body:
+        opaque_id(body["key_id"], "body.key_id")
+    return out
+
+
+def push_preferences_update(body: Any) -> dict:
+    """PATCH /push/preferences: PushPreferencesUpdate. At least one of `direct`, `channels` and `muted_conversation_ids`."""
+    members = ("direct", "channels", "muted_conversation_ids")
+    _require_object(body, "body", (), members + ("expected_revision",))
+    if not any(m in body for m in members):
+        raise Invalid("body")
+    out = dict(body)
+    for m in ("direct", "channels"):
+        if m in body and type(body[m]) is not bool:
+            raise Invalid(f"body.{m}")
+    if "muted_conversation_ids" in body:
+        ids = body["muted_conversation_ids"]
+        if not isinstance(ids, list) or len(ids) > 500:
+            raise Invalid("body.muted_conversation_ids")
+        for i in ids:
+            opaque_id(i, "body.muted_conversation_ids")
+        if len(set(ids)) != len(ids):
+            raise Invalid("body.muted_conversation_ids")
+    if "expected_revision" in body:
+        out["expected_revision"] = _integer(body["expected_revision"], "body.expected_revision", 0)
     return out
 
 

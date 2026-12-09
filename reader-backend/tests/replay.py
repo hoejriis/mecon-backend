@@ -29,6 +29,7 @@ from referencing.jsonschema import DRAFT202012
 from mecon_reader_backend import FacadeConfig, create_app
 from mecon_reader_backend.app import COOKIE, PREFIX
 from mecon_reader_backend.fakes import build, build_observations
+from mecon_reader_backend.fakes.push import receive_message, renew_session, rotate_push_key
 from mecon_reader_backend.observations import PREFIX as OBS_PREFIX
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -109,7 +110,9 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                    "contacts", "channels", "push", "offers"), PREFIX,
                   ("sign-in", "approve-login", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
-                   "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites"),
+                   "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites",
+                   "receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
+                   "rotate-push-key"),
                   lambda desc: (*build(desc), {}))
 OBSERVATIONS = Contract("mecon-observations", REPO / "contracts" / "observations" / "v1", ("observations",),
                         OBS_PREFIX, ("sign-in", "end-session", "add-reception", "age-out-events"),
@@ -125,12 +128,14 @@ load_cases, case_files_on_disk = READER.load_cases, READER.case_files_on_disk
 # ---- world actions of the contact and channel writes (shared by the Reader API and reader-core runners) ----
 
 WRITE_SWITCHES = ("contact_channel_writes", "invite_max_uses", "invite_throttle")
+PUSH_SWITCHES = ("web_push", "push_throttle")
 
 
 def set_switch(w, switch: str, value: str) -> None:
-    """`sending`, `lease_signing`, and in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
-    `invite_throttle`. A switch the world cannot express is not applicable, never passed."""
-    if switch in ("sending", "lease_signing") or (switch in WRITE_SWITCHES and w.writes):
+    """`sending`, `lease_signing`, in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
+    `invite_throttle`, and in a world that serves Web Push `web_push` and `push_throttle`. A switch the world cannot express is not applicable, never passed."""
+    if (switch in ("sending", "lease_signing") or (switch in WRITE_SWITCHES and w.writes)
+            or (switch in PUSH_SWITCHES and w.push)):
         w.switches[switch] = value
         return
     raise NotApplicable(f"unknown switch {switch}")
@@ -145,6 +150,13 @@ def apply_write_action(core, w, name: str, args: dict) -> None:
         core.expire_device_writes()
     else:
         core.expire_invites()
+
+
+def apply_push_action(core, w, name: str, args: dict) -> None:
+    """The Web Push world action both runners map: the core replaces its VAPID key pair."""
+    if not w.push:
+        raise NotApplicable(f"action {name} is not mapped for a world that does not serve Web Push")
+    rotate_push_key(w)
 
 
 # ---- JSON pointers ----
@@ -232,6 +244,9 @@ class Replay:
             set_switch(w, args["switch"], args["value"])
         elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
             apply_write_action(self.core, w, name, args)
+        elif name in ("receive-direct", "receive-channel", "observe-outbound", "renew-session", "push-service-gone",
+                      "rotate-push-key"):
+            self.push_action(name, args)
         elif name == "events-checkpoint":
             self.captures[step["capture"]] = self.core.checkpoint()
         elif name == "add-reception":
@@ -257,6 +272,41 @@ class Replay:
             raise NotApplicable(f"action {name} is not mapped")
         if "capture" in step and name != "events-checkpoint":
             raise NotApplicable(f"action {name} does not capture")
+
+    def push_action(self, name: str, args: dict) -> None:
+        """The Web Push world's actions. The stand-in push service and the arrival of messages belong to the fake world,
+        so a world that does not serve Web Push cannot express them (the chat send cases use `observe-outbound` for
+        something else)."""
+        w = self.world
+        if not w.push:
+            raise NotApplicable(f"action {name} is not mapped for a world that does not serve Web Push")
+        if name == "receive-direct":
+            receive_message(w, args["identity"], args["text"], peer=args["peer"])
+        elif name == "receive-channel":
+            receive_message(w, args["identity"], args["text"], channel=args["channel"], sender_label=args["sender_label"])
+        elif name == "observe-outbound":
+            receive_message(w, args["identity"], args["text"], peer=args["peer"], direction="outbound")
+        elif name == "push-service-gone":
+            w.push_gone.add(args["endpoint"])
+        elif name == "rotate-push-key":
+            apply_push_action(self.core, w, name, args)
+        else:  # renew-session: the cookie follows the new session id
+            client = self.client(args["client"])
+            cred = client.cookies.get(COOKIE)
+            if cred is None or cred not in w.sessions:
+                raise CaseFailed(f"renew-session: client {args['client']} holds no session")
+            client.cookies.set(COOKIE, renew_session(w, cred).credential, domain="reader.example.test", path="/")
+
+    def observe(self, i: int, step: dict) -> None:
+        """What the stand-in push service accepted so far, one record per push (cases/README.md, "Observations")."""
+        if step["observe"] != "pushes" or not self.world.push:
+            raise NotApplicable(f"observe {step['observe']} is not mapped for {self.contract.name}")
+        records = [dict(r) for r in self.world.push_log]
+        expect = step["expect"]
+        if "count" in expect and len(records) != expect["count"]:
+            self.fail(i, f"{len(records)} pushes observed, expected {expect['count']}")
+        for m in expect.get("match") or []:
+            self.check_match(i, records, m)
 
     async def csrf_token(self, client: httpx.AsyncClient) -> str | None:
         # The client's token from GET /session; the last one it read when GET /session cannot answer.
@@ -480,9 +530,9 @@ class Replay:
                 if "action" in step:
                     self.act(step)
                 elif "observe" in step:
-                    # What a synthetic outside party received (the push service, for Web Push): the fakes model no such
-                    # party, so a case that observes one is not applicable here (cases/README.md, "Observations").
-                    raise NotApplicable(f"observe {step['observe']} is not mapped for {self.contract.name}")
+                    # What a synthetic outside party received: only the Web Push world's stand-in push service is modelled,
+                    # so any other observation is not applicable here (cases/README.md, "Observations").
+                    self.observe(i, step)
                 else:
                     await self.request(i, step)
         finally:

@@ -1040,6 +1040,97 @@
      "do": "request",
      "public_name": "site-a",
      "method": "POST",
+     "target": "/reader/push/key/get",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/subscriptions/list",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/subscriptions/create",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/subscriptions/delete",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/subscriptions/test",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/preferences/get",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
+     "target": "/reader/push/preferences/update",
+     "body_bytes": 10,
+     "expect": {
+      "status": 404,
+      "code": "not_found",
+      "forwarded_to": null,
+      "answered_by": "proxy"
+     }
+    },
+    {
+     "do": "request",
+     "public_name": "site-a",
+     "method": "POST",
      "target": "/reader/events/read",
      "body_bytes": 10,
      "expect": {

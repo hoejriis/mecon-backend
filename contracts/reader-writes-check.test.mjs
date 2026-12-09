@@ -83,7 +83,7 @@ test('the Reader API cases and the shared schemas of reader-core validate static
 test('every write case file names the document version, ids are unique and carry their group, and every case runs in the writes world', () => {
   assert.equal(`mecon-reader-api/${doc.info.version}`, CONTRACT_VERSION);
   assert.equal(doc.info.version, '1.0.0-draft.17');
-  assert.equal(core.info.version, '1.0.0-draft.10');
+  assert.equal(core.info.version, '1.0.0-draft.11');
   const ids = new Set();
   for (const g of GROUPS) {
     const f = caseFile(g);
@@ -683,7 +683,7 @@ test('the existing schemas keep their required members and only gain optional on
   assert.equal(Object.keys(byOp).length, 38); // 28 through draft 13, the seven Web Push operations of draft 14 and the three offer operations of draft 16
   // the reader-core copies of the shared schemas carry the same additions
   for (const n of ['Contact', 'Channel']) assert.deepEqual(core.components.schemas[n], s[n]);
-  assert.equal(core.info.version, '1.0.0-draft.10');
+  assert.equal(core.info.version, '1.0.0-draft.11');
 });
 
 test('every new write operation takes the CSRF token, an idempotency key where it creates a device write, and declares the refusals it answers', () => {

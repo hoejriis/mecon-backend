@@ -36,7 +36,7 @@ import httpx
 from mecon_reader_backend.fakes import FakeReaderCore
 from mecon_reader_backend.fakes.world import now
 from mecon_reader_backend.http_core import HttpReaderCore
-from replay import CaseFailed, NotApplicable, Replay, apply_write_action, set_switch
+from replay import CaseFailed, NotApplicable, Replay, apply_push_action, apply_write_action, set_switch
 from stub_core import serve
 from stub_reader_core import CORE, StubReaderCore, dispatch, world_from_core_description
 
@@ -117,6 +117,8 @@ class CoreReplay:
             set_switch(w, args["switch"], args["value"])
         elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
             apply_write_action(self.core, w, name, args)
+        elif name == "rotate-push-key":
+            apply_push_action(self.core, w, name, args)
         elif name == "age-out-events":
             w.age_out()
         elif name == "core-degraded":

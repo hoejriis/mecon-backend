@@ -1,0 +1,2180 @@
+{
+ "contract": "mecon-reader-core/1.0.0-draft.11",
+ "synthetic": true,
+ "group": "push",
+ "cases": [
+  {
+   "id": "push-01",
+   "title": "With Web Push off every push operation is 404",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "web_push",
+      "value": "off"
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "getPushKey",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "deletePushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "psub_synthetic_1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "testPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "psub_synthetic_1"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "channels": true
+       }
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-02",
+   "title": "Push operations need a live session: a session that has ended is 403 session_ended on all seven",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "end-session",
+     "args": {
+      "session_ref": "${alice_ref}"
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushKey",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "deletePushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "psub_x"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "testPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "psub_x"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "channels": true
+       }
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "session_ended"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-03",
+   "title": "A registered subscription is listed as the current one, by the origin of its endpoint only",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid}",
+         "/current": true,
+         "/endpoint_origin": "https://push.example.test",
+         "/last_delivered_at": null
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-04",
+   "title": "The same endpoint registered again by the same user is the same subscription",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "auth": "TTTTTTTTTTTTTTTTTTTTTT"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscription",
+      "body": {
+       "/id": "${sid}"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid}"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-05",
+   "title": "An endpoint another user registers moves to that user, and the first user no longer lists it",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${dora_uid}",
+        "session_ref": "${dora_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "dsid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-06",
+   "title": "An endpoint that is not https is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "http://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-07",
+   "title": "An endpoint on a host outside the allowlist is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.invalid/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-08",
+   "title": "An endpoint on an internal address is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://127.0.0.1/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-09",
+   "title": "An endpoint with user information is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://user@push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-10",
+   "title": "An endpoint on another port is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test:8443/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-11",
+   "title": "An endpoint with a fragment is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1#x",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "push_endpoint_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-12",
+   "title": "An endpoint longer than 2048 characters is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-13",
+   "title": "Keys that are not a P-256 key and a 16-byte secret are refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "short"
+        }
+       }
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-14",
+   "title": "A subscription made with a VAPID key that is no longer current is refused",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "getPushKey",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushKey"
+     },
+     "capture": {
+      "kid": "/key_id"
+     }
+    },
+    {
+     "action": "rotate-push-key",
+     "args": {}
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        },
+        "key_id": "${kid}"
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushKey",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushKey"
+     },
+     "capture": {
+      "kid2": "/key_id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        },
+        "key_id": "${kid2}"
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-15",
+   "title": "Deleting a subscription removes it; a second delete is 404",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "deletePushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 204,
+      "schema": null
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "deletePushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-16",
+   "title": "Another user's subscription cannot be deleted, tested or seen",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "dora"
+     },
+     "capture": "dora_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "deletePushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${dora_uid}",
+        "session_ref": "${dora_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "testPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${dora_uid}",
+        "session_ref": "${dora_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${dora_uid}",
+        "session_ref": "${dora_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid}"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-17",
+   "title": "A test push is handed to that subscription only; its delivery time is then the one answered",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://updates.example.test/v2/alice-2",
+        "keys": {
+         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "auth": "TTTTTTTTTTTTTTTTTTTTTT"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid2": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "testPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "PushTestResult",
+      "body": {
+       "/subscription_id": "${sid}"
+      }
+     },
+     "capture": {
+      "accepted": "/accepted_at"
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid}",
+         "/last_delivered_at": "${accepted}"
+        },
+        "count": 1
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid2}",
+         "/last_delivered_at": null
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-18",
+   "title": "A throttled test push is 429 throttled with retry_after_s",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "action": "set-switch",
+     "args": {
+      "switch": "push_throttle",
+      "value": "on"
+     }
+    },
+    {
+     "request": {
+      "operation": "testPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "subscription_id": "${sid}"
+      }
+     },
+     "expect": {
+      "status": 429,
+      "schema": "ThrottledRefusal",
+      "body": {
+       "/code": "throttled"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-19",
+   "title": "Preferences start with direct messages on, channel messages off and nothing muted",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "getPushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/direct": true,
+       "/channels": false,
+       "/muted_conversation_ids": [],
+       "/revision": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-20",
+   "title": "Every change raises the revision, no change leaves it, and a stale expected revision is 409",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "channels": true
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/revision": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "channels": true
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/revision": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "direct": false,
+        "expected_revision": 0
+       }
+      }
+     },
+     "expect": {
+      "status": 409,
+      "schema": "Refusal",
+      "body": {
+       "/code": "revision_conflict"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/direct": true,
+       "/revision": 1
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "direct": false,
+        "expected_revision": 1
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/direct": false,
+       "/revision": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-21",
+   "title": "Muting an unknown conversation, or one the caller cannot read, is 422 and changes nothing",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "carol_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "carol"
+     },
+     "capture": "carol_uid"
+    },
+    {
+     "request": {
+      "operation": "listConversations",
+      "body": {
+       "caller": {
+        "user_id": "${carol_uid}",
+        "session_ref": "${carol_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "ConversationList"
+     },
+     "capture": {
+      "theirs": "/items/0/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "muted_conversation_ids": [
+         "cnv_does_not_exist"
+        ]
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "muted_conversation_ids": [
+         "${theirs}"
+        ]
+       }
+      }
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "invalid"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "getPushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushPreferences",
+      "body": {
+       "/muted_conversation_ids": [],
+       "/revision": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-22",
+   "title": "A preferences change must change something",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "updatePushPreferences",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {}
+      },
+      "invalid": true
+     },
+     "expect": {
+      "status": 422,
+      "schema": "Refusal",
+      "body": {
+       "/code": "malformed_request",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-23",
+   "title": "Logging out deletes the subscription bound to that session",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "logout",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 204,
+      "schema": null
+     }
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "body": {
+       "/items": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "push-24",
+   "title": "A session that ends takes its subscription with it, and only that session's",
+   "world": "web-push",
+   "steps": [
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice_uid"
+    },
+    {
+     "action": "issue-session",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice2_ref"
+    },
+    {
+     "action": "user-id",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "alice2_uid"
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice_uid}",
+        "session_ref": "${alice_ref}"
+       },
+       "request": {
+        "endpoint": "https://push.example.test/send/alice-1",
+        "keys": {
+         "p256dh": "BQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+         "auth": "SSSSSSSSSSSSSSSSSSSSSS"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid": "/id"
+     }
+    },
+    {
+     "request": {
+      "operation": "createPushSubscription",
+      "body": {
+       "caller": {
+        "user_id": "${alice2_uid}",
+        "session_ref": "${alice2_ref}"
+       },
+       "request": {
+        "endpoint": "https://updates.example.test/v2/alice-2",
+        "keys": {
+         "p256dh": "BRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+         "auth": "TTTTTTTTTTTTTTTTTTTTTT"
+        }
+       }
+      }
+     },
+     "expect": {
+      "status": 201,
+      "schema": "PushSubscription"
+     },
+     "capture": {
+      "sid2": "/id"
+     }
+    },
+    {
+     "action": "end-session",
+     "args": {
+      "session_ref": "${alice_ref}"
+     }
+    },
+    {
+     "request": {
+      "operation": "listPushSubscriptions",
+      "body": {
+       "caller": {
+        "user_id": "${alice2_uid}",
+        "session_ref": "${alice2_ref}"
+       }
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "PushSubscriptionList",
+      "match": [
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid}"
+        },
+        "count": 0
+       },
+       {
+        "at": "/items",
+        "where": {
+         "/id": "${sid2}"
+        },
+        "count": 1
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

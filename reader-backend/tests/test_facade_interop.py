@@ -18,6 +18,13 @@ CASES = [c for _, c in load_cases()]
 BY_ID = {c["id"]: c for c in CASES}
 
 
+# Push cases that need a core-side event (a received message, a rotated key, a renewed session, a gone endpoint) or an
+# observation of the stand-in push service. Only the fake world can do those, so over HTTP a real core reports them not
+# applicable, as it does the observe-* cases; the in-process replay runs them all.
+PUSH_NOT_APPLICABLE_OVER_HTTP = {f"push-{n}" for n in (
+    "06", 15, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 33, 34, 35, 36, 37, 38, 39, 40)}
+
+
 def in_process_failure(case):
     try:
         asyncio.run(Replay(case).run())
@@ -34,7 +41,7 @@ def run(case, driver, **kw):
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_the_verdict_over_http_equals_the_in_process_replay(case, tmp_path):
     r = run(case, StubDriver(tmp_path))
-    if case["id"] in NOT_APPLICABLE:
+    if case["id"] in NOT_APPLICABLE or case["id"] in PUSH_NOT_APPLICABLE_OVER_HTTP:
         assert r.outcome == "not_applicable", r.detail
     elif case["id"] in EXPECTED_FAILURES:
         # Not any failure: the same step and the same unmet expectation as in process, so a harness fault (a lost
@@ -122,7 +129,7 @@ def test_failure_signatures_mask_fresh_ids_and_times_only():
 
 
 def test_a_harness_fault_on_an_expected_failure_does_not_match_the_in_process_failure(tmp_path):
-    case = BY_ID["push-03"]
+    case = BY_ID["offers-02"]
     expected = in_process_failure(case)
     assert expected is not None and "step " in expected
     assert run(case, WrongCredential(tmp_path)).first_failure != expected

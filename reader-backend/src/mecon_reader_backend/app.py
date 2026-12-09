@@ -522,9 +522,60 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         wid = v.opaque_id(request.path_params["write_id"], "path.write_id")
         return ok(await call_core("getDeviceWrite", core.get_device_write(c, wid)))
 
-    # Web Push is not served: the facade has no core operation for it, so 404 after the session and no
-    # `capabilities.web_push`. Nor are the device assignment offers: 404 after the session and no
-    # `capabilities.assignment_offers`.
+    # ---- Web Push ----
+    # Served only while the session's lookup says `capabilities.web_push` is `available`; otherwise the facade answers what
+    # a Backend without Web Push answers (404 `not_found`, after the session, before the body is read). It validates the
+    # request against the Reader API's schema, forwards and maps the status: the push service allowlist, the check of an
+    # endpoint, the binding to the session, the preferences and the test push with its throttle are the core's. The facade
+    # delivers no push. A subscription's endpoint and keys are passed to the core and nowhere else: no message, log line
+    # or answer of the facade holds them.
+
+    def require_web_push(c: Caller) -> None:
+        if c.capabilities.get("web_push") != "available":
+            raise Refusal(404, "not_found", "Web Push operations are not served")
+
+    async def get_push_key(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_web_push(c)
+        return ok(await call_core("getPushKey", core.get_push_key(c)))
+
+    async def list_push_subscriptions(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_web_push(c)
+        return ok(_page(await call_core("listPushSubscriptions", core.list_push_subscriptions(c))))
+
+    async def create_push_subscription(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_web_push(c)
+        body = v.push_subscription_create(await json_body(request))
+        res = await call_core("createPushSubscription", core.create_push_subscription(c, body))
+        return ok(res.answer, 201 if res.created else 200)
+
+    async def delete_push_subscription(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_web_push(c)
+        sid = v.opaque_id(request.path_params["subscription_id"], "path.subscription_id")
+        await call_core("deletePushSubscription", core.delete_push_subscription(c, sid))
+        return Response(status_code=204)
+
+    async def test_push_subscription(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_web_push(c)
+        sid = v.opaque_id(request.path_params["subscription_id"], "path.subscription_id")
+        return ok(await call_core("testPushSubscription", core.test_push_subscription(c, sid)), 202)
+
+    async def get_push_preferences(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_web_push(c)
+        return ok(await call_core("getPushPreferences", core.get_push_preferences(c)))
+
+    async def update_push_preferences(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_web_push(c)
+        body = v.push_preferences_update(await json_body(request))
+        return ok(await call_core("updatePushPreferences", core.update_push_preferences(c, body)))
+
+    # The device assignment offers are not served: 404 after the session and no `capabilities.assignment_offers`.
 
     def not_served(purpose: str, what: str):
         async def handler(request: Request) -> Response:
@@ -591,13 +642,13 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/channels/{channel_id}", "DELETE", "leaveChannel", leave_channel),
         ("/channels/{channel_id}/invites", "POST", "createChannelInvite", create_channel_invite),
         ("/device-writes/{write_id}", "GET", "getDeviceWrite", get_device_write),
-        ("/push/key", "GET", "getPushKey", not_served("read", "Web Push operations")),
-        ("/push/subscriptions", "GET", "listPushSubscriptions", not_served("read", "Web Push operations")),
-        ("/push/subscriptions", "POST", "createPushSubscription", not_served("write", "Web Push operations")),
-        ("/push/subscriptions/{subscription_id}", "DELETE", "deletePushSubscription", not_served("write", "Web Push operations")),
-        ("/push/subscriptions/{subscription_id}/test", "POST", "testPushSubscription", not_served("write", "Web Push operations")),
-        ("/push/preferences", "GET", "getPushPreferences", not_served("read", "Web Push operations")),
-        ("/push/preferences", "PATCH", "updatePushPreferences", not_served("write", "Web Push operations")),
+        ("/push/key", "GET", "getPushKey", get_push_key),
+        ("/push/subscriptions", "GET", "listPushSubscriptions", list_push_subscriptions),
+        ("/push/subscriptions", "POST", "createPushSubscription", create_push_subscription),
+        ("/push/subscriptions/{subscription_id}", "DELETE", "deletePushSubscription", delete_push_subscription),
+        ("/push/subscriptions/{subscription_id}/test", "POST", "testPushSubscription", test_push_subscription),
+        ("/push/preferences", "GET", "getPushPreferences", get_push_preferences),
+        ("/push/preferences", "PATCH", "updatePushPreferences", update_push_preferences),
         ("/assignment-offers", "GET", "listAssignmentOffers", not_served("read", "device assignment offers")),
         ("/assignment-offers/{offer_id}/accept", "POST", "acceptAssignmentOffer", not_served("write", "device assignment offers")),
         ("/assignment-offers/{offer_id}/decline", "POST", "declineAssignmentOffer", not_served("write", "device assignment offers")),

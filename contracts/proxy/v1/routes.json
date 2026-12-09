@@ -523,6 +523,48 @@
    "path_template": "/reader/device-writes/get"
   },
   {
+   "id": "reader-core.getPushKey",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/key/get"
+  },
+  {
+   "id": "reader-core.listPushSubscriptions",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/subscriptions/list"
+  },
+  {
+   "id": "reader-core.createPushSubscription",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/subscriptions/create"
+  },
+  {
+   "id": "reader-core.deletePushSubscription",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/subscriptions/delete"
+  },
+  {
+   "id": "reader-core.testPushSubscription",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/subscriptions/test"
+  },
+  {
+   "id": "reader-core.getPushPreferences",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/preferences/get"
+  },
+  {
+   "id": "reader-core.updatePushPreferences",
+   "contract": "reader-core/v1",
+   "method": "POST",
+   "path_template": "/reader/push/preferences/update"
+  },
+  {
    "id": "reader-core.readEvents",
    "contract": "reader-core/v1",
    "method": "POST",

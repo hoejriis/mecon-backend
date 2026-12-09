@@ -1,6 +1,6 @@
 """One test per published Reader API case, replayed against the facade over the fake adapters.
 
-A case either passes, or is one of the relay cases (draft 12), the Web Push cases (draft 14) or the device assignment offer cases (draft 16) the facade does not serve yet. The chat send extensions' routes (`GET /send-options`, `POST /local-send-reports`) and the contact and channel writes (draft 13: all 66 cases of `contacts.json` and `channels.json`) are served by forwarding to the core; the cases that remain here are the ones the fake core cannot express. Those are
+A case either passes, or is one of the relay cases (draft 12) or the device assignment offer cases (draft 16) the facade does not serve yet. The chat send extensions' routes (`GET /send-options`, `POST /local-send-reports`), the contact and channel writes (draft 13: all 66 cases of `contacts.json` and `channels.json`) and Web Push (draft 14: the seven `/push` routes, all 40 cases of `push.json`) are served by forwarding to the core; the cases that remain here are the ones the fake core cannot express. Those are
 recorded below as strict expected failures with their reason, never as passes: a listed case that passes fails the
 suite (so the entry is removed when the facade catches up), and a case that fails without being listed fails it too.
 A case the runner cannot express is not applicable, with its reason.
@@ -17,16 +17,12 @@ EXTENSION_FILES = ("identities", "budget", "scope", "paths", "history", "compat"
 
 NO_RELAY = "the fake core serves no relay path: paths.relay, relay_origin on an attempt and on a message are absent where the case reads them"
 
-NO_PUSH = "Web Push is not served: the facade answers 404 where the extension answers 200, 201, 204, 202 or its own refusal"
-NO_PUSH_CAPABILITY = "the session does not advertise capabilities.web_push, which the extension adds"
 NO_OFFERS = "device assignment offers are not served: the facade answers 404 where the extension lists the offers or answers 200 or its own refusal"
 NO_OFFERS_CAPABILITY = "the session does not advertise capabilities.assignment_offers, which the extension adds"
 
 # case id -> why the facade does not pass it yet. Only the extension cases may be listed.
 EXPECTED_FAILURES = {
     "relay-01": NO_RELAY,
-    "push-01": NO_PUSH_CAPABILITY,
-    **{f"push-{n:02d}": NO_PUSH for n in range(3, 41) if n != 32},
     "offers-01": NO_OFFERS_CAPABILITY,
     **{f"offers-{n:02d}": NO_OFFERS for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15)},
 }
@@ -46,7 +42,6 @@ NOT_APPLICABLE = {
     "paths-14": "action observe-outbound is not mapped for reader-api",
     "paths-15": "action observe-outbound is not mapped for reader-api",
     **{f"relay-{n:02d}": "action set-reachability is not mapped for a world that serves no contact and channel writes: the fake models a Companion offline only to queue those writes, and serves no relay" for n in range(2, 27)},
-    "push-02": "unknown switch web_push",
     "offers-11": "unknown switch assignment_offers",
 }
 

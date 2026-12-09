@@ -18,6 +18,7 @@
     origins = ["https://reader.example.org"]           # the login and write Origin allow-list
     public_base_url = "https://reader.example.org/api/reader/v1"   # where sign-in links point (the Reader API)
     token_file = "/run/secrets/core_service_token"     # the facade's service token (mode 600, at least 32 bytes)
+    hmac_key_file = "/run/secrets/core_identity_key"   # the key of the CSRF and code HMACs (mode 600, 32+ bytes)
 
     [identity.smtp]               # optional; without it no mail is sent and links are printed by the commands
     host = "smtp.example.org"
@@ -28,7 +29,9 @@
     tls = "starttls"              # starttls | implicit | none (none only for a relay on the loopback interface)
 
 Secrets are named only by the path of a file that holds them, never by value: every key that names a secret ends in
-``_file`` (``SECRET_WORDS``). A test checks the rule against the schema.
+``_file`` (``SECRET_WORDS``). A test checks the rule against the schema. ``read_secret_file`` reads every such file:
+it must be a regular file with no group or other permission bits (mode 600 or 400), and one trailing newline is
+stripped. Its refusals name the config key, never the path or the value.
 """
 from __future__ import annotations
 
@@ -61,6 +64,7 @@ SCHEMA: dict[str, dict[str, tuple[type, bool, tuple[int, int] | None]]] = {
         "origins": (list, True, (1, 50)),
         "public_base_url": (str, True, None),
         "token_file": (str, True, None),
+        "hmac_key_file": (str, True, None),
     },
     "identity.smtp": {
         "host": (str, True, None),
@@ -96,6 +100,7 @@ class IdentityConfig:
     public_base_url: str
     token_file: str
     smtp: SmtpConfig | None = None
+    hmac_key_file: str = ""  # required in the file; a start without it is refused
 
 
 @dataclass(frozen=True)
@@ -188,7 +193,7 @@ def _identity(values: dict[str, dict[str, object]]) -> IdentityConfig | None:
                               username=smtp.get("username"), password_file=smtp.get("password_file"),  # type: ignore
                               tls=tls)
     return IdentityConfig(origins=origins, public_base_url=base.rstrip("/"), token_file=str(ident["token_file"]),
-                          smtp=smtp_cfg)
+                          smtp=smtp_cfg, hmac_key_file=str(ident["hmac_key_file"]))
 
 
 def parse(data: dict) -> Config:
@@ -261,21 +266,29 @@ def secret_keys_by_value() -> list[str]:
 
 
 def read_secret_file(path: str, *, what: str, min_bytes: int = 1) -> bytes:
-    """A secret's bytes from its file, surrounding whitespace removed. Refused (``ConfigError``, which never carries
-    the value) when the file is missing, not a regular file, writable by group or others, or shorter than
-    ``min_bytes``."""
+    """A secret's bytes from its file, one trailing newline (``\\n`` or ``\\r\\n``) removed. Refused
+    (``ConfigError``) when the file is missing, unreadable, not a regular file, has any group or other permission bit
+    (it must be mode 600 or 400), or holds fewer than ``min_bytes`` bytes. The reason names ``what`` (the config key),
+    never the path and never the value."""
+    if not path:
+        raise ConfigError(f"{what} is not set")
     try:
         st = os.stat(path)
         if not os.path.isfile(path):
-            raise ConfigError(f"{what}: {path} is not a regular file")
-        if st.st_mode & 0o022:
-            raise ConfigError(f"{what}: {path} is writable by group or others")
+            raise ConfigError(f"{what}: not a regular file")
+        if st.st_mode & 0o077:
+            raise ConfigError(f"{what}: the file has group or other permissions (it must be mode 600 or 400)")
         with open(path, "rb") as f:
-            value = f.read().strip()
+            value = f.read()
     except FileNotFoundError:
-        raise ConfigError(f"{what}: no file at {path}") from None
+        raise ConfigError(f"{what}: no such file") from None
     except PermissionError:
-        raise ConfigError(f"{what}: {path} cannot be read") from None
+        raise ConfigError(f"{what}: the file cannot be read") from None
+    if value.endswith(b"\r\n"):
+        value = value[:-2]
+    elif value.endswith(b"\n"):
+        value = value[:-1]
     if len(value) < min_bytes:
-        raise ConfigError(f"{what}: {path} holds fewer than {min_bytes} bytes")
+        raise ConfigError(f"{what}: the file holds fewer than {min_bytes} bytes" if min_bytes > 1
+                          else f"{what}: the file is empty")
     return value

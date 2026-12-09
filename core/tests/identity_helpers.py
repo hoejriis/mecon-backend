@@ -49,9 +49,18 @@ def token_file(tmp_path, value: str | None = None) -> tuple[str, str]:
     return str(p), value
 
 
+def key_file(tmp_path) -> str:
+    """A made-up HMAC key in a mode-600 file."""
+    p = tmp_path / "identity-key"
+    p.write_text(secrets.token_hex(32))  # printable: a random trailing newline byte would be stripped
+    os.chmod(p, 0o600)
+    return str(p)
+
+
 def identity_cfg(tmp_path, **kw) -> IdentityConfig:
     path, _ = token_file(tmp_path, kw.pop("token", None))
-    return IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path, **kw)
+    return IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path,
+                          hmac_key_file=kw.pop("hmac_key_file", None) or key_file(tmp_path), **kw)
 
 
 @dataclass
@@ -79,6 +88,10 @@ class Rig:
     def poll(self, request_id: str, *, client_address: str = "192.0.2.10"):
         return self.post("/reader/login/poll", {"request_id": request_id, "client_address": client_address})
 
+    def confirm(self, request_id: str, code: str, *, client_address: str = "192.0.2.10"):
+        return self.post("/reader/login/confirm", {"request_id": request_id, "code": code,
+                                                   "client_address": client_address})
+
     def approve(self, token: str, *, client_address: str = "198.51.100.7", origin: str | None = ORIGIN,
                 sec_fetch_site: str | None = "same-origin"):
         return self.post("/reader/login/approve", {"token": token, "origin": origin,
@@ -102,12 +115,14 @@ class Rig:
         return body.split("token=", 1)[1].split()[0]
 
     def sign_in(self, email: str) -> dict:
-        """Start, approve by the mailed link, poll: the session the Reader would get."""
+        """Start, confirm the mailed link (its page shows the code), type the code: the session the Reader gets."""
         rid = self.start(email).json()["request_id"]
-        assert self.approve(self.mailed_token()).json() == {"outcome": "approved"}
-        r = self.poll(rid).json()
-        assert r["state"] == "approved", r
-        return r
+        a = self.approve(self.mailed_token()).json()
+        assert a["outcome"] == "approved", a
+        assert self.poll(rid).json() == {"state": "approved"}
+        r = self.confirm(rid, a["code"])
+        assert r.status_code == 200, r.text
+        return r.json()
 
 
 def link_token(link: str) -> str:
@@ -119,7 +134,8 @@ def rig(tmp_path):
     clock = Clock()
     core = Core(make_cfg(tmp_path), clock=clock).open()
     path, token = token_file(tmp_path)
-    cfg = IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path)
+    cfg = IdentityConfig(origins=(ORIGIN,), public_base_url=BASE_URL, token_file=path,
+                         hmac_key_file=key_file(tmp_path))
     mailer = Recorder()
     ident = identity_api.Identity(core, cfg, mailer=mailer, clock=clock, sweep_s=3600)
     with TestClient(create_app(core, close_on_shutdown=False, identity=ident)) as client:
@@ -141,7 +157,7 @@ def run_command(rig: Rig, name: str, *args, **kw):
 
 
 def active_account(rig: Rig, email: str, *, admin: bool = False) -> str:
-    """Invite and redeem: an active account. Returns its id."""
+    """Invite (a printed bearer link, as without SMTP) and redeem: an active account. Returns its id."""
     out = run_command(rig, "invite", email, None, admin, mailer=None)
     r = rig.approve(link_token(out.link))
     assert r.status_code == 200 and r.json()["outcome"] == "signed_in", r.text

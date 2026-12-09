@@ -11,16 +11,20 @@
     mecon-core [--config PATH] migrate up [--module M [--to N]]
     mecon-core [--config PATH] migrate down --module M [--to N]
                                                            online backup first; the service must be stopped
-    mecon-core [--config PATH] bootstrap-admin ADDRESS [--name NAME]
+    mecon-core [--config PATH] bootstrap-admin ADDRESS [--name NAME] [--print-link-to-file PATH]
                                                            the first Instance Admin, only while there is no account;
-                                                           prints one sign-in link (single use, 15 minutes)
-    mecon-core [--config PATH] invite ADDRESS [--admin] [--name NAME]
-                                                           an invited account and its link (single use, 7 days),
-                                                           mailed with SMTP configured, else printed
-    mecon-core [--config PATH] recover ACCOUNT --address NEW
-                                                           ends every session of ACCOUNT (an id or its address), moves
-                                                           its sign-in to NEW and mails or prints a new link
+                                                           prints one bearer sign-in link (single use, 15 minutes)
+    mecon-core [--config PATH] invite ADDRESS [--admin] [--name NAME] [--print-link-to-file PATH]
+                                                           an invited account: its invitation mailed (7 days) with
+                                                           SMTP configured, else a printed bearer link (15 minutes)
+    mecon-core [--config PATH] recover ACCOUNT --address NEW [--confirm CURRENT] [--print-link-to-file PATH]
+                                                           ends every session of ACCOUNT (an id or its address) and
+                                                           moves its sign-in to NEW; an Instance Admin needs
+                                                           --confirm with its current address
     mecon-core [--config PATH] disable ACCOUNT             disables ACCOUNT and ends every session it has
+
+A printed link goes to stdout only when stdout is a terminal; otherwise the command is refused before it changes
+anything unless --print-link-to-file names a new file, which is created mode 600 and receives the link instead.
 
 The config file is ``--config``, else ``$MECON_CORE_CONFIG``, else ``/etc/mecon-core/config.toml``.
 Exit status: 0 done, 1 refused or failed (the reason is printed), 2 usage.
@@ -64,16 +68,24 @@ def _parser() -> argparse.ArgumentParser:
     bs = sub.add_parser("bootstrap-admin", help="make the first Instance Admin and print its sign-in link")
     bs.add_argument("address")
     bs.add_argument("--name", help="display name (the address by default)")
+    bs.add_argument("--print-link-to-file", metavar="PATH", help="write the link to this new file (mode 600)")
     inv = sub.add_parser("invite", help="invite an account; mail its link, or print it without SMTP")
     inv.add_argument("address")
     inv.add_argument("--admin", action="store_true", help="the account is an Instance Admin")
     inv.add_argument("--name", help="display name (the address by default)")
+    inv.add_argument("--print-link-to-file", metavar="PATH", help="write a printed link to this new file (mode 600)")
     rc = sub.add_parser("recover", help="end an account's sessions and send a new sign-in link to a new address")
     rc.add_argument("account", help="the account's id or its current address")
-    rc.add_argument("--address", required=True, help="the address the new link goes to")
+    rc.add_argument("--address", required=True, help="the account's new sign-in address")
+    rc.add_argument("--confirm", metavar="CURRENT", help="the account's current address (needed for an Instance Admin)")
+    rc.add_argument("--print-link-to-file", metavar="PATH", help="write a printed link to this new file (mode 600)")
     ds = sub.add_parser("disable", help="disable an account and end every session it has")
     ds.add_argument("account", help="the account's id or its address")
     return p
+
+
+def stdout_is_terminal() -> bool:
+    return sys.stdout.isatty()
 
 
 def _say(msg: str) -> None:
@@ -161,15 +173,31 @@ def _identity(core: Core, args: argparse.Namespace) -> int:
     except B.BackupFailed as e:
         _say(f"{args.command} failed: {e}")
         return 1
+    link_file = getattr(args, "print_link_to_file", None)
+    to_tty = stdout_is_terminal()
+    prints = args.command == "bootstrap-admin" or (args.command in ("invite", "recover") and icfg.smtp is None)
+    if prints and not to_tty and not link_file:
+        _say(f"{args.command} refused: it prints a bearer link, and stdout is not a terminal (a log or a pipe would "
+             f"keep it); run it at a terminal, or give --print-link-to-file with a new file")
+        return 1
+    fd = None
+    if link_file:
+        try:
+            fd = os.open(link_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except OSError as e:
+            _say(f"{args.command} refused: the --print-link-to-file file cannot be created as a new file "
+                 f"({type(e).__name__})")
+            return 1
     now = int(core.clock())
     conn = connect(core.path(identity_api.MODULE.file), busy_timeout_ms=core.cfg.busy_timeout_ms)
+    out = None
     try:
         if args.command == "bootstrap-admin":
             out = identity_api.commands.bootstrap_admin(conn, icfg, args.address, args.name, now)
         elif args.command == "invite":
             out = identity_api.commands.invite(conn, icfg, args.address, args.name, args.admin, now)
         elif args.command == "recover":
-            out = identity_api.commands.recover(conn, icfg, args.account, args.address, now)
+            out = identity_api.commands.recover(conn, icfg, args.account, args.address, now, confirm=args.confirm)
         else:
             out = identity_api.commands.disable(conn, args.account, now)
     except identity_api.IdentityRefused as e:
@@ -177,9 +205,23 @@ def _identity(core: Core, args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
+        if fd is not None and (out is None or not out.link):
+            os.close(fd)
+            os.unlink(link_file)
+            fd = None
     _say(out.message)
     if out.link:
-        print(out.link, flush=True)  # the one link asked for, on stdout alone
+        # Printed only now, after the transaction that made the link has committed.
+        if fd is not None:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(out.link + "\n")
+            _say("the link was written to the --print-link-to-file file (mode 600)")
+        elif to_tty:
+            print(out.link, flush=True)  # the one link asked for, on stdout alone
+        else:
+            _say("the link was not printed: stdout is not a terminal; run invite again (or recover) with "
+                 "--print-link-to-file")
+            return 1
     return 0
 
 

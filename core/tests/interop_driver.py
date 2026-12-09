@@ -3,7 +3,8 @@ core, with its identity module, on a loopback socket for each case, and maps the
 own test hooks.
 
 What it can express today is the session part of the Reader API cases: a world's users become invited and active
-accounts (address and display name from the world), and the actions ``sign-in``, ``approve-login``, ``login-link``,
+accounts (address and display name from the world), and the actions ``sign-in``, ``approve-login`` (which answers the
+confirmation code the link's page would show), ``invite-link`` (a mailed invitation's token), ``login-link``,
 ``sign-in-link``, ``end-session`` and ``session-authority-down``/``-up`` act on the core directly. Every other action
 is missing here on purpose, so the harness reports the cases that use it as not applicable. Devices, messaging and
 the other capabilities are not served by this core yet, so the cases that need them fail and say why.
@@ -13,8 +14,8 @@ Run from reader-backend/, with this core on the path:
     PYTHONPATH=../core/src:../core/tests python tests/facade_interop.py \\
         --driver interop_driver:make_driver --report report.jsonl --case session-01 ...
 
-Everything is made up per case and deleted afterwards: a temporary data directory, a service token file of mode 600,
-and the world's synthetic accounts. The mails the core would send are kept in memory by a recording mailer, which is
+Everything is made up per case and deleted afterwards: a temporary data directory, a service token file and an HMAC
+key file of mode 600, and the world's synthetic accounts. The mails the core would send are kept in memory by a recording mailer, which is
 how the driver finds a login request's link token. Nothing is printed.
 """
 from __future__ import annotations
@@ -31,7 +32,7 @@ from typing import Any, AsyncIterator
 import uvicorn
 
 from helpers import make_cfg
-from identity_helpers import Recorder, token_file
+from identity_helpers import Recorder, key_file, token_file
 from mecon_core.app import create_app
 from mecon_core.config import IdentityConfig
 from mecon_core.errors import CoreUnavailable
@@ -71,7 +72,8 @@ class CoreDriver:
         try:
             self.core = Core(make_cfg(tmp)).open()
             path, _ = token_file(tmp)
-            cfg = IdentityConfig(origins=(READER_ORIGIN,), public_base_url=PUBLIC_BASE_URL, token_file=path)
+            cfg = IdentityConfig(origins=(READER_ORIGIN,), public_base_url=PUBLIC_BASE_URL, token_file=path,
+                                 hmac_key_file=key_file(tmp))
             self.mailer = Recorder()
             self.identity = identity_api.Identity(self.core, cfg, mailer=self.mailer, heartbeat_s=1.0)
             self._read = self.identity._read
@@ -100,14 +102,15 @@ class CoreDriver:
             self.accounts = {}
 
     async def _seed(self, world: dict) -> None:
-        """Every user of the world as an invited account whose invitation was redeemed (active)."""
+        """Every user of the world as an invited account whose (mailed) invitation was confirmed: active, with no
+        session yet."""
         for name, user in world.get("users", {}).items():
             addr = store.normalize_address(user["email"])
             now = self.identity.now()
 
             def invite_and_redeem(c, addr=addr, display=user.get("display_name"), now=now):
-                acct, token, _ = store.invite(c, addr, display, False, now)
-                assert store.approve(c, token, now)["outcome"] == "signed_in"
+                acct, token, _ = store.invite(c, addr, display, False, now, printed=False)
+                assert store.approve(c, token, self.identity.code_key, now)["outcome"] == "activated"
                 return acct.account_id
             self.accounts[name] = await self.identity.write(invite_and_redeem)
 
@@ -138,12 +141,19 @@ class CoreDriver:
 
         def signin(c):
             _, token, _ = store.new_link(c, "signin", account_id, now, store.LOGIN_LIFETIME_S)
-            return store.approve(c, token, now)["credential"]
+            return store.approve(c, token, self.identity.code_key, now)["credential"]
         return await self.identity.write(signin)
 
-    async def approve_login(self, request_id: str) -> None:
+    async def approve_login(self, request_id: str) -> str | None:
+        """What confirming the mailed link does: the request is approved; the code its page shows comes back."""
         token, now = await self._link_token(request_id), self.identity.now()
-        await self.identity.write(lambda c: store.approve(c, token, now))
+        result = await self.identity.write(lambda c: store.approve(c, token, self.identity.code_key, now))
+        return None if result is None else result.get("code")
+
+    async def invite_link(self, email: str) -> str:
+        """A mailed invitation for a new account at ``email`` (it only activates the account)."""
+        addr, now = store.normalize_address(email), self.identity.now()
+        return await self.identity.write(lambda c: store.invite(c, addr, None, False, now, printed=False)[1])
 
     async def login_link(self, request_id: str) -> str:
         return await self._link_token(request_id)

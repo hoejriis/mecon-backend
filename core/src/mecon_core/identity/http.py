@@ -5,6 +5,7 @@
     POST /reader/login/start      startLogin
     POST /reader/login/poll       pollLogin
     POST /reader/login/approve    approveLogin (draft: the POST from a sign-in link's confirmation page)
+    POST /reader/login/confirm    confirmLogin (draft: the asking Reader's code releases its session)
     POST /reader/logout           logout
 
 Every route checks, in order: the service token (401 ``service_unauthorized``; nothing else is read), the body
@@ -114,6 +115,14 @@ def login_approve_request(b: object) -> dict:
     return b
 
 
+def login_confirm_request(b: object) -> dict:
+    b = _object(b, ("request_id", "code", "client_address"))
+    _string(b["request_id"], 16, 128)
+    _string(b["code"], 1, 32)
+    _ip_literal(b["client_address"])
+    return b
+
+
 def caller_request(b: object) -> dict:
     b = _object(b, ("caller",))
     ref = _object(b["caller"], ("user_id", "session_ref"))
@@ -179,6 +188,7 @@ def routes(identity: Identity) -> list[Route]:
         Route("/reader/login/start", core_op(login_start_request, identity.start_login), methods=["POST"]),
         Route("/reader/login/poll", core_op(login_poll_request, identity.poll_login), methods=["POST"]),
         Route("/reader/login/approve", core_op(login_approve_request, identity.approve_link), methods=["POST"]),
+        Route("/reader/login/confirm", core_op(login_confirm_request, identity.confirm_login), methods=["POST"]),
         Route("/reader/logout", guarded(caller_request, CORE_MALFORMED, CORE_UNAVAILABLE, logout_answer),
               methods=["POST"]),
     ]

@@ -1,7 +1,7 @@
 """The optional SMTP mailer. Internal to the identity module.
 
-The password is read from ``password_file`` at each send, so a rotated file needs no restart, and it is never
-logged. TLS is required: ``implicit`` (SMTPS, usually port 465) or ``starttls`` (usually port 587). ``none`` is
+The password is read from ``password_file`` at each send (``read_secret_file``: mode 600 or 400, one trailing
+newline stripped), so a rotated file needs no restart, and it is never logged. TLS is required: ``implicit`` (SMTPS, usually port 465) or ``starttls`` (usually port 587). ``none`` is
 accepted by the config only for a relay on the loopback interface.
 
 The service sends from a background thread behind a bounded queue, so a login answers in the same time whether a
@@ -17,6 +17,8 @@ import sys
 import threading
 from dataclasses import dataclass
 from email.message import EmailMessage
+
+from ..config import read_secret_file
 
 
 @dataclass(frozen=True)
@@ -35,8 +37,7 @@ class SmtpMailer:
     def _password(self) -> str | None:
         if not self.password_file:
             return None
-        with open(self.password_file, encoding="utf-8") as f:
-            return f.read().strip()
+        return read_secret_file(self.password_file, what="identity.smtp.password_file").decode("utf-8")
 
     def send(self, mail: Mail) -> None:
         msg = EmailMessage()
@@ -94,16 +95,33 @@ class MailQueue:
 
 
 def link_mail(to: str, link: str, *, purpose: str, lifetime: str) -> Mail:
+    """A mailed link: a sign-in request (``login``) or an invitation (``invite``). A login mail never carries the
+    confirmation code: the link's page shows it, after the confirmation."""
     if purpose == "invite":
         subject = "Your MECON invitation"
-        intro = "You have been invited to a MECON Backend. Open this link to accept the invitation and sign in:"
+        intro = ("You have been invited to a MECON Backend. Open this link and confirm to activate your account; "
+                 "then sign in from the MECON Reader with this address:")
     elif purpose == "login":
         subject = "Your MECON sign-in link"
         intro = ("Someone asked to sign in to a MECON Backend with this address. If it was you, open this link and "
-                 "confirm; the Reader that asked will then be signed in:")
+                 "confirm; the page then shows a code to type into the Reader that asked:")
     else:
-        subject = "Your MECON sign-in link"
-        intro = "Open this link to sign in to your MECON Backend:"
+        raise ValueError(f"no mail for a {purpose!r} link: printed links are never mailed")
     body = (f"{intro}\n\n{link}\n\nThe link works once and expires in {lifetime}. "
             "If you did not expect this mail, ignore it; nothing happens unless the link is confirmed.\n")
     return Mail(to=to, subject=subject, body=body)
+
+
+def address_changed_mail(to: str, new_address_masked: str) -> Mail:
+    """To the old address, on a recovery: the only signal if the old mailbox was not the owner's any more."""
+    return Mail(to=to, subject="Your MECON sign-in address was changed",
+                body=("An operator of your MECON Backend moved the sign-in of the account that used this address to "
+                      f"{new_address_masked}, and ended its sessions. If you did not ask for this, contact the "
+                      "operator at once.\n"))
+
+
+def recovered_mail(to: str) -> Mail:
+    """To the new address, on a recovery of an active account: no link; it signs in by the normal flow."""
+    return Mail(to=to, subject="Your MECON account was recovered",
+                body=("An operator of your MECON Backend moved your account's sign-in to this address. Sign in from "
+                      "the MECON Reader with this address.\n"))

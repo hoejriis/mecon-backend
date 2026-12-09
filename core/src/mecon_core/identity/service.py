@@ -1,12 +1,13 @@
 """The identity module's service: what the HTTP routes call. Internal to the module.
 
-It holds the service token (read once from its file at start), the Origin allow-list, the bounded rate limits and
-the optional mail queue. Reads use their own ``query_only`` connections; every write is a job of the file's writer.
+It holds the service token and the HMAC key (each read once from its file at start), the Origin allow-list, the
+bounded rate limits and the optional mail queue. Reads use their own ``query_only`` connections; every write is a job of the file's writer.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -19,11 +20,13 @@ from ..config import IdentityConfig, read_secret_file
 from ..errors import CoreUnavailable
 from ..migrations import current
 from . import store, tokens
-from .limits import RateLimit
+from .limits import RateLimit, client_key
 from .mailer import MailQueue, SmtpMailer, link_mail
 
 MODULE_NAME = "identity"
 SERVICE_TOKEN_MIN_BYTES = 32
+HMAC_KEY_MIN_BYTES = 32
+log = logging.getLogger("mecon_core.identity")
 POLL_AFTER_MS = 2000
 CAPABILITY_AREAS = ("devices", "messaging", "send", "events", "observations")
 
@@ -43,16 +46,23 @@ def origin_allowed(origin: str | None, sec_fetch_site: str | None, allow: tuple[
 
 
 def link_for(base_url: str, token: str) -> str:
-    return f"{base_url}/login/link?token={quote(token, safe='')}"
+    """A link's URL. The token is in the fragment, which no browser sends to a server, so it is in no access log."""
+    return f"{base_url}/login/link#token={quote(token, safe='')}"
 
 
 @dataclass(frozen=True)
 class Limits:
-    """Per client address: login starts, polls and link confirmations; per account: mails."""
+    """(count, window in seconds) of each limit. Per client address (an IPv6 one by its /64): login starts, polls,
+    link confirmations, code confirmations and the mails its starts may cause. Per request id: polls. Per account:
+    mails. Instance-wide, persisted across restarts: mails (logged at warning when it trips)."""
     start: tuple[int, float] = (10, 600.0)
     poll: tuple[int, float] = (120, 60.0)
+    poll_request: tuple[int, float] = (600, 900.0)
     approve: tuple[int, float] = (30, 600.0)
-    mail: tuple[int, float] = (5, 3600.0)
+    confirm: tuple[int, float] = (30, 600.0)
+    mail_account: tuple[int, float] = (3, 900.0)
+    mail_client: tuple[int, float] = (10, 3600.0)
+    mail_global: tuple[int, int] = (200, 3600)
     max_keys: int = 10_000
 
 
@@ -65,18 +75,24 @@ class Identity:
         self.clock = clock or core.clock
         self.service_token = read_secret_file(cfg.token_file, what="identity.token_file",
                                               min_bytes=SERVICE_TOKEN_MIN_BYTES)
+        self.csrf_key, self.code_key = tokens.derive_keys(
+            read_secret_file(cfg.hmac_key_file, what="identity.hmac_key_file", min_bytes=HMAC_KEY_MIN_BYTES))
         if mailer is None and cfg.smtp is not None:
             s = cfg.smtp
             mailer = SmtpMailer(host=s.host, port=s.port, sender=s.sender, username=s.username,
                                 password_file=s.password_file, tls=s.tls)
         self.mail = MailQueue(mailer) if mailer is not None else None
         lim = dict(max_keys=limits.max_keys, clock=self.clock)
+        self.limits = limits
         self.start_limit = RateLimit(*limits.start, **lim)
         self.poll_limit = RateLimit(*limits.poll, **lim)
+        self.poll_request_limit = RateLimit(*limits.poll_request, **lim)
         self.approve_limit = RateLimit(*limits.approve, **lim)
-        self.mail_limit = RateLimit(*limits.mail, **lim)
+        self.confirm_limit = RateLimit(*limits.confirm, **lim)
+        self.mail_account_limit = RateLimit(*limits.mail_account, **lim)
+        self.mail_client_limit = RateLimit(*limits.mail_client, **lim)
         self.feed_poll_s, self.heartbeat_s, self.sweep_s = feed_poll_s, heartbeat_s, sweep_s
-        self._csrf_key: bytes | None = None
+        self.mail_global_tripped = 0  # starts whose mail the instance-wide cap held back
 
     # -- plumbing ------------------------------------------------------------------------------------------------------
 
@@ -108,12 +124,16 @@ class Identity:
         except sqlite3.Error as e:
             raise CoreUnavailable(f"an identity write failed ({type(e).__name__})") from None
 
-    async def csrf_key(self) -> bytes:
-        if self._csrf_key is None:
-            await self.read(lambda c: None)  # the schema must be at head first
-            now = self.now()
-            self._csrf_key = await self.write(lambda c: store.ensure_csrf_key(c, now))
-        return self._csrf_key
+    async def available(self) -> None:
+        """Raises ``CoreUnavailable`` when the identity tables cannot be read or are behind their head."""
+        await self.read(lambda c: None)
+
+    @staticmethod
+    def limited(limit: RateLimit, key: str) -> tuple[int, dict] | None:
+        wait = limit.hit(key)
+        if wait:
+            return 429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait}
+        return None
 
     def service_token_ok(self, authorization: str | None) -> bool:
         return tokens.service_token_ok(self.service_token, authorization)
@@ -121,7 +141,7 @@ class Identity:
     # -- session lookup --------------------------------------------------------------------------------------------------
 
     async def lookup(self, body: dict) -> tuple[int, dict]:
-        key = await self.csrf_key()
+        key = self.csrf_key
         view = await self.read(lambda c: store.lookup(c, body["credential"]))
         now = self.now()
         if view is None:
@@ -139,11 +159,11 @@ class Identity:
                 return 403, {"reason": "csrf_failed", "retryable": False}
         caller = {
             "user_id": view.account_id,
-            "session_ref": view.session_id,
+            "session_ref": view.session_ref,
             "role": "instance_admin" if view.instance_admin else "user",
             "break_glass": False,
             "display_name": view.display_name,
-            # This core serves no device, messaging, send, event or observation routes yet: each says so.
+            # This core serves no device, messaging, send, event or observation route yet: each reads unavailable.
             "capabilities": {area: "unavailable" for area in CAPABILITY_AREAS},
             "expires_at": iso(view.expires_at),
         }
@@ -177,56 +197,82 @@ class Identity:
     # -- login -----------------------------------------------------------------------------------------------------------
 
     async def start_login(self, body: dict) -> tuple[int, dict]:
-        await self.csrf_key()  # availability
-        wait = self.start_limit.hit(body["client_address"])
-        if wait:
-            return 429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait}
+        await self.available()
+        client = client_key(body["client_address"])
+        refused = self.limited(self.start_limit, client)
+        if refused:
+            return refused
         if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):
             return 403, {"code": "origin_rejected", "retryable": False}
         address = store.normalize_address(body["email"])
         now = self.now()
         request_id, expires, account, token = await self.write(lambda c: store.start_login(c, address, now))
         if account is not None and token is not None and self.mail is not None:
-            if not self.mail_limit.hit(account.account_id):
-                self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),
-                                        purpose="login", lifetime="15 minutes"))
+            await self._mail_login(account, token, client, now)
         return 202, {"request_id": request_id, "poll_after_ms": POLL_AFTER_MS, "expires_at": iso(expires)}
 
+    async def _mail_login(self, account, token: str, client: str, now: int) -> None:
+        """Mail the link unless a cap holds it back: per account, per client address, or instance-wide (persisted).
+        The start answers the same 202 either way."""
+        if self.mail_account_limit.hit(account.account_id) or self.mail_client_limit.hit(client):
+            return
+        limit, window = self.limits.mail_global
+        if not await self.write(lambda c: store.take_counter(c, "mail_global", limit, window, now)):
+            self.mail_global_tripped += 1
+            log.warning("identity: the instance-wide mail cap (%d per %d s) is reached; a sign-in mail was not sent",
+                        limit, window)
+            return
+        self.mail.put(link_mail(account.address, link_for(self.cfg.public_base_url, token),  # type: ignore[union-attr]
+                                purpose="login", lifetime="15 minutes"))
+
     async def poll_login(self, body: dict) -> tuple[int, dict]:
-        await self.csrf_key()
-        wait = self.poll_limit.hit(body["client_address"])
-        if wait:
-            return 429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait}
+        await self.available()
         request_id, now = body["request_id"], self.now()
-        state = {"state": await self.read(lambda c: store.peek(c, request_id, now))}
-        if state["state"] == "approved":  # only a write hands the session out, and only once
-            state = await self.write(lambda c: store.poll(c, request_id, now))
-        if state["state"] == "approved":
-            return 200, {"state": "approved", "credential": state["credential"],
-                         "expires_at": iso(state["expires_at"])}
-        out = {"state": state["state"]}
-        if state["state"] == "pending":
+        refused = (self.limited(self.poll_limit, client_key(body["client_address"]))
+                   or self.limited(self.poll_request_limit, request_id))
+        if refused:
+            return refused
+        state = await self.read(lambda c: store.peek(c, request_id, now))
+        out = {"state": state}
+        if state == "pending":
             out["poll_after_ms"] = POLL_AFTER_MS
         return 200, out
 
+    async def confirm_login(self, body: dict) -> tuple[int, dict]:
+        await self.available()
+        refused = self.limited(self.confirm_limit, client_key(body["client_address"]))
+        if refused:
+            return refused
+        request_id, code, now = body["request_id"], body["code"], self.now()
+        result = await self.write(lambda c: store.confirm(c, request_id, code, self.code_key, now))
+        if result[0] == "ok":
+            return 200, {"credential": result[1].credential, "expires_at": iso(result[1].expires_at)}
+        if result[0] == "rejected":
+            return 422, {"code": "code_rejected", "retryable": False, "attempts_left": result[1]}
+        if result[0] == "not_approved":
+            return 409, {"code": "not_approved", "retryable": False}
+        return 404, {"code": "not_found", "retryable": False}
+
     async def approve_link(self, body: dict) -> tuple[int, dict]:
-        await self.csrf_key()
-        wait = self.approve_limit.hit(body["client_address"])
-        if wait:
-            return 429, {"code": "rate_limited", "retryable": True, "retry_after_s": wait}
+        await self.available()
+        refused = self.limited(self.approve_limit, client_key(body["client_address"]))
+        if refused:
+            return refused
         if not origin_allowed(body["origin"], body["sec_fetch_site"], self.cfg.origins):
             return 403, {"code": "origin_rejected", "retryable": False}
         token, now = body["token"], self.now()
-        result = await self.write(lambda c: store.approve(c, token, now))
+        result = await self.write(lambda c: store.approve(c, token, self.code_key, now))
         if result is None:
             return 404, {"code": "not_found", "retryable": False}
         if result["outcome"] == "signed_in":
             return 200, {"outcome": "signed_in", "credential": result["credential"],
                          "expires_at": iso(result["expires_at"])}
-        return 200, {"outcome": "approved"}
+        if result["outcome"] == "approved":
+            return 200, {"outcome": "approved", "code": result["code"], "requested_at": iso(result["requested_at"])}
+        return 200, {"outcome": "activated"}
 
     async def logout(self, body: dict) -> int:
-        await self.csrf_key()
+        await self.available()
         ref, now = body["caller"], self.now()
         await self.write(lambda c: store.logout(c, ref["user_id"], ref["session_ref"], now))
         return 204

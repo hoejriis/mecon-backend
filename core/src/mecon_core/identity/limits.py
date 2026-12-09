@@ -1,15 +1,34 @@
 """Bounded, in-memory rate limits. Internal to the identity module.
 
-Each limit counts events per key in a fixed window. The table holds at most ``max_keys`` keys: when it is full, keys
-whose window has passed go first, then the least recently used. A restart resets every count. Nothing is written to
-disk, and the table cannot grow without limit.
+Each limit counts events per key in a fixed window. The table holds at most ``max_keys`` keys. When a new key finds
+it full, keys whose window has passed are dropped; if it is still full, the new key is refused as over its limit
+(fail closed), so a flood of new keys can never push out, and so reset, the counts of keys still in their window. A
+restart resets every count. Nothing is written to disk, and the table cannot grow without limit.
+
+A client address is counted as itself for IPv4 and as its /64 for IPv6 (``client_key``): one host usually holds a
+whole /64.
 """
 from __future__ import annotations
 
+import ipaddress
 import math
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
+
+
+def client_key(address: str) -> str:
+    """The rate-limit key of a client address: an IPv4 address (or an IPv4-mapped IPv6 one) as itself, an IPv6
+    address as its /64."""
+    try:
+        a = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(a, ipaddress.IPv6Address):
+        if a.ipv4_mapped is not None:
+            return str(a.ipv4_mapped)
+        return str(ipaddress.IPv6Network((a, 64), strict=False))
+    return str(a)
 
 
 class RateLimit:
@@ -20,30 +39,34 @@ class RateLimit:
         self.limit, self.window_s, self.max_keys, self.clock = limit, window_s, max_keys, clock
         self._keys: OrderedDict[str, list[float]] = OrderedDict()  # key -> [window start, count]
         self._lock = threading.Lock()
+        self.refused_full = 0  # new keys refused because the table was full
 
     def __len__(self) -> int:
         return len(self._keys)
 
     def hit(self, key: str) -> int:
-        """Count one event for ``key``. Returns 0 when it is within the limit, else the seconds until the window
-        ends (at least 1); an event over the limit is not counted."""
+        """Count one event for ``key``. Returns 0 when it is within the limit, else the seconds until it may try
+        again (at least 1); an event over the limit is not counted."""
         now = self.clock()
         with self._lock:
             entry = self._keys.get(key)
-            if entry is None or now - entry[0] >= self.window_s:
+            if entry is None:
+                if len(self._keys) >= self.max_keys:
+                    self._drop_passed(now)
+                if len(self._keys) >= self.max_keys:
+                    self.refused_full += 1
+                    oldest = next(iter(self._keys.values()))
+                    return max(1, math.ceil(oldest[0] + self.window_s - now))
                 entry = [now, 0]
                 self._keys[key] = entry
+            elif now - entry[0] >= self.window_s:
+                entry[0], entry[1] = now, 0
             self._keys.move_to_end(key)
             if entry[1] >= self.limit:
                 return max(1, math.ceil(entry[0] + self.window_s - now))
             entry[1] += 1
-            self._trim(now)
             return 0
 
-    def _trim(self, now: float) -> None:
-        if len(self._keys) <= self.max_keys:
-            return
+    def _drop_passed(self, now: float) -> None:
         for k in [k for k, (start, _) in self._keys.items() if now - start >= self.window_s]:
             del self._keys[k]
-        while len(self._keys) > self.max_keys:
-            self._keys.popitem(last=False)

@@ -9,7 +9,7 @@ The administrator operates one MECON Deployment (one trust domain) and its infra
 The administrator reaches the Deployment's infrastructure through the web Reader's **Fleet** tab, without fleet-device rights, and reaches accounts and configuration through the User Admin and System Settings sections of Settings ([revised 29 November 2026](ARCHITECTURE_DECISIONS.md#reader-navigation-connectivity-header-and-compact-gui--29-november-2026); detailed in the Fleet workspace and Settings designs). It is not a separate GUI.
 
 - Dashboard: Backend instances, broker connections, USB Connectors, observation source health, ingest lag, storage, jobs, security alerts and explicit unknown/stale states.
-- Users: invitation-only enrollment, passkeys/WebAuthn and email magic links where SMTP is configured, session revocation, role grants and account lifecycle. Sessions default to 30 days subject to revocation.
+- Users: invitation-only enrollment, email magic links confirmed with a typed code where SMTP is configured (printed single-use bearer links from the operator commands where it is not), session revocation, role grants and account lifecycle. Sessions last 30 days from sign-in, with no renewal, subject to revocation.
 - Fleets: oversight, lifecycle and ownership transfer without a message-content bypass. Device management only where a separate Fleet Owner authority is granted.
 - Public observation sources: administrator adds and manages sources such as MeshAt; their public observations are available independently of reciprocal fleet sharing.
 - Infrastructure: brokers, local discovery and trust, Backend Join/continuity, transport credentials, operational audit, backup/recovery and retention.

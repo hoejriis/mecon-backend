@@ -26,7 +26,7 @@ def test_a_live_session_gives_exactly_the_callers_fields(rig):
         c = r.json()
         assert set(c) == CALLER_KEYS
         assert c["role"] == "user" and c["break_glass"] is False and c["display_name"] == "alice@example.org"
-        assert c["user_id"].startswith("acc_") and c["session_ref"].startswith("ses_")
+        assert c["user_id"].startswith("acc_") and c["session_ref"].startswith("sref_")
         assert c["session_ref"] != cred and cred not in json.dumps(c)
         assert c["capabilities"] == {a: "unavailable" for a in ("devices", "messaging", "send", "events",
                                                                  "observations")}
@@ -73,11 +73,33 @@ def test_disabling_an_account_revokes_its_sessions(rig):
 def test_a_live_session_of_an_account_no_longer_active_is_denied_revoked(rig):
     # Disabling ends the sessions in the same transaction; the lookup still refuses a session whose account is not
     # active on its own, so a state change made any other way cannot leave a session that works.
+    # (The trigger is dropped here so the lookup's own check is what is tested.)
     cred = signed_in(rig)
-    rig.core.writers["core"].call(lambda c: c.execute("UPDATE identity_accounts SET state = 'disabled'"))
+    for state in ("invited", "disabled"):
+        rig.core.writers["core"].call(lambda c, st=state: (
+            c.execute("DROP TRIGGER IF EXISTS identity_accounts_end_sessions"),
+            c.execute("UPDATE identity_accounts SET state = ?", (st,))))
+        with rig.core.read() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM identity_sessions WHERE ended_at IS NULL").fetchone()[0] == 2
+        assert rig.lookup(cred).json() == {"reason": "revoked", "retryable": False}
+
+
+@pytest.mark.parametrize("change", ["UPDATE identity_accounts SET instance_admin = 1, updated_at = updated_at + 1",
+                                    "UPDATE identity_accounts SET state = 'invited', updated_at = updated_at + 1"])
+def test_a_change_of_admin_flag_or_state_ends_every_session_and_announces_it(rig, change):
+    cred = signed_in(rig)
+    other = signed_in(rig, "bob@example.org")
     with rig.core.read() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM identity_sessions WHERE ended_at IS NULL").fetchone()[0] == 2
+        before = conn.execute("SELECT count(*) FROM identity_revocations").fetchone()[0]
+    rig.core.writers["core"].call(lambda c: c.execute(change + " WHERE address = 'alice@example.org'"))
     assert rig.lookup(cred).json() == {"reason": "revoked", "retryable": False}
+    assert rig.lookup(other).status_code == 200
+    with rig.core.read() as conn:
+        assert conn.execute("SELECT count(*) FROM identity_revocations").fetchone()[0] == before + 2
+    # A change that touches neither (a display name) ends nothing.
+    rig.core.writers["core"].call(lambda c: c.execute("UPDATE identity_accounts SET display_name = 'B' "
+                                                      "WHERE address = 'bob@example.org'"))
+    assert rig.lookup(other).status_code == 200
 
 
 def write(rig, cred, **kw):
@@ -101,9 +123,14 @@ def test_a_write_needs_the_sessions_csrf_token(rig):
 def test_the_csrf_token_is_derived_not_stored_and_absent_off_session(rig):
     cred = signed_in(rig)
     c = rig.lookup(cred, "session").json()
+    with open(rig.identity.cfg.hmac_key_file, "rb") as f:
+        key = tokens.derive_keys(f.read())[0]
     with rig.core.read() as conn:
-        key = store.read_csrf_key(conn)
-    assert c["csrf_token"] == tokens.csrf_for(key, c["session_ref"])
+        session_id = conn.execute("SELECT session_id FROM identity_sessions WHERE session_ref = ?",
+                                  (c["session_ref"],)).fetchone()[0]
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert c["csrf_token"] == tokens.csrf_for(key, session_id)
+    assert "identity_keys" not in tables  # the key is in its file, never in the database
     assert "csrf_token" not in rig.lookup(cred, "write", csrf=c["csrf_token"]).json()
 
 
@@ -179,30 +206,43 @@ def test_the_service_token_is_compared_in_constant_time(rig, monkeypatch):
     assert (rig.token.encode(), rig.token.encode()) in seen and (rig.token.encode(), b"wrong") in seen
 
 
-def test_the_service_token_file_must_be_a_usable_secret(tmp_path):
+def test_the_service_token_and_key_files_must_be_usable_secrets(tmp_path):
     import dataclasses
     import os
 
     from helpers import make_cfg
-    from identity_helpers import BASE_URL, Clock, token_file
+    from identity_helpers import BASE_URL, Clock, key_file, token_file
     from mecon_core.app import build_identity
     from mecon_core.config import IdentityConfig
     from mecon_core.errors import StartRefused
     from mecon_core.service import Core
     core = Core(make_cfg(tmp_path), clock=Clock()).open()
+    good_key = key_file(tmp_path)
+    good_token, _ = token_file(tmp_path)
+
+    def refused(token_path, key_path, reason):
+        core.cfg = dataclasses.replace(core.cfg, identity=IdentityConfig(
+            origins=("https://reader.example.org",), public_base_url=BASE_URL, token_file=token_path,
+            hmac_key_file=key_path))
+        with pytest.raises(StartRefused, match=reason) as e:
+            build_identity(core)
+        assert token_path not in str(e.value) and (not key_path or key_path not in str(e.value))
+        return str(e.value)
     try:
-        for value, mode, reason in (("short", 0o600, "fewer than 32"), ("x" * 40, 0o622, "writable by group")):
+        for value, mode, reason in (("short", 0o600, "fewer than 32"), ("x" * 40, 0o640, "group or other"),
+                                    ("x" * 40, 0o604, "group or other")):
             path, _ = token_file(tmp_path, value)
             os.chmod(path, mode)
-            core.cfg = dataclasses.replace(core.cfg, identity=IdentityConfig(
-                origins=("https://reader.example.org",), public_base_url=BASE_URL, token_file=path))
-            with pytest.raises(StartRefused, match=reason) as e:
-                build_identity(core)
-            assert value not in str(e.value)
-        core.cfg = dataclasses.replace(core.cfg, identity=IdentityConfig(
-            origins=("https://reader.example.org",), public_base_url=BASE_URL, token_file=str(tmp_path / "none")))
-        with pytest.raises(StartRefused, match="no file"):
-            build_identity(core)
+            assert value not in refused(path, good_key, "identity.token_file: .*" + reason)
+        refused(str(tmp_path / "none"), good_key, "identity.token_file: no such file")
+        good_token, _ = token_file(tmp_path)  # the loop above reused its file
+        refused(good_token, "", "identity.hmac_key_file is not set")
+        short = tmp_path / "short-key"
+        short.write_bytes(b"k" * 31)
+        os.chmod(short, 0o600)
+        refused(good_token, str(short), "identity.hmac_key_file: .*fewer than 32")
+        os.chmod(good_key, 0o644)
+        refused(good_token, good_key, "identity.hmac_key_file: .*group or other")
     finally:
         core.close()
 

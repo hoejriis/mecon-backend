@@ -5,7 +5,7 @@ This public contract defines the interface between the MECON Reader and an autho
 ## Transport and authentication
 
 - HTTPS JSON REST under `/api/reader/v1`; server-sent events (SSE) for server-to-Reader notifications. No direct MQTT or Backend database access.
-- Use the Backend's authenticated session with secure HttpOnly cookies, same-origin by default, CSRF protection for writes and explicit CORS allowlisting for separate Reader origins. SSE uses the same authenticated session; never put credentials in query strings.
+- Use the Backend's authenticated session with a host-only `Secure`, `HttpOnly`, `SameSite=Strict` cookie, same-origin by default, CSRF protection for writes and explicit CORS allowlisting for separate Reader origins. SSE uses the same authenticated session; never put credentials in query strings.
 - Every request is scoped by server-side account/identity authorization. Device ownership and administrative role never grant another user's private-message read rights.
 - Error format: `{code, message, request_id, retryable}`; 401 unauthenticated, 403 unauthorized, 404 unavailable/not found without existence disclosure, 409 conflict, 422 invalid request, 429 throttled, 503 temporarily unavailable. Unsupported capabilities are explicitly reported, not simulated.
 - A Backend that cannot establish who a session is (whatever answers that is unreachable) answers 503 `unavailable`, `retryable: true`, and leaves the cookie alone; never 401, which signs the Reader out. Every operation that resolves a session declares this 503. A Backend may refuse on what it can judge without the session (Origin, request shape) before resolving it; the cases pin no order between CSRF and session resolution.

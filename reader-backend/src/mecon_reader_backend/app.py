@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import secrets
+import time
 from dataclasses import dataclass, field
 import weakref
 from datetime import datetime, timedelta, timezone
@@ -97,9 +98,12 @@ class FacadeConfig:
     core_timeout_s: float = 10.0
     feed_down_close_s: float = 30.0  # open streams close once the revocation feed is down this long
     feed_retry_s: float = 1.0
-    cookie_secure: bool = True  # never off outside a local test
+    cookie_secure: bool = True  # off only with test_mode: create_app refuses it otherwise
+    test_mode: bool = False  # a local test (plain-http cookies allowed); never in a deployment
     # Proxies (addresses or CIDR networks) whose X-Forwarded-For the facade believes, to derive the browser's
-    # address for the core's per-client login limits. Empty: the connection's peer address is the client's.
+    # address for the core's per-client login limits. Empty: the connection's peer address is the client's. A
+    # deployment behind the Proxy must list it, or every browser shares the Proxy's address and one limit; an
+    # X-Forwarded-For from a peer not on the list is ignored and logged (at most once a minute).
     trusted_proxies: tuple[str, ...] = ()
     login_decoy_lifetime_s: int = 900  # the expires_at of the 202 answered when the core says rate_limited
     reader_home: str = "/"  # where a sign-in link's confirmation sends a browser it signed in (same origin)
@@ -142,9 +146,10 @@ def _set_cookie(resp: Response, credential: str, expires_at: datetime | None, se
     resp.set_cookie(COOKIE, credential, max_age=max_age, path="/", secure=secure, httponly=True, samesite="strict")
 
 
-# ---- the sign-in link pages (Reader API draft 18) ----
-# Plain HTML for a person: no script, no inline style, nothing fetched. The token appears only in the form's hidden
-# field, is never logged, and the pages are never cached or sent on as a referrer.
+# ---- the sign-in link pages (Reader API drafts 18 and 19) ----
+# Plain HTML for a person: no inline script or style; the one script is the facade's own same-origin file, which moves
+# the token from the URL fragment into the form's hidden field. The token is never logged, and the pages are never
+# cached or sent on as a referrer.
 
 LINK_FORM_MAX_BYTES = 4096
 PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
@@ -253,7 +258,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
                reception_store: ReceptionStore | None = None) -> Starlette:
     """The Reader API app. Given both observation ports it also serves contracts/observations/v1."""
     cfg = config or FacadeConfig()
+    if not cfg.cookie_secure and not cfg.test_mode:
+        raise ValueError("cookie_secure is off outside test mode: the session cookie must be Secure")
     trusted = tuple(ipaddress.ip_network(n, strict=False) for n in cfg.trusted_proxies)
+    untrusted_xff = {"logged_at": None}
     open_streams: dict[str, list[asyncio.Event]] = {}  # user_id -> its open GET /events streams, oldest first
     sessions = SessionResolver(lookup, cache_s=cfg.lookup_cache_s, cache_max=cfg.lookup_cache_max, timeout_s=cfg.lookup_timeout_s,
                                feed_retry_s=cfg.feed_retry_s)
@@ -343,8 +351,17 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return handler
 
     def address_of(request: Request) -> str:
-        return client_address(request.client.host if request.client else None,
-                              request.headers.get("x-forwarded-for"), trusted)
+        peer = request.client.host if request.client else None
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            p = _ip(peer)
+            if p is None or not any(p in net for net in trusted):
+                now = time.monotonic()
+                if untrusted_xff["logged_at"] is None or now - untrusted_xff["logged_at"] >= 60:
+                    untrusted_xff["logged_at"] = now
+                    log.warning("X-Forwarded-For from a peer that is not a trusted proxy was ignored; behind a "
+                                "proxy, list it in trusted_proxies, or every browser shares one login limit")
+        return client_address(peer, forwarded, trusted)
 
     def reserve_stream(user_id: str) -> tuple[asyncio.Event, Callable[[], None]]:
         """Count one GET /events stream against the user's cap. Over the cap the user's oldest stream is told to

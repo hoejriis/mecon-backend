@@ -67,8 +67,10 @@ info:
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
-    host-only, `Secure`, `HttpOnly` session cookie named `__Host-mecon_session`.
-    No bearer tokens, no CORS. State-changing requests carry `X-CSRF-Token`
+    host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/` session
+    cookie named `__Host-mecon_session` (no `Domain` attribute). A Backend
+    never sets it without `Secure`: one that is configured to (outside a
+    local test) refuses to start. No bearer tokens, no CORS. State-changing requests carry `X-CSRF-Token`
     (from `GET /session`) and an `Origin` header the Backend allowlists.
 
     **When the session cannot be resolved.** Every operation that takes the
@@ -1883,6 +1885,10 @@ components:
       type: apiKey
       in: cookie
       name: __Host-mecon_session
+      description: >-
+        Host-only, `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Its
+        value is the session credential; it lives 30 days from sign-in, with
+        no renewal.
 
   headers:
     NoStore:

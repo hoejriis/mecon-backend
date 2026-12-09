@@ -1,5 +1,6 @@
 """The facade's own rules, tested apart from the published cases."""
 import asyncio
+import logging
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -789,6 +790,31 @@ def test_login_passes_the_derived_client_address(trusted, want):
             await c.get(PREFIX + "/login/" + r.json()["request_id"], headers={"X-Forwarded-For": "203.0.113.9"})
         assert calls == [("start", want), ("poll", want)]
     run(go())
+
+
+def test_an_x_forwarded_for_from_an_untrusted_peer_is_ignored_and_logged_once_a_minute(caplog):
+    async def go():
+        rig = Rig()
+        calls = _recording_login(rig)
+        with caplog.at_level(logging.WARNING, logger="mecon_reader_backend"):
+            async with rig.client() as c:
+                for _ in range(3):
+                    r = await c.post(PREFIX + "/login", json={"email": "alice@example.test"},
+                                     headers={"X-Forwarded-For": "203.0.113.9"})
+                    assert r.status_code == 202
+                await c.post(PREFIX + "/login", json={"email": "alice@example.test"})
+        assert calls == [("start", "127.0.0.1")] * 4
+        lines = [r.getMessage() for r in caplog.records if "X-Forwarded-For" in r.getMessage()]
+        assert len(lines) == 1 and "203.0.113.9" not in lines[0]
+    run(go())
+
+
+def test_the_facade_refuses_to_start_with_insecure_cookies_outside_test_mode():
+    from mecon_reader_backend.app import FacadeConfig, create_app
+    rig = Rig()
+    with pytest.raises(ValueError, match="cookie_secure"):
+        create_app(rig.lookup, rig.core, FacadeConfig(cookie_secure=False))
+    create_app(rig.lookup, rig.core, FacadeConfig(cookie_secure=False, test_mode=True))  # a local test may
 
 
 def test_a_core_login_limit_is_answered_as_an_ordinary_202_and_pending():

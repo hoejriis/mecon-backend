@@ -2,28 +2,40 @@
 
 A public implementation of the Reader API ([`contracts/reader-api/v1`](../contracts/reader-api/v1/openapi.yaml)): a Starlette app that serves the HTTP side of the contract and hands everything else to a core through two ports. It also serves the authorized observation projection ([`contracts/observations/v1`](../contracts/observations/v1/openapi.yaml), see below). It is groundwork. Each port has one real adapter, an HTTP client: for the session lookup contract ([`contracts/session-lookup/v1`](../contracts/session-lookup/v1/openapi.yaml)) and for the reader-core contract ([`contracts/reader-core/v1`](../contracts/reader-core/v1/openapi.yaml)), which the fake core follows too (both below). `--core-url` wires both into the run command. The facade is not deployed anywhere, and nothing in production depends on it.
 
-**Contract versions on main:** Reader API `1.0.0-draft.18`, observations `1.0.0-draft.4`, session lookup `1.0.0-draft.7` and reader-core `1.0.0-draft.12`. Events reach the browser as server-sent events (SSE) over plain HTTP, not WebSocket. The adapters are proved against stubs that serve their contracts, against the fakes, and, for sign-in and sessions, against the public core in [`core/`](../core/README.md), which serves the session lookup and the reader-core login and logout operations and nothing else yet. An interop run against the private reference Backend's reader-core is still pending. The anonymous public map feed (`public-map/v1`, polled, not SSE) is a separate contract, served by a separate app in this package, never by the facade (see [Public map feed](#public-map-feed)).
+**Contract versions on main:** Reader API `1.0.0-draft.19`, observations `1.0.0-draft.4`, session lookup `1.0.0-draft.7` and reader-core `1.0.0-draft.13`. Events reach the browser as server-sent events (SSE) over plain HTTP, not WebSocket. The adapters are proved against stubs that serve their contracts, against the fakes, and, for sign-in and sessions, against the public core in [`core/`](../core/README.md), which serves the session lookup and the reader-core login (start, poll, link approval, code confirmation) and logout operations and nothing else yet. An interop run against the private reference Backend's reader-core is still pending. The anonymous public map feed (`public-map/v1`, polled, not SSE) is a separate contract, served by a separate app in this package, never by the facade (see [Public map feed](#public-map-feed)).
 
 **Deployment.** The session lookup and reader-core routes are internal contract routes (`/lookup`, `/revocations` and `/reader/...` on the core, gated by a service token). Do not make them reachable through a public reverse proxy. The facade reaches them over the deployment's private network, which is why both adapters use plain HTTP and ignore proxy settings from the environment.
 
 ## What the facade owns
 
-- The host-only session cookie `__Host-mecon_session` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`): set on the single `approved` login poll, cleared on logout and whenever a presented session is refused.
+- The host-only session cookie `__Host-mecon_session` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`): set by `POST /login/{request_id}/confirm` when the core accepts the code, and by a printed bearer link's 303; never by a poll. Cleared on logout and whenever a presented session is refused. `cookie_secure` may be off only with `test_mode` (a local test): `create_app` refuses it otherwise.
 - Passing every write's `X-CSRF-Token` and `Origin` to the session lookup, which checks them. Writes never use the cache.
 - Passing the `Origin` and `Sec-Fetch-Site` of `POST /login` to the core, which checks them before a session exists. The rule accepts a request when either:
   - the Origin, with any trailing `/` stripped, is on the allow-list; or
   - `Sec-Fetch-Site` is `same-origin`.
 
   Anything else gets 403 `origin_rejected`. The facade's optional pre-check (`login_origin_precheck`) applies the same rule with the same list (`reader_origins`), so it never refuses what the core would accept, and the core's check holds without it.
-- The sign-in link pages (Reader API draft 18). `GET /login/link` answers a confirmation page for a token of the right
-  form (16 to 128 base64url characters, once) and the 404 page otherwise, and calls no core. `POST /login/link` takes
-  exactly one `token` in a urlencoded form of at most 4 KiB (anything else is the 404 page), applies the login Origin
-  pre-check (the 403 page), and sends the token with the Origin, `Sec-Fetch-Site` and client address to the core's
-  `approveLogin`. `approved` answers a page and sets no cookie; `signed_in` answers 303 to `reader_home` (default `/`)
-  with the session cookie. The core's refusals become pages: 404, 403 (`origin_rejected`), 429 with `Retry-After`,
-  and 503 for anything else. Every page is plain HTML with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
-  `X-Content-Type-Options: nosniff` and a Content-Security-Policy of `default-src 'none'; form-action 'self';
-  frame-ancestors 'none'; base-uri 'none'`. The token is never logged (a test checks the facade's log lines).
+- The sign-in link pages (Reader API drafts 18 and 19). A link carries its token in the URL fragment, which no
+  browser sends. `GET /login/link` answers a confirmation page with an empty form and calls no core (a `token` query
+  parameter is ignored); the page loads the facade's own `GET /login/link/script.js`, which moves the token from the
+  fragment into the form, enables its button and takes the fragment out of the address bar. Without JavaScript the
+  form stays empty and approves nothing. `POST /login/link` takes exactly one `token` in a urlencoded form of at most
+  4 KiB (anything else is the 404 page), applies the login Origin pre-check (the 403 page), and sends the token with
+  the Origin, `Sec-Fetch-Site` and client address to the core's `approveLogin`. `approved` answers a page that shows
+  the confirmation code and when the request was started, and sets no cookie; `activated` (a mailed invitation)
+  answers a page that says the account is active, and sets no cookie; `signed_in` (a printed bearer link) answers 303
+  to `reader_home` (default `/`) with the session cookie. The core's refusals become pages: 404, 403
+  (`origin_rejected`), 429 with `Retry-After`, and 503 for anything else. Every page is plain HTML with
+  `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a
+  Content-Security-Policy of `default-src 'none'; script-src 'self'; form-action 'self'; frame-ancestors 'none';
+  base-uri 'none'`. The token is never logged (a test checks the facade's log lines).
+- `POST /login/{request_id}/confirm` (draft 19): the Reader that asked sends the code the page showed. The login Origin
+  pre-check applies (403), the body is `{code}` of 1 to 32 characters (else 422 `invalid`), and a malformed request id
+  is 404. The core's answer becomes 204 with the session cookie, 409 `not_approved`, 422 `code_rejected` with
+  `attempts_left`, 404, or 429 `throttled` with `Retry-After`.
+- The client address the core's limits count: the connection's peer, or behind a peer in `trusted_proxies` the
+  `X-Forwarded-For` hop before the trusted ones. Behind the Proxy, list it, or every browser shares one login limit;
+  an `X-Forwarded-For` from a peer not on the list is ignored and logged (at most once a minute).
 - The `Idempotency-Key` rule: the header is required on `POST /send-attempts` and must equal `client_attempt_id`.
 - Validating request bodies, path and query parameters (422 `invalid`). A `limit` or `cursor` outside its schema is refused, never clamped; a cursor the core did not issue is the core's to refuse (`invalid`). A lease request with a body is refused.
 - Error bodies `{code, message, request_id, retryable}` and mapping each core error to a status the operation declares. A core error whose status the operation does not declare is never passed on: it becomes 404 where the operation has one (forbidden or not found), else 503.
@@ -218,7 +230,7 @@ PYTHONPATH=src python tests/facade_interop.py --driver some_module:make_driver -
 
 The report has one JSON line per case and a summary line last. A line is `pass`, `not_applicable` with the reason, or `fail` with the first unmet expectation (`detail`, and `first_failure`: its first line with ids and times masked). The command exits 1 when any case fails, and an unknown `--case` id is refused. `--stream-bound-s` (default 3) and `--revocation-settle-s` (default 0.3) give a slower core more time. A stream read counts as caught up at its first heartbeat, so set the stream bound above the core's heartbeat interval, or every stream read waits out the bound. In `first_failure`, ids are recognised as a 2–4 letter prefix and a tail containing a digit; error codes and field names are kept. A core whose ids have letter-only tails or no prefix leaves them unmasked, so its expected failures can differ from the in-process run by id alone: widen the mask for that driver. The report judges nothing against a list: every difference is for a person to read and to file or explain.
 
-- **The public core** (`core/`) has its driver in [`core/tests/interop_driver.py`](../core/tests/interop_driver.py). It runs the core in process on a loopback socket for each case, with a temporary data directory and a made-up service token, makes the world's users invited and active accounts, and maps `sign-in`, `approve-login`, `login-link`, `sign-in-link`, `end-session` and `session-authority-down`/`-up`; every other action is reported not applicable. [`tests/test_core_interop.py`](tests/test_core_interop.py), in the `pytest -m interop` step, runs the 22 session cases through it: 19 pass, and three fail at the step that needs what the core does not serve yet (`session-08`: the `devices` capability is `unavailable`; `session-17` and `session-18`: conversations). Any other outcome fails the test. By hand:
+- **The public core** (`core/`) has its driver in [`core/tests/interop_driver.py`](../core/tests/interop_driver.py). It runs the core in process on a loopback socket for each case, with a temporary data directory and a made-up service token, makes the world's users invited and active accounts, and maps `sign-in`, `approve-login` (answering the code the link's page would show), `invite-link`, `login-link`, `sign-in-link`, `end-session` and `session-authority-down`/`-up`; every other action is reported not applicable. [`tests/test_core_interop.py`](tests/test_core_interop.py), in the `pytest -m interop` step, runs the 26 session cases through it: 23 pass, and three fail at the step that needs what the core does not serve yet (`session-08`: the `devices` capability is `unavailable`; `session-17` and `session-18`: conversations). Any other outcome fails the test. By hand:
 
 ```sh
 PYTHONPATH=../core/src:../core/tests python tests/facade_interop.py --driver interop_driver:make_driver --report core.jsonl --case session-01

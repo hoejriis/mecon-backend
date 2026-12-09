@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader API
-  version: 1.0.0-draft.17
+  version: 1.0.0-draft.18
   summary: Interface between the MECON Reader and an authorized MECON Backend.
   description: |
     Machine-readable form of docs/READER_API_CONTRACT.md. Target specification,
@@ -54,6 +54,12 @@ info:
       of it keeps working; a client uses none of it unless the session
       advertises it. See the "Device assignment offers" section of
       docs/READER_API_CONTRACT.md.
+    * **M9** (sign-in links) is a draft and additive: `GET /login/link`, the
+      page a mailed or handed-over sign-in link opens, and `POST
+      /login/link`, the confirmation from that page. Opening the link
+      approves nothing. Both answer HTML, so they work in any browser with
+      no script. The M1 login operations are unchanged. See the "Sign-in
+      links" section of docs/READER_API_CONTRACT.md.
 
     The Reader is served at the same origin as this API (the API is reached
     through the Reader host's reverse proxy). The Backend authenticates with a
@@ -188,6 +194,111 @@ paths:
                 approved: { externalValue: fixtures/login-approved.json }
                 delivered: { externalValue: fixtures/login-delivered.json }
                 expired: { externalValue: fixtures/login-expired.json }
+
+  /login/link:
+    get:
+      tags: [session]
+      operationId: openLoginLink
+      summary: (M9 draft) The confirmation page a sign-in link opens
+      description: |
+        The link in a login mail, an invitation or an operator's sign-in
+        link. The page asks its reader to confirm and holds a form that
+        posts the token to `POST /login/link`. Opening it approves nothing,
+        reaches no core and signs no one in, so a mail scanner or link
+        preview that fetches the link changes nothing. A token outside the
+        schema answers the 404 page. The page carries no script and no inline
+        style, and is never cached or sent on as a referrer.
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: The link's single-use approve token. The facade never logs, stores or echoes it outside the page's form.
+          schema: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: The confirmation page
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '404':
+          description: The token is not one a link carries
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+    post:
+      tags: [session]
+      operationId: confirmLoginLink
+      summary: (M9 draft) Confirm a sign-in link
+      description: |
+        The form post from `GET /login/link`. Pre-session, so no CSRF token:
+        protected by the Origin rule of `POST /login` and a per-source limit.
+        The token is used whatever it confirms.
+
+        - A **login link** (from `POST /login`): 200 with a page that says the
+          login is approved. This browser is **not** signed in; the Reader
+          that asked receives the session cookie on its next poll of
+          `GET /login/{request_id}`.
+        - A **sign-in link** (an invitation, or an operator's link for a first
+          administrator or a recovery): 303 to the Reader with `Set-Cookie`;
+          this browser is signed in. An invitation activates its account.
+
+        An unknown, used or expired token, and one whose account cannot sign
+        in, answer the same 404 page. 403 is the Origin rule; 429 is over the
+        per-source limit; 503 is a Backend that cannot answer now.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/LoginLinkForm' }
+      responses:
+        '200':
+          description: A login link is approved; the Reader that asked signs in on its next poll
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+            Referrer-Policy: { $ref: '#/components/headers/NoReferrer' }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '303':
+          description: A sign-in link signed this browser in; on to the Reader
+          headers:
+            Set-Cookie:
+              description: The session cookie, as on the `approved` poll.
+              schema: { type: string }
+            Location:
+              description: The Reader, at this origin.
+              schema: { type: string }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '403':
+          description: The Origin rule refused the confirmation
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '404':
+          description: The token approves nothing (unknown, used, expired, or its account cannot sign in)
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '429':
+          description: Over the per-source limit
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
+        '503':
+          description: The Backend cannot confirm links now
+          content:
+            text/html:
+              schema: { $ref: '#/components/schemas/HtmlPage' }
 
   /session:
     get:
@@ -1685,6 +1796,8 @@ components:
   headers:
     NoStore:
       schema: { type: string, const: no-store }
+    NoReferrer:
+      schema: { type: string, const: no-referrer }
 
   parameters:
     Csrf:
@@ -1806,6 +1919,18 @@ components:
       additionalProperties: false
       properties:
         email: { type: string, format: email, maxLength: 254 }
+
+    LoginLinkForm:
+      type: object
+      required: [token]
+      additionalProperties: false
+      description: (M9 draft) The form `GET /login/link` posts.
+      properties:
+        token: { type: string, minLength: 16, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' }
+
+    HtmlPage:
+      type: string
+      description: (M9 draft) A page for a person, in plain HTML with no script and no inline style. Its words are not part of the contract.
 
     LoginStarted:
       type: object

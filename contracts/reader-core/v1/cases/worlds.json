@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.11",
+ "contract": "mecon-reader-core/1.0.0-draft.12",
  "synthetic": true,
  "actions": {
   "issue-session": {
@@ -75,6 +75,18 @@
   "rotate-push-key": {
    "args": [],
    "description": "The core replaces its VAPID key pair: `getPushKey` names a new `key_id`."
+  },
+  "login-link": {
+   "args": [
+    "request_id"
+   ],
+   "description": "Capture the approve token of this login request's link, as the mail to the account's address carries it (draft 12), by whatever means the core's tests use. Only a request for an active account has a link; a case uses it for one only."
+  },
+  "sign-in-link": {
+   "args": [
+    "user"
+   ],
+   "description": "Make a single-use sign-in link for `user`, as an invitation or an operator's recovery would (draft 12), and capture its approve token."
   }
  },
  "worlds": {

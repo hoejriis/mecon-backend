@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Reader Core (facade to core)
-  version: 1.0.0-draft.11
+  version: 1.0.0-draft.12
   summary: The calls the public Reader facade makes into the core behind its ReaderCore port.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -248,6 +248,33 @@ info:
     API answers the same 202 on login start and `pending` on a poll, so a
     limit reveals nothing about which addresses have accounts.
 
+    ## Sign-in links (draft 12)
+
+    `approveLogin` is a draft. It carries the Reader API's draft link
+    confirmation (`POST /login/link`): the step a mailed or handed-over link
+    takes once its recipient confirms it. The token travels from the link to
+    the core in the request body only. Opening the link is the facade's
+    confirmation page, which calls nothing here, so a mail scanner that
+    fetches links approves nothing.
+
+    The core stores each approve token only as a hash and accepts it once.
+    An unknown, used or expired token, and one whose account cannot sign in,
+    all answer the same **404 `not_found`**. A token is one of two kinds:
+
+    - A **login link** (from `startLogin`): the answer is `approved` and
+      carries no session. The browser that confirms is not signed in; the
+      Reader that started the login gets the session on its next
+      `pollLogin` (`approved` once, then `delivered`).
+    - A **sign-in link** (an invitation, or a link an operator made for a
+      first administrator or a recovery): the answer is `signed_in` with the
+      new session's `credential` and `expires_at`, and the facade sets the
+      cookie on the browser that confirmed. An invitation activates its
+      account first.
+
+    The core keys a limit on `client_address` (429 `rate_limited`), checked
+    first, then the Origin rule of `startLogin` (403 `origin_rejected`). The
+    M1 operations are unchanged.
+
     ## Errors
 
     Every refusal other than the 401 is a `Refusal`: `code`, `retryable` and,
@@ -477,6 +504,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RateLimited' }
+        '503': { $ref: '#/components/responses/CoreUnavailable' }
+
+  /reader/login/approve:
+    post:
+      tags: [session]
+      operationId: approveLogin
+      summary: Confirm a sign-in link (draft)
+      description: |
+        Draft 12. Pre-session, so no caller. Checks, after the transport
+        answers: 429 `rate_limited` over the limit for `client_address`, 403
+        `origin_rejected` by the Origin rule of `startLogin`, 404 `not_found`
+        for a token that approves nothing (unknown, used, expired, or its
+        account cannot sign in; one answer for all). A login link answers
+        `approved` with no session; a sign-in link answers `signed_in` with
+        the session for the confirming browser. Either way the token is used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginApproveRequest' }
+            examples:
+              approve: { externalValue: fixtures/login-approve-request.json }
+      responses:
+        '200':
+          description: The link was confirmed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginApproval' }
+              examples:
+                approved: { externalValue: fixtures/login-approval-approved.json }
+                signedIn: { externalValue: fixtures/login-approval-signed-in.json }
+        '401': { $ref: '#/components/responses/ServiceUnauthorized' }
+        '403':
+          description: The Origin rule refused the request (code `origin_rejected`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refusal' }
+              examples:
+                originRejected: { externalValue: fixtures/refusal-origin-rejected.json }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Malformed' }
+        '429':
+          description: Over the link limit for `client_address` (code `rate_limited`, with `retry_after_s`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RateLimited' }
+              examples:
+                rateLimited: { externalValue: fixtures/refusal-rate-limited.json }
         '503': { $ref: '#/components/responses/CoreUnavailable' }
 
   /reader/logout:
@@ -1842,6 +1917,54 @@ components:
           maxLength: 64
           anyOf: [{ format: ipv4 }, { format: ipv6 }]
           description: The browser's IP address, an IP literal, as the facade derives it behind its trusted proxies. The core keys its login limits on it.
+
+    LoginApproveRequest:
+      type: object
+      required: [token, origin, sec_fetch_site, client_address]
+      additionalProperties: false
+      description: Draft 12.
+      properties:
+        token:
+          type: string
+          minLength: 16
+          maxLength: 128
+          description: The approve token from the link. Secret; the facade never logs, echoes or stores it.
+        origin:
+          type: [string, 'null']
+          maxLength: 2048
+          description: The confirming request's Origin header, or null when it had none.
+        sec_fetch_site:
+          type: [string, 'null']
+          maxLength: 32
+          description: The confirming request's Sec-Fetch-Site header, or null when it had none.
+        client_address:
+          type: string
+          minLength: 1
+          maxLength: 64
+          anyOf: [{ format: ipv4 }, { format: ipv6 }]
+          description: The browser's IP address, an IP literal, as the facade derives it behind its trusted proxies.
+
+    LoginApproval:
+      type: object
+      required: [outcome]
+      additionalProperties: false
+      description: 'Draft 12. `credential` and `expires_at` come with `signed_in` and only with it.'
+      properties:
+        outcome:
+          type: string
+          enum: [approved, signed_in]
+          description: '`approved`: a login link; the Reader that asked gets the session on its next poll. `signed_in`: a sign-in link; the session is for the confirming browser.'
+        credential:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: The new session's cookie value. The facade sets it as the cookie and never stores or logs it.
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+      oneOf:
+        - properties: { outcome: { const: signed_in } }
+          required: [credential, expires_at]
+        - properties: { outcome: { const: approved } }
+          not: { anyOf: [{ required: [credential] }, { required: [expires_at] }] }
 
     LoginPoll:
       type: object

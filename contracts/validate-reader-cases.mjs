@@ -126,7 +126,8 @@ export function validateReaderCases(dir = 'reader-api/v1', name = 'mecon-reader-
         const hasCsrf = params.some((p) => p.name === 'X-CSRF-Token');
         if (s.request.csrf && !hasCsrf) fail(`${at}: csrf given but ${s.request.operation} takes no CSRF token`);
         // Body.
-        const media = op.requestBody?.content?.['application/json'];
+        // A JSON body, or a form (the M9 draft's link confirmation): either way an object checked against its schema.
+        const media = op.requestBody?.content?.['application/json'] ?? op.requestBody?.content?.['application/x-www-form-urlencoded'];
         if (!media) {
           if (s.request.body !== undefined && !s.request.invalid) fail(`${at}: ${s.request.operation} takes no body; a case sending one marks it invalid`);
         } else if (s.request.body === undefined) {

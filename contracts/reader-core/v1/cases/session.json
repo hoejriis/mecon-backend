@@ -1,5 +1,5 @@
 {
- "contract": "mecon-reader-core/1.0.0-draft.11",
+ "contract": "mecon-reader-core/1.0.0-draft.12",
  "synthetic": true,
  "group": "session",
  "cases": [
@@ -750,6 +750,250 @@
      "expect": {
       "status": 200,
       "schema": "DeviceList"
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-13",
+   "title": "A confirmed login link approves the login once, signs in nobody, and the poll hands out the session",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "startLogin",
+      "body": {
+       "email": "alice@example.test",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 202,
+      "schema": "LoginStarted"
+     },
+     "capture": {
+      "rid": "/request_id"
+     }
+    },
+    {
+     "action": "login-link",
+     "args": {
+      "request_id": "${rid}"
+     },
+     "capture": "tok"
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${rid}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "pending"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginApproval",
+      "body": {
+       "/outcome": "approved"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${rid}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "approved"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "pollLogin",
+      "body": {
+       "request_id": "${rid}",
+       "client_address": "192.0.2.10"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginPoll",
+      "body": {
+       "/state": "delivered"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-14",
+   "title": "A sign-in link signs the confirming browser in, once",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "sign-in-link",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "tok"
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginApproval",
+      "body": {
+       "/outcome": "signed_in"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-15",
+   "title": "A link confirmed from a foreign Origin is refused and approves nothing; same-origin then confirms it",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "action": "sign-in-link",
+     "args": {
+      "user": "alice"
+     },
+     "capture": "tok"
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": "https://elsewhere.example.test",
+       "sec_fetch_site": "cross-site",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 403,
+      "schema": "Refusal",
+      "body": {
+       "/code": "origin_rejected"
+      }
+     }
+    },
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "${tok}",
+       "origin": null,
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 200,
+      "schema": "LoginApproval",
+      "body": {
+       "/outcome": "signed_in"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "session-16",
+   "title": "A token the core never issued is not found, the same answer as a used one",
+   "world": "two-fleets",
+   "steps": [
+    {
+     "request": {
+      "operation": "approveLogin",
+      "body": {
+       "token": "synthetic-never-issued-token",
+       "origin": "https://reader.example.test",
+       "sec_fetch_site": "same-origin",
+       "client_address": "198.51.100.7"
+      }
+     },
+     "expect": {
+      "status": 404,
+      "schema": "Refusal",
+      "body": {
+       "/code": "not_found",
+       "/retryable": false
+      }
      }
     }
    ]

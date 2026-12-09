@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+# Build from the repository root:  docker build -f reader-backend/Dockerfile.facade --target runtime -t mecon-reader-facade .
+# The Reader API facade with its HTTP adapters (python -m mecon_reader_backend --core-url ...), in front of a real core's
+# session lookup and reader core on a private network. Runbook: docs/RUNBOOK_READER_FACADE_TEST.md.
+# Hash-pinned dependencies (requirements.lock), no secret in the image (the service token is a mounted file),
+# unprivileged user 10001, and it writes nothing: it runs with a read-only root.
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+
+FROM ${PYTHON_IMAGE} AS build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /src
+COPY reader-backend/requirements.lock ./
+RUN pip install --require-hashes --no-deps --target /opt/site -r requirements.lock
+COPY reader-backend/pyproject.toml ./
+COPY reader-backend/src ./src
+RUN pip install --no-deps --target /opt/site .
+
+FROM ${PYTHON_IMAGE} AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/hoejriis/mecon-backend" \
+      org.opencontainers.image.title="mecon-reader-facade" \
+      org.opencontainers.image.description="Reader API facade in front of a core's session lookup and reader core" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+ENV PYTHONPATH=/opt/site PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+COPY --from=build /opt/site /opt/site
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mecon
+USER 10001
+# MECON_READER_CORE_URL, MECON_READER_SERVICE_TOKEN_FILE and MECON_READER_ORIGIN have no usable default here: the
+# facade refuses to start without a core URL and a token file, and the origin must be the deployment's https origin.
+ENV MECON_READER_HOST=0.0.0.0 MECON_READER_PORT=8787
+EXPOSE 8787
+# /health answers 200 whenever the facade serves (status "degraded" while the core cannot be reached).
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys\ntry:\n urllib.request.urlopen('http://127.0.0.1:8787/api/reader/v1/health', timeout=2)\nexcept Exception:\n sys.exit(1)"]
+ENTRYPOINT ["python", "-m", "mecon_reader_backend"]

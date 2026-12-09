@@ -1,0 +1,37 @@
+# A test deployment of the Reader API facade in front of a real core's session lookup and reader core.
+# Runbook: docs/RUNBOOK_READER_FACADE_TEST.md. Test users only.
+# The facade joins the core's private network (CORE_NETWORK), where it reaches the session lookup and the reader core,
+# and the reverse proxy's network (PROXY_NETWORK), where the proxy reaches it. No host port is published.
+name: mecon-reader-facade-test
+services:
+  facade:
+    image: ${FACADE_IMAGE:?set FACADE_IMAGE to ghcr.io/hoejriis/mecon-reader-facade:<version>@sha256:<digest>}
+    container_name: mecon-reader-facade-test
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      MECON_READER_ORIGIN: ${FACADE_ORIGIN:?set FACADE_ORIGIN to https://<test name>}
+      MECON_READER_CORE_URL: ${CORE_URL:?set CORE_URL to the core's base URL on its private network}
+      MECON_READER_LOOKUP_URL: ${LOOKUP_URL:-}
+      MECON_READER_SERVICE_TOKEN_FILE: /run/secrets/reader-service-token
+      # The reverse proxy's own address, so per-client limits use its X-Forwarded-For. One address, not a subnet: any
+      # other container on that network could otherwise claim a client address.
+      MECON_READER_TRUSTED_PROXIES: ${PROXY_ADDRESS:-}
+    # The service token: a file readable by uid 10001 and nobody else on the host, mounted read-only. The facade re-reads
+    # it when it changes, so a rotated token needs no restart.
+    volumes:
+      - ${TOKEN_FILE:?set TOKEN_FILE to the service token file's path on the host}:/run/secrets/reader-service-token:ro
+    networks: [core, proxy]
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+networks:
+  core:
+    external: true
+    name: ${CORE_NETWORK:?set CORE_NETWORK to the core's private network}
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK to the reverse proxy's network}

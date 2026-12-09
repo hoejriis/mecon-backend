@@ -1178,3 +1178,9 @@ def test_a_throttled_invite_keeps_the_wait_and_a_malformed_write_answer_is_core_
                        [("create_channel_invite", (C, "chn_1", None), {})] * 2))
     assert got[0] == ("throttled", "throttled", True, 9)
     assert got[1] == UNAVAILABLE
+
+
+def test_a_label_the_core_refuses_is_relayed_as_invalid_not_as_an_adapter_bug(tmp_path):
+    refusal = answer(422, {"code": "invalid", "retryable": False})
+    got, _ = run(calls(tmp_path, [refusal], [("update_contact", (C, "cnt_1", {"label": "   "}), {})]))
+    assert got[0][:3] == ("invalid", "invalid", False)

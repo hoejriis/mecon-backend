@@ -723,6 +723,8 @@ MUTANTS = [
      [('    ("addContact", 409): {"conflict", "already_held"},\n', '')]),
     ("cw12", "a channel key of the wrong length is accepted", "validation.py",
      [('_CHANNEL_KEY = re.compile(r"[0-9a-f]{32}\\Z")', '_CHANNEL_KEY = re.compile(r"[0-9a-f]{2,32}\\Z")')]),
+    ("cw13", "a label the core refuses (422 invalid) is not relayed by the adapter", "http_core.py",
+     [('    ("updateContact", 422): {"malformed_request", "invalid"},\n', '')]),
     # ---- the interop harness's failure signature ----
     ("fi1", "the interop failure signature masks any prefixed word as an id (error codes and field names too)",
      "../../tests/facade_interop.py",

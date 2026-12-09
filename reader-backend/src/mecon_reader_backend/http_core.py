@@ -66,6 +66,7 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("addContact", 409): {"conflict", "already_held"},
     ("addContact", 422): {"malformed_request", "invalid", "invalid_link"},
     ("updateContact", 409): {"revision_conflict"},
+    ("updateContact", 422): {"malformed_request", "invalid"},
     ("removeContact", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
     ("removeContact", 409): {"conflict", "not_held"},
     ("addChannel", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},

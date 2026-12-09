@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MECON Session Lookup (facade to core)
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   summary: How a public facade asks the private core who a caller is and what it may do.
   description: |
     Target specification, not a claim that any core serves it today. This
@@ -297,6 +297,10 @@ components:
               allOf:
                 - $ref: '#/components/schemas/Capability'
               description: 'Optional (draft 5). The Reader API''s `capabilities.send_extensions`: `available` when the core serves the chat send extensions (reader-core `getSendOptions` and `reportLocalSend`). The facade serves `GET /send-options` and `POST /local-send-reports` only for a session whose lookup says `available`, and reports the value in `GET /session` exactly as sent; a core that does not send it is valid, the facade then omits it, and both routes answer 404 `not_found` after the session.'
+            contact_channel_writes:
+              allOf:
+                - $ref: '#/components/schemas/Capability'
+              description: 'Optional (draft 6). The Reader API''s `capabilities.contact_channel_writes`: `available` when the core serves the contact and channel writes (reader-core `addContact`, `updateContact`, `removeContact`, `listChannelCatalogue`, `addChannel`, `leaveChannel`, `createChannelInvite` and `getDeviceWrite`). The facade serves the eight routes only for a session whose lookup says `available`, and reports the value in `GET /session` exactly as sent; a core that does not send it is valid, the facade then omits it, and the eight routes answer 404 `not_found` after the session.'
         expires_at:
           type: string
           format: date-time

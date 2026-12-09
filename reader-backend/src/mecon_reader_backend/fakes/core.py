@@ -10,6 +10,7 @@ from typing import Any
 
 from ..ports import Caller, CoreError, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
 from .world import Conversation, LoginRequest, Message, World, b64u, iso, now
+from .writes import WritesMixin
 
 LEASE_LIFETIME = timedelta(days=7)
 LEASE_PREFIX = b"MECON-LEASE-1\x00"
@@ -32,7 +33,7 @@ def _offset_page(items: list[dict], cursor: str | None, limit: int) -> tuple[lis
     return chunk, nxt
 
 
-class FakeReaderCore:
+class FakeReaderCore(WritesMixin):
     def __init__(self, world: World, poll_wait_tick_s: float = 0.02, login_origins: list[str] | None = None):
         self.world = world
         self.tick = poll_wait_tick_s
@@ -236,22 +237,14 @@ class FakeReaderCore:
     async def list_contacts(self, caller: Caller, cursor: str | None, limit: int) -> Page:
         u = self._user(caller)
         w = self.world
-        items = []
-        for n in w.visible_contacts(u):
-            ct = w.contacts[n]
-            items.append({"id": w.id_of("contacts", n), "display_name": ct["display_name"],
-                          "public_key_prefix": ct["public_key_prefix"], "kind": ct.get("kind", "unknown"),
-                          "favourite": False, "last_heard_at": None})
+        items = [self._contact_shape(u, n) for n in w.visible_contacts(u)]
         page, nxt = _offset_page(items, cursor, limit)
         return Page(page, nxt, now())
 
     async def list_channels(self, caller: Caller) -> Page:
         u = self._user(caller)
         w = self.world
-        items = [{"id": w.id_of("channels", n), "name": w.channels[n]["name"],
-                  "visibility": w.channels[n]["visibility"], "favourite": False, "hash": None}
-                 for n in w.visible_channels(u)]
-        return Page(items, None, now())
+        return Page([self._channel_shape(u, n) for n in w.visible_channels(u)], None, now())
 
     # ---- sends ----
 

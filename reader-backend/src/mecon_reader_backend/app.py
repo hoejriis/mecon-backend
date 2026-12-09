@@ -450,14 +450,83 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         return ok(res.record, 201 if res.created else 200)
 
     # ---- contact and channel writes ----
-    # Not served either: the facade has no core operation for them, so it answers what a Backend without them answers
-    # (404 `not_found`, after the session) and never advertises `capabilities.contact_channel_writes`.
+    # Served only while the session's lookup says `capabilities.contact_channel_writes` is `available`; otherwise the
+    # facade answers what a Backend without them answers (404 `not_found`, after the session, before the body is read).
+    # It validates the request against the Reader API's schema, checks `Idempotency-Key` where the Reader API requires
+    # one, forwards, and maps the status: authorization, the device rules, the queue and the invite limits are the core's.
+    # A channel key is passed to the core and nowhere else: no message, log line or answer of the facade holds it.
 
-    # Web Push is not served for the same reason: no core operation, so 404 after the session and no
+    def require_contact_channel_writes(c: Caller) -> None:
+        if c.capabilities.get("contact_channel_writes") != "available":
+            raise Refusal(404, "not_found", "the contact and channel writes are not served")
+
+    def idempotency_key(request: Request) -> str:
+        key = request.headers.get("idempotency-key")
+        if key is None:
+            raise v.Invalid("header.Idempotency-Key")
+        return v.opaque_id(key, "header.Idempotency-Key")
+
+    async def add_contact(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        body = v.contact_add(await json_body(request))
+        res = await call_core("addContact", core.add_contact(c, idempotency_key(request), body))
+        return ok(res.answer, 201 if res.created else 200)
+
+    async def update_contact(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        cid = v.opaque_id(request.path_params["contact_id"], "path.contact_id")
+        body = v.contact_update(await json_body(request))
+        return ok(await call_core("updateContact", core.update_contact(c, cid, body)))
+
+    async def remove_contact(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        cid = v.opaque_id(request.path_params["contact_id"], "path.contact_id")
+        identity = v.required_query_id(request.query_params, "identity_id")
+        res = await call_core("removeContact", core.remove_contact(c, cid, identity, idempotency_key(request)))
+        return ok(res.answer, 201 if res.created else 200)
+
+    async def list_channel_catalogue(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_contact_channel_writes(c)
+        return ok(_page(await call_core("listChannelCatalogue", core.list_channel_catalogue(c))))
+
+    async def add_channel(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        body = v.channel_add(await json_body(request))
+        res = await call_core("addChannel", core.add_channel(c, idempotency_key(request), body))
+        return ok(res.answer, 201 if res.created else 200)
+
+    async def leave_channel(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        chid = v.opaque_id(request.path_params["channel_id"], "path.channel_id")
+        identity = v.required_query_id(request.query_params, "identity_id")
+        res = await call_core("leaveChannel", core.leave_channel(c, chid, identity, idempotency_key(request)))
+        return ok(res.answer, 201 if res.created else 200)
+
+    async def create_channel_invite(request: Request) -> Response:
+        c = await authenticate(request, "write")
+        require_contact_channel_writes(c)
+        chid = v.opaque_id(request.path_params["channel_id"], "path.channel_id")
+        raw = await request.body()
+        asked = v.channel_invite_request(await json_body(request)) if raw else None  # the body is optional
+        return ok(await call_core("createChannelInvite", core.create_channel_invite(c, chid, asked)), 201)
+
+    async def get_device_write(request: Request) -> Response:
+        c = await authenticate(request, "read")
+        require_contact_channel_writes(c)
+        wid = v.opaque_id(request.path_params["write_id"], "path.write_id")
+        return ok(await call_core("getDeviceWrite", core.get_device_write(c, wid)))
+
+    # Web Push is not served: the facade has no core operation for it, so 404 after the session and no
     # `capabilities.web_push`. Nor are the device assignment offers: 404 after the session and no
     # `capabilities.assignment_offers`.
 
-    def not_served(purpose: str, what: str = "the contact and channel writes"):
+    def not_served(purpose: str, what: str):
         async def handler(request: Request) -> Response:
             await authenticate(request, purpose)
             raise Refusal(404, "not_found", f"{what} are not served")
@@ -514,14 +583,14 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/send-attempts/{attempt_id}", "GET", "getSendAttempt", get_send),
         ("/send-options", "GET", "getSendOptions", get_send_options),
         ("/local-send-reports", "POST", "reportLocalSend", report_local_send),
-        ("/contacts", "POST", "addContact", not_served("write")),
-        ("/contacts/{contact_id}", "PATCH", "updateContact", not_served("write")),
-        ("/contacts/{contact_id}", "DELETE", "removeContact", not_served("write")),
-        ("/channel-catalogue", "GET", "listChannelCatalogue", not_served("read")),
-        ("/channels", "POST", "addChannel", not_served("write")),
-        ("/channels/{channel_id}", "DELETE", "leaveChannel", not_served("write")),
-        ("/channels/{channel_id}/invites", "POST", "createChannelInvite", not_served("write")),
-        ("/device-writes/{write_id}", "GET", "getDeviceWrite", not_served("read")),
+        ("/contacts", "POST", "addContact", add_contact),
+        ("/contacts/{contact_id}", "PATCH", "updateContact", update_contact),
+        ("/contacts/{contact_id}", "DELETE", "removeContact", remove_contact),
+        ("/channel-catalogue", "GET", "listChannelCatalogue", list_channel_catalogue),
+        ("/channels", "POST", "addChannel", add_channel),
+        ("/channels/{channel_id}", "DELETE", "leaveChannel", leave_channel),
+        ("/channels/{channel_id}/invites", "POST", "createChannelInvite", create_channel_invite),
+        ("/device-writes/{write_id}", "GET", "getDeviceWrite", get_device_write),
         ("/push/key", "GET", "getPushKey", not_served("read", "Web Push operations")),
         ("/push/subscriptions", "GET", "listPushSubscriptions", not_served("read", "Web Push operations")),
         ("/push/subscriptions", "POST", "createPushSubscription", not_served("write", "Web Push operations")),

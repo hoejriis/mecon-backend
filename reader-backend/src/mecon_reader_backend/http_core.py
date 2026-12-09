@@ -26,7 +26,7 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import Caller, CoreError, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
+from .ports import Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginPoll, Page, SendResult
 from .reader_core_schemas import OPERATIONS
 
 log = logging.getLogger("mecon_reader_backend.http_core")
@@ -60,6 +60,20 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("reportLocalSend", 409): {"conflict", "path_conflict"},
     ("reportLocalSend", 422): {"malformed_request", "invalid"},
     ("createLease", 503): {"core_unavailable", "lease_signing_unavailable"},
+    # contact and channel writes (draft 10): the identity refusals, what a Companion does or does not hold or carry, and
+    # a link that is not one. A code outside an operation's set is a malformed answer (503 to the browser).
+    ("addContact", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
+    ("addContact", 409): {"conflict", "already_held"},
+    ("addContact", 422): {"malformed_request", "invalid", "invalid_link"},
+    ("updateContact", 409): {"revision_conflict"},
+    ("removeContact", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
+    ("removeContact", 409): {"conflict", "not_held"},
+    ("addChannel", 403): {"session_ended", "identity_receive_only", "identity_device_absent"},
+    ("addChannel", 409): {"conflict", "already_member"},
+    ("addChannel", 422): {"malformed_request", "invalid", "invalid_link"},
+    ("leaveChannel", 403): {"session_ended", "identity_receive_only", "identity_device_absent", "public_channel_fixed"},
+    ("leaveChannel", 409): {"conflict", "not_member"},
+    ("createChannelInvite", 403): {"session_ended", "channel_not_shareable"},
 }
 
 
@@ -290,6 +304,49 @@ class HttpReaderCore:
     async def report_local_send(self, caller: Caller, report: dict[str, Any]) -> LocalSendResult:
         status, b = await self._call("reportLocalSend", {"caller": caller_ref(caller), "report": report})
         return LocalSendResult(record=b, created=status == 201)
+
+    # ---- contact and channel writes (draft 10) ----
+    # The channel `key` of addChannel travels in the request body to the core and is never read, logged or put in an
+    # error here: every log line of this adapter names an operation and an exception type, never a body.
+
+    async def add_contact(self, caller: Caller, idempotency_key: str, request: dict[str, Any]) -> DeviceWriteResult:
+        status, b = await self._call("addContact", {"caller": caller_ref(caller), "idempotency_key": idempotency_key,
+                                                    "request": request})
+        return DeviceWriteResult(answer=b, created=status == 201)
+
+    async def update_contact(self, caller: Caller, contact_id: str, request: dict[str, Any]) -> dict[str, Any]:
+        return (await self._call("updateContact", {"caller": caller_ref(caller), "contact_id": contact_id,
+                                                   "request": request}))[1]
+
+    async def remove_contact(self, caller: Caller, contact_id: str, identity_id: str,
+                             idempotency_key: str) -> DeviceWriteResult:
+        status, b = await self._call("removeContact", {"caller": caller_ref(caller), "contact_id": contact_id,
+                                                       "identity_id": identity_id, "idempotency_key": idempotency_key})
+        return DeviceWriteResult(answer=b, created=status == 201)
+
+    async def list_channel_catalogue(self, caller: Caller) -> Page:
+        return self._page((await self._call("listChannelCatalogue", {"caller": caller_ref(caller)}))[1])
+
+    async def add_channel(self, caller: Caller, idempotency_key: str, request: dict[str, Any]) -> DeviceWriteResult:
+        status, b = await self._call("addChannel", {"caller": caller_ref(caller), "idempotency_key": idempotency_key,
+                                                    "request": request})
+        return DeviceWriteResult(answer=b, created=status == 201)
+
+    async def leave_channel(self, caller: Caller, channel_id: str, identity_id: str,
+                            idempotency_key: str) -> DeviceWriteResult:
+        status, b = await self._call("leaveChannel", {"caller": caller_ref(caller), "channel_id": channel_id,
+                                                      "identity_id": identity_id, "idempotency_key": idempotency_key})
+        return DeviceWriteResult(answer=b, created=status == 201)
+
+    async def create_channel_invite(self, caller: Caller, channel_id: str,
+                                    request: dict[str, Any] | None) -> dict[str, Any]:
+        body: dict[str, Any] = {"caller": caller_ref(caller), "channel_id": channel_id}
+        if request is not None:
+            body["request"] = request
+        return (await self._call("createChannelInvite", body))[1]
+
+    async def get_device_write(self, caller: Caller, write_id: str) -> dict[str, Any]:
+        return (await self._call("getDeviceWrite", {"caller": caller_ref(caller), "write_id": write_id}))[1]
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         wait = min(max(float(wait_s), 0.0), MAX_WAIT_S)

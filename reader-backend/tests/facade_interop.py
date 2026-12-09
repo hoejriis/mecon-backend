@@ -48,7 +48,8 @@ from mecon_reader_backend.app import COOKIE  # noqa: E402
 from mecon_reader_backend.fakes import build  # noqa: E402
 from mecon_reader_backend.http_core import HttpReaderCore  # noqa: E402
 from mecon_reader_backend.http_lookup import HttpSessionLookup  # noqa: E402
-from replay import BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay  # noqa: E402
+from replay import (BASE, READER, SAME_ORIGIN, CaseFailed, NotApplicable, Replay, apply_write_action,  # noqa: E402
+                    set_switch)
 from stub_core import StubCore, serve  # noqa: E402
 from stub_reader_core import StubReaderCore  # noqa: E402
 
@@ -95,6 +96,9 @@ class Driver(Protocol):
     async def revoke_lease_keys(self) -> None: ...
     async def end_session(self, credential: str) -> None: ...
     async def session_authority(self, up: bool) -> None: ...
+    async def set_reachability(self, device: str, online: bool) -> None: ...
+    async def expire_device_writes(self) -> None: ...
+    async def expire_invites(self) -> None: ...
 
 
 class StubDriver:
@@ -123,9 +127,17 @@ class StubDriver:
         self.core_stub.core.approve_login(request_id)
 
     async def set_switch(self, switch: str, value: Any) -> None:
-        if switch not in ("sending", "lease_signing"):
-            raise NotApplicable(f"unknown switch {switch}")
-        self.world.switches[switch] = value
+        set_switch(self.world, switch, value)
+
+    async def set_reachability(self, device: str, online: bool) -> None:
+        apply_write_action(self.core_stub.core, self.world, "set-reachability",
+                           {"device": device, "value": "online" if online else "offline"})
+
+    async def expire_device_writes(self) -> None:
+        apply_write_action(self.core_stub.core, self.world, "expire-device-writes", {})
+
+    async def expire_invites(self) -> None:
+        apply_write_action(self.core_stub.core, self.world, "expire-invites", {})
 
     async def events_checkpoint(self) -> str:
         return self.core_stub.core.checkpoint()
@@ -256,6 +268,12 @@ class InteropReplay(Replay):
             self.app.state.sessions.drop_cache()  # cached answers are dropped, as if they had timed out
         elif name == "session-authority-up":
             await d.session_authority(True)
+        elif name == "set-reachability":
+            await d.set_reachability(args["device"], args["value"] == "online")
+        elif name == "expire-device-writes":
+            await d.expire_device_writes()
+        elif name == "expire-invites":
+            await d.expire_invites()
         else:
             raise NotApplicable(f"action {name} is not mapped by this harness")
 

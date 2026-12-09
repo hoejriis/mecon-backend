@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import hashlib
 import hmac
 import itertools
@@ -151,6 +152,15 @@ class World:
     fleet_default_scopes: dict[str, dict] = field(default_factory=dict)  # fleet -> target kind -> scope
     extensions: bool = False  # the world has region scopes: the core serves the chat send extensions
     reports_roles: bool = False  # whether the world says who owns a fleet or administers; then the session reports both roles
+    # Contact and channel writes (reader-core draft 10): a world that has `invite_limits` serves them.
+    writes: bool = False
+    invite_limits: dict[str, Any] = field(default_factory=dict)
+    device_writes: dict[str, dict] = field(default_factory=dict)  # by write id
+    write_keys: dict[tuple, tuple] = field(default_factory=dict)  # (user, idempotency key) -> (fingerprint, write id)
+    pending: list[str] = field(default_factory=list)  # ids of writes waiting for an offline Companion, oldest first
+    contact_state: dict[tuple, dict] = field(default_factory=dict)  # (user, contact name) -> label, favourite, revision
+    invites: dict[str, dict] = field(default_factory=dict)  # by token
+    new_names: itertools.count = field(default_factory=lambda: itertools.count(1))
     csrf_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     observer_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32))
     reader_origins: tuple[str, ...] = ("https://reader.example.test",)
@@ -162,6 +172,7 @@ class World:
 
     @classmethod
     def from_description(cls, desc: dict[str, Any]) -> "World":
+        desc = copy.deepcopy(desc)  # a world mutates its contacts, devices and channels: never the shared description
         users = {}
         for name, u in desc["users"].items():
             users[name] = User(name, "usr_" + secrets.token_hex(8), u["email"], u["display_name"], u["fleet"],
@@ -192,6 +203,8 @@ class World:
         for name in w.scopes:
             w.ids[("scopes", name)] = "scp_" + secrets.token_hex(8)
         w.fleet_default_scopes = dict(desc.get("fleet_default_scopes", {}))
+        w.writes = "invite_limits" in desc
+        w.invite_limits = dict(desc.get("invite_limits", {}))
         w.switches.update(desc.get("switches", {}))
         w.switches.update({"sending": "on", "lease_signing": "on"})  # every case starts with both on
         w.add_lease_key()
@@ -222,24 +235,88 @@ class World:
     def user_by_id(self, user_id: str) -> User | None:
         return next((u for u in self.users.values() if u.id == user_id), None)
 
-    def visible_channels(self, user: User) -> list[str]:
+    @property
+    def writes_on(self) -> bool:
+        """The world serves the contact and channel writes and the operator has not switched them off."""
+        return self.writes and self.switches.get("contact_channel_writes", "on") == "on"
+
+    def carried(self, device: str, effective: bool = True) -> list[str]:
+        """The channels in the Companion's slots, slot 0 first. Effective: as if the writes waiting for it were applied
+        (a queued join is listed, a queued leave is not), which is how a Backend lists a channel it has accepted."""
+        slots = [s for s in self.devices[device].get("slots", [])]
+        out = [s for s in slots if s]
+        if effective:
+            for wid in self.pending:
+                wr = self.device_writes[wid]
+                if wr["device"] != device:
+                    continue
+                if wr["kind"] == "channel_add" and wr["channel"] not in out:
+                    out.append(wr["channel"])
+                elif wr["kind"] == "channel_leave" and wr["channel"] in out:
+                    out.remove(wr["channel"])
+        return out
+
+    def user_carried(self, user: User) -> list[str]:
+        out: list[str] = []
+        for d in user.devices:
+            for c in self.carried(d):
+                if c not in out:
+                    out.append(c)
+        return out
+
+    def catalogue(self, user: User) -> list[str]:
         return [n for n, c in self.channels.items() if user.fleet in c.get("fleets", [])]
 
-    def holders(self, contact: str) -> list[str]:
+    def visible_channels(self, user: User) -> list[str]:
+        if self.writes:
+            # What the caller's own Companions carry: a channel only a catalogue lists is not yet the caller's to read.
+            return self.user_carried(user)
+        return [n for n, c in self.channels.items() if user.fleet in c.get("fleets", [])]
+
+    def holders(self, contact: str, effective: bool = False) -> list[str]:
         """The Companions that hold a contact: `held_by` and `also_held_by`. One whose contact inventory has not been
-        read yet (`inventory_read: false`) holds none. The same list decides who sees the contact and who can send."""
+        read yet (`inventory_read: false`) holds none. The same list decides who sees the contact and who can send.
+        Effective: as if the writes waiting for a Companion were applied."""
         c = self.contacts[contact]
-        return [d for d in [c.get("held_by"), *c.get("also_held_by", [])]
-                if d and self.devices.get(d, {}).get("inventory_read", True)]
+        out = [d for d in [c.get("held_by"), *c.get("also_held_by", [])]
+               if d and self.devices.get(d, {}).get("inventory_read", True)]
+        if effective:
+            for wid in self.pending:
+                wr = self.device_writes[wid]
+                if wr["contact"] != contact:
+                    continue
+                if wr["kind"] == "contact_add" and wr["device"] not in out:
+                    out.append(wr["device"])
+                elif wr["kind"] == "contact_remove" and wr["device"] in out:
+                    out.remove(wr["device"])
+        return out
+
+    def hold(self, contact: str, device: str) -> None:
+        c = self.contacts[contact]
+        raw = [d for d in [c.get("held_by"), *c.get("also_held_by", [])] if d]
+        if device not in raw:
+            raw.append(device)
+        c["held_by"], c["also_held_by"] = raw[0], raw[1:]
+
+    def unhold(self, contact: str, device: str) -> None:
+        c = self.contacts[contact]
+        raw = [d for d in [c.get("held_by"), *c.get("also_held_by", [])] if d and d != device]
+        c["held_by"], c["also_held_by"] = (raw[0] if raw else None), raw[1:]
+
+    def held_count(self, device: str) -> int:
+        return sum(1 for c in self.contacts.values() if device in [c.get("held_by"), *c.get("also_held_by", [])])
 
     def visible_contacts(self, user: User) -> list[str]:
         out = []
         for n, c in self.contacts.items():
-            if c.get("public") or any(self.device_fleet(d) == user.fleet for d in self.holders(n)):
+            if (c.get("public") or any(self.device_fleet(d) == user.fleet for d in self.holders(n, effective=True))
+                    or (self.writes_on and user.fleet in c.get("heard_by_fleets", []))):
                 out.append(n)
-        for key in self.conversations:
-            if key[0] == "contact" and key[1] in user.identities and key[2] not in out:
-                out.append(key[2])
+        if not self.writes:
+            # The peers of a caller's own conversations stay listed; a world with removals lists what Companions hold.
+            for key in self.conversations:
+                if key[0] == "contact" and key[1] in user.identities and key[2] not in out:
+                    out.append(key[2])
         return out
 
     def user_conversations(self, user: User) -> list[Conversation]:

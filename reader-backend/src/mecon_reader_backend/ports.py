@@ -18,7 +18,9 @@ CAPABILITY_NAMES = ("devices", "messaging", "send", "events", "observations")
 # draft 5, Reader API draft 12). A core may omit them; the facade then omits them from GET /session, which a client
 # reads as `unavailable`. The roles are advisory: the facade authorizes nothing on them. `send_extensions` gates two
 # routes: the facade serves GET /send-options and POST /local-send-reports only while the session's lookup says `available`.
-OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions")
+# `contact_channel_writes` (session lookup draft 6, Reader API draft 13) gates eight: the contact and channel writes, the
+# channel catalogue and the device writes are served only while the lookup says `available`.
+OPTIONAL_CAPABILITY_NAMES = ("fleet", "admin", "send_extensions", "contact_channel_writes")
 CAPABILITY_STATES = ("available", "unavailable", "forbidden")
 Role = Literal["instance_admin", "user"]
 
@@ -138,6 +140,12 @@ class LocalSendResult:
 
 
 @dataclass(frozen=True)
+class DeviceWriteResult:
+    answer: dict[str, Any]  # the Reader API's ContactWrite or ChannelWrite
+    created: bool  # False: an idempotent repeat of a write already accepted under this key
+
+
+@dataclass(frozen=True)
 class EventBatch:
     events: list[dict[str, Any]] = field(default_factory=list)  # EventEnvelope dicts, oldest first
     cursor: str = ""  # where the next read continues; event_id of an envelope is also a cursor
@@ -195,6 +203,35 @@ class ReaderCore(Protocol):
         send. Idempotent by `client_attempt_id`: the same report returns the existing record, another report is
         conflict, a key that holds a Backend attempt is CoreError("conflict", "path_conflict")."""
         ...
+
+    # ---- contact and channel writes (reader-core draft 10) ----
+    # Each creating operation carries the Reader API's `Idempotency-Key` as `idempotency_key`, scoped to the caller: the
+    # same key and request is `created=False` with the existing answer, the same key and another request is
+    # CoreError("conflict", "conflict"). Refusals are the core's: 404 `not_found` is one answer for an identity that is
+    # not the caller's, a contact or channel the caller cannot see and an invite that is unknown, expired or used up;
+    # 403 `identity_receive_only` / `identity_device_absent`; 422 `invalid_link` / `invalid`; 409 `already_held`,
+    # `not_held`, `already_member`, `not_member`, `revision_conflict`; 403 `public_channel_fixed`, `channel_not_shareable`.
+
+    async def add_contact(self, caller: Caller, idempotency_key: str, request: dict[str, Any]) -> DeviceWriteResult: ...
+
+    async def update_contact(self, caller: Caller, contact_id: str, request: dict[str, Any]) -> dict[str, Any]: ...
+
+    async def remove_contact(self, caller: Caller, contact_id: str, identity_id: str,
+                             idempotency_key: str) -> DeviceWriteResult: ...
+
+    async def list_channel_catalogue(self, caller: Caller) -> Page: ...
+
+    async def add_channel(self, caller: Caller, idempotency_key: str, request: dict[str, Any]) -> DeviceWriteResult: ...
+
+    async def leave_channel(self, caller: Caller, channel_id: str, identity_id: str,
+                            idempotency_key: str) -> DeviceWriteResult: ...
+
+    async def create_channel_invite(self, caller: Caller, channel_id: str,
+                                    request: dict[str, Any] | None) -> dict[str, Any]:
+        """A new invite on every call; `request` is what the caller asked of it (None: nothing)."""
+        ...
+
+    async def get_device_write(self, caller: Caller, write_id: str) -> dict[str, Any]: ...
 
     async def read_events(self, caller: Caller, cursor: str | None, wait_s: float) -> EventBatch:
         """Events after `cursor` (None: from now) the caller may see.

@@ -109,7 +109,7 @@ READER = Contract("reader-api", REPO / "contracts" / "reader-api" / "v1",
                    "contacts", "channels", "push", "offers"), PREFIX,
                   ("sign-in", "approve-login", "set-switch", "events-checkpoint", "age-out-events",
                    "rotate-lease-key", "revoke-lease-keys", "end-session", "session-authority-down",
-                   "session-authority-up"),
+                   "session-authority-up", "set-reachability", "expire-device-writes", "expire-invites"),
                   lambda desc: (*build(desc), {}))
 OBSERVATIONS = Contract("mecon-observations", REPO / "contracts" / "observations" / "v1", ("observations",),
                         OBS_PREFIX, ("sign-in", "end-session", "add-reception", "age-out-events"),
@@ -120,6 +120,31 @@ CONTRACT, CASES_DIR, CASE_FILES = READER.root, READER.cases_dir, READER.case_fil
 OPENAPI, WORLDS, OPS = READER.openapi, READER.worlds, READER.ops
 schema_validator = READER.schema_validator
 load_cases, case_files_on_disk = READER.load_cases, READER.case_files_on_disk
+
+
+# ---- world actions of the contact and channel writes (shared by the Reader API and reader-core runners) ----
+
+WRITE_SWITCHES = ("contact_channel_writes", "invite_max_uses", "invite_throttle")
+
+
+def set_switch(w, switch: str, value: str) -> None:
+    """`sending`, `lease_signing`, and in a world that serves the writes `contact_channel_writes`, `invite_max_uses` and
+    `invite_throttle`. A switch the world cannot express is not applicable, never passed."""
+    if switch in ("sending", "lease_signing") or (switch in WRITE_SWITCHES and w.writes):
+        w.switches[switch] = value
+        return
+    raise NotApplicable(f"unknown switch {switch}")
+
+
+def apply_write_action(core, w, name: str, args: dict) -> None:
+    if not w.writes:
+        raise NotApplicable(f"action {name} is not mapped for a world that does not serve the contact and channel writes")
+    if name == "set-reachability":
+        core.set_reachability(args["device"], args["value"] == "online")
+    elif name == "expire-device-writes":
+        core.expire_device_writes()
+    else:
+        core.expire_invites()
 
 
 # ---- JSON pointers ----
@@ -204,9 +229,9 @@ class Replay:
         elif name == "approve-login":
             self.core.approve_login(args["request_id"])
         elif name == "set-switch":
-            if args["switch"] not in ("sending", "lease_signing"):
-                raise NotApplicable(f"unknown switch {args['switch']}")
-            w.switches[args["switch"]] = args["value"]
+            set_switch(w, args["switch"], args["value"])
+        elif name in ("set-reachability", "expire-device-writes", "expire-invites"):
+            apply_write_action(self.core, w, name, args)
         elif name == "events-checkpoint":
             self.captures[step["capture"]] = self.core.checkpoint()
         elif name == "add-reception":

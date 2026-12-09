@@ -1104,3 +1104,236 @@ def test_the_extension_members_of_identities_attempts_and_messages_reach_the_bro
             sent = next(m for m in msgs if m["content"]["text"] == "yo")
             assert sent["packet_hash"] and sent["heard"] == {"count": 0, "first_heard_at": None}
     run(go())
+
+
+# ---- contact and channel writes ----
+
+WRITE_OPS = ["add_contact", "update_contact", "remove_contact", "list_channel_catalogue", "add_channel",
+             "leave_channel", "create_channel_invite", "get_device_write"]
+
+
+class WritesSpy:
+    """The fake core, recording the eight write operations and raising a chosen refusal on them."""
+
+    def __init__(self, inner, raises=None):
+        self.inner, self.raises, self.calls = inner, raises, []
+
+    def __getattr__(self, name):
+        attr = getattr(self.inner, name)
+        if name not in WRITE_OPS:
+            return attr
+
+        async def call(*args):
+            self.calls.append((name, *args[1:]))
+            if self.raises:
+                raise self.raises
+            return await attr(*args)
+        return call
+
+
+class WritesRig(Rig):
+    def __init__(self, lookup_wrap=None, core_raises=None, **cfg):
+        self.world, self.lookup, inner = build(WORLDS["worlds"]["contact-channel-writes"])
+        self.world.reader_origins = (SAME_ORIGIN,)
+        self.core = WritesSpy(inner, core_raises)
+        self.port = lookup_wrap(self.lookup) if lookup_wrap else self.lookup
+        cfg.setdefault("reader_origins", (SAME_ORIGIN,))
+        self.app = create_app(self.port, self.core, FacadeConfig(**cfg))
+
+    async def me(self, c):
+        idns = {i["display_name"]: i["id"] for i in (await c.get(PREFIX + "/identities")).json()["items"]}
+        return idns[next(n for n in idns if n.startswith("Alice"))]
+
+
+def _write_caps(value, name="contact_channel_writes"):
+    def wrap(inner):
+        def answer(a):
+            c = {k: v for k, v in a.capabilities.items() if k != name}
+            if value is not None:
+                c[name] = value
+            return replace(a, capabilities=c)
+        return Raising(inner, answer=answer)
+    return wrap
+
+
+def _all_write_requests(c, token, me):
+    """Every write route once, with a body that is valid for it: (label, request factory)."""
+    hdr = {"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"}
+    key = "9f" * 16
+    return [
+        ("addContact", lambda: c.post(PREFIX + "/contacts", headers=hdr, json={
+            "identity_id": me, "source": {"kind": "contact", "contact_id": "cnt_x"}})),
+        ("updateContact", lambda: c.patch(PREFIX + "/contacts/cnt_x", headers={"X-CSRF-Token": token},
+                                          json={"label": "L"})),
+        ("removeContact", lambda: c.delete(PREFIX + "/contacts/cnt_x", headers=hdr, params={"identity_id": me})),
+        ("listChannelCatalogue", lambda: c.get(PREFIX + "/channel-catalogue")),
+        ("addChannel", lambda: c.post(PREFIX + "/channels", headers=hdr, json={
+            "identity_id": me, "source": {"kind": "key", "name": "X", "key": key}})),
+        ("leaveChannel", lambda: c.delete(PREFIX + "/channels/chn_x", headers=hdr, params={"identity_id": me})),
+        ("createChannelInvite", lambda: c.post(PREFIX + "/channels/chn_x/invites", headers={"X-CSRF-Token": token})),
+        ("getDeviceWrite", lambda: c.get(PREFIX + "/device-writes/dwr_x")),
+    ]
+
+
+@pytest.mark.parametrize("state", ["available", "unavailable", "forbidden", None])
+def test_the_session_reports_contact_channel_writes_exactly_as_the_core_sends_it_and_omits_it_when_absent(state):
+    async def go():
+        rig = WritesRig(lookup_wrap=_write_caps(state))
+        async with rig.client("alice") as c:
+            caps = (await c.get(PREFIX + "/session")).json()["capabilities"]
+            if state is None:
+                assert "contact_channel_writes" not in caps
+            else:
+                assert caps["contact_channel_writes"] == state
+    run(go())
+
+
+@pytest.mark.parametrize("value", ["maybe", None, 1, True])
+def test_a_caller_with_a_bad_contact_channel_writes_state_fails_closed(value):
+    async def go():
+        rig = WritesRig(lookup_wrap=lambda inner: Raising(inner, answer=lambda a: replace(
+            a, capabilities={**a.capabilities, "contact_channel_writes": value})))
+        async with rig.client("alice") as c:
+            assert_error(await c.get(PREFIX + "/session"), 503, "unavailable", True)
+    run(go())
+
+
+@pytest.mark.parametrize("state", ["unavailable", "forbidden", None])
+def test_every_write_route_answers_404_after_the_session_unless_the_capability_is_available(state):
+    async def go():
+        rig = WritesRig(lookup_wrap=_write_caps(state))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me = await rig.me(c)
+            for label, send in _all_write_requests(c, token, me):
+                assert_error(await send(), 404, "not_found", False)
+            hdr = {"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"}
+            # not even validated: a body that would be 422 is 404 while the writes are not served
+            assert_error(await c.post(PREFIX + "/contacts", json={"nope": 1}, headers=hdr), 404, "not_found", False)
+            assert_error(await c.post(PREFIX + "/channels", json={"nope": 1}, headers=hdr), 404, "not_found", False)
+            assert rig.core.calls == []
+        async with rig.client() as anon:  # the session comes first
+            assert_error(await anon.get(PREFIX + "/channel-catalogue"), 401, "unauthenticated", False)
+    run(go())
+
+
+def test_the_writes_are_forwarded_with_the_key_and_the_body_and_answered_as_the_core_did():
+    async def go():
+        rig = WritesRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me = await rig.me(c)
+            hdr = {"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"}
+            contacts = {i["display_name"]: i["id"] for i in (await c.get(PREFIX + "/contacts")).json()["items"]}
+            fay = next(v for k, v in contacts.items() if k.startswith("Fay"))
+            body = {"identity_id": me, "source": {"kind": "contact", "contact_id": fay}}
+            r = await c.post(PREFIX + "/contacts", json=body, headers=hdr)
+            assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
+            assert not list(schema_validator("ContactWrite").iter_errors(r.json()))
+            assert rig.core.calls[-1][:3] == ("add_contact", "idk_t1", body)
+            r2 = await c.post(PREFIX + "/contacts", json=body, headers=hdr)
+            assert r2.status_code == 200 and r2.json() == r.json()  # the same request again: the same write, 200
+            r = await c.get(PREFIX + "/device-writes/" + r.json()["device_write"]["id"])
+            assert r.status_code == 200 and not list(schema_validator("DeviceWrite").iter_errors(r.json()))
+            r = await c.get(PREFIX + "/channel-catalogue")
+            assert r.status_code == 200 and not list(schema_validator("ChannelCatalogue").iter_errors(r.json()))
+            assert rig.core.calls[-1] == ("list_channel_catalogue",)
+    run(go())
+
+
+def test_the_write_requests_are_validated_before_the_core_is_called():
+    async def go():
+        rig = WritesRig()
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me = await rig.me(c)
+            hdr = {"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"}
+            nokey = {"X-CSRF-Token": token}
+            key = "9f" * 16
+            contact = {"identity_id": me, "source": {"kind": "contact", "contact_id": "c"}}
+            bad = [
+                c.post(PREFIX + "/contacts", headers=nokey, json=contact),
+                c.post(PREFIX + "/contacts", headers=dict(hdr, **{"Idempotency-Key": ""}), json=contact),
+                c.post(PREFIX + "/contacts", headers=hdr, json={"identity_id": me, "source": {"kind": "node", "id": "x"}}),
+                c.post(PREFIX + "/contacts", headers=hdr, json={"identity_id": me, "source": {"kind": "link"}}),
+                c.post(PREFIX + "/contacts", headers=hdr, json=dict(contact, x=1)),
+                c.patch(PREFIX + "/contacts/c", headers=nokey, json={}),
+                c.patch(PREFIX + "/contacts/c", headers=nokey, json={"label": "a", "favourite": "yes"}),
+                c.delete(PREFIX + "/contacts/c", headers=hdr),
+                c.delete(PREFIX + "/contacts/c", headers=nokey, params={"identity_id": me}),
+                c.post(PREFIX + "/channels", headers=hdr, json={"identity_id": me, "source": {"kind": "key", "name": "X", "key": "zz"}}),
+                c.post(PREFIX + "/channels", headers=hdr, json={"identity_id": me, "source": {"kind": "key", "name": "X", "key": key, "slot": 4}}),
+                c.delete(PREFIX + "/channels/chn_x", headers=hdr),
+                c.post(PREFIX + "/channels/chn_x/invites", headers=nokey, json={"max_uses": 0}),
+                c.post(PREFIX + "/channels/chn_x/invites", headers=nokey, json={"expires_in_s": 604801}),
+            ]
+            for r in bad:
+                assert_error(await r, 422, "invalid", False)
+            assert rig.core.calls == []
+            r = await c.post(PREFIX + "/contacts", headers={"Idempotency-Key": "idk_t1"}, json=contact)
+            assert_error(r, 403, "csrf_failed", False)
+            assert rig.core.calls == []
+    run(go())
+
+
+@pytest.mark.parametrize("exc,status,code,retryable", [
+    (CoreError("not_found"), 404, "not_found", False),
+    (CoreError("forbidden", "session_ended"), 401, "unauthenticated", False),
+    (CoreError("forbidden", "identity_receive_only"), 403, "identity_receive_only", False),
+    (CoreError("forbidden", "identity_device_absent"), 403, "identity_device_absent", False),
+    (CoreError("conflict", "conflict"), 409, "conflict", False),
+    (CoreError("conflict", "already_held"), 409, "already_held", False),
+    (CoreError("invalid", "invalid_link"), 422, "invalid_link", False),
+    (CoreError("unavailable", "core_unavailable"), 503, "unavailable", True),
+    (CoreError("gone", "cursor_expired"), 503, "unavailable", True),  # a status the operation does not declare
+])
+def test_the_core_status_and_code_of_a_contact_add_are_relayed_unchanged(exc, status, code, retryable):
+    async def go():
+        rig = WritesRig(core_raises=exc)
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me = await rig.me(c)
+            r = await c.post(PREFIX + "/contacts", headers={"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"},
+                             json={"identity_id": me, "source": {"kind": "contact", "contact_id": "cnt_x"}})
+            assert_error(r, status, code, retryable)
+    run(go())
+
+
+def test_a_throttled_invite_relays_retry_after_and_no_other_write_declares_throttling():
+    async def go():
+        rig = WritesRig(core_raises=CoreError("throttled", "throttled", retry_after_s=7))
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            r = await c.post(PREFIX + "/channels/chn_x/invites", headers={"X-CSRF-Token": token})
+            assert_error(r, 429, "throttled", True)
+            assert r.headers["retry-after"] == "7"
+            r = await c.get(PREFIX + "/channel-catalogue")
+            assert_error(r, 503, "unavailable", True)
+    run(go())
+
+
+@pytest.mark.parametrize("exc", [
+    CoreError("unavailable", "core_unavailable"), CoreError("invalid", "invalid_link"),
+    CoreError("conflict", "already_member"), CoreError("not_found"), CoreError("forbidden", "channel_not_shareable"),
+])
+def test_no_answer_the_facade_composes_carries_a_channel_key(exc):
+    """The key of a channel is write-only: whatever the facade answers by itself, it never echoes it."""
+    key = "5a" * 16
+
+    async def go():
+        rig = WritesRig(core_raises=exc)
+        async with rig.client("alice") as c:
+            token = await rig.csrf(c)
+            me = await rig.me(c)
+            hdr = {"X-CSRF-Token": token, "Idempotency-Key": "idk_t1"}
+            src = {"kind": "key", "name": "X", "key": key}
+            answers = [
+                await c.post(PREFIX + "/channels", headers=hdr, json={"identity_id": me, "source": dict(src, slot=99)}),
+                await c.post(PREFIX + "/channels", headers=hdr, json={"identity_id": me, "source": src}),
+                await c.post(PREFIX + "/channels", headers=hdr, json={"identity_id": me, "source": src, "extra": key}),
+                await c.post(PREFIX + "/channels", headers={"X-CSRF-Token": token}, json={"identity_id": me, "source": src}),
+            ]
+            for r in answers:
+                assert r.status_code >= 400
+                assert key not in r.text and key not in json.dumps(dict(r.headers))
+    run(go())

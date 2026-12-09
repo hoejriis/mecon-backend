@@ -17,7 +17,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DOC = ROOT.parent / "contracts" / "reader-core" / "v1" / "openapi.yaml"
 OUT = ROOT / "src" / "mecon_reader_backend" / "reader_core_schemas.py"
-ANNOTATIONS = ("description", "examples", "example", "title", "default", "summary")
+ANNOTATIONS = ("description", "examples", "example", "title", "default", "summary", "writeOnly")
 
 
 def strip(schema):

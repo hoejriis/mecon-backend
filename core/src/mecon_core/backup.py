@@ -5,8 +5,8 @@ service keeps running. Each copy is turned into a single rollback-journal file, 
 ``foreign_key_check``, synced, and given a ``<name>.sha256`` file in ``sha256sum`` format. The set is written into a
 ``.partial`` directory that is renamed only when every copy has passed, so a directory without that suffix is whole.
 
-``restore_check`` checks a copy without touching it: the sha256 file (when present) must match; a scratch copy must
-pass the full integrity check; and its migration state must be one this code accepts.
+``restore_check`` checks a copy without touching it: the sha256 file (when present) must match; the copy, opened
+read-only and immutable (no scratch copy, no temporary space), must pass the full integrity check; and its migration state must be one this code accepts.
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import hashlib
 import os
 import shutil
 import sqlite3
-import tempfile
 import time
+import urllib.parse
 from collections.abc import Callable, Iterable, Mapping
 
 from . import migrations as M
@@ -115,27 +115,30 @@ def restore_check(path: str, specs: Iterable[M.ModuleSpec]) -> dict:
         report["sha256"] = "matches"
     else:
         report["sha256"] = "no sha256 file"
-    with tempfile.TemporaryDirectory() as tmp:
-        scratch = os.path.join(tmp, name)
-        shutil.copyfile(path, scratch)
+    # Opened read-only and immutable: a backup is one rollback-journal file that nothing writes, so the check needs no
+    # scratch copy, no temporary space (a read-only container has none) and leaves the file exactly as it was.
+    uri = "file:" + urllib.parse.quote(os.path.abspath(path)) + "?mode=ro&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, isolation_level=None)
+    try:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.DatabaseError as e:
+        conn.close()
+        raise CheckFailed(f"{name}: not a database this code can open: {e}") from None
+    try:
         try:
-            conn = connect(scratch)
+            problems = full_check(conn)
         except sqlite3.DatabaseError as e:
-            raise CheckFailed(f"{name}: not a database this code can open: {e}") from None
+            problems = [str(e)]
+        if problems:
+            raise CheckFailed(f"{name}: {'; '.join(problems[:5])}")
+        file_specs = [s for s in specs if s.file == file]
         try:
-            try:
-                problems = full_check(conn)
-            except sqlite3.DatabaseError as e:
-                problems = [str(e)]
-            if problems:
-                raise CheckFailed(f"{name}: {'; '.join(problems[:5])}")
-            file_specs = [s for s in specs if s.file == file]
-            try:
-                M.verify(conn, file_specs, file)
-            except M.MigrationRefused as e:
-                raise CheckFailed(str(e)) from None
-            report["integrity"] = "ok"
-            report["schema"] = {s.name: M.current(conn, s.name) for s in file_specs}
-        finally:
-            conn.close()
+            M.verify(conn, file_specs, file)
+        except M.MigrationRefused as e:
+            raise CheckFailed(str(e)) from None
+        report["integrity"] = "ok"
+        report["schema"] = {s.name: M.current(conn, s.name) for s in file_specs}
+    finally:
+        conn.close()
     return report

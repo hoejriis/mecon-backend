@@ -159,7 +159,7 @@ def test_a_refused_start_exits_1_and_says_why(setup):
     cfg, port, data = setup
     assert cli("--config", cfg, "migrate", "up").returncode == 0
     c = sqlite3.connect(str(data / "core.sqlite3"), isolation_level=None)
-    c.execute("UPDATE schema_migrations SET checksum = 'changed'")
+    c.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE module = 'operations'")
     c.close()
     p = spawn(cfg)
     assert p.wait(30) == 1

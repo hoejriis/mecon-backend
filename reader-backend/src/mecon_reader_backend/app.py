@@ -34,7 +34,7 @@ CONTRACT_VERSION = "1.0"
 KIND_STATUS = {"not_found": 404, "forbidden": 403, "conflict": 409, "unavailable": 503, "invalid": 422,
                "gone": 410, "throttled": 429}
 
-PAGE_OPERATIONS = frozenset({"openLoginLink", "confirmLoginLink"})  # these answer HTML for a person
+PAGE_OPERATIONS = frozenset({"openLoginLink", "confirmLoginLink", "getLoginLinkScript"})  # these answer HTML for a person
 
 # The statuses each operation declares in openapi.yaml (tests/test_guards.py checks this table
 # against the document). A core answer whose status an operation does not declare is not passed on.
@@ -42,8 +42,10 @@ DECLARED: dict[str, frozenset[int]] = {
     "getHealth": frozenset({200}),
     "startLogin": frozenset({202, 403, 422}),
     "pollLogin": frozenset({200}),
-    "openLoginLink": frozenset({200, 404}),
+    "openLoginLink": frozenset({200}),
     "confirmLoginLink": frozenset({200, 303, 403, 404, 429, 503}),
+    "confirmLogin": frozenset({204, 403, 404, 409, 422, 429, 503}),
+    "getLoginLinkScript": frozenset({200}),
     "getSession": frozenset({200, 401, 503}),
     "logout": frozenset({204, 401, 403, 503}),
     "listDevices": frozenset({200, 401, 422, 503}),
@@ -146,27 +148,51 @@ def _set_cookie(resp: Response, credential: str, expires_at: datetime | None, se
 
 LINK_FORM_MAX_BYTES = 4096
 PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; "
-                                           "base-uri 'none'"}
+                "Content-Security-Policy": "default-src 'none'; script-src 'self'; form-action 'self'; "
+                                           "frame-ancestors 'none'; base-uri 'none'"}
 PAGE_TEXT = {
-    200: ("Confirm sign-in", "Confirm that you want to sign in to the MECON Reader."),
+    200: ("Confirm sign-in", "Confirm that you want to sign in to the MECON Reader. If you did not ask for this, "
+                             "close the page."),
     404: ("Link not valid", "This sign-in link is not valid. It may have been used already or have expired. "
                             "Ask for a new one from the Reader."),
     403: ("Not confirmed", "This confirmation did not come from the Reader's own page, so nothing was approved."),
     429: ("Too many attempts", "Too many sign-in confirmations came from here. Wait a while and open the link again."),
     503: ("Try again later", "Sign-in cannot be confirmed right now. Open the link again in a few minutes."),
 }
-APPROVED_TEXT = ("Login approved", "The login is approved. Go back to the Reader that asked: it signs in by itself. "
-                                   "This browser is not signed in.")
+ACTIVATED_TEXT = ("Account active", "Your account is active. Sign in from the MECON Reader with your address. "
+                                    "This browser is not signed in.")
+# The link page's script: the token is in the URL fragment, which no server or log sees; this moves it into the form
+# and takes it out of the address bar. Served from the facade's own origin, so the page needs no inline script.
+LINK_SCRIPT = (
+    "(function () {\n"
+    "  var m = /(?:^|&)token=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(location.hash.slice(1));\n"
+    "  var field = document.getElementById('token');\n"
+    "  if (m && field) { field.value = m[1]; document.getElementById('confirm').disabled = false; }\n"
+    "  if (location.hash) { history.replaceState(null, '', location.pathname); }\n"
+    "})();\n")
+
+
+def approved_page(code: str, requested_at: datetime | None) -> HTMLResponse:
+    when = f" It was started at {iso(requested_at)}." if requested_at else ""
+    body = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<meta name="referrer" content="no-referrer"><title>Confirmation code</title></head><body><main>'
+            '<h1>Confirmation code</h1><p>Type this code into the MECON Reader that asked to sign in:</p>'
+            f'<p><strong>{html.escape(code)}</strong></p>'
+            f'<p>{html.escape(when)} This browser is not signed in. If you did not ask to sign in, close this page '
+            'and do not type the code anywhere.</p></main></body></html>')
+    return HTMLResponse(body, status_code=200, headers=PAGE_HEADERS)
 
 
 def html_page(status: int, title: str, text: str, form_token: str | None = None,
               headers: dict[str, str] | None = None) -> HTMLResponse:
     form = ""
     if form_token is not None:
+        # The token arrives in the URL fragment; the page's script fills it in (an empty form approves nothing).
         form = (f'<form method="post" action="{PREFIX}/login/link">'
-                f'<input type="hidden" name="token" value="{html.escape(form_token, quote=True)}">'
-                '<button type="submit">Confirm sign-in</button></form>')
+                f'<input type="hidden" id="token" name="token" value="{html.escape(form_token, quote=True)}">'
+                '<button type="submit" id="confirm" disabled>Confirm sign-in</button></form>'
+                f'<script src="{PREFIX}/login/link/script.js"></script>')
     body = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta name="referrer" content="no-referrer">'
@@ -401,19 +427,41 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         body: dict[str, Any] = {"state": poll.state}
         if poll.poll_after_ms is not None:
             body["poll_after_ms"] = poll.poll_after_ms
-        resp = ok(body)
-        if poll.state == "approved":
-            if not poll.credential:
-                raise Refusal(503, "unavailable", "login could not complete", retryable=True)
-            _set_cookie(resp, poll.credential, poll.expires_at, cfg.cookie_secure)
+        return ok(body)  # never a cookie: confirm_login releases the session on the code
+
+    async def confirm_login(request: Request) -> Response:
+        rid = request.path_params["request_id"]
+        origin, site = request.headers.get("origin"), request.headers.get("sec-fetch-site")
+        if cfg.login_origin_precheck and not login_origin_allowed(origin, site, cfg.reader_origins):
+            raise Refusal(403, "origin_rejected", "origin not allowed")
+        body = await json_body(request)
+        if not isinstance(body, dict) or set(body) != {"code"} or not isinstance(body["code"], str) \
+                or not 1 <= len(body["code"]) <= 32:
+            raise v.Invalid("body.code")
+        if not v.login_request_id(rid):
+            raise Refusal(404, "not_found", "no login to confirm")
+
+        async def confirm():
+            try:
+                return await core.confirm_login(rid, body["code"], client_address=address_of(request))
+            except CoreError as e:
+                if e.kind == "throttled":
+                    raise Refusal(429, "throttled", "too many attempts", retryable=True,
+                                  headers={"Retry-After": str(e.retry_after_s or 60)}) from None
+                raise
+        done = await call_core("confirmLogin", confirm())
+        resp = Response(status_code=204)
+        _set_cookie(resp, done.credential, done.expires_at, cfg.cookie_secure)
         return resp
 
     async def open_login_link(request: Request) -> Response:
         # Approves nothing and reaches no core: a mail scanner or a link preview that fetches the link changes nothing.
-        token = request.query_params.get("token")
-        if not v.link_token(token) or len(request.query_params.getlist("token")) != 1:
-            return status_page(404)
-        return html_page(200, *PAGE_TEXT[200], form_token=token)
+        # The token is in the URL fragment, which the browser never sends: a `token` query parameter is ignored.
+        return html_page(200, *PAGE_TEXT[200], form_token="")
+
+    async def link_script(request: Request) -> Response:
+        return Response(LINK_SCRIPT, media_type="text/javascript",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     async def link_form_token(request: Request) -> str | None:
         """The one `token` of a urlencoded form within LINK_FORM_MAX_BYTES; None for anything else."""
@@ -455,8 +503,10 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
             return status_page(503)
         except (asyncio.TimeoutError, ConnectionError, OSError):
             return status_page(503)
-        if approval.outcome == "approved" and approval.credential is None:
-            return html_page(200, *APPROVED_TEXT)
+        if approval.outcome == "approved" and approval.credential is None and approval.code:
+            return approved_page(approval.code, approval.requested_at)
+        if approval.outcome == "activated" and approval.credential is None:
+            return html_page(200, *ACTIVATED_TEXT)
         if approval.outcome == "signed_in" and approval.credential:
             resp = Response(status_code=303, headers={"Location": cfg.reader_home, "Cache-Control": "no-store",
                                                       "Referrer-Policy": "no-referrer"})
@@ -735,9 +785,11 @@ def create_app(lookup: SessionLookup, core: ReaderCore, config: FacadeConfig | N
         ("/health", "GET", "getHealth", get_health),
         ("/login", "POST", "startLogin", start_login),
         # The link routes come first: "link" would match {request_id}.
+        ("/login/link/script.js", "GET", "getLoginLinkScript", link_script),
         ("/login/link", "GET", "openLoginLink", open_login_link),
         ("/login/link", "POST", "confirmLoginLink", confirm_login_link),
         ("/login/{request_id}", "GET", "pollLogin", poll_login),
+        ("/login/{request_id}/confirm", "POST", "confirmLogin", confirm_login),
         ("/session", "GET", "getSession", get_session),
         ("/logout", "POST", "logout", logout),
         ("/devices", "GET", "listDevices", paged("listDevices", "list_devices")),

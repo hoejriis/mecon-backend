@@ -15,7 +15,7 @@ from replay import Contract, REPO
 
 CORE = Contract("mecon-reader-core", REPO / "contracts" / "reader-core" / "v1",
                 ("events", "extensions", "leases", "reads", "send", "session", "transport", "writes", "push"), "",
-                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link",
+                ("issue-session", "user-id", "end-session", "expire-session", "approve-login", "login-link", "sign-in-link", "invite-link",
                  "exhaust-login-limit", "set-switch", "set-reachability", "expire-device-writes", "expire-invites", "rotate-push-key",
                  "age-out-events", "core-degraded", "core-recovered"),
                 lambda desc: (None, None, None, {}))

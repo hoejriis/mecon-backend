@@ -44,6 +44,7 @@ class User:
     role: str = "user"
     observations: str = "available"  # the grant GET /session reports as capabilities.observations
     owns: list[str] = field(default_factory=list)  # the fleets the user owns (session roles, Reader API draft 15)
+    state: str = "active"  # active, or invited until a mailed invitation is confirmed
 
 
 @dataclass
@@ -60,14 +61,17 @@ class LoginRequest:
     id: str
     user: str | None  # None: no account (no mail was sent)
     expires_at: datetime
-    state: str = "pending"  # pending, approved, delivered
+    state: str = "pending"  # pending, approved, delivered, dead (too many wrong codes)
     link_token: str | None = None  # the approve token the mail to the account carries (only for an account)
+    code: str = ""  # the confirmation code the link's page shows (only for an account)
+    requested_at: datetime | None = None
+    attempts: int = 0  # wrong codes so far
 
 
 @dataclass
 class Link:
     """A single-use sign-in link: a login request's (`login`) or one that signs its confirmer in (`signin`)."""
-    kind: str  # login or signin
+    kind: str  # login, signin (a printed bearer link) or invite (a mailed invitation)
     user: str
     expires_at: datetime
     request_id: str | None = None  # with `login`

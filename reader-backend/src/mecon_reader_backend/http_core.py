@@ -26,7 +26,7 @@ import httpx
 
 from .core_schema import valid
 from .http_lookup import parse_date_time
-from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginApproval, LoginPoll, Page,
+from .ports import (Caller, CoreError, DeviceWriteResult, EventBatch, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll, Page,
                     PushSubscriptionResult, SendResult)
 from .reader_core_schemas import OPERATIONS
 
@@ -50,6 +50,9 @@ OPERATION_CODES: dict[tuple[str, int], set[str]] = {
     ("pollLogin", 429): {"rate_limited"},
     ("approveLogin", 403): {"origin_rejected"},
     ("approveLogin", 429): {"rate_limited"},
+    ("confirmLogin", 409): {"not_approved"},
+    ("confirmLogin", 422): {"malformed_request", "code_rejected"},
+    ("confirmLogin", 429): {"rate_limited"},
     ("listDevices", 422): _PAGED_422,
     ("listConversations", 422): _PAGED_422,
     ("listMessages", 422): _PAGED_422,
@@ -232,6 +235,10 @@ class HttpReaderCore:
             raise CoreError("forbidden", "session_ended", retryable=False)
         # over_budget carries the budget and the bytes used; the facade relays both to the client unchanged.
         extra = {k: body[k] for k in ("budget", "used_bytes") if k in body} if code == "over_budget" else None
+        if code == "code_rejected":
+            if "attempts_left" not in body:
+                raise _unavailable()
+            extra = {"attempts_left": body["attempts_left"]}
         raise CoreError(STATUS_KIND[status], code, retryable=body["retryable"],
                         retry_after_s=body.get("retry_after_s"), extra=extra)
 
@@ -252,8 +259,12 @@ class HttpReaderCore:
 
     async def poll_login(self, request_id: str, *, client_address: str) -> LoginPoll:
         _, b = await self._call("pollLogin", {"request_id": request_id, "client_address": client_address})
-        return LoginPoll(b["state"], poll_after_ms=b.get("poll_after_ms"), credential=b.get("credential"),
-                         expires_at=parse_date_time(b["expires_at"]) if "expires_at" in b else None)
+        return LoginPoll(b["state"], poll_after_ms=b.get("poll_after_ms"))
+
+    async def confirm_login(self, request_id: str, code: str, *, client_address: str) -> LoginConfirmed:
+        _, b = await self._call("confirmLogin", {"request_id": request_id, "code": code,
+                                                 "client_address": client_address})
+        return LoginConfirmed(b["credential"], parse_date_time(b["expires_at"]))
 
     async def approve_link(self, token: str, *, origin: str | None, sec_fetch_site: str | None,
                            client_address: str) -> LoginApproval:
@@ -264,7 +275,9 @@ class HttpReaderCore:
                 "client_address": client_address}
         _, b = await self._call("approveLogin", body)
         return LoginApproval(b["outcome"], credential=b.get("credential"),
-                             expires_at=parse_date_time(b["expires_at"]) if "expires_at" in b else None)
+                             expires_at=parse_date_time(b["expires_at"]) if "expires_at" in b else None,
+                             code=b.get("code"),
+                             requested_at=parse_date_time(b["requested_at"]) if "requested_at" in b else None)
 
     async def logout(self, caller: Caller) -> None:
         await self._call("logout", {"caller": caller_ref(caller)})

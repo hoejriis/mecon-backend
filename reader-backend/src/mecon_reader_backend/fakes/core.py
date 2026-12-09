@@ -3,17 +3,21 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import secrets
 from datetime import timedelta
 from typing import Any
 
-from ..ports import Caller, CoreError, EventBatch, LocalSendResult, LoginApproval, LoginPoll, Page, SendResult
-from .world import Conversation, Link, LoginRequest, Message, World, b64u, iso, now
+from ..ports import (Caller, CoreError, EventBatch, LocalSendResult, LoginApproval, LoginConfirmed, LoginPoll,
+                     Page, SendResult)
+from .world import Conversation, Link, LoginRequest, Message, User, World, b64u, iso, now
 from .push import PushMixin
 from .writes import WritesMixin
 
 LEASE_LIFETIME = timedelta(days=7)
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0, O, 1, I or L
+CODE_ATTEMPTS = 5  # codes a login request takes; the fifth wrong one ends it
 LEASE_PREFIX = b"MECON-LEASE-1\x00"
 
 
@@ -83,25 +87,29 @@ class FakeReaderCore(WritesMixin, PushMixin):
         w = self.world
         if not self._login_origin_allowed(origin, sec_fetch_site):
             raise CoreError("forbidden", "origin_rejected", "origin not allowed")
-        user = next((u.name for u in w.users.values() if u.email.lower() == email.lower()), None)
-        req = secrets.token_urlsafe(24)
+        user = next((u.name for u in w.users.values()
+                     if u.email.lower() == email.lower() and u.state == "active"), None)
+        req = secrets.token_urlsafe(24)  # 192 bits, independent of the approve token
         expires = now() + w.login_lifetime
         # A request for no account is recorded too, so its polls read exactly like a real one's; only a request for
-        # an account has a link (the mail carries it).
-        w.logins[req] = LoginRequest(req, user, expires)
+        # an account has a link (the mail carries it) and a code (the link's page shows it, never the mail).
+        w.logins[req] = LoginRequest(req, user, expires, requested_at=now())
         if user is not None:
             tok = secrets.token_urlsafe(32)
             w.logins[req].link_token = tok
+            w.logins[req].code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
             w.links[tok] = Link("login", user, expires, request_id=req)
         return {"request_id": req, "poll_after_ms": 2000, "expires_at": iso(expires)}
 
-    def approve_login(self, request_id: str) -> None:
-        """What confirming the mailed link does, out of band (the link is used)."""
+    def approve_login(self, request_id: str) -> str | None:
+        """What confirming the mailed link does, out of band (the link is used). Returns the code its page shows."""
         r = self.world.logins.get(request_id)
         if r is not None and r.user is not None and r.state == "pending":
             r.state = "approved"
             if r.link_token in self.world.links:
                 self.world.links[r.link_token].used = True
+            return r.code
+        return None
 
     def login_link(self, request_id: str) -> str | None:
         """The approve token the mail of this login request carries; None for a request with no account."""
@@ -109,9 +117,18 @@ class FakeReaderCore(WritesMixin, PushMixin):
         return r.link_token if r is not None else None
 
     def sign_in_link(self, user: str) -> str:
-        """A single-use link that signs its confirmer in as `user`, as an invitation or a recovery makes."""
+        """A printed bearer link that signs its confirmer in as `user` (a first admin, a recovery)."""
         tok = secrets.token_urlsafe(32)
         self.world.links[tok] = Link("signin", user, now() + self.world.login_lifetime)
+        return tok
+
+    def invite_link(self, email: str) -> str:
+        """A mailed invitation for a new account at `email`: the account is invited until the link is confirmed."""
+        w = self.world
+        name = "invited_" + secrets.token_hex(4)
+        w.users[name] = User(name, "usr_" + secrets.token_hex(8), email, email, "", [], [], state="invited")
+        tok = secrets.token_urlsafe(32)
+        w.links[tok] = Link("invite", name, now() + timedelta(days=7))
         return tok
 
     async def approve_link(self, token: str, *, origin: str | None, sec_fetch_site: str | None,
@@ -124,13 +141,22 @@ class FakeReaderCore(WritesMixin, PushMixin):
         link = w.links.get(token)
         if link is None or link.used or link.expires_at <= now() or link.user not in w.users:
             raise CoreError("not_found", "not_found", "no such link")
+        u = w.users[link.user]
+        if link.kind == "invite":
+            if u.state != "invited":
+                raise CoreError("not_found", "not_found", "no such link")
+            link.used = True
+            u.state = "active"
+            return LoginApproval("activated")
+        if u.state != "active":
+            raise CoreError("not_found", "not_found", "no such link")
         if link.kind == "login":
             r = w.logins.get(link.request_id)
             if r is None or r.state != "pending" or r.expires_at <= now():
                 raise CoreError("not_found", "not_found", "no such link")
             link.used = True
             r.state = "approved"
-            return LoginApproval("approved")
+            return LoginApproval("approved", code=r.code, requested_at=r.requested_at)
         link.used = True
         s = w.mint_session(link.user)
         return LoginApproval("signed_in", credential=s.credential, expires_at=s.expires_at)
@@ -138,17 +164,31 @@ class FakeReaderCore(WritesMixin, PushMixin):
     async def poll_login(self, request_id: str, *, client_address: str) -> LoginPoll:
         self._available()
         self._login_limit(client_address)
+        r = self.world.logins.get(request_id)
+        if r is None or r.expires_at <= now() or r.state == "dead":
+            return LoginPoll("expired")
+        if r.state in ("approved", "delivered"):
+            return LoginPoll(r.state)  # never a session: confirm_login releases it on the code
+        return LoginPoll("pending", poll_after_ms=2000)
+
+    async def confirm_login(self, request_id: str, code: str, *, client_address: str) -> LoginConfirmed:
+        self._available()
+        self._login_limit(client_address)
         w = self.world
         r = w.logins.get(request_id)
-        if r is None or r.expires_at <= now():
-            return LoginPoll("expired")
-        if r.state == "approved":
-            r.state = "delivered"
-            s = w.mint_session(r.user)
-            return LoginPoll("approved", credential=s.credential, expires_at=s.expires_at)
-        if r.state == "delivered":
-            return LoginPoll("delivered")
-        return LoginPoll("pending", poll_after_ms=2000)
+        if r is None or r.expires_at <= now() or r.state in ("dead", "delivered"):
+            raise CoreError("not_found", "not_found", "no login to confirm")
+        if r.state == "pending":
+            raise CoreError("conflict", "not_approved", "the link is not confirmed yet")
+        if not hmac.compare_digest(code.strip().upper().encode(), r.code.encode()):
+            r.attempts += 1
+            left = max(0, CODE_ATTEMPTS - r.attempts)
+            if left == 0:
+                r.state = "dead"
+            raise CoreError("invalid", "code_rejected", "wrong code", extra={"attempts_left": left})
+        r.state = "delivered"
+        s = w.mint_session(r.user)
+        return LoginConfirmed(s.credential, s.expires_at)
 
     async def logout(self, caller: Caller) -> None:
         # Ends the session only when it is the caller's user's; never session_ended (a repeat is not an error).

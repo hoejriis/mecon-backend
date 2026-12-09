@@ -24,7 +24,8 @@ from mecon_reader_backend.app import COOKIE, PREFIX
 from mecon_reader_backend.core_schema import valid
 from mecon_reader_backend.http_core import _NOT_JSON, HttpReaderCore, _json, refusal_codes
 from mecon_reader_backend.http_lookup import HttpSessionLookup, parse_date_time
-from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginApproval, LoginPoll, Page, SendResult,
+from mecon_reader_backend.ports import (Caller, CoreError, EventBatch, LoginApproval, LoginConfirmed, LoginPoll, Page,
+                                        SendResult,
                                         Subscribed)
 from mecon_reader_backend.reader_core_schemas import OPERATIONS, SCHEMAS, VERSION
 from core_replay import ADAPTER, CoreReplay
@@ -226,6 +227,8 @@ INVOCATIONS = [
      {"email": "a@example.test", "origin": None, "sec_fetch_site": None, "client_address": "2001:db8::7"}),
     ("poll_login", ("r" * 20,), {"client_address": "192.0.2.7"}, "pollLogin",
      {"request_id": "r" * 20, "client_address": "192.0.2.7"}),
+    ("confirm_login", ("r" * 20, "K7M3QX9P"), {"client_address": "192.0.2.7"}, "confirmLogin",
+     {"request_id": "r" * 20, "code": "K7M3QX9P", "client_address": "192.0.2.7"}),
     ("approve_link", ("k" * 43,), {"origin": "https://reader.example.test", "sec_fetch_site": "same-origin",
                                    "client_address": "192.0.2.7"}, "approveLogin",
      {"token": "k" * 43, "origin": "https://reader.example.test", "sec_fetch_site": "same-origin",
@@ -399,8 +402,7 @@ def test_valid_answers_become_the_port_values(tmp_path):
            ("mark_read", (C, "cnv_1", "msg_1"), {})]
     got, _ = run(calls(tmp_path, handlers, inv), bound=60)
     assert got[0] == fixture("health.json") and got[1] == fixture("login-started.json")
-    assert got[2] == LoginPoll("approved", poll_after_ms=poll.get("poll_after_ms"), credential=poll["credential"],
-                               expires_at=parse_date_time(poll["expires_at"]))
+    assert got[2] == LoginPoll("approved", poll_after_ms=poll.get("poll_after_ms"))
     assert got[3].state == "pending" and got[3].credential is None and got[3].expires_at is None
     devices = fixture("devices-one.json")
     assert got[4] == Page(items=devices["items"], next_cursor=None, as_of=parse_date_time(devices["as_of"]))
@@ -410,12 +412,29 @@ def test_valid_answers_become_the_port_values(tmp_path):
     assert got[10] is None and got[11] is None
 
 
+def test_a_confirmed_code_becomes_the_session_and_refusals_keep_their_meaning(tmp_path):
+    done = fixture("login-confirmed.json")
+    handlers = [answer(200, done), answer(422, fixture("refusal-code-rejected.json")),
+                answer(409, r("not_approved")), answer(404, r("not_found")),
+                answer(422, r("code_rejected")), answer(409, r("conflict"))]
+    inv = [("confirm_login", ("r" * 20, "K7M3QX9P"), {"client_address": "192.0.2.1"})] * len(handlers)
+    got, _ = run(calls(tmp_path, handlers, inv), bound=60)
+    assert got[0] == LoginConfirmed(done["credential"], parse_date_time(done["expires_at"]))
+    assert got[1] == ("invalid", "code_rejected", False, None)
+    assert got[2] == ("conflict", "not_approved", False, None)
+    assert got[3] == ("not_found", "not_found", False, None)
+    assert got[4] == UNAVAILABLE  # code_rejected without attempts_left is malformed
+    assert got[5] == UNAVAILABLE  # a 409 code confirmLogin does not carry
+
+
 def test_link_approvals_become_the_port_values(tmp_path):
     signed = fixture("login-approval-signed-in.json")
     handlers = [answer(200, fixture("login-approval-approved.json")), answer(200, signed)]
     args = ("k" * 43,), {"origin": None, "sec_fetch_site": "same-origin", "client_address": "192.0.2.1"}
     got, _ = run(calls(tmp_path, handlers, [("approve_link", *args), ("approve_link", *args)]), bound=60)
-    assert got[0] == LoginApproval("approved")
+    approved = fixture("login-approval-approved.json")
+    assert got[0] == LoginApproval("approved", code=approved["code"],
+                                   requested_at=parse_date_time(approved["requested_at"]))
     assert got[1] == LoginApproval("signed_in", credential=signed["credential"],
                                    expires_at=parse_date_time(signed["expires_at"]))
 
@@ -994,6 +1013,7 @@ from mecon_reader_backend.core_schema import check, compiled  # noqa: E402
 # Every patterned property of the reader-core schemas, with a value its pattern accepts and a position whose
 # character is replaced by a non-ASCII digit (Arabic-Indic three) to make it fail.
 PATTERNED = {
+    "^[2-9A-HJ-KMNP-Z]{8}$": ("K7M3QX9P", 1),
     "^[0-9a-f]{2}$": ("a3", 1),
     "^[0-9a-f]{2,16}$": ("0f3a", 2),
     "^[0-9A-F]{16}$": ("0F3A9B7C2D4E6F81", 2),
@@ -1031,7 +1051,7 @@ NEGATED_CLASS = {"^https://[^/?#]+$"}
 
 def test_every_patterned_schema_is_exact():
     found = [x for name, s in SCHEMAS.items() for x in _patterned(s, name, [])]
-    assert len(found) == 16, [w for w, _ in found]
+    assert len(found) == 17, [w for w, _ in found]
     for where, sub in found:
         good, pos = PATTERNED[sub["pattern"]]
         assert check(sub, good), where
